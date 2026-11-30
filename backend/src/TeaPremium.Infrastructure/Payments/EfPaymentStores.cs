@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TeaPremium.Application.Payments;
+using TeaPremium.Domain;
 using TeaPremium.Domain.Orders;
 using TeaPremium.Infrastructure.Persistence;
 using PersistenceOrder = TeaPremium.Infrastructure.Persistence.Order;
@@ -12,9 +13,15 @@ public sealed class EfOrderPaymentLedgerReader(AppDbContext db) : IOrderPaymentL
 {
     public async Task<OrderPaymentLedgerTotals> GetOrderLedgerTotalsAsync(Guid orderId, CancellationToken ct)
     {
-        var confirmedPaidVnd = await db.Set<Payment>().AsNoTracking()
-            .Where(x => x.OrderId == orderId && x.Status == PaymentRecordStatus.Confirmed)
-            .SumAsync(x => (long?)x.AmountVnd, ct) ?? 0L;
+        // PostgreSQL sums bigint as numeric. Narrow only if the confirmed total fits the ledger's VND type.
+        var confirmedTotal = await db.Database.SqlQuery<long?>($"""
+            SELECT CASE WHEN SUM(amount_vnd) > {long.MaxValue} THEN NULL
+                        ELSE COALESCE(SUM(amount_vnd), 0)::bigint END AS "Value"
+            FROM sales.payments
+            WHERE order_id = {orderId} AND status = {PaymentRecordStatus.Confirmed}
+            """).SingleAsync(ct);
+        if (confirmedTotal is not { } confirmedPaidVnd)
+            throw new DomainException("confirmed_payment_total_out_of_range", "Tổng tiền đã xác nhận của đơn hàng vượt miền số tiền hỗ trợ.");
 
         var refundGroups = await db.Set<Refund>().AsNoTracking()
             .Where(x => x.OrderId == orderId)
@@ -431,6 +438,139 @@ public sealed class EfPaymentQueries(AppDbContext db) : IPaymentQueries
 
     private static DateTimeOffset ToOffset(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private static DateTimeOffset? ToOffset(DateTime? value) =>
+        value is { } dt ? new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)) : null;
+}
+
+public sealed class EfCodSettlementRepository(AppDbContext db) : ICodSettlementRepository
+{
+    public async Task<IReadOnlyDictionary<Guid, Guid>> FindPaymentOrderIdsAsync(
+        IReadOnlyCollection<Guid> paymentIds,
+        CancellationToken ct)
+    {
+        if (paymentIds.Count == 0)
+            return new Dictionary<Guid, Guid>();
+
+        var ids = paymentIds.Distinct().ToArray();
+        var rows = await db.Set<Payment>().AsNoTracking()
+            .Where(x => ids.Contains(x.Id))
+            .Select(x => new { x.Id, x.OrderId })
+            .ToArrayAsync(ct);
+
+        return rows.ToDictionary(x => x.Id, x => x.OrderId);
+    }
+
+    public async Task<IReadOnlyList<LockedPaymentRecord>> LoadPaymentsForUpdateAsync(
+        IReadOnlyCollection<Guid> orderedPaymentIds,
+        CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Loading COD payments for settlement requires an active transaction.");
+
+        if (orderedPaymentIds.Count == 0)
+            return [];
+
+        var ids = orderedPaymentIds.Distinct().Order().ToArray();
+        var rows = await db.Set<Payment>().FromSqlInterpolated(
+            $"SELECT * FROM sales.payments WHERE id = ANY({ids}) ORDER BY id ASC FOR UPDATE")
+            .ToArrayAsync(ct);
+
+        return rows.Select(row => new LockedPaymentRecord(
+            row.Id,
+            row.OrderId,
+            row.Method,
+            row.Provider,
+            row.AmountVnd,
+            row.Status,
+            row.CodSettlementId,
+            ToOffset(row.ConfirmedAt))).ToArray();
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DeliveredOrderShipmentCarrier>> GetLatestDeliveredOrderShipmentsAsync(
+        IReadOnlyCollection<Guid> orderIds,
+        CancellationToken ct)
+    {
+        if (orderIds.Count == 0)
+            return new Dictionary<Guid, DeliveredOrderShipmentCarrier>();
+
+        var ids = orderIds.Distinct().ToArray();
+        var rows = await db.Set<PersistenceShipment>().AsNoTracking()
+            .Where(s => ids.Contains(s.OrderId)
+                && s.Purpose == ShipmentPurpose.Order
+                && s.Status == ShipmentStatus.Delivered)
+            .Select(s => new
+            {
+                s.Id,
+                s.OrderId,
+                s.CarrierName,
+                s.DeliveredAt,
+                s.CreatedAt
+            })
+            .ToArrayAsync(ct);
+
+        return rows
+            .GroupBy(s => s.OrderId)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    var latest = g
+                        .OrderByDescending(s => s.DeliveredAt)
+                        .ThenByDescending(s => s.CreatedAt)
+                        .ThenByDescending(s => s.Id)
+                        .First();
+                    return new DeliveredOrderShipmentCarrier(
+                        latest.OrderId,
+                        latest.CarrierName,
+                        ToOffset(latest.DeliveredAt));
+                });
+    }
+
+    public async Task InsertSettlementAndConfirmPaymentsAsync(
+        NewCodSettlementRecord settlement,
+        IReadOnlyCollection<Guid> orderedPaymentIds,
+        DateTimeOffset settledAt,
+        Guid confirmedBy,
+        DateTimeOffset confirmedAt,
+        CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Persisting a COD settlement requires an active transaction.");
+
+        var settlementRow = new CodSettlement
+        {
+            Id = settlement.Id,
+            CarrierName = settlement.CarrierName,
+            Reference = settlement.Reference,
+            SettledAt = settlement.SettledAt.UtcDateTime,
+            GrossCodVnd = settlement.GrossCodVnd,
+            FeeVnd = settlement.FeeVnd,
+            NetReceivedVnd = settlement.NetReceivedVnd,
+            CreatedBy = settlement.CreatedBy,
+            CreatedAt = settlement.CreatedAt.UtcDateTime
+        };
+
+        db.Set<CodSettlement>().Add(settlementRow);
+        await db.SaveChangesAsync(ct);
+
+        var settledUtc = settledAt.UtcDateTime;
+        var confirmedUtc = confirmedAt.UtcDateTime;
+        foreach (var paymentId in orderedPaymentIds.Order())
+        {
+            var row = db.Set<Payment>().Local.SingleOrDefault(x => x.Id == paymentId)
+                ?? await db.Set<Payment>().SingleAsync(x => x.Id == paymentId, ct);
+
+            // BR-PAY-05: fee_vnd does NOT reduce payment.amount_vnd; transition to confirmed with settled_at & settlement FK.
+            row.Status = PaymentRecordStatus.Confirmed;
+            row.ReceivedAt = settledUtc;
+            row.ConfirmedBy = confirmedBy;
+            row.ConfirmedAt = confirmedUtc;
+            row.CodSettlementId = settlement.Id;
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
 
     private static DateTimeOffset? ToOffset(DateTime? value) =>
         value is { } dt ? new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)) : null;

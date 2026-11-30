@@ -98,6 +98,44 @@ public sealed class EfOrderRepository(AppDbContext db, IOrderCodeGenerator codeG
             .OrderBy(x => x.Id)
             .ToArrayAsync(ct);
 
+        return new(RehydrateOrder(row, lineRows), false);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DomainOrder>> LoadManyForUpdateAsync(
+        IReadOnlyCollection<Guid> orderedOrderIds,
+        CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Loading orders for update requires an active transaction.");
+
+        if (orderedOrderIds.Count == 0)
+            return new Dictionary<Guid, DomainOrder>();
+
+        var ids = orderedOrderIds.Distinct().Order().ToArray();
+        var rows = await db.Set<PersistenceOrder>().FromSqlInterpolated(
+            $"SELECT *, xmin FROM sales.orders WHERE id = ANY({ids}) ORDER BY id ASC FOR UPDATE")
+            .ToArrayAsync(ct);
+
+        if (rows.Length == 0)
+            return new Dictionary<Guid, DomainOrder>();
+
+        var loadedIds = rows.Select(r => r.Id).ToArray();
+        var linesByOrder = (await db.Set<OrderLine>().AsNoTracking()
+            .Where(x => loadedIds.Contains(x.OrderId))
+            .OrderBy(x => x.OrderId)
+            .ThenBy(x => x.Id)
+            .ToArrayAsync(ct))
+            .ToLookup(x => x.OrderId);
+
+        var result = new Dictionary<Guid, DomainOrder>(rows.Length);
+        foreach (var row in rows)
+            result[row.Id] = RehydrateOrder(row, linesByOrder[row.Id]);
+
+        return result;
+    }
+
+    private static DomainOrder RehydrateOrder(PersistenceOrder row, IEnumerable<OrderLine> lineRows)
+    {
         var lines = lineRows.Select(l => new OrderLineItem(
             l.Id,
             l.VariantId,
@@ -115,7 +153,7 @@ public sealed class EfOrderRepository(AppDbContext db, IOrderCodeGenerator codeG
             l.ReturnedQuantity,
             ToOffset(l.ReviewRequestedAt))).ToArray();
 
-        var domain = DomainOrder.Rehydrate(
+        return DomainOrder.Rehydrate(
             row.Id,
             row.Code,
             row.Origin,
@@ -162,8 +200,6 @@ public sealed class EfOrderRepository(AppDbContext db, IOrderCodeGenerator codeG
             ToOffset(row.UpdatedAt),
             row.Version,
             lines);
-
-        return new(domain, false);
     }
 
     // Matches ux_shipment_active_order predicate: purpose = 'order' AND status NOT IN ('cancelled','failed','returned').

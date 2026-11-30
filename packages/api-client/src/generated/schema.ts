@@ -977,6 +977,110 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/admin/cod-settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Idempotency-Key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateCodSettlementRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CodSettlementCreatedView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/collections": {
         parameters: {
             query?: never;
@@ -10934,6 +11038,45 @@ export interface components {
             sortOrder?: null | number | string;
             status?: null | string;
         };
+        CodSettlementCreatedView: {
+            /** Format: int32 */
+            affectedOrderCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            feeVnd: number;
+            /** Format: int64 */
+            grossCodVnd: number;
+            /** Format: int64 */
+            netReceivedVnd: number;
+            payments: components["schemas"]["CodSettlementPaymentItemView"][];
+            /** Format: date-time */
+            settledAt: string;
+            /** Format: int32 */
+            settledPaymentCount: number;
+            /** Format: uuid */
+            settlementId: string;
+        };
+        CodSettlementPaymentItemView: {
+            /** Format: int64 */
+            amountVnd: number;
+            /** Format: date-time */
+            confirmedAt: string;
+            orderCode: string;
+            /** Format: uuid */
+            orderId: string;
+            /** @enum {string} */
+            orderPaymentStatus: "unpaid" | "partially_paid" | "paid" | "partially_refunded" | "refunded";
+            orderRowVersion: string;
+            /** @enum {string} */
+            orderStatus: "pending" | "confirmed" | "shipping" | "delivered" | "delivery_failed" | "cancelled";
+            /** Format: uuid */
+            paymentId: string;
+            /** @enum {string} */
+            paymentStatus: "confirmed";
+            /** Format: date-time */
+            receivedAt: string;
+        };
         CollectionProductList: {
             /** Format: uuid */
             id: string;
@@ -11042,6 +11185,15 @@ export interface components {
             };
             /** Format: int64 */
             shippingFeeVnd?: null | number;
+        };
+        CreateCodSettlementRequest: {
+            carrierName: string;
+            /** Format: int64 */
+            feeVnd: number;
+            paymentIds: string[];
+            reference?: null | string;
+            /** Format: date-time */
+            settledAt: string;
         };
         CreateCustomerAddressRequest: {
             addressLine: string;

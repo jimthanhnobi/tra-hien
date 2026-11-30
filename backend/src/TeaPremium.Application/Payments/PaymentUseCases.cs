@@ -36,6 +36,14 @@ public sealed record CreateOrderRefund(
     DateTimeOffset RefundedAt,
     Guid ActorStaffId) : ICommand<RefundRecordedView>;
 
+public sealed record CreateCodSettlement(
+    string CarrierName,
+    string? Reference,
+    DateTimeOffset SettledAt,
+    IReadOnlyList<Guid> PaymentIds,
+    long FeeVnd,
+    Guid ActorStaffId) : ICommand<CodSettlementCreatedView>;
+
 public sealed record GetAwaitingPayments(
     string Type,
     string? Carrier,
@@ -108,6 +116,35 @@ public sealed class CreateOrderRefundValidator : AbstractValidator<CreateOrderRe
     }
 }
 
+public sealed class CreateCodSettlementValidator : AbstractValidator<CreateCodSettlement>
+{
+    public CreateCodSettlementValidator()
+    {
+        RuleFor(x => x.ActorStaffId).NotEmpty();
+        RuleFor(x => x.CarrierName)
+            .Must(v => !string.IsNullOrWhiteSpace(v)
+                && v.Trim().Length is >= 1 and <= CodSettlementCalculator.MaxCarrierNameLength
+                && !v.Any(char.IsControl))
+            .WithMessage("Tên đơn vị vận chuyển là bắt buộc (1..100 ký tự) và không chứa ký tự điều khiển.");
+        RuleFor(x => x.Reference)
+            .Must(v => v is null
+                || (v.Trim().Length <= CodSettlementCalculator.MaxReferenceLength && !v.Any(char.IsControl)))
+            .WithMessage("Mã tham chiếu đối soát COD không hợp lệ.");
+        RuleFor(x => x.SettledAt).NotEqual(default(DateTimeOffset));
+        RuleFor(x => x.FeeVnd)
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Phí đối soát COD không được âm.");
+        RuleFor(x => x.PaymentIds)
+            .NotNull()
+            .Must(ids => ids is not null && ids.Count is >= 1 and <= CodSettlementCalculator.MaxPaymentIds)
+            .WithMessage($"Phiên đối soát COD phải chọn từ 1 đến {CodSettlementCalculator.MaxPaymentIds} khoản thanh toán.")
+            .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
+            .WithMessage("Danh sách mã thanh toán không được chứa mã rỗng.")
+            .Must(ids => ids is null || ids.Distinct().Count() == ids.Count)
+            .WithMessage("Danh sách mã thanh toán không được chứa mã trùng lặp.");
+    }
+}
+
 public sealed class GetAwaitingPaymentsValidator : AbstractValidator<GetAwaitingPayments>
 {
     public GetAwaitingPaymentsValidator()
@@ -132,6 +169,7 @@ public sealed class PaymentHandlers(
     IPaymentRepository payments,
     IRefundRepository refunds,
     IReturnRefundPort returnRefunds,
+    ICodSettlementRepository codSettlements,
     IPaymentQueries queries,
     IOutboxWriter outbox,
     IClock clock,
@@ -139,6 +177,7 @@ public sealed class PaymentHandlers(
     ICommandHandler<RecordOrderPayment, PaymentRecordedView>,
     ICommandHandler<VoidPayment, PaymentVoidedView>,
     ICommandHandler<CreateOrderRefund, RefundRecordedView>,
+    ICommandHandler<CreateCodSettlement, CodSettlementCreatedView>,
     IQueryHandler<GetAwaitingPayments, AwaitingPaymentsPage>
 {
     public async Task<Result<PaymentRecordedView>> Handle(RecordOrderPayment command, CancellationToken cancellationToken)
@@ -514,6 +553,160 @@ public sealed class PaymentHandlers(
             calc.IsOverpaid,
             effectiveNeedsRefund,
             CatalogVersions.Encode(order.Version)));
+    }
+
+    public async Task<Result<CodSettlementCreatedView>> Handle(CreateCodSettlement command, CancellationToken cancellationToken)
+    {
+        var ct = cancellationToken;
+        var now = clock.UtcNow;
+        var settledAtUtc = command.SettledAt.ToUniversalTime();
+        if (settledAtUtc > now)
+            return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("settled_at_in_future", "Thời điểm đối soát COD không được ở tương lai."));
+
+        var carrierName = command.CarrierName.Trim();
+        var reference = NormalizeOptional(command.Reference);
+        var orderedPaymentIds = command.PaymentIds.Order().ToArray();
+
+        // Step 0: unlocked read to discover order_ids BEFORE locking sales.orders first (Global PG17 Lock Hierarchy DAG).
+        var orderIdByPayment = await codSettlements.FindPaymentOrderIdsAsync(orderedPaymentIds, ct);
+        if (orderIdByPayment.Count != orderedPaymentIds.Length)
+            return Result.Failure<CodSettlementCreatedView>(new("not_found", "Không tìm thấy một hoặc nhiều khoản thanh toán được chọn.", ErrorType.NotFound));
+
+        // L1: lock ALL affected sales.orders in deterministic ORDER BY id ASC FOR UPDATE.
+        var orderedOrderIds = orderIdByPayment.Values.Distinct().Order().ToArray();
+        var lockedOrders = await orders.LoadManyForUpdateAsync(orderedOrderIds, ct);
+        if (lockedOrders.Count != orderedOrderIds.Length)
+            return Result.Failure<CodSettlementCreatedView>(new("not_found", "Không tìm thấy một hoặc nhiều đơn hàng tương ứng.", ErrorType.NotFound));
+
+        // L2: lock ALL selected sales.payments in deterministic ORDER BY id ASC FOR UPDATE.
+        var lockedPayments = await codSettlements.LoadPaymentsForUpdateAsync(orderedPaymentIds, ct);
+        if (lockedPayments.Count != orderedPaymentIds.Length)
+            return Result.Failure<CodSettlementCreatedView>(new("not_found", "Không tìm thấy một hoặc nhiều khoản thanh toán được chọn.", ErrorType.NotFound));
+
+        // Load latest purpose='order' AND status='delivered' shipment per order (exact parity with P2-07 & P2-08).
+        var deliveredShipmentsByOrder = await codSettlements.GetLatestDeliveredOrderShipmentsAsync(orderedOrderIds, ct);
+
+        // Re-verify ALL eligibility invariants atomically under L1 + L2 locks before writing any row (all-or-nothing).
+        var amounts = new long[lockedPayments.Count];
+        for (var i = 0; i < lockedPayments.Count; i++)
+        {
+            var payment = lockedPayments[i];
+            if (!lockedOrders.TryGetValue(payment.OrderId, out var order))
+                return Result.Failure<CodSettlementCreatedView>(new("concurrency_conflict", "Đơn hàng của khoản thanh toán đã thay đổi, vui lòng thử lại.", ErrorType.Conflict));
+
+            if (payment.Method != PaymentMethod.Cod)
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("payment_not_cod", "Chỉ các khoản thanh toán phương thức COD mới được đưa vào phiên đối soát COD."));
+
+            if (payment.CodSettlementId is not null)
+                return Result.Failure<CodSettlementCreatedView>(new("payment_already_settled", "Một hoặc nhiều khoản thanh toán COD đã thuộc phiên đối soát khác.", ErrorType.Conflict));
+
+            if (payment.Status != PaymentRecordStatus.AwaitingSettlement)
+                return Result.Failure<CodSettlementCreatedView>(new("payment_not_awaiting_settlement", "Một hoặc nhiều khoản thanh toán không còn ở trạng thái chờ đối soát COD.", ErrorType.Conflict));
+
+            if (order.IsBackfilled)
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("backfilled_order_immutable", "Không thể đối soát COD cho đơn lịch sử backfill."));
+
+            if (order.PaymentMethod != OrderPaymentMethod.Cod)
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("payment_not_cod", "Khoản thanh toán không thuộc đơn hàng thanh toán COD."));
+
+            if (order.Status != OrderStatus.Delivered || order.DeliveredAt is null)
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("order_not_delivered", "Chỉ được đối soát COD cho các đơn hàng đã giao thành công."));
+
+            if (!deliveredShipmentsByOrder.TryGetValue(order.Id, out var deliveredShipment)
+                || !CodSettlementCalculator.CarrierNamesMatch(carrierName, deliveredShipment.CarrierName))
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("carrier_mismatch", "Đơn vị vận chuyển của một hoặc nhiều khoản COD không khớp với phiên đối soát."));
+
+            if (CodSettlementCalculator.IsSettledAtBeforeDelivery(settledAtUtc, order.DeliveredAt.Value, deliveredShipment.DeliveredAt))
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule("settled_at_before_delivery", "Thời điểm đối soát COD không được sớm hơn thời điểm giao hàng."));
+
+            amounts[i] = payment.AmountVnd;
+        }
+
+        // Compute gross = Σ amount_vnd and net = gross - fee under lock via checked long arithmetic (ASSUMPTION-P209-01/03=A).
+        CodSettlementTotals totals;
+        try
+        {
+            totals = CodSettlementCalculator.ComputeTotals(amounts, command.FeeVnd);
+        }
+        catch (DomainException ex)
+        {
+            return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule(ex.Code, ex.Message));
+        }
+
+        // Gross already bounds each order's selected subtotal because every selected amount is positive.
+        var selectedPaymentsByOrder = lockedPayments.ToLookup(payment => payment.OrderId);
+        var paymentCalculations = new Dictionary<Guid, OrderPaymentCalculation>(orderedOrderIds.Length);
+        foreach (var orderId in orderedOrderIds)
+        {
+            var order = lockedOrders[orderId];
+            var ledger = await paymentLedger.GetOrderLedgerTotalsAsync(orderId, ct);
+            var selectedAmountVnd = selectedPaymentsByOrder[orderId].Sum(payment => payment.AmountVnd);
+            if (ledger.ConfirmedPaidVnd > long.MaxValue - selectedAmountVnd)
+                return Result.Failure<CodSettlementCreatedView>(Error.BusinessRule(
+                    "confirmed_payment_total_out_of_range", "Tổng tiền đã xác nhận của đơn hàng vượt miền số tiền hỗ trợ."));
+
+            paymentCalculations.Add(orderId, OrderPaymentStatusCalculator.Calculate(
+                checked(ledger.ConfirmedPaidVnd + selectedAmountVnd),
+                ledger.RefundedVnd,
+                ledger.OverpaymentRefundedVnd,
+                order.TotalVnd,
+                order.Status,
+                order.IsBackfilled));
+        }
+
+        // Insert sales.cod_settlements and confirm all locked sales.payments (payments.amount_vnd and sales.shipments untouched).
+        var settlementId = Guid.CreateVersion7();
+        await codSettlements.InsertSettlementAndConfirmPaymentsAsync(
+            new NewCodSettlementRecord(
+                settlementId,
+                carrierName,
+                reference,
+                settledAtUtc,
+                totals.GrossCodVnd,
+                totals.FeeVnd,
+                totals.NetReceivedVnd,
+                command.ActorStaffId,
+                now),
+            orderedPaymentIds,
+            settledAtUtc,
+            command.ActorStaffId,
+            now,
+            ct);
+
+        // Apply the calculations validated under the same order locks before confirmation.
+        foreach (var orderId in orderedOrderIds)
+        {
+            var order = lockedOrders[orderId];
+            order.ApplyPaymentCalculation(paymentCalculations[orderId], now);
+            await orders.SaveUpdatedOrderAsync(order, null, ct);
+        }
+
+        var items = lockedPayments.Select(p =>
+        {
+            var order = lockedOrders[p.OrderId];
+            return new CodSettlementPaymentItemView(
+                p.Id,
+                order.Id,
+                order.Code,
+                p.AmountVnd,
+                PaymentRecordStatus.Confirmed,
+                settledAtUtc,
+                now,
+                order.Status,
+                order.PaymentStatus,
+                CatalogVersions.Encode(order.Version));
+        }).ToArray();
+
+        return Result.Success(new CodSettlementCreatedView(
+            settlementId,
+            settledAtUtc,
+            totals.GrossCodVnd,
+            totals.FeeVnd,
+            totals.NetReceivedVnd,
+            items.Length,
+            orderedOrderIds.Length,
+            now,
+            items));
     }
 
     public async Task<Result<AwaitingPaymentsPage>> Handle(GetAwaitingPayments query, CancellationToken cancellationToken)
