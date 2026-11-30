@@ -286,6 +286,7 @@ public sealed class OrderStatusHistory
     public DateTime OccurredAt { get; set; }
 }
 
+[TeaPremium.Domain.Audited]
 public sealed class CodSettlement
 {
     public Guid Id { get; set; }

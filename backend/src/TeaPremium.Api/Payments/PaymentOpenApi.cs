@@ -43,7 +43,8 @@ public static class PaymentOpenApi
         {
             nameof(RecordOrderPaymentRequest),
             nameof(VoidPaymentRequest),
-            nameof(CreateOrderRefundRequest)
+            nameof(CreateOrderRefundRequest),
+            nameof(CreateCodSettlementRequest)
         })
         {
             if (schemas.TryGetValue(requestName, out var raw) && raw is OpenApiSchema schema)
@@ -67,6 +68,25 @@ public static class PaymentOpenApi
         SetEnum(schemas, nameof(CreateOrderRefundRequest), "method", ManualMethods, nullable: false);
         SetStrictMinimum(schemas, nameof(CreateOrderRefundRequest), "amountVnd", "1");
         SetStrictMinimum(schemas, nameof(CreateOrderRefundRequest), "shippingAmountVnd", "0", clearDefault: true);
+
+        ConfigureRequired(
+            schemas,
+            nameof(CreateCodSettlementRequest),
+            ["carrierName", "settledAt", "paymentIds", "feeVnd"],
+            ["carrierName", "settledAt", "paymentIds", "feeVnd"]);
+        SetStrictMinimum(schemas, nameof(CreateCodSettlementRequest), "feeVnd", "0");
+        if (schemas.TryGetValue(nameof(CreateCodSettlementRequest), out var codReqRaw)
+            && codReqRaw is OpenApiSchema codReqSchema
+            && codReqSchema.Properties is not null
+            && codReqSchema.Properties.TryGetValue("paymentIds", out var paymentIdsProp))
+        {
+            var copy = (OpenApiSchema)paymentIdsProp.CreateShallowCopy();
+            copy.Type &= ~JsonSchemaType.Null;
+            copy.MinItems = 1;
+            copy.MaxItems = CodSettlementCalculator.MaxPaymentIds;
+            copy.UniqueItems = true;
+            codReqSchema.Properties["paymentIds"] = copy;
+        }
 
         SetEnum(schemas, nameof(PaymentRecordedView), "method", ManualMethods, nullable: false);
         SetEnum(schemas, nameof(PaymentRecordedView), "provider", PaymentProviders, nullable: false);
@@ -95,6 +115,23 @@ public static class PaymentOpenApi
         SetEnum(schemas, nameof(AwaitingBankTransferItem), "paymentStatus", OrderPaymentStatuses, nullable: false);
         StripStringNumericType(schemas, nameof(AwaitingBankTransferItem), "totalVnd", "paidVnd", "effectivePaidVnd", "remainingVnd");
         StripStringNumericType(schemas, nameof(AwaitingCodPaymentItem), "amountVnd");
+
+        StripStringNumericType(
+            schemas,
+            nameof(CodSettlementCreatedView),
+            "grossCodVnd", "feeVnd", "netReceivedVnd", "settledPaymentCount", "affectedOrderCount");
+        SetEnum(schemas, nameof(CodSettlementPaymentItemView), "paymentStatus", [PaymentRecordStatus.Confirmed], nullable: false);
+        SetEnum(schemas, nameof(CodSettlementPaymentItemView), "orderStatus", OrderStatuses, nullable: false);
+        SetEnum(schemas, nameof(CodSettlementPaymentItemView), "orderPaymentStatus", OrderPaymentStatuses, nullable: false);
+        StripStringNumericType(schemas, nameof(CodSettlementPaymentItemView), "amountVnd");
+
+        if (document.Paths.TryGetValue("/api/v1/admin/cod-settlements", out var codSettlementPath)
+            && codSettlementPath.Operations is not null
+            && codSettlementPath.Operations.TryGetValue(HttpMethod.Post, out var codSettlementOp)
+            && codSettlementOp.Responses is not null)
+        {
+            codSettlementOp.Responses.Remove("200");
+        }
 
         if (document.Paths.TryGetValue("/api/v1/admin/payments/awaiting", out var awaitingPath)
             && awaitingPath.Operations is not null

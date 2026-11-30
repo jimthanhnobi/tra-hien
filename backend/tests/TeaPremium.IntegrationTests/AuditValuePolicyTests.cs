@@ -279,6 +279,38 @@ public sealed class AuditValuePolicyTests
 
     [Theory]
     [InlineData("CarrierName", "Xe om anh Minh 0901234567")]
+    [InlineData("Reference", "COD-BATCH-0901234567-ANH-NAM")]
+    [InlineData("Note", "Anh Nam 0912345678 giao tien mat")]
+    [InlineData("UnknownField", "PII text")]
+    public void SalesCodSettlementsAllowlistStructuredFieldsAndRedactCarrierReferenceAndNote(string property, string secretValue)
+    {
+        Assert.Equal("[redacted]", AuditValuePolicy.Filter("sales.cod_settlements", null, property, secretValue));
+
+        var now = new DateTime(2026, 11, 27, 9, 0, 0, DateTimeKind.Utc);
+        var staffId = Guid.CreateVersion7();
+
+        Assert.Equal(staffId, AuditValuePolicy.Filter("sales.cod_settlements", null, "CreatedBy", staffId));
+        Assert.Equal(2_000_000L, AuditValuePolicy.Filter("sales.cod_settlements", null, "GrossCodVnd", 2_000_000L));
+        Assert.Equal(15_000L, AuditValuePolicy.Filter("sales.cod_settlements", null, "FeeVnd", 15_000L));
+        Assert.Equal(1_985_000L, AuditValuePolicy.Filter("sales.cod_settlements", null, "NetReceivedVnd", 1_985_000L));
+        Assert.Equal(now, AuditValuePolicy.Filter("sales.cod_settlements", null, "SettledAt", now));
+        Assert.Equal(now, AuditValuePolicy.Filter("sales.cod_settlements", null, "CreatedAt", now));
+    }
+
+    [Theory]
+    [InlineData("CreatedBy", "0901234567")]
+    [InlineData("GrossCodVnd", "2000000")]
+    [InlineData("FeeVnd", "15000")]
+    [InlineData("NetReceivedVnd", "1985000")]
+    [InlineData("SettledAt", "2026-11-27 0901234567")]
+    [InlineData("CreatedAt", "secret@example.test")]
+    public void SalesCodSettlementsRejectSpoofedStringsOnSafeFields(string property, string spoofedValue)
+    {
+        Assert.Equal("[redacted]", AuditValuePolicy.Filter("sales.cod_settlements", null, property, spoofedValue));
+    }
+
+    [Theory]
+    [InlineData("CarrierName", "Xe om anh Minh 0901234567")]
     [InlineData("TrackingCode", "GHN-SECRET-0901234567")]
     [InlineData("Note", "Goi chi Hoa 0912345678 truoc khi giao")]
     [InlineData("UnknownField", "PII text")]

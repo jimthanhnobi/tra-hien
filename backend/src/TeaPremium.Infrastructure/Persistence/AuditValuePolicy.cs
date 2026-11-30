@@ -217,6 +217,15 @@ public static class AuditValuePolicy
             if (field is "received_at" or "created_at" or "confirmed_at" && value is DateTime) return value;
             return Redacted;
         }
+        // P2-09 / NFR-04: explicit fail-closed allowlist for sales.cod_settlements; carrier_name,
+        // reference and note stay redacted (manual carrier_name may contain driver name/phone).
+        if (entityType == "sales.cod_settlements")
+        {
+            if (field == "created_by" && value is Guid) return value;
+            if (field is "gross_cod_vnd" or "fee_vnd" or "net_received_vnd" && value is long) return value;
+            if (field is "settled_at" or "created_at" && value is DateTime) return value;
+            return Redacted;
+        }
         if (entityType == "sales.refunds")
         {
             if (field is "order_id" or "return_request_id" or "created_by" && value is Guid) return value;

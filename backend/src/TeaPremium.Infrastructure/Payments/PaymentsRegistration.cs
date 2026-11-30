@@ -12,6 +12,7 @@ public static class PaymentsRegistration
         services.AddScoped<IPaymentRepository, EfPaymentRepository>();
         services.AddScoped<IRefundRepository, EfRefundRepository>();
         services.AddScoped<IReturnRefundPort, EfReturnRefundStore>();
+        services.AddScoped<ICodSettlementRepository, EfCodSettlementRepository>();
         services.AddScoped<IPaymentQueries, EfPaymentQueries>();
         return services;
     }

@@ -32,9 +32,21 @@ public sealed record CreateOrderRefundRequest(
     string? BankReference = null,
     Guid? ReturnRequestId = null);
 
+public sealed record CreateCodSettlementRequest(
+    string CarrierName,
+    DateTimeOffset SettledAt,
+    Guid[] PaymentIds,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long FeeVnd,
+    string? Reference = null);
+
 public static class PaymentEndpoints
 {
     private const int MaxBodyBytes = 64 * 1024;
+
+    private static readonly JsonDocumentOptions StrictDocOptions = new()
+    {
+        AllowDuplicateProperties = false
+    };
 
     private static readonly JsonSerializerOptions InputOptions = new(JsonSerializerDefaults.Web)
     {
@@ -162,6 +174,42 @@ public static class PaymentEndpoints
             http => AdminSecurity.Scheme + ":" + ActorId(http).ToString("D"),
             SafeRefundRecordedResponse))
         .AddIdempotencyKeyHeaderParameter();
+
+        // 5. POST /api/v1/admin/cod-settlements [idem] (05-api.md:194 — P2-09 ASSUMPTION-P209-01/02/03=A)
+        endpoints.MapPost("/api/v1/admin/cod-settlements", async (
+            HttpContext http,
+            ICommandHandler<CreateCodSettlement, CodSettlementCreatedView> handler,
+            CancellationToken ct) =>
+        {
+            var (input, parseError) = await ReadStrictJsonAsync<CreateCodSettlementRequest>(http, "settledAt", ct);
+            if (parseError is not null) return (object)parseError;
+            if (input is null || input.CarrierName is null || input.PaymentIds is null)
+                return (object)InvalidBody(http);
+
+            var result = await handler.Handle(new CreateCodSettlement(
+                input.CarrierName,
+                input.Reference,
+                input.SettledAt,
+                input.PaymentIds,
+                input.FeeVnd,
+                ActorId(http)), ct);
+
+            return result.IsSuccess
+                ? (object)new IdempotentResponse(StatusCodes.Status201Created, result.Value)
+                : result.Error.ToProblem(http);
+        })
+        .WithTags("Payments")
+        .RequireAuthorization(AdminSecurity.Ready, "payments.write")
+        .WithJsonRequest<CreateCodSettlementRequest>()
+        .WithMetadata(new RequireCsrfHeader())
+        .Produces<CodSettlementCreatedView>(StatusCodes.Status201Created)
+        .WriteErrors()
+        .RequireJsonContentType()
+        .WithIdempotency(new(
+            "payments.cod-settlement.create.v1",
+            http => AdminSecurity.Scheme + ":" + ActorId(http).ToString("D"),
+            SafeCodSettlementCreatedResponse))
+        .AddIdempotencyKeyHeaderParameter();
     }
 
     // Document manually bound JSON bodies without .Accepts metadata, which short-circuits routing with an empty 415.
@@ -244,7 +292,7 @@ public static class PaymentEndpoints
 
         try
         {
-            using var doc = JsonDocument.Parse(data.GetBuffer().AsMemory(0, (int)data.Length));
+            using var doc = JsonDocument.Parse(data.GetBuffer().AsMemory(0, (int)data.Length), StrictDocOptions);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return (null, InvalidBody(http));
 
@@ -321,6 +369,80 @@ public static class PaymentEndpoints
         && IsBoolean(value, "isOverpaid")
         && IsBoolean(value, "needsRefund")
         && IsCanonicalRowVersion(value, "orderRowVersion");
+
+    private static bool SafeCodSettlementCreatedResponse(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != 9)
+            return false;
+
+        if (!IsNonEmptyGuid(value, "settlementId")
+            || !IsDateTimeOffset(value, "settledAt")
+            || !TryGetPositiveInt64(value, "grossCodVnd", out var gross)
+            || !TryGetNonNegativeInt64(value, "feeVnd", out var fee)
+            || !TryGetNonNegativeInt64(value, "netReceivedVnd", out var net)
+            || fee > gross
+            || net != gross - fee
+            || !TryGetPositiveInt32(value, "settledPaymentCount", out var paymentCount)
+            || paymentCount > CodSettlementCalculator.MaxPaymentIds
+            || !TryGetPositiveInt32(value, "affectedOrderCount", out var orderCount)
+            || orderCount > paymentCount
+            || !IsDateTimeOffset(value, "createdAt"))
+            return false;
+
+        if (!value.TryGetProperty("payments", out var payments)
+            || payments.ValueKind != JsonValueKind.Array
+            || payments.GetArrayLength() != paymentCount)
+            return false;
+
+        foreach (var item in payments.EnumerateArray())
+        {
+            if (!SafeCodSettlementPaymentItem(item))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool SafeCodSettlementPaymentItem(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Object
+        && value.EnumerateObject().Count() == 10
+        && IsNonEmptyGuid(value, "paymentId")
+        && IsNonEmptyGuid(value, "orderId")
+        && IsValidString(value, "orderCode", OrderCode.IsValid)
+        && IsPositiveInt64(value, "amountVnd")
+        && IsValidString(value, "paymentStatus", s => string.Equals(s, PaymentRecordStatus.Confirmed, StringComparison.Ordinal))
+        && IsDateTimeOffset(value, "receivedAt")
+        && IsDateTimeOffset(value, "confirmedAt")
+        && IsValidString(value, "orderStatus", OrderStatus.IsValid)
+        && IsValidString(value, "orderPaymentStatus", OrderPaymentStatus.IsValid)
+        && IsCanonicalRowVersion(value, "orderRowVersion");
+
+    private static bool TryGetPositiveInt64(JsonElement root, string name, out long parsed)
+    {
+        parsed = 0;
+        return root.TryGetProperty(name, out var prop)
+            && prop.ValueKind == JsonValueKind.Number
+            && prop.TryGetInt64(out parsed)
+            && parsed > 0;
+    }
+
+    private static bool TryGetNonNegativeInt64(JsonElement root, string name, out long parsed)
+    {
+        parsed = 0;
+        return root.TryGetProperty(name, out var prop)
+            && prop.ValueKind == JsonValueKind.Number
+            && prop.TryGetInt64(out parsed)
+            && parsed >= 0;
+    }
+
+    private static bool TryGetPositiveInt32(JsonElement root, string name, out int parsed)
+    {
+        parsed = 0;
+        return root.TryGetProperty(name, out var prop)
+            && prop.ValueKind == JsonValueKind.Number
+            && prop.TryGetInt32(out parsed)
+            && parsed > 0;
+    }
 
     private static bool IsNonEmptyGuid(JsonElement root, string name) =>
         root.TryGetProperty(name, out var prop)

@@ -9,6 +9,7 @@ namespace TeaPremium.IntegrationTests;
 public sealed class OpenApiTests
 {
     private static readonly string[] JsonTypes = ["array", "boolean", "null", "number", "object", "string"];
+    private static readonly string[] CodSettlementRequestProperties = ["carrierName", "feeVnd", "paymentIds", "reference", "settledAt"];
 
     [Fact]
     public async Task StoreCatalogPublishesExactlyElevenReadOperations()
@@ -30,7 +31,7 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(137, totalOperations);
+        Assert.Equal(138, totalOperations);
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders", out var adminOrdersPath));
         Assert.True(adminOrdersPath.TryGetProperty("get", out var listOrdersOp));
         Assert.True(adminOrdersPath.TryGetProperty("post", out var createOrderOp));
@@ -68,7 +69,18 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/payments/{id}/void", out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/payments/awaiting", out var awaitingPaymentsPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders/{id}/refunds", out var createRefundPath));
-        Assert.False(paths.TryGetProperty("/api/v1/admin/cod-settlements", out _));
+        // P2-09 (ASSUMPTION-P209-02 = A): ONLY POST /api/v1/admin/cod-settlements [idem] (no GET route, 201 only).
+        Assert.True(paths.TryGetProperty("/api/v1/admin/cod-settlements", out var codSettlementPath));
+        Assert.True(codSettlementPath.TryGetProperty("post", out var createCodSettlementOp));
+        Assert.False(codSettlementPath.TryGetProperty("get", out _));
+        Assert.Contains(createCodSettlementOp.GetProperty("parameters").EnumerateArray(),
+            x => x.GetProperty("name").GetString() == "Idempotency-Key"
+                && x.GetProperty("in").GetString() == "header"
+                && x.GetProperty("required").GetBoolean());
+        var codSettlementResponses = createCodSettlementOp.GetProperty("responses");
+        Assert.False(codSettlementResponses.TryGetProperty("200", out _));
+        Assert.Equal("#/components/schemas/CodSettlementCreatedView",
+            codSettlementResponses.GetProperty("201").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
         Assert.Contains(recordPaymentPath.GetProperty("post").GetProperty("parameters").EnumerateArray(),
             x => x.GetProperty("name").GetString() == "Idempotency-Key"
                 && x.GetProperty("in").GetString() == "header"
@@ -209,7 +221,7 @@ public sealed class OpenApiTests
         Assert.Equal("array", importNewTags.GetProperty("type").GetString());
         Assert.Equal("string", importNewTags.GetProperty("items").GetProperty("type").GetString());
 
-        foreach (var name in new[] { "PaymentRecordedView", "PaymentVoidedView", "RefundRecordedView", "AwaitingPaymentsPage", "AwaitingBankTransferItem", "AwaitingCodPaymentItem" })
+        foreach (var name in new[] { "PaymentRecordedView", "PaymentVoidedView", "RefundRecordedView", "AwaitingPaymentsPage", "AwaitingBankTransferItem", "AwaitingCodPaymentItem", "CodSettlementCreatedView", "CodSettlementPaymentItemView" })
         {
             var props = schemas.GetProperty(name).GetProperty("properties");
             Assert.All(props.EnumerateObject(), prop =>
@@ -218,6 +230,29 @@ public sealed class OpenApiTests
                 Assert.DoesNotContain("profit", prop.Name, StringComparison.OrdinalIgnoreCase);
             });
         }
+        var codReqSchema = schemas.GetProperty("CreateCodSettlementRequest");
+        Assert.False(codReqSchema.GetProperty("additionalProperties").GetBoolean());
+        var codReqRequired = codReqSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("carrierName", codReqRequired);
+        Assert.Contains("settledAt", codReqRequired);
+        Assert.Contains("paymentIds", codReqRequired);
+        Assert.Contains("feeVnd", codReqRequired);
+        Assert.DoesNotContain("reference", codReqRequired);
+        var codReqProps = codReqSchema.GetProperty("properties");
+        Assert.Equal(
+            CodSettlementRequestProperties,
+            codReqProps.EnumerateObject().Select(prop => prop.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal("integer", codReqProps.GetProperty("feeVnd").GetProperty("type").GetString());
+        Assert.Equal(1, codReqProps.GetProperty("paymentIds").GetProperty("minItems").GetInt32());
+        // NFR-04: CodSettlementCreatedView (cached in idempotency_keys) has 0 PII / untrusted free-text fields.
+        var codResProps = schemas.GetProperty("CodSettlementCreatedView").GetProperty("properties");
+        Assert.Equal(9, codResProps.EnumerateObject().Count());
+        foreach (var omitted in new[] { "carrierName", "reference", "note" })
+            Assert.False(codResProps.TryGetProperty(omitted, out _));
+        Assert.Equal("integer", codResProps.GetProperty("grossCodVnd").GetProperty("type").GetString());
+        Assert.Equal("integer", codResProps.GetProperty("feeVnd").GetProperty("type").GetString());
+        Assert.Equal("integer", codResProps.GetProperty("netReceivedVnd").GetProperty("type").GetString());
+        AssertOpenApiEnum(schemas.GetProperty("CodSettlementPaymentItemView").GetProperty("properties").GetProperty("paymentStatus"), "confirmed");
         AssertOpenApiEnum(schemas.GetProperty("RecordOrderPaymentRequest").GetProperty("properties").GetProperty("method"), "bank_transfer", "cash");
         AssertOpenApiEnum(schemas.GetProperty("CreateOrderRefundRequest").GetProperty("properties").GetProperty("kind"), "overpayment", "return", "cancellation", "adjustment");
         AssertOpenApiEnum(schemas.GetProperty("CreateOrderRefundRequest").GetProperty("properties").GetProperty("method"), "bank_transfer", "cash");

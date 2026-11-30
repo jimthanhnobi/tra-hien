@@ -118,6 +118,36 @@ public interface IPaymentQueries
         CancellationToken ct);
 }
 
+public sealed record DeliveredOrderShipmentCarrier(
+    Guid OrderId,
+    string CarrierName,
+    DateTimeOffset? DeliveredAt);
+
+public sealed record NewCodSettlementRecord(
+    Guid Id,
+    string CarrierName,
+    string? Reference,
+    DateTimeOffset SettledAt,
+    long GrossCodVnd,
+    long FeeVnd,
+    long NetReceivedVnd,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt);
+
+public interface ICodSettlementRepository
+{
+    Task<IReadOnlyDictionary<Guid, Guid>> FindPaymentOrderIdsAsync(IReadOnlyCollection<Guid> paymentIds, CancellationToken ct);
+    Task<IReadOnlyList<LockedPaymentRecord>> LoadPaymentsForUpdateAsync(IReadOnlyCollection<Guid> orderedPaymentIds, CancellationToken ct);
+    Task<IReadOnlyDictionary<Guid, DeliveredOrderShipmentCarrier>> GetLatestDeliveredOrderShipmentsAsync(IReadOnlyCollection<Guid> orderIds, CancellationToken ct);
+    Task InsertSettlementAndConfirmPaymentsAsync(
+        NewCodSettlementRecord settlement,
+        IReadOnlyCollection<Guid> orderedPaymentIds,
+        DateTimeOffset settledAt,
+        Guid confirmedBy,
+        DateTimeOffset confirmedAt,
+        CancellationToken ct);
+}
+
 // Intentionally omits free-text note/bankReference so platform.idempotency_keys.response_body never stores PII (NFR-04).
 public sealed record PaymentRecordedView(
     Guid PaymentId,
@@ -207,3 +237,27 @@ public sealed record AwaitingPaymentsPage(
     long TotalAmountVnd,
     IReadOnlyList<AwaitingBankTransferItem> BankTransferItems,
     IReadOnlyList<AwaitingCodPaymentItem> CodItems);
+
+// Intentionally omits free-text carrierName/reference/note so platform.idempotency_keys.response_body never stores PII (NFR-04).
+public sealed record CodSettlementPaymentItemView(
+    Guid PaymentId,
+    Guid OrderId,
+    string OrderCode,
+    long AmountVnd,
+    string PaymentStatus,
+    DateTimeOffset ReceivedAt,
+    DateTimeOffset ConfirmedAt,
+    string OrderStatus,
+    string OrderPaymentStatus,
+    string OrderRowVersion);
+
+public sealed record CodSettlementCreatedView(
+    Guid SettlementId,
+    DateTimeOffset SettledAt,
+    long GrossCodVnd,
+    long FeeVnd,
+    long NetReceivedVnd,
+    int SettledPaymentCount,
+    int AffectedOrderCount,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<CodSettlementPaymentItemView> Payments);
