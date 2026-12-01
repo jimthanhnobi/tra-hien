@@ -37,57 +37,23 @@ public sealed class EfOrderCustomerPrivacyPort(AppDbContext db) : IOrderCustomer
 
     public async Task<CustomerDeliveredOrderStats> ComputeDeliveredOrderStatsAsync(Guid customerId, CancellationToken ct)
     {
-        var deliveredOrders = await db.Set<PersistenceOrder>().AsNoTracking()
-            .Where(x => x.CustomerId == customerId && x.Status == OrderStatus.Delivered)
-            .Select(x => new DeliveredOrderStatsOrderInput(
-                x.Id,
-                x.SubtotalVnd,
-                x.DiscountVnd,
-                x.TotalVnd,
-                x.DeliveredAt))
-            .ToArrayAsync(ct);
-
-        if (deliveredOrders.Length == 0)
+        var orders = await ReadDeliveredOrderSnapshotsAsync([customerId], ct);
+        if (!orders.TryGetValue(customerId, out var snapshot))
         {
             return new CustomerDeliveredOrderStats(0, 0L, null, null);
         }
 
-        var orderIds = deliveredOrders.Select(x => x.OrderId).ToArray();
-
-        var orderLines = await db.Set<OrderLine>().AsNoTracking()
-            .Where(x => orderIds.Contains(x.OrderId))
-            .Select(x => new DeliveredOrderStatsLineInput(x.Id, x.OrderId, x.Quantity))
-            .ToArrayAsync(ct);
-
-        // O3b Phương án 3 (BR-ORD-07.2 / BR-RET-04): commercial refunds ONLY ('return', 'adjustment'); never 'overpayment'.
-        var refunds = await db.Set<Refund>().AsNoTracking()
-            .Where(x => orderIds.Contains(x.OrderId)
-                && (x.Kind == RefundKind.Return || x.Kind == RefundKind.Adjustment))
-            .Select(x => new DeliveredOrderStatsRefundInput(x.OrderId, x.Kind, x.AmountVnd, x.ShippingAmountVnd))
-            .ToArrayAsync(ct);
-
-        // BR-RET-04: count only resolved resolution='refund' return_requests (never replacement, never order_lines.returned_quantity).
-        var returnLines = await (
-            from rr in db.Set<ReturnRequest>().AsNoTracking()
-            join rl in db.Set<ReturnLine>().AsNoTracking() on rr.Id equals rl.ReturnRequestId
-            where orderIds.Contains(rr.OrderId)
-                && rr.Status == ReturnRequestStatus.Resolved
-                && rr.Resolution == ReturnResolution.Refund
-            select new DeliveredOrderStatsReturnLineInput(
-                rr.OrderId,
-                rl.OrderLineId,
-                rl.Quantity,
-                rr.Status,
-                rr.Resolution))
-            .ToArrayAsync(ct);
-
-        var computed = CustomerOrderStatsCalculator.Compute(deliveredOrders, orderLines, refunds, returnLines);
+        var computed = snapshot.Stats;
         return new CustomerDeliveredOrderStats(
             computed.DeliveredOrdersCount,
             computed.LifetimeValueVnd,
             computed.FirstDeliveredAt,
             computed.LastDeliveredAt);
     }
+
+    public Task<IReadOnlyDictionary<Guid, CustomerDeliveredOrderSnapshot>> ReadDeliveredOrderSnapshotsAsync(
+        IReadOnlyCollection<Guid> customerIds, CancellationToken ct)
+        => DeliveredCustomerOrderQuery.ReadAsync(db, customerIds.ToArray(), ct);
 
     public async Task<IReadOnlyList<string>> CheckEraseBlockersAsync(IReadOnlyCollection<Guid> customerIds, CancellationToken ct)
     {

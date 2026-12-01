@@ -23,6 +23,7 @@ public static class CatalogRegistration
         services.AddScoped<TeaPremium.Application.Outbox.IOutboxHandler>(provider => provider.GetRequiredService<TeaPremium.Infrastructure.Outbox.StorefrontInvalidateHandler>());
         services.AddScoped<ICatalogStore, EfCatalogStore>();
         services.AddScoped<ICatalogContent, CatalogContentSanitizer>();
+        services.AddScoped<ICatalogInterestReferenceRead, EfCatalogInterestReferenceRead>();
         return services;
     }
 }

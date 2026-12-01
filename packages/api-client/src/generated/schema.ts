@@ -2859,6 +2859,195 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/customers/{id}/interests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateCustomerInterestRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CustomerInterestView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/interests/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    iid: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["DeleteCustomerInterestRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/customers/{id}/merge": {
         parameters: {
             query?: never;
@@ -11220,6 +11409,16 @@ export interface components {
             /** Format: uuid */
             orderId?: null | string;
         };
+        /** @description Creates a manual customer interest (source='manual', score=1). Use priceBand (with refId=null) when interestType='price_band'; otherwise supply refId (with priceBand=null). rowVersion is optional. */
+        CreateCustomerInterestRequest: {
+            /** @enum {string} */
+            interestType: "material" | "artisan" | "product_type" | "category" | "price_band";
+            /** @enum {null|string} */
+            priceBand?: "under_1m" | "1m_3m" | "3m_10m" | "over_10m" | null;
+            /** Format: uuid */
+            refId?: null | string;
+            rowVersion?: null | string;
+        };
         CreateCustomerRequest: {
             /** @enum {null|string} */
             acquisitionSource?: "unknown" | "legacy" | "google_organic" | "google_ads" | "facebook" | "zalo_personal" | "zalo_oa" | "referral" | "direct" | "offline" | "other" | null;
@@ -11685,13 +11884,16 @@ export interface components {
         CustomerInterestView: {
             /** Format: uuid */
             id: string;
-            interestType: string;
-            priceBand: null | string;
+            /** @enum {string} */
+            interestType: "material" | "artisan" | "product_type" | "category" | "price_band";
+            /** @enum {null|string} */
+            priceBand: "under_1m" | "1m_3m" | "3m_10m" | "over_10m" | null;
             /** Format: uuid */
             refId: null | string;
             /** Format: int32 */
-            score: number | string;
-            source: string;
+            score: number;
+            /** @enum {string} */
+            source: "order" | "manual";
             /** Format: date-time */
             updatedAt: string;
         };
@@ -11778,6 +11980,10 @@ export interface components {
             name: string;
         };
         DeleteCustomerAddressRequest: {
+            rowVersion?: null | string;
+        };
+        /** @description Optional rowVersion for deleting a manual customer interest. Order-derived interests are immutable (409 order_interest_immutable). */
+        DeleteCustomerInterestRequest: {
             rowVersion?: null | string;
         };
         DeleteSalePriceRequest: {

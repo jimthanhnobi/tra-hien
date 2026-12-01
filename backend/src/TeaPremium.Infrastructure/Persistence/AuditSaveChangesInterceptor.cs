@@ -137,7 +137,10 @@ public sealed class AuditSaveChangesInterceptor(IClock clock, IAuditContext audi
         var keyColumn = key.GetColumnName() ?? throw new InvalidOperationException("Audited key requires a database column.");
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
-        command.CommandText = $"SELECT 1 FROM {Quote(schema)}.{Quote(table)} WHERE {Quote(keyColumn)} = @audit_key FOR UPDATE";
+        // These CRM columns cannot change a referenced key. Match PostgreSQL's update lock
+        // so a concurrent referrer FK check can still take KEY SHARE on this row.
+        var lockMode = IsCustomerStatsUpdate(entry, schema, table) ? "FOR NO KEY UPDATE" : "FOR UPDATE";
+        command.CommandText = $"SELECT 1 FROM {Quote(schema)}.{Quote(table)} WHERE {Quote(keyColumn)} = @audit_key {lockMode}";
         var parameter = command.CreateParameter();
         parameter.ParameterName = "audit_key";
         parameter.Value = entry.Property(key.Name).CurrentValue!;
@@ -145,6 +148,13 @@ public sealed class AuditSaveChangesInterceptor(IClock clock, IAuditContext audi
         if (await command.ExecuteScalarAsync(cancellationToken) is null)
             throw new InvalidOperationException("Audited entity original row is unavailable.");
     }
+
+    private static bool IsCustomerStatsUpdate(EntityEntry entry, string schema, string table)
+        => entry.State == EntityState.Modified && entry.Entity is Customer customer && schema == "crm" && table == "customers"
+            && entry.Context is AppDbContext db && db.IsCustomerStatsAuditAuthorized(customer)
+            && entry.Properties.All(property => !property.IsModified || property.Metadata.Name is
+                nameof(Customer.DeliveredOrdersCount) or nameof(Customer.LifetimeValueVnd)
+                or nameof(Customer.FirstDeliveredAt) or nameof(Customer.LastDeliveredAt) or nameof(Customer.UpdatedAt));
 
     private static string Quote(string identifier) => $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 

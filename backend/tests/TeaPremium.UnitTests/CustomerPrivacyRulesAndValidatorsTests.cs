@@ -550,6 +550,8 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         }
         public Task<CustomerDeliveredOrderStats> ComputeDeliveredOrderStatsAsync(Guid customerId, CancellationToken ct)
             => Task.FromResult(new CustomerDeliveredOrderStats(0, 0L, null, null));
+        public Task<IReadOnlyDictionary<Guid, CustomerDeliveredOrderSnapshot>> ReadDeliveredOrderSnapshotsAsync(
+            IReadOnlyCollection<Guid> customerIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<string>> CheckEraseBlockersAsync(IReadOnlyCollection<Guid> customerIds, CancellationToken ct)
             => Task.FromResult(EraseBlockers);
         public Task DeleteAccountCartsAsync(IReadOnlyCollection<Guid> customerAccountIds, CancellationToken ct)

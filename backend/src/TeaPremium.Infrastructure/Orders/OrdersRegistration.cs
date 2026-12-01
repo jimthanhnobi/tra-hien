@@ -37,6 +37,10 @@ public static class OrdersRegistration
         services.AddScoped<ICustomerOrderQueries, EfCustomerOrderQueries>();
         services.AddScoped<IOrderCustomerPrivacyPort, EfOrderCustomerPrivacyPort>();
         services.AddScoped<IPricingCustomerMergePort, EfPricingCustomerMergePort>();
+        services.AddScoped<ICustomerStatsRecomputeOutbox, EfCustomerStatsRecomputeOutbox>();
+        services.AddScoped<IRefundRecordedHook, CustomerStatsRefundRecordedHook>();
+        services.AddScoped<IOrderOutboxStep, CustomerStatsOrderDeliveredStep>();
+        services.AddScoped<IOutboxHandler, CustomerStatsRecomputeOutboxHandler>();
         services.TryAddScoped<IOrderPaymentLedgerReader, EfOrderPaymentLedgerReader>();
         services.AddScoped<IVariantUsage, OrderVariantUsage>();
 

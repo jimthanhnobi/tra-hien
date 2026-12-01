@@ -16,7 +16,7 @@ public sealed class EfCustomerPrivacyStore(
     ICustomerQueries queries,
     CustomerPrivacyAudit auditWriter) : ICustomerPrivacyStore
 {
-    private static readonly long PrivacyAdvisoryLockKey = BinaryPrimitives.ReadInt64BigEndian(
+    internal static readonly long PrivacyAdvisoryLockKey = BinaryPrimitives.ReadInt64BigEndian(
         SHA256.HashData(Encoding.UTF8.GetBytes("TeaPremium.CrmPrivacy:MergeErase")));
 
     private readonly Dictionary<Guid, Customer> _lockedCustomers = [];

@@ -268,6 +268,18 @@ Kiểm chứng trực tiếp từ mã nguồn trên `origin/main` (`8e14cdf`) v�
 
 ## 12. Cross-Task Dependencies và Follow-Ups (Phase 2–5 & Workflow V2)
 
+**P2-11 — `C1 = A`, `C2 = A`, `C3 = A` (`OWNER_APPROVED`).** Khôi phục quyết định ngày `2026-11-27` từ hồ sơ G3 P2-11. Owner xác nhận lưu bền quyết định và làm rõ C2 trong chỉ thị tích hợp base và hoàn tất G3 ngày `2026-11-30`. [Hồ sơ P2-11](../plans/p2-11-implementation.md)
+
+| Quyết định | Hợp đồng đã duyệt |
+|---|---|
+| `C1 = A` | Dùng chung `CustomerOrderStatsCalculator` và các cổng liên module `IOrderCustomerPrivacyPort`, `ICatalogInterestReferenceRead`, `ICustomerStatsRecomputeOutbox`. Tiếp tục dùng audit policy của `crm.customer_interests` và tuân thủ `CrmModuleBoundaryRule`. |
+| `C2 = A` | Đồng bộ qua `OrderDelivered` (gồm `backfilled`) và outbox hoàn tiền thương mại cho đơn đã giao. Tính lại từ dữ liệu hiện hành sau gộp, bỏ qua khách đã xóa và giữ sở thích thủ công. `RecomputeCustomerStats` đủ điều kiện từ 02:00 giờ Việt Nam, tối đa một lượt đối soát thành công cho mỗi ngày nghiệp vụ Việt Nam trên toàn hệ thống. Giữ khóa advisory phiên của `PeriodicJob`, mở giao dịch, lấy khóa advisory privacy dùng chung, rồi đọc PostgreSQL `clock_timestamp()` và kiểm lại điều kiện. Ngày nghiệp vụ đã chốt giữ nguyên đến hết giao dịch. Hai ngày nghiệp vụ có thể commit cùng ngày lịch. Dấu hoàn tất `processed` trong outbox ghi cùng giao dịch với dữ liệu và audit, ngăn lặp giữa instance và sau restart. Rollback cho phép thử lại. Chỉ xét ngày hiện hành sau khi lấy khóa, giữ dấu ít nhất đến hết ngày Việt Nam được ghi nhận. |
+| `C3 = A` | POST/DELETE sở thích thủ công yêu cầu `customers.write`, `AdminSecurity.Ready`, CSRF, JSON nghiêm ngặt và `Cache-Control: no-store`. Xác thực tham chiếu danh mục qua cổng Catalog, chặn khách đã gộp hoặc xóa, trả `409 interest_already_exists` khi trùng cùng nguồn `manual` và `409 order_interest_immutable` khi xóa dòng `order`. Hai nguồn có thể cùng tồn tại. |
+
+**Amendment C2 (`OWNER_APPROVED`, 30/11/2026).** Chỉ thị Owner `P2-11 — RESUME G3 REMEDIATION ROUND 1` mục 2 phê duyệt giới hạn theo ngày nghiệp vụ như bảng trên. Tiêu chí theo ngày commit vật lý được đánh dấu `SUPERSEDED`. Các quyết định C1, C3 và các phần C2 về outbox, merge/erase, audit và bảo toàn sở thích thủ công tiếp tục áp dụng.
+
+**P2-10 — `D1 = A1`, `D2 = A`, `D3 = A` (`OWNER_APPROVED` ngày `2026-11-30`).** Điểm tích hợp thuộc P2-11 là `ICustomerStatsRecomputeOutbox.EnqueueForOrder(order.Id, order.CustomerId, CustomerStatsRecomputeReasonCodes.ReturnResolved)`. P2-10 gọi cổng này trong cùng giao dịch khi giải quyết hoàn đơn 0đ không phát sinh `sales.refunds`. Hoàn tiền thương mại tiếp tục đi qua `IRefundRecordedHook`.
+
 - **Phase 2 (`P2-03`..`P2-16`):**
   - `P2-03` → **Merged** PR `#51` (`feec578`, `O4` `OWNER_APPROVED`).
   - `P2-07` → **Merged** PR `#52` (`137dca8`, `O1 = A`, `O2 = A`, `O3a = C`, `O3b = Phương án 3`, `ASSUMPTION-P207-01/02/04 = A` `OWNER_APPROVED`).
