@@ -8,6 +8,7 @@ import type {
   CustomerAddress,
   CustomerDetail,
   CustomerImportResult,
+  CustomerInterest,
   CustomerInteraction,
   PatchCustomerAddressRequest,
   PatchCustomerInteractionRequest,
@@ -254,8 +255,8 @@ export const priceBandLabels: Record<string, string> = {
   over_10m: "Trên 10 triệu"
 };
 
-export const interestSourceLabels: Record<string, string> = {
-  order_auto: "Tự động từ đơn giao",
+export const interestSourceLabels: Record<CustomerInterest["source"], string> = {
+  order: "Tự động từ đơn giao",
   manual: "Gắn thủ công"
 };
 

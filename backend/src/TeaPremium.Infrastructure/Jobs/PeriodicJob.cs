@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -115,6 +116,31 @@ public abstract class PeriodicJob : BackgroundService
     /// database write boundary and must not perform external effects.
     /// </summary>
     protected abstract Task ExecuteJobAsync(AppDbContext db, CancellationToken cancellationToken);
+
+    // Fixed coordination commands on the guarded session and transaction. Call before any business reads or writes.
+    private protected static async Task<DateTimeOffset> AcquireTransactionLockAndReadUtcAsync(
+        AppDbContext db, long advisoryLockKey, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction?.GetDbTransaction() is not NpgsqlTransaction transaction
+            || transaction.Connection is not { } connection
+            || !ReferenceEquals(db.Database.GetDbConnection(), connection))
+        {
+            throw new InvalidOperationException("Periodic job coordination requires the active job transaction.");
+        }
+
+        await using (var advisoryLock = new NpgsqlCommand(
+            "SELECT pg_catalog.pg_advisory_xact_lock(@key)", connection, transaction))
+        {
+            advisoryLock.Parameters.Add("key", NpgsqlDbType.Bigint).Value = advisoryLockKey;
+            await advisoryLock.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var command = new NpgsqlCommand("SELECT pg_catalog.clock_timestamp()", connection, transaction);
+        var timestamp = await command.ExecuteScalarAsync(cancellationToken);
+        return timestamp is DateTime { Kind: DateTimeKind.Utc } utc
+            ? new DateTimeOffset(utc)
+            : throw new InvalidOperationException("PostgreSQL did not return a UTC timestamp for job coordination.");
+    }
 
     protected virtual void OnJobCommitted() { }
 

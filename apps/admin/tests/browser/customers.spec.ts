@@ -168,7 +168,7 @@ async function setupCrmFixture(
           interestType: "price_band",
           refId: null,
           priceBand: "3m_10m",
-          source: "order_auto",
+          source: "order",
           score: 3,
           updatedAt: stamp
         }
@@ -1052,6 +1052,7 @@ test("P2-14-B02 customer 360 profile: edit, 409 conflict reload, tags, correct-i
   // Interests & Consents tab is read-only with honest notes and NO fake write buttons
   await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
   await expect(page.getByText("3 – 10 triệu")).toBeVisible();
+  await expect(page.getByText("Tự động từ đơn giao")).toBeVisible();
   await expect(page.getByText("Thông tin sản phẩm mới")).toBeVisible();
   await expect(page.getByRole("button", { name: /Gộp hồ sơ|Xóa dữ liệu|Xuất dữ liệu|Cập nhật consent/i })).toHaveCount(0);
 });

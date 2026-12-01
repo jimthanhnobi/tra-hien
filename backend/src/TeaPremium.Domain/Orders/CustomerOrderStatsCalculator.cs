@@ -31,6 +31,11 @@ public sealed record DeliveredOrderStatsResult(
     DateTime? FirstDeliveredAt,
     DateTime? LastDeliveredAt);
 
+public sealed record DeliveredOrderStatsEvaluation(
+    DeliveredOrderStatsResult Stats,
+    IReadOnlySet<Guid> IncludedOrderIds,
+    IReadOnlySet<Guid> ExcludedOrderIds);
+
 // BR-ORD-07.2, BR-ORD-09, BR-RET-04 (Owner-approved 2026-11-26: O3b Phương án 3):
 // - Counts only commercial refunds (kind IN ('return','adjustment')); never subtracts 'overpayment' or 'cancellation'.
 // - Excludes a delivered order under BR-RET-04 ONLY when:
@@ -46,15 +51,28 @@ public static class CustomerOrderStatsCalculator
         IReadOnlyList<DeliveredOrderStatsLineInput> orderLines,
         IReadOnlyList<DeliveredOrderStatsRefundInput> refunds,
         IReadOnlyList<DeliveredOrderStatsReturnLineInput> returnLines)
+        => Evaluate(deliveredOrders, orderLines, refunds, returnLines).Stats;
+
+    public static DeliveredOrderStatsEvaluation Evaluate(
+        IReadOnlyList<DeliveredOrderStatsOrderInput> deliveredOrders,
+        IReadOnlyList<DeliveredOrderStatsLineInput> orderLines,
+        IReadOnlyList<DeliveredOrderStatsRefundInput> refunds,
+        IReadOnlyList<DeliveredOrderStatsReturnLineInput> returnLines)
     {
         ArgumentNullException.ThrowIfNull(deliveredOrders);
         ArgumentNullException.ThrowIfNull(orderLines);
         ArgumentNullException.ThrowIfNull(refunds);
         ArgumentNullException.ThrowIfNull(returnLines);
 
+        var includedOrderIds = new HashSet<Guid>();
+        var excludedOrderIds = new HashSet<Guid>();
+
         if (deliveredOrders.Count == 0)
         {
-            return new DeliveredOrderStatsResult(0, 0L, null, null);
+            return new DeliveredOrderStatsEvaluation(
+                new DeliveredOrderStatsResult(0, 0L, null, null),
+                includedOrderIds,
+                excludedOrderIds);
         }
 
         var linesByOrder = new Dictionary<Guid, List<DeliveredOrderStatsLineInput>>();
@@ -141,9 +159,11 @@ public static class CustomerOrderStatsCalculator
 
             if (allLinesReturnedViaRefund && commercialGoodsRefundedVnd >= netMerchandiseVnd)
             {
+                excludedOrderIds.Add(order.OrderId);
                 continue;
             }
 
+            includedOrderIds.Add(order.OrderId);
             deliveredCount = checked(deliveredCount + 1);
             var orderContribution = order.TotalVnd > commercialRefundedVnd
                 ? checked(order.TotalVnd - commercialRefundedVnd)
@@ -164,6 +184,9 @@ public static class CustomerOrderStatsCalculator
             }
         }
 
-        return new DeliveredOrderStatsResult(deliveredCount, lifetimeValueVnd, firstDeliveredAt, lastDeliveredAt);
+        return new DeliveredOrderStatsEvaluation(
+            new DeliveredOrderStatsResult(deliveredCount, lifetimeValueVnd, firstDeliveredAt, lastDeliveredAt),
+            includedOrderIds,
+            excludedOrderIds);
     }
 }

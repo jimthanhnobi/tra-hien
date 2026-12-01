@@ -916,8 +916,7 @@ function CustomerPreferencesTab({ detail }: { detail: CustomerDetail }) {
       <div className="catalog-form inventory-form-card">
         <h3>Sở thích khách hàng (chỉ đọc)</h3>
         <p className="hint">
-          Dữ liệu sở thích tự động tổng hợp từ đơn hàng giao thành công sẽ kích hoạt ở giai đoạn <strong>P2-11</strong>.
-          Màn hình này chỉ hiển thị các bản ghi hiện có từ hồ sơ 360°.
+          Hệ thống tự động tổng hợp sở thích từ các đơn hàng đã giao.
         </p>
 
         {detail.interests.length === 0 ? (

@@ -118,6 +118,9 @@ public static class CustomerEndpoints
         // P2-03: POST /api/v1/admin/customers/import?dryRun=true|false
         customers.MapCustomerImport();
 
+        // P2-11: POST /api/v1/admin/customers/{id}/interests & DELETE /api/v1/admin/customers/{id}/interests/{iid}
+        customers.MapCustomerInterests();
+
         // 1. GET /api/v1/admin/customers
         customers.MapGet("", async (
             HttpContext http,

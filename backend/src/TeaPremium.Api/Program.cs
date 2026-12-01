@@ -86,6 +86,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<ReconcileInventory>());
     builder.Services.AddSingleton<DailyShopDigestJob>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<DailyShopDigestJob>());
+    builder.Services.AddSingleton<RecomputeCustomerStats>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<RecomputeCustomerStats>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();

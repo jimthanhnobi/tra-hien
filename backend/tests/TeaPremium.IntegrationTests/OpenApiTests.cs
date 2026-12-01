@@ -31,7 +31,7 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(138, totalOperations);
+        Assert.Equal(140, totalOperations);
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders", out var adminOrdersPath));
         Assert.True(adminOrdersPath.TryGetProperty("get", out var listOrdersOp));
         Assert.True(adminOrdersPath.TryGetProperty("post", out var createOrderOp));
@@ -107,6 +107,14 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/export", out var customerExportPath));
         Assert.True(customerExportPath.TryGetProperty("get", out var customerExportOp));
         Assert.True(customerExportOp.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interests", out var customerInterestsPath));
+        Assert.True(customerInterestsPath.TryGetProperty("post", out var createInterestOp));
+        Assert.False(createInterestOp.GetProperty("responses").TryGetProperty("200", out _));
+        Assert.Equal("#/components/schemas/CustomerInterestView",
+            createInterestOp.GetProperty("responses").GetProperty("201").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interests/{iid}", out var customerInterestItemPath));
+        Assert.True(customerInterestItemPath.TryGetProperty("delete", out var deleteInterestOp));
+        Assert.True(deleteInterestOp.GetProperty("responses").TryGetProperty("204", out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interactions", out var interactionsPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interactions/{iid}", out var interactionItemPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interactions/{iid}/complete-follow-up", out var completeFollowUpPath));
@@ -402,6 +410,33 @@ public sealed class OpenApiTests
                 Assert.DoesNotContain("internalNote", prop.Name, StringComparison.OrdinalIgnoreCase);
             });
         }
+
+        // P2-11 Customer Interest schemas (manual POST/DELETE)
+        foreach (var name in new[] { "CreateCustomerInterestRequest", "DeleteCustomerInterestRequest" })
+            Assert.False(schemas.GetProperty(name).GetProperty("additionalProperties").GetBoolean());
+
+        var createInterestSchema = schemas.GetProperty("CreateCustomerInterestRequest");
+        AssertOpenApiEnum(createInterestSchema.GetProperty("properties").GetProperty("interestType"),
+            "material", "artisan", "product_type", "category", "price_band");
+        AssertPriceBandSchema(createInterestSchema.GetProperty("properties").GetProperty("priceBand"));
+        var createInterestRequired = createInterestSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("interestType", createInterestRequired);
+        Assert.DoesNotContain("rowVersion", createInterestRequired);
+
+        var interestViewProps = schemas.GetProperty("CustomerInterestView").GetProperty("properties");
+        AssertOpenApiEnum(interestViewProps.GetProperty("interestType"),
+            "material", "artisan", "product_type", "category", "price_band");
+        AssertPriceBandSchema(interestViewProps.GetProperty("priceBand"));
+        AssertOpenApiEnum(interestViewProps.GetProperty("source"), "order", "manual");
+        Assert.Equal("integer", interestViewProps.GetProperty("score").GetProperty("type").GetString());
+    }
+
+    private static void AssertPriceBandSchema(JsonElement schema)
+    {
+        Assert.Equal(["null", "string"], schema.GetProperty("type").EnumerateArray()
+            .Select(value => value.GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(new string?[] { "under_1m", "1m_3m", "3m_10m", "over_10m", null },
+            schema.GetProperty("enum").EnumerateArray().Select(value => value.GetString()));
     }
 
     private static void AssertOpenApiEnum(JsonElement schema, params string[] values)

@@ -3484,6 +3484,52 @@
         ],
         "type": "object"
       },
+      "CreateCustomerInterestRequest": {
+        "additionalProperties": false,
+        "description": "Creates a manual customer interest (source='manual', score=1). Use priceBand (with refId=null) when interestType='price_band'; otherwise supply refId (with priceBand=null). rowVersion is optional.",
+        "properties": {
+          "interestType": {
+            "enum": [
+              "material",
+              "artisan",
+              "product_type",
+              "category",
+              "price_band"
+            ],
+            "type": "string"
+          },
+          "priceBand": {
+            "enum": [
+              "under_1m",
+              "1m_3m",
+              "3m_10m",
+              "over_10m",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "interestType"
+        ],
+        "type": "object"
+      },
       "CreateCustomerRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5437,9 +5483,23 @@
             "type": "string"
           },
           "interestType": {
+            "enum": [
+              "material",
+              "artisan",
+              "product_type",
+              "category",
+              "price_band"
+            ],
             "type": "string"
           },
           "priceBand": {
+            "enum": [
+              "under_1m",
+              "1m_3m",
+              "3m_10m",
+              "over_10m",
+              null
+            ],
             "type": [
               "null",
               "string"
@@ -5454,13 +5514,13 @@
           },
           "score": {
             "format": "int32",
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ]
+            "type": "integer"
           },
           "source": {
+            "enum": [
+              "order",
+              "manual"
+            ],
             "type": "string"
           },
           "updatedAt": {
@@ -5821,6 +5881,19 @@
       },
       "DeleteCustomerAddressRequest": {
         "additionalProperties": false,
+        "properties": {
+          "rowVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DeleteCustomerInterestRequest": {
+        "additionalProperties": false,
+        "description": "Optional rowVersion for deleting a manual customer interest. Order-derived interests are immutable (409 order_interest_immutable).",
         "properties": {
           "rowVersion": {
             "type": [
@@ -14300,6 +14373,207 @@
         },
         "tags": [
           "CustomerInteractions"
+        ]
+      }
+    },
+    "/api/v1/admin/customers/{id}/interests": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomerInterestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerInterestView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Customers"
+        ]
+      }
+    },
+    "/api/v1/admin/customers/{id}/interests/{iid}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteCustomerInterestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Customers"
         ]
       }
     },

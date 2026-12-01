@@ -45,15 +45,49 @@ public static class CustomerRules
         "active", "do_not_contact"
     };
 
+    public const string InterestSourceOrder = "order";
+    public const string InterestSourceManual = "manual";
+
+    public const string InterestTypeMaterial = "material";
+    public const string InterestTypeArtisan = "artisan";
+    public const string InterestTypeProductType = "product_type";
+    public const string InterestTypeCategory = "category";
+    public const string InterestTypePriceBand = "price_band";
+
+    public const string PriceBandUnder1m = "under_1m";
+    public const string PriceBand1m3m = "1m_3m";
+    public const string PriceBand3m10m = "3m_10m";
+    public const string PriceBandOver10m = "over_10m";
+
     public static readonly IReadOnlySet<string> InterestTypes = new HashSet<string>(StringComparer.Ordinal)
     {
-        "material", "artisan", "product_type", "category", "price_band"
+        InterestTypeMaterial, InterestTypeArtisan, InterestTypeProductType, InterestTypeCategory, InterestTypePriceBand
     };
 
     public static readonly IReadOnlySet<string> PriceBands = new HashSet<string>(StringComparer.Ordinal)
     {
-        "under_1m", "1m_3m", "3m_10m", "over_10m"
+        PriceBandUnder1m, PriceBand1m3m, PriceBand3m10m, PriceBandOver10m
     };
+
+    public static readonly IReadOnlySet<string> InterestSources = new HashSet<string>(StringComparer.Ordinal)
+    {
+        InterestSourceOrder, InterestSourceManual
+    };
+
+    public static bool IsValidInterestShape(string? interestType, Guid? refId, string? priceBand)
+    {
+        if (interestType is null || !InterestTypes.Contains(interestType))
+        {
+            return false;
+        }
+
+        if (string.Equals(interestType, InterestTypePriceBand, StringComparison.Ordinal))
+        {
+            return refId is null && priceBand is not null && PriceBands.Contains(priceBand);
+        }
+
+        return priceBand is null && refId is { } id && id != Guid.Empty;
+    }
 
     public static readonly IReadOnlySet<string> ConsentChannels = new HashSet<string>(StringComparer.Ordinal)
     {

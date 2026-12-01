@@ -8,6 +8,27 @@ namespace TeaPremium.Infrastructure.Persistence;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<StaffUser, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
+    private Customer? _customerStatsAuditTarget;
+
+    internal bool IsCustomerStatsAuditAuthorized(Customer customer)
+        => ReferenceEquals(_customerStatsAuditTarget, customer);
+
+    internal async Task SaveCustomerStatsAsync(Customer customer, CancellationToken cancellationToken)
+    {
+        if (_customerStatsAuditTarget is not null)
+            throw new InvalidOperationException("A customer statistics save is already in progress.");
+
+        _customerStatsAuditTarget = customer;
+        try
+        {
+            await SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            _customerStatsAuditTarget = null;
+        }
+    }
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // All DDL indexes (including IAM/platform) are explicitly configured.

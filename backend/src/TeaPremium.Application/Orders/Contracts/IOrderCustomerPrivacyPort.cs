@@ -1,3 +1,5 @@
+using TeaPremium.Domain.Orders;
+
 namespace TeaPremium.Application.Orders.Contracts;
 
 public sealed record CustomerDeliveredOrderStats(
@@ -5,6 +7,12 @@ public sealed record CustomerDeliveredOrderStats(
     long LifetimeValueVnd,
     DateTime? FirstDeliveredAt,
     DateTime? LastDeliveredAt);
+
+public sealed record CustomerDeliveredOrderLine(Guid OrderId, Guid ProductId, long UnitPriceVnd);
+
+public sealed record CustomerDeliveredOrderSnapshot(
+    DeliveredOrderStatsResult Stats,
+    IReadOnlyList<CustomerDeliveredOrderLine> IncludedLines);
 
 // BR-CRM-13 (P2-12): export views strictly exclude unitCostVnd, avgCostVnd, grossProfitVnd, priceOverrideReason and internalNote.
 public sealed record CustomerExportOrderLineView(
@@ -56,6 +64,9 @@ public interface IOrderCustomerPrivacyPort
     Task<bool> HasOrdersAsync(Guid customerId, CancellationToken ct);
     Task<int> ReassignCustomerOrdersAsync(Guid sourceCustomerId, Guid targetCustomerId, DateTime nowUtc, CancellationToken ct);
     Task<CustomerDeliveredOrderStats> ComputeDeliveredOrderStatsAsync(Guid customerId, CancellationToken ct);
+    // Runs on the caller's context. IDs with no delivered orders are omitted.
+    Task<IReadOnlyDictionary<Guid, CustomerDeliveredOrderSnapshot>> ReadDeliveredOrderSnapshotsAsync(
+        IReadOnlyCollection<Guid> customerIds, CancellationToken ct);
     Task<IReadOnlyList<string>> CheckEraseBlockersAsync(IReadOnlyCollection<Guid> customerIds, CancellationToken ct);
     Task DeleteAccountCartsAsync(IReadOnlyCollection<Guid> customerAccountIds, CancellationToken ct);
     Task<int> AnonymizeCustomerOrdersAsync(

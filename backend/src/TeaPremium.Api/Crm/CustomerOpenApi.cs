@@ -50,7 +50,9 @@ public static class CustomerOpenApi
             nameof(DeleteCustomerAddressRequest),
             nameof(PutCustomerConsentRequest),
             nameof(MergeCustomersRequest),
-            nameof(EraseCustomerRequest)
+            nameof(EraseCustomerRequest),
+            nameof(CreateCustomerInterestRequest),
+            nameof(DeleteCustomerInterestRequest)
         })
         {
             if (schemas.TryGetValue(requestName, out var raw) && raw is OpenApiSchema schema)
@@ -110,6 +112,23 @@ public static class CustomerOpenApi
             "Irreversibly anonymizes customer PII and linked merged stubs while preserving order financials (AC-P2-10). rowVersion is optional.");
         SetEnum(schemas, nameof(EraseCustomerRequest), "requestChannel", [.. CustomerRules.DataRequestChannels], nullable: false);
 
+        // P2-11 manual customer interest request schemas (C3 / ASSUMPTION-P211-03 = A).
+        ConfigureSchema(
+            schemas,
+            nameof(CreateCustomerInterestRequest),
+            ["interestType"],
+            ["interestType"],
+            "Creates a manual customer interest (source='manual', score=1). Use priceBand (with refId=null) when interestType='price_band'; otherwise supply refId (with priceBand=null). rowVersion is optional.");
+        SetEnum(schemas, nameof(CreateCustomerInterestRequest), "interestType", [.. CustomerRules.InterestTypes], nullable: false);
+        SetEnum(schemas, nameof(CreateCustomerInterestRequest), "priceBand", [.. CustomerRules.PriceBands, null], nullable: true);
+
+        ConfigureSchema(
+            schemas,
+            nameof(DeleteCustomerInterestRequest),
+            [],
+            [],
+            "Optional rowVersion for deleting a manual customer interest. Order-derived interests are immutable (409 order_interest_immutable).");
+
         // Read view enums
         foreach (var viewName in new[] { nameof(CustomerSummaryView), nameof(CustomerDetailView), nameof(CustomerExportProfileView) })
         {
@@ -123,6 +142,11 @@ public static class CustomerOpenApi
         SetEnum(schemas, nameof(CustomerConsentItemView), "purpose", [.. CustomerRules.ConsentPurposes], nullable: false);
         SetEnum(schemas, nameof(CustomerConsentItemView), "status", [.. CustomerRules.ConsentStatuses], nullable: false);
         SetEnum(schemas, nameof(CustomerConsentItemView), "source", [.. CustomerRules.ConsentSources], nullable: false);
+
+        SetEnum(schemas, nameof(CustomerInterestView), "interestType", [.. CustomerRules.InterestTypes], nullable: false);
+        SetEnum(schemas, nameof(CustomerInterestView), "priceBand", [.. CustomerRules.PriceBands, null], nullable: true);
+        SetEnum(schemas, nameof(CustomerInterestView), "source", [.. CustomerRules.InterestSources], nullable: false);
+        StripStringNumericType(schemas, nameof(CustomerInterestView), "score");
 
         SetEnum(schemas, nameof(CustomerEraseResult), "contactStatus", ["erased"], nullable: false);
 
@@ -199,7 +223,7 @@ public static class CustomerOpenApi
         IDictionary<string, IOpenApiSchema> schemas,
         string schemaName,
         string field,
-        string[] values,
+        string?[] values,
         bool nullable)
     {
         if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema
