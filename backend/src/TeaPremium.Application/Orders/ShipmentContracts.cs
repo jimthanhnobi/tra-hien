@@ -114,5 +114,5 @@ public interface IOrderShipmentQueries
 // Seam G30 for P2-10: handles events on purpose = 'replacement' shipments without mutating the original Order.
 public interface IReplacementShipmentHook
 {
-    Task OnReplacementShipmentEventAsync(Shipment shipment, ShipmentEventEntry entry, CancellationToken ct);
+    Task OnReplacementShipmentEventAsync(Order order, Shipment shipment, ShipmentEventEntry entry, CancellationToken ct);
 }

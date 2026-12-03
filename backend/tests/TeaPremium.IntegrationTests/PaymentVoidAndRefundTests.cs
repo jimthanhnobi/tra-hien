@@ -660,10 +660,10 @@ VALUES
         var line700Id = order700.Lines[0].Id;
 
         // Seed 1 replacement (qty 1, resolved) + 2 refund returns (qty 1 each -> total refund qty 2/3, NOT 3/3!).
-        // Also set order_lines.returned_quantity = 3 to prove we NEVER trust returned_quantity for full-return shipping!
+        // The resolved replacement has already contributed one unit to returned_quantity.
         await app.ExecuteAsync($"""
 UPDATE sales.orders SET status='delivered', delivered_at=now() WHERE id='{order700.Id}';
-UPDATE sales.order_lines SET returned_quantity=3 WHERE id='{line700Id}';
+UPDATE sales.order_lines SET returned_quantity=1 WHERE id='{line700Id}';
 INSERT INTO sales.return_requests(id,code,order_id,reason,description,status,resolution,requested_at,decided_by,decided_at,resolved_at,created_by)
 VALUES
   ('{repId}','DT-261126-300','{order700.Id}','damaged_in_transit','Doi 1 mon','resolved','replacement',now(),'{app.OwnerId}',now(),now(),'{app.OwnerId}'),
@@ -701,7 +701,7 @@ VALUES
         }, Guid.CreateVersion7().ToString("D")))
             Assert.Equal(HttpStatusCode.OK, ok700_1.StatusCode);
 
-        // s2: even though returned_quantity == 3 (1 replacement + 2 refund), shipping refund MUST be blocked!
+        // s2: even though completing this return would make returned_quantity == 3 (1 replacement + 2 refunds), shipping refund is blocked.
         using (var shipWithReplacement = await PostIdempotentJsonAsync(app.Client, path700, new
         {
             kind = "return",

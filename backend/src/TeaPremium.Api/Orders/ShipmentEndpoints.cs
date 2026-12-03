@@ -77,7 +77,7 @@ public static class ShipmentEndpoints
         })
         .WithTags("Shipments")
         .RequireAuthorization(AdminSecurity.Ready, "orders.write")
-        .WithJsonRequest<CreateOrderShipmentRequest>()
+        .WithStrictJsonRequest<CreateOrderShipmentRequest>()
         .WithMetadata(new RequireCsrfHeader())
         .Produces<ShipmentDetailView>(StatusCodes.Status201Created)
         .WriteErrors()
@@ -98,7 +98,7 @@ public static class ShipmentEndpoints
         })
         .WithTags("Shipments")
         .RequireAuthorization(AdminSecurity.Ready, "orders.write")
-        .WithJsonRequest<PatchShipmentRequest>()
+        .WithStrictJsonRequest<PatchShipmentRequest>()
         .WithMetadata(new RequireCsrfHeader())
         .Produces<ShipmentDetailView>(StatusCodes.Status200OK)
         .WriteErrors()
@@ -126,7 +126,7 @@ public static class ShipmentEndpoints
         })
         .WithTags("Shipments")
         .RequireAuthorization(AdminSecurity.Ready, "orders.write")
-        .WithJsonRequest<RecordShipmentEventRequest>()
+        .WithStrictJsonRequest<RecordShipmentEventRequest>()
         .WithMetadata(new RequireCsrfHeader())
         .Produces<ShipmentDetailView>(StatusCodes.Status200OK)
         .WriteErrors()
@@ -134,7 +134,7 @@ public static class ShipmentEndpoints
     }
 
     // Document manually bound JSON bodies without .Accepts metadata, which short-circuits routing with an empty 415.
-    private static RouteHandlerBuilder WithJsonRequest<T>(this RouteHandlerBuilder builder, bool required = true) =>
+    internal static RouteHandlerBuilder WithStrictJsonRequest<T>(this RouteHandlerBuilder builder, bool required = true) =>
         builder.AddOpenApiOperationTransformer(async (operation, context, ct) =>
         {
             var document = context.Document!;
@@ -199,7 +199,7 @@ public static class ShipmentEndpoints
         return (data.ToArray(), null);
     }
 
-    private static async Task<(T? Value, IResult? Error)> ReadStrictJsonAsync<T>(
+    internal static async Task<(T? Value, IResult? Error)> ReadStrictJsonAsync<T>(
         HttpContext http,
         string? requiredOffsetDateProperty,
         CancellationToken ct)

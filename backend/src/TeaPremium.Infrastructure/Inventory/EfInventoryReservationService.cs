@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Inventory;
 using TeaPremium.Application.Outbox;
+using TeaPremium.Application.Orders;
+using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Domain;
 using TeaPremium.Domain.Inventory;
@@ -21,7 +23,7 @@ public sealed class EfInventoryReservationService(
     IOutboxWriter outbox,
     IClock clock,
     IAuditContext auditContext,
-    IProductSoldOutSync soldOutSync) : IInventoryReservationService
+    IProductSoldOutSync soldOutSync) : IInventoryReservationService, IReturnInventory
 {
     private sealed record LockedVariantRow(
         Product Product,
@@ -560,6 +562,112 @@ public sealed class EfInventoryReservationService(
 
         // BR-SEO-21: clear products.sold_out_at if unique piece returns to on_hand > 0 and emit StorefrontInvalidate.
         await soldOutSync.SyncSoldOutStateAsync(productIds, ct);
+    }
+
+    public Task<bool> HasReceivedGoodsAsync(Guid returnId, CancellationToken ct) =>
+        ReturnMovements(returnId, "return_restock", ReturnInventoryMarkers.ReceiveGoods(returnId)).AnyAsync(ct);
+
+    public Task ReceiveOriginalAsync(Guid returnId, IReadOnlyList<RestockLine> lines, Guid actorId, CancellationToken ct) =>
+        RestockReturnedAsync(returnId, "return", lines, OrderActorType.Staff, actorId, ReturnInventoryMarkers.ReceiveGoods(returnId), ct);
+
+    public async Task<Error?> IssueReplacementAsync(
+        Guid returnId, Guid shipmentId, IReadOnlyList<RestockLine> lines, Guid actorId, CancellationToken ct)
+    {
+        RequireTransaction();
+        var ordered = lines.OrderBy(x => x.VariantId).ToArray();
+        var locked = await LockVariantsCoreAsync(ordered.Select(x => x.VariantId).ToArray(), ct);
+        var now = clock.UtcNow.UtcDateTime;
+        var marker = ReturnInventoryMarkers.ReplacementOut(shipmentId);
+        var transitions = new List<StockTransition>(ordered.Length);
+        var productIds = new HashSet<Guid>();
+
+        foreach (var line in ordered)
+        {
+            if (!locked.TryGetValue(line.VariantId, out var row)
+                || row.Product.Status != "active" || row.Variant.Status != "active")
+                return Error.BusinessRule("replacement_variant_inactive", "Biến thể thay thế phải đang hoạt động.");
+            if (row.Level is not { } level || row.Available < line.Quantity)
+                return Error.BusinessRule("out_of_stock", "Không đủ tồn kho khả dụng để gửi hàng thay thế.");
+
+            var before = new StockBalance(row.OnHand, row.Reserved, row.AvgCostVnd);
+            var change = new StockChange("replacement_out", -line.Quantity, row.AvgCostVnd, "return", returnId,
+                marker, OrderActorType.Staff, actorId);
+            var error = StockRules.Calculate(before, row.Variant.IsUniquePiece, change, out var after);
+            if (error is not null)
+                return Error.BusinessRule(error, "Không thể xuất kho hàng thay thế.");
+
+            var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE inventory.stock_levels
+                   SET on_hand = {after.OnHand}, updated_at = {now}
+                 WHERE variant_id = {line.VariantId} AND on_hand - reserved >= {line.Quantity}
+                """, ct);
+            if (affected != 1)
+                return Error.BusinessRule("out_of_stock", "Không đủ tồn kho khả dụng để gửi hàng thay thế.");
+
+            db.Set<StockMovement>().Add(new StockMovement
+            {
+                Id = Guid.CreateVersion7(),
+                VariantId = line.VariantId,
+                MovementType = change.Type,
+                Quantity = change.Quantity,
+                UnitCostVnd = change.UnitCostVnd,
+                OnHandAfter = after.OnHand,
+                RefType = change.RefType,
+                RefId = change.RefId,
+                Reason = marker,
+                ActorType = change.ActorType,
+                ActorId = actorId,
+                OccurredAt = now,
+                CreatedAt = now
+            });
+            WriteStockLevelAudit(line.VariantId, before.OnHand, after.OnHand, before.Reserved, after.Reserved, level.UpdatedAt, now);
+            transitions.Add(new(line.VariantId, row.Product.Slug, row.Variant.LowStockThreshold, before.Available, after.Available));
+            productIds.Add(row.Product.Id);
+        }
+
+        EmitStockNotifications(transitions);
+        await db.SaveChangesAsync(ct);
+        await soldOutSync.SyncSoldOutStateAsync(productIds, ct);
+        return null;
+    }
+
+    public async Task<bool> IsReplacementReversedAsync(
+        Guid returnId, Guid shipmentId, IReadOnlyList<RestockLine> lines, CancellationToken ct)
+    {
+        var issued = await ReadIssuedReplacementAsync(returnId, shipmentId, lines, ct);
+        if (issued is null) return false;
+        var reversed = await ReturnMovements(returnId, "return_restock", ReturnInventoryMarkers.ReplacementReturned(shipmentId))
+            .Select(x => new RestockLine(x.VariantId, x.Quantity, x.UnitCostVnd)).ToArrayAsync(ct);
+        return issued.OrderBy(x => x.VariantId).SequenceEqual(reversed.OrderBy(x => x.VariantId));
+    }
+
+    public async Task ReturnReplacementAsync(
+        Guid returnId, Guid shipmentId, IReadOnlyList<RestockLine> lines, Guid actorId, CancellationToken ct)
+    {
+        RequireTransaction();
+        var marker = ReturnInventoryMarkers.ReplacementReturned(shipmentId);
+        if (await ReturnMovements(returnId, "return_restock", marker).AnyAsync(ct))
+            throw new DomainException("invalid_status_transition", "Lần gửi thay thế này đã được nhập hoàn.");
+        var issued = await ReadIssuedReplacementAsync(returnId, shipmentId, lines, ct)
+            ?? throw new DomainException("replacement_ledger_mismatch", "Không đối chiếu được xuất kho của lần gửi thay thế.");
+
+        await RestockReturnedAsync(returnId, "return", issued, OrderActorType.Staff, actorId, marker, ct);
+    }
+
+    private IQueryable<StockMovement> ReturnMovements(Guid id, string type, string marker) =>
+        db.Set<StockMovement>().AsNoTracking()
+            .Where(x => x.RefId == id && x.RefType == "return" && x.MovementType == type && x.Reason == marker);
+
+    private async Task<RestockLine[]?> ReadIssuedReplacementAsync(
+        Guid returnId, Guid shipmentId, IReadOnlyList<RestockLine> lines, CancellationToken ct)
+    {
+        var rows = await ReturnMovements(returnId, "replacement_out", ReturnInventoryMarkers.ReplacementOut(shipmentId))
+            .Select(x => new { x.VariantId, x.Quantity, x.UnitCostVnd }).ToArrayAsync(ct);
+        var expected = lines.ToDictionary(x => x.VariantId, x => x.Quantity);
+        if (rows.Length != expected.Count || rows.Select(x => x.VariantId).Distinct().Count() != expected.Count
+            || rows.Any(x => !expected.TryGetValue(x.VariantId, out var quantity) || x.Quantity != -quantity))
+            return null;
+        return rows.Select(x => new RestockLine(x.VariantId, -x.Quantity, x.UnitCostVnd)).ToArray();
     }
 
     private async Task<Dictionary<Guid, LockedVariantRow>> LockVariantsCoreAsync(
