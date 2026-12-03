@@ -56,7 +56,8 @@ public static class AdminOrdersOpenApi
             nameof(PatchAdminOrderShippingRequest),
             nameof(ConfirmAdminOrderRequest),
             nameof(CancelAdminOrderRequest),
-            nameof(ReorderAdminOrderRequest)
+            nameof(ReorderAdminOrderRequest),
+            nameof(SearchAdminOrdersRequest)
         })
         {
             if (schemas.TryGetValue(requestName, out var raw) && raw is OpenApiSchema schema)
@@ -64,6 +65,10 @@ public static class AdminOrdersOpenApi
         }
 
         // Request schemas
+        ConfigureRequired(schemas, nameof(SearchAdminOrdersRequest), ["q"], ["q", "page", "pageSize"]);
+        ClearDefault(schemas, nameof(SearchAdminOrdersRequest), "page", "pageSize");
+        SetStrictMinimum(schemas, nameof(SearchAdminOrdersRequest), "page", "1");
+        SetStrictMinimum(schemas, nameof(SearchAdminOrdersRequest), "pageSize", "1");
         ConfigureRequired(schemas, nameof(CreateAdminOrderNewCustomerRequest), ["fullName", "phone"], ["fullName", "phone"]);
         ConfigureRequired(schemas, nameof(CreateAdminOrderLineRequest), ["variantId", "quantity"], ["variantId", "quantity"]);
         SetStrictMinimum(schemas, nameof(CreateAdminOrderLineRequest), "quantity", "1");

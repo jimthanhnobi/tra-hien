@@ -117,7 +117,7 @@ public sealed record ReorderAdminOrder(
     string? SalesChannel,
     string? PaymentMethod,
     string? InternalNote,
-    OrderActor Actor) : ICommand<AdminOrderDetailView>;
+    OrderActor Actor) : ICommand<AdminOrderCreatedView>;
 
 public sealed record GetAdminOrderPackingSlip(Guid OrderId, bool HidePrices) : IQuery<string>;
 
@@ -414,7 +414,7 @@ public sealed class AdminOrderCommandHandlers(
     ICommandHandler<PatchAdminOrder, AdminOrderDetailView>,
     ICommandHandler<ConfirmAdminOrder, AdminOrderDetailView>,
     ICommandHandler<CancelAdminOrder, AdminOrderDetailView>,
-    ICommandHandler<ReorderAdminOrder, AdminOrderDetailView>
+    ICommandHandler<ReorderAdminOrder, AdminOrderCreatedView>
 {
     public async Task<Result<AdminOrderCreatedView>> Handle(CreateAdminOrderHttp command, CancellationToken cancellationToken)
     {
@@ -1039,7 +1039,7 @@ public sealed class AdminOrderCommandHandlers(
         return await ReloadDetailAsync(order.Id, command.Actor.HasCostsRead, null, ct);
     }
 
-    public async Task<Result<AdminOrderDetailView>> Handle(ReorderAdminOrder command, CancellationToken cancellationToken)
+    public async Task<Result<AdminOrderCreatedView>> Handle(ReorderAdminOrder command, CancellationToken cancellationToken)
     {
         var ct = cancellationToken;
         var now = clock.UtcNow;
@@ -1047,27 +1047,27 @@ public sealed class AdminOrderCommandHandlers(
         // Lock customer FOR SHARE (L0) BEFORE locking source order (L1) so lock order strictly matches
         // Erase/Merge (crm.customers -> sales.orders) with zero AB-BA deadlock risk.
         var sourceCustomerId = await orders.GetCustomerIdAsync(command.OrderId, ct);
-        if (sourceCustomerId is null) return NotFoundFailure();
+        if (sourceCustomerId is null) return Result.Failure<AdminOrderCreatedView>(new("not_found", "Không tìm thấy đơn hàng.", ErrorType.NotFound));
 
         var customerResult = await customerResolver.ResolveExistingAsync(sourceCustomerId.Value, ct);
         if (!customerResult.IsSuccess)
-            return Result.Failure<AdminOrderDetailView>(customerResult.Error);
+            return Result.Failure<AdminOrderCreatedView>(customerResult.Error);
         var customer = customerResult.Value;
 
         // Lock source order (L1) to read a consistent snapshot of its status, lines, customer, and address.
         var loaded = await orders.LoadForUpdateAsync(command.OrderId, expectedVersion: null, ct);
-        if (loaded.Order is not { } source) return NotFoundFailure();
+        if (loaded.Order is not { } source) return Result.Failure<AdminOrderCreatedView>(new("not_found", "Không tìm thấy đơn hàng.", ErrorType.NotFound));
 
         // ASSUMPTION-P206-03 = A: allow reorder from all 3 terminal states; reject pending/confirmed/shipping with 409.
         if (!OrderStatus.IsTerminal(source.Status))
-            return Result.Failure<AdminOrderDetailView>(new("invalid_status_transition", "Chỉ được tạo lại đơn từ đơn ở trạng thái cuối.", ErrorType.Conflict));
+            return Result.Failure<AdminOrderCreatedView>(new("invalid_status_transition", "Chỉ được tạo lại đơn từ đơn ở trạng thái cuối.", ErrorType.Conflict));
 
         if (!await adminRef.IsReadyAsync(ct))
-            return Result.Failure<AdminOrderDetailView>(Error.BusinessRule("administrative_data_not_ready", "Danh mục địa giới hành chính chưa sẵn sàng."));
+            return Result.Failure<AdminOrderCreatedView>(Error.BusinessRule("administrative_data_not_ready", "Danh mục địa giới hành chính chưa sẵn sàng."));
 
         if (!await adminRef.IsActiveSelectionAsync(source.Contact.ProvinceCode, source.Contact.WardCode, ct))
         {
-            return Result.Failure<AdminOrderDetailView>(new(
+            return Result.Failure<AdminOrderCreatedView>(new(
                 "invalid_address_location",
                 "Địa chỉ giao hàng của đơn gốc không còn hoạt động trong danh mục địa giới.",
                 ErrorType.Validation));
@@ -1093,7 +1093,7 @@ public sealed class AdminOrderCommandHandlers(
 
         var calcLines = BuildCheckoutLines(freshLineRequests, locked);
         if (calcLines is null)
-            return Result.Failure<AdminOrderDetailView>(Error.BusinessRule("variant_not_sellable", "Một số biến thể của đơn gốc không còn mở bán."));
+            return Result.Failure<AdminOrderCreatedView>(Error.BusinessRule("variant_not_sellable", "Một số biến thể của đơn gốc không còn mở bán."));
 
         var settings = await pricingRead.GetOrderSettingsAsync(ct);
         var calc = CheckoutCalculator.Calculate(new(
@@ -1105,7 +1105,7 @@ public sealed class AdminOrderCommandHandlers(
             new CheckoutLimits(settings.MaxQuantityPerLineWeb, settings.MaxStaffDiscountPercent)));
 
         if (!calc.IsSuccess)
-            return Result.Failure<AdminOrderDetailView>(MapCalculationError(calc));
+            return Result.Failure<AdminOrderCreatedView>(MapCalculationError(calc));
 
         var contactPhone = customer.PhoneE164 ?? source.Contact.ReceiverPhone;
         var contact = new OrderContactSnapshot(
@@ -1156,17 +1156,17 @@ public sealed class AdminOrderCommandHandlers(
 
         var assignedCode = await orders.InsertAsync(newOrder, vietnamDate, ct);
         if (assignedCode is null)
-            return Result.Failure<AdminOrderDetailView>(new("order_code_exhausted", "Không thể cấp mã đơn hàng duy nhất.", ErrorType.Conflict));
+            return Result.Failure<AdminOrderCreatedView>(new("order_code_exhausted", "Không thể cấp mã đơn hàng duy nhất.", ErrorType.Conflict));
 
         var reservationLines = newOrder.Lines
             .Select(l => new OrderReservationLine(l.Id, l.VariantId, l.ProductId, l.Sku, l.Quantity))
             .ToArray();
         var reserveResult = await reservations.ReserveForOrderAsync(reservationLines, ct);
         if (!reserveResult.IsSuccess)
-            return Result.Failure<AdminOrderDetailView>(MapReservationError(reserveResult));
+            return Result.Failure<AdminOrderCreatedView>(MapReservationError(reserveResult));
 
         EnqueueEvents(newOrder);
-        return await ReloadDetailAsync(newOrder.Id, command.Actor.HasCostsRead, null, ct);
+        return Result.Success(AdminOrderCreatedView.From(newOrder, customer.CustomerCode));
     }
 
     private async Task RecalculateOrderPaymentStatusAsync(Order order, DateTimeOffset now, CancellationToken ct)

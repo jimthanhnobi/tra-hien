@@ -22,7 +22,8 @@ namespace TeaPremium.Api.Idempotency;
 public sealed record IdempotencyEndpoint(
     string Operation,
     Func<HttpContext, string?> ActorScope,
-    Func<JsonElement, bool> ResponseIsSafe) : IEndpointFilter
+    Func<JsonElement, bool> ResponseIsSafe,
+    Func<JsonElement, string>? CreatedLocation = null) : IEndpointFilter
 {
     public const int MaxRequestBytes = 64 * 1024;
     public const int MaxResponseBytes = 64 * 1024;
@@ -108,12 +109,12 @@ public sealed record IdempotencyEndpoint(
                 throw new InvalidOperationException("Idempotent endpoints require an explicitly safe JSON response.");
             }
             var bytes = await SerializeBoundedAsync(success.Body, token);
-            ValidateResponse(success.StatusCode, bytes);
+            var location = ValidateResponse(success.StatusCode, bytes);
             reservation.ResponseStatus = success.StatusCode;
             // jsonb normalizes JSON. A versioned base64 envelope preserves original wire bytes.
             reservation.ResponseBody = JsonSerializer.Serialize(new StoredResponse(1, Convert.ToBase64String(bytes)), JsonOptions);
             reservation.CreatedAt = clock.UtcNow.UtcDateTime;
-            response = new CommittedResponse(success.StatusCode, bytes);
+            response = new CommittedResponse(success.StatusCode, bytes, location);
             return Result.Success(0);
         }, ct);
         return result.IsSuccess ? response : response is IStatusCodeHttpResult { StatusCode: >= 400 }
@@ -129,17 +130,19 @@ public sealed record IdempotencyEndpoint(
             throw new InvalidOperationException("Stored idempotency response version is unsupported.");
         var bytes = Convert.FromBase64String(envelope.BodyBase64);
         var status = stored.ResponseStatus ?? 0;
-        ValidateResponse(status, bytes);
-        return new CommittedResponse(status, bytes);
+        var location = ValidateResponse(status, bytes);
+        return new CommittedResponse(status, bytes, location);
     }
 
-    private void ValidateResponse(int status, byte[] bytes)
+    private string? ValidateResponse(int status, byte[] bytes)
     {
         if (status is < 200 or >= 300 or 204 or 205 || bytes.Length > MaxResponseBytes)
             throw new InvalidOperationException("Idempotency response is unsupported or exceeds its limit.");
         using var json = JsonDocument.Parse(bytes);
         if (!ResponseIsSafe(json.RootElement))
             throw new InvalidOperationException("Response is not allowed by the endpoint public data policy.");
+        // Only an endpoint-owned projection of the validated DTO may supply a Location.
+        return status == StatusCodes.Status201Created ? CreatedLocation?.Invoke(json.RootElement) : null;
     }
 
     private static async Task<byte[]> SerializeBoundedAsync(object body, CancellationToken ct)
@@ -172,13 +175,14 @@ public sealed record IdempotencyEndpoint(
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     private static Error InvalidKey() => new("validation_failed", "Idempotency-Key phải là UUID hợp lệ.", ErrorType.Validation);
     private sealed record StoredResponse(int Version, string BodyBase64);
-    private sealed record CommittedResponse(int StatusCode, byte[] Bytes) : IResult
+    private sealed record CommittedResponse(int StatusCode, byte[] Bytes, string? Location) : IResult
     {
         public async Task ExecuteAsync(HttpContext httpContext)
         {
             httpContext.Response.StatusCode = StatusCode;
             httpContext.Response.ContentType = "application/json";
             httpContext.Response.ContentLength = Bytes.Length;
+            if (Location is not null) httpContext.Response.Headers.Location = Location;
             await httpContext.Response.Body.WriteAsync(Bytes, httpContext.RequestAborted);
         }
     }

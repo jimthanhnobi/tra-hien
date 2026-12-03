@@ -895,6 +895,7 @@ INSERT INTO sales.orders(id,code,origin,sales_channel,customer_id,status,payment
                     Content = JsonContent.Create(new { })
                 };
                 req.Headers.Add("X-CSRF-TOKEN", csrfReorder);
+                req.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
                 using var resp = await clientReorder.SendAsync(req);
                 return (resp.StatusCode, await resp.Content.ReadAsStringAsync());
             });

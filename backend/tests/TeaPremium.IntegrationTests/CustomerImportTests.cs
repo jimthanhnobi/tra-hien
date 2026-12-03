@@ -242,9 +242,9 @@ public sealed class CustomerImportTests(PlatformDatabaseFixture fixture) : IClas
         Assert.Null(detail2.Stats.LastContactedAt);
 
         // BR-CRM-14: unaccent search and last-4-digit phone search
-        var searchByName = (await h.Client.GetFromJsonAsync<CatalogPage<CustomerSummaryView>>($"{CustomersRoot}?q=dang%20tran%20hien"))!;
+        var searchByName = await SearchCustomersAsync(h, "dang tran hien");
         Assert.Contains(searchByName.Items, x => x.Id == firstId);
-        var searchByTail = (await h.Client.GetFromJsonAsync<CatalogPage<CustomerSummaryView>>($"{CustomersRoot}?q=3456"))!;
+        var searchByTail = await SearchCustomersAsync(h, "3456");
         Assert.Contains(searchByTail.Items, x => x.Id == firstId);
 
         await using (var db = h.OwnerContext())

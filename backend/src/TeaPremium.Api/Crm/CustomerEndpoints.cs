@@ -12,6 +12,20 @@ using TeaPremium.Application.UseCases;
 
 namespace TeaPremium.Api.Crm;
 
+public sealed record SearchCustomersRequest(
+    string Q,
+    int Page = 1,
+    int PageSize = 20,
+    string? Sort = null,
+    string? Group = null,
+    Guid? Tag = null,
+    string? Interest = null,
+    string? LastDeliveredBefore = null,
+    string? LastDeliveredAfter = null,
+    long? MinLtv = null,
+    string? ContactStatus = null,
+    string? HasConsent = null);
+
 public sealed record CreateCustomerRequest(
     string? FullName = null,
     string? Phone = null,
@@ -129,7 +143,6 @@ public static class CustomerEndpoints
             int page = 1,
             int pageSize = 20,
             string? sort = null,
-            string? q = null,
             string? group = null,
             Guid? tag = null,
             string? interest = null,
@@ -140,13 +153,35 @@ public static class CustomerEndpoints
             string? hasConsent = null) =>
         {
             var result = await handler.Handle(new ListCustomers(
-                page, pageSize, sort, q, group, tag, interest,
+                page, pageSize, sort, null, group, tag, interest,
                 lastDeliveredBefore, lastDeliveredAfter, minLtv, contactStatus, hasConsent), ct);
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
         })
         .RequireAuthorization("customers.read")
+        .WithMetadata(new RejectSensitiveSearchQuery())
         .Produces<CatalogPage<CustomerSummaryView>>()
         .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+
+        customers.MapPost("/search", async (
+            HttpContext http,
+            IQueryHandler<ListCustomers, CatalogPage<CustomerSummaryView>> handler,
+            CancellationToken ct) =>
+        {
+            if (http.Request.QueryString.HasValue) return InvalidBody(http);
+            var (body, error) = await ReadTypedBodyAsync<SearchCustomersRequest>(http, ct);
+            if (error is not null) return error;
+            if (body is null || string.IsNullOrWhiteSpace(body.Q)) return InvalidBody(http);
+
+            var result = await handler.Handle(new ListCustomers(
+                body.Page, body.PageSize, body.Sort, body.Q, body.Group, body.Tag, body.Interest,
+                body.LastDeliveredBefore, body.LastDeliveredAfter, body.MinLtv, body.ContactStatus, body.HasConsent), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .RequireAuthorization("customers.read")
+        .WithMetadata(new RequireCsrfHeader())
+        .WithJsonRequest<SearchCustomersRequest>()
+        .Produces<CatalogPage<CustomerSummaryView>>()
+        .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(415);
 
         // 2. POST /api/v1/admin/customers
         customers.MapPost("", async (

@@ -603,6 +603,33 @@ test("P2-14-U07 maps CRM ApiError codes, preserves ApiError.data and validates l
   assert.ok(validateTagForm("VIP", "red").error);
 });
 
+test("CRM search sends only a CSRF-protected JSON body and propagates cancellation", async () => {
+  const controller = new AbortController();
+  const phone = "0904543217";
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const api = new CustomersApi(new AdminApi((async (request: Request) => {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/v1/admin/auth/csrf") return Response.json({ token: "search-csrf" });
+    assert.equal(url.pathname, "/api/v1/admin/customers/search");
+    assert.equal(url.search, "");
+    assert.equal(request.method, "POST");
+    assert.equal(request.cache, "no-store");
+    assert.equal(request.headers.get("X-CSRF-TOKEN"), "search-csrf");
+    assert.deepEqual(await request.json(), { q: phone, group: "retail" });
+    const pending = new Promise<Response>((_, reject) => {
+      request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+    });
+    markStarted();
+    return pending;
+  }) as typeof fetch));
+  const search = api.searchCustomers({ q: phone, group: "retail" }, controller.signal);
+  const outcome = await Promise.race([started.then(() => "started"), search.then(() => "finished")]);
+  assert.equal(outcome, "started");
+  controller.abort();
+  await assert.rejects(search, { name: "AbortError" });
+});
+
 test("P2-14-U08 verifies CustomersApi CSRF/multipart/204 and AdministrativeGeoClient allowlist without weakening AdminApi", async () => {
   let csrf = 0;
   const calls: Array<{ method: string; path: string; csrf: string | null; credentials: string }> = [];

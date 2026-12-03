@@ -26,7 +26,17 @@ type StoreWardList = components["schemas"]["StoreWardListView"];
 type ListOrdersQuery = NonNullable<ListOrdersOp["parameters"]["query"]>;
 
 export type AdminOrdersAndStoreAdminContractAssertions = [
-  // All 8 Admin Orders routes exist; extend-payment stays in P3-03 (O6a = A)
+  Assert<"Idempotency-Key" extends keyof ReorderOrderOp["parameters"]["header"] ? true : false>,
+  Assert<200 extends keyof ReorderOrderOp["responses"] ? false : true>,
+  Assert<ReorderOrderOp["responses"][201]["content"]["application/json"] extends OrderCreated ? true : false>,
+  Assert<"Location" extends keyof ReorderOrderOp["responses"][201]["headers"] ? true : false>,
+  Assert<"q" extends keyof ListOrdersQuery ? false : true>,
+  Assert<{ q: string } extends components["schemas"]["SearchAdminOrdersRequest"] ? true : false>,
+  Assert<string extends NonNullable<components["schemas"]["SearchAdminOrdersRequest"]["page"]> ? false : true>,
+  Assert<paths["/api/v1/admin/orders/search"]["post"]["requestBody"]["content"]["application/json"]["q"] extends string ? true : false>,
+  Assert<paths["/api/v1/admin/audit"]["get"]["responses"][200]["content"]["application/json"]["items"][number]["changes"][number]["field"] extends string ? true : false>,
+
+  // Existing Admin Orders routes exist; extend-payment stays in P3-03 (O6a = A)
   Assert<"/api/v1/admin/orders" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}/confirm" extends keyof paths ? true : false>,
@@ -93,6 +103,5 @@ export type AdminOrdersAndStoreAdminContractAssertions = [
   Assert<PatchOrderOp["responses"][200]["content"]["application/json"] extends OrderDetail ? true : false>,
   Assert<ConfirmOrderOp["responses"][200]["content"]["application/json"] extends OrderDetail ? true : false>,
   Assert<CancelOrderOp["responses"][200]["content"]["application/json"] extends OrderDetail ? true : false>,
-  Assert<ReorderOrderOp["responses"][201]["content"]["application/json"] extends OrderDetail ? true : false>,
   Assert<string extends PackingSlipOp["responses"][200]["content"]["text/html"] ? true : false>
 ];

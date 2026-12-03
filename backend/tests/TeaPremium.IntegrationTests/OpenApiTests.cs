@@ -31,7 +31,7 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(140, totalOperations);
+        Assert.Equal(143, totalOperations);
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders", out var adminOrdersPath));
         Assert.True(adminOrdersPath.TryGetProperty("get", out var listOrdersOp));
         Assert.True(adminOrdersPath.TryGetProperty("post", out var createOrderOp));
@@ -43,7 +43,23 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders/{id}/cancel", out var cancelOrderPath));
         Assert.True(cancelOrderPath.TryGetProperty("post", out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders/{id}/reorder", out var reorderOrderPath));
-        Assert.True(reorderOrderPath.TryGetProperty("post", out _));
+        Assert.True(reorderOrderPath.TryGetProperty("post", out var reorderOrderOp));
+        Assert.Contains(reorderOrderOp.GetProperty("parameters").EnumerateArray(), parameter =>
+            parameter.GetProperty("name").GetString() == "Idempotency-Key" && parameter.GetProperty("required").GetBoolean());
+        var reorderResponses = reorderOrderOp.GetProperty("responses");
+        Assert.False(reorderResponses.TryGetProperty("200", out _));
+        var reorderCreated = reorderResponses.GetProperty("201");
+        Assert.Equal("#/components/schemas/AdminOrderCreatedView", reorderCreated.GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(reorderCreated.GetProperty("headers").GetProperty("Location").GetProperty("required").GetBoolean());
+        Assert.True(paths.GetProperty("/api/v1/admin/audit").TryGetProperty("get", out _));
+        foreach (var root in new[] { "/api/v1/admin/orders", "/api/v1/admin/customers" })
+        {
+            Assert.DoesNotContain(paths.GetProperty(root).GetProperty("get").GetProperty("parameters").EnumerateArray(),
+                parameter => parameter.GetProperty("name").GetString() == "q");
+            var search = paths.GetProperty(root + "/search").GetProperty("post");
+            Assert.True(search.GetProperty("requestBody").GetProperty("required").GetBoolean());
+        }
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders/{id}/packing-slip", out var packingSlipPath));
         Assert.True(packingSlipPath.TryGetProperty("get", out var packingSlipOp));
         Assert.True(packingSlipOp.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("text/html", out _));

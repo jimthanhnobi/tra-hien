@@ -679,7 +679,7 @@ VALUES ('{Guid.CreateVersion7()}','{order2.Id}','order','manual','GHTK','created
         var srcOrder = (await srcResp.Content.ReadFromJsonAsync<AdminOrderCreatedView>())!;
 
         // Reorder while confirmed (non-terminal) -> 409 invalid_status_transition
-        using var nonTerminalReorder = await PostRawJsonAsync(h.Client, $"{OrdersRoot}/{srcOrder.Id}/reorder", "{}");
+        using var nonTerminalReorder = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{srcOrder.Id}/reorder", "{}", Guid.NewGuid().ToString("D"));
         await AssertProblemAsync(nonTerminalReorder, HttpStatusCode.Conflict, "invalid_status_transition");
 
         // Pay, ship, deliver source order
@@ -697,7 +697,7 @@ VALUES ('{Guid.CreateVersion7()}','{order2.Id}','order','manual','GHTK','created
         var shipment = (await shipResp.Content.ReadFromJsonAsync<ShipmentDetailView>())!;
 
         // Reorder while shipping (non-terminal) -> 409 invalid_status_transition
-        using var shippingReorder = await PostRawJsonAsync(h.Client, $"{OrdersRoot}/{srcOrder.Id}/reorder", "{}");
+        using var shippingReorder = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{srcOrder.Id}/reorder", "{}", Guid.NewGuid().ToString("D"));
         await AssertProblemAsync(shippingReorder, HttpStatusCode.Conflict, "invalid_status_transition");
 
         using (var delivResp = await h.MutateAsync(HttpMethod.Post, $"/api/v1/admin/shipments/{shipment.Id}/events", new
@@ -714,10 +714,13 @@ VALUES ('{Guid.CreateVersion7()}','{order2.Id}','order','manual','GHTK','created
         var csrf = await GetCsrfTokenAsync(h.Client);
         using var emptyReq = new HttpRequestMessage(HttpMethod.Post, $"{OrdersRoot}/{srcOrder.Id}/reorder");
         emptyReq.Headers.Add("X-CSRF-TOKEN", csrf);
+        emptyReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
         using var reorderDelivered = await h.Client.SendAsync(emptyReq);
         Assert.Equal(HttpStatusCode.Created, reorderDelivered.StatusCode);
         Assert.NotNull(reorderDelivered.Headers.Location);
-        var reordered1 = (await reorderDelivered.Content.ReadFromJsonAsync<AdminOrderDetailView>())!;
+        var receipt = (await reorderDelivered.Content.ReadFromJsonAsync<AdminOrderCreatedView>())!;
+        var reordered1 = (await h.Client.GetFromJsonAsync<AdminOrderDetailView>(reorderDelivered.Headers.Location))!;
+        Assert.Equal(receipt.Id, reordered1.Id);
         Assert.NotEqual(srcOrder.Id, reordered1.Id);
         Assert.NotEqual(srcOrder.Code, reordered1.Code);
         Assert.Equal(OrderOrigin.Admin, reordered1.Origin);
@@ -745,9 +748,9 @@ VALUES ('{Guid.CreateVersion7()}','{order2.Id}','order','manual','GHTK','created
         }))
             Assert.Equal(HttpStatusCode.OK, cancelWeb.StatusCode);
 
-        using var reorderCancelledWeb = await PostRawJsonAsync(h.Client, $"{OrdersRoot}/{webOrder.Id}/reorder", "{}");
+        using var reorderCancelledWeb = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{webOrder.Id}/reorder", "{}", Guid.NewGuid().ToString("D"));
         Assert.Equal(HttpStatusCode.Created, reorderCancelledWeb.StatusCode);
-        var reordered2 = (await reorderCancelledWeb.Content.ReadFromJsonAsync<AdminOrderDetailView>())!;
+        var reordered2 = (await reorderCancelledWeb.Content.ReadFromJsonAsync<AdminOrderCreatedView>())!;
         Assert.Equal(OrderOrigin.Admin, reordered2.Origin);
         Assert.Equal(SalesChannel.Other, reordered2.SalesChannel);
 
@@ -774,22 +777,36 @@ VALUES ('{Guid.CreateVersion7()}','{order2.Id}','order','manual','GHTK','created
         }))
             Assert.Equal(HttpStatusCode.OK, failEvt.StatusCode);
 
-        using var reorderFailed = await h.MutateAsync(HttpMethod.Post, $"{OrdersRoot}/{failSrc.Id}/reorder", new
+        using var reorderFailed = await PostIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{failSrc.Id}/reorder", new
         {
             salesChannel = "facebook",
             paymentMethod = "bank_transfer",
             internalNote = "Tạo lại sau giao thất bại"
-        });
+        }, Guid.NewGuid().ToString("D"));
         Assert.Equal(HttpStatusCode.Created, reorderFailed.StatusCode);
-        var reordered3 = (await reorderFailed.Content.ReadFromJsonAsync<AdminOrderDetailView>())!;
+        var reordered3 = (await h.Client.GetFromJsonAsync<AdminOrderDetailView>(reorderFailed.Headers.Location))!;
         Assert.Equal(SalesChannel.Facebook, reordered3.SalesChannel);
         Assert.Equal(OrderPaymentMethod.BankTransfer, reordered3.PaymentMethod);
         Assert.Equal("Tạo lại sau giao thất bại", reordered3.InternalNote);
 
         // 4. Out-of-stock variant on reorder -> 409 out_of_stock
         await h.ExecuteAsync($"UPDATE inventory.stock_levels SET on_hand = reserved WHERE variant_id = '{variantId}'");
-        using var oosReorder = await PostRawJsonAsync(h.Client, $"{OrdersRoot}/{failSrc.Id}/reorder", "{}");
+        var key = Guid.NewGuid();
+        var ordersBefore = await ScalarAsync<long>(h, "SELECT count(*) FROM sales.orders");
+        var auditBefore = await ScalarAsync<long>(h, "SELECT count(*) FROM platform.audit_logs");
+        var outboxBefore = await ScalarAsync<long>(h, "SELECT count(*) FROM platform.outbox_messages");
+        var reservationsBefore = await ScalarAsync<long>(h, "SELECT count(*) FROM inventory.reservations");
+        using var oosReorder = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{failSrc.Id}/reorder", "{}", key.ToString("D"));
         await AssertProblemAsync(oosReorder, HttpStatusCode.Conflict, "out_of_stock");
+        Assert.Equal(ordersBefore, await ScalarAsync<long>(h, "SELECT count(*) FROM sales.orders"));
+        Assert.Equal(auditBefore, await ScalarAsync<long>(h, "SELECT count(*) FROM platform.audit_logs"));
+        Assert.Equal(outboxBefore, await ScalarAsync<long>(h, "SELECT count(*) FROM platform.outbox_messages"));
+        Assert.Equal(reservationsBefore, await ScalarAsync<long>(h, "SELECT count(*) FROM inventory.reservations"));
+        Assert.Equal(0L, await ScalarAsync<long>(h, $"SELECT count(*) FROM platform.idempotency_keys WHERE key = '{key}'"));
+
+        await h.ExecuteAsync($"UPDATE inventory.stock_levels SET on_hand = reserved + 1 WHERE variant_id = '{variantId}'");
+        using var retry = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{failSrc.Id}/reorder", "{}", key.ToString("D"));
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
     }
 
     [Fact]
@@ -967,17 +984,17 @@ VALUES ('{Guid.CreateVersion7()}','{returnRequestId}','{orderWithReturnLineId}',
         Assert.False(zeroDetail.IsExpiring);
 
         // Verify search q: order code, phone tail, unaccented Vietnamese name, and literal % wildcard
-        var byCode = (await h.Client.GetFromJsonAsync<CatalogPage<AdminOrderListItemView>>($"{OrdersRoot}?q={orderOverpaid.Code}"))!;
+        var byCode = await SearchOrdersAsync(h, orderOverpaid.Code);
         Assert.Single(byCode.Items);
         Assert.Equal(orderOverpaid.Id, byCode.Items[0].Id);
 
-        var byPhoneTail = (await h.Client.GetFromJsonAsync<CatalogPage<AdminOrderListItemView>>($"{OrdersRoot}?q=999123"))!;
+        var byPhoneTail = await SearchOrdersAsync(h, "999123");
         Assert.True(byPhoneTail.TotalItems >= 5);
 
-        var byUnaccentedName = (await h.Client.GetFromJsonAsync<CatalogPage<AdminOrderListItemView>>($"{OrdersRoot}?q=Nguyen%20Van%20Trang"))!;
+        var byUnaccentedName = await SearchOrdersAsync(h, "Nguyen Van Trang");
         Assert.True(byUnaccentedName.TotalItems >= 5);
 
-        var byPercentLiteral = (await h.Client.GetFromJsonAsync<CatalogPage<AdminOrderListItemView>>($"{OrdersRoot}?q=%25"))!;
+        var byPercentLiteral = await SearchOrdersAsync(h, "%");
         Assert.Equal(0L, byPercentLiteral.TotalItems);
 
         // Verify from/to Vietnam date filter
@@ -1259,6 +1276,90 @@ VALUES ('{Guid.CreateVersion7()}','{returnRequestId}','{orderWithReturnLineId}',
                 foreach (var r in responses) r.Dispose();
             }
         }
+    }
+
+    [Fact]
+    public async Task ReorderIdempotencyIsAtomicAndIsolatedByActorAndSourceOrder()
+    {
+        await using var h = await P009Harness.CreateAsync(fixture);
+        await SeedAdminLocationsAsync(h);
+        await h.LoginAsync();
+        var customerId = await CreateHttpCustomerAsync(h, "Khách Reorder Replay", "0904888042");
+        var variantId = await SeedVariantOnlyAsync(h, isUniquePiece: false, onHand: 10, priceVnd: 500_000L, avgCostVnd: 200_000L, suffix: "replay");
+        var source = await CreateAdminOrderViaHttpAsync(h, customerId, variantId, 1, "cod");
+        using var cancelled = await h.MutateAsync(HttpMethod.Post, $"{OrdersRoot}/{source.Id}/cancel",
+            new { source.RowVersion, reason = "Để thử tạo lại đơn" });
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        var path = $"{OrdersRoot}/{source.Id}/reorder";
+        var key = Guid.NewGuid();
+        const string payload = """{"internalNote":"GhichuRieng0904888042"}""";
+        var placedBefore = await ScalarAsync<long>(h, "SELECT count(*) FROM platform.outbox_messages WHERE type = 'OrderPlaced'");
+        var csrf = await GetCsrfTokenAsync(h.Client);
+        using var missingKey = await PostRawJsonAsync(h.Client, path, payload);
+        await AssertProblemAsync(missingKey, HttpStatusCode.BadRequest, "validation_failed");
+
+        var pending = new[]
+        {
+            SendIdempotentPostWithCsrfAsync(h.Client, path, payload, csrf, key.ToString("D")),
+            SendIdempotentPostWithCsrfAsync(h.Client, path, payload, csrf, key.ToString("D"))
+        };
+        await Task.WhenAll(pending);
+        using var first = await pending[0];
+        using var concurrent = await pending[1];
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, concurrent.StatusCode);
+        Assert.Equal(first.Headers.Location, concurrent.Headers.Location);
+        var wire = await first.Content.ReadAsStringAsync();
+        Assert.Equal(wire, await concurrent.Content.ReadAsStringAsync());
+        var created = JsonSerializer.Deserialize<AdminOrderCreatedView>(wire, WebJson)!;
+        Assert.Equal($"{OrdersRoot}/{created.Id:D}", first.Headers.Location?.OriginalString);
+        Assert.DoesNotContain("0904888042", wire, StringComparison.Ordinal);
+        Assert.DoesNotContain("unitCostVnd", wire, StringComparison.Ordinal);
+        Assert.DoesNotContain("internalNote", wire, StringComparison.Ordinal);
+
+        // Replay an already received response using the same intent.
+        using var replay = await PostRawIdempotentJsonAsync(h.Client, path, payload, key.ToString("D"));
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(first.Headers.Location, replay.Headers.Location);
+        Assert.Equal(wire, await replay.Content.ReadAsStringAsync());
+        Assert.Equal(2L, await ScalarAsync<long>(h, "SELECT count(*) FROM sales.orders"));
+        Assert.Equal(1, await ScalarAsync<int>(h, $"SELECT reserved FROM inventory.stock_levels WHERE variant_id = '{variantId}'"));
+        Assert.Equal(1L, await ScalarAsync<long>(h, $"SELECT count(*) FROM platform.audit_logs WHERE entity_id = '{created.Id}' AND action = 'create'"));
+        Assert.Equal(placedBefore + 1, await ScalarAsync<long>(h, "SELECT count(*) FROM platform.outbox_messages WHERE type = 'OrderPlaced'"));
+        var stored = await ScalarAsync<string>(h, $"SELECT response_body ->> 'bodyBase64' FROM platform.idempotency_keys WHERE key = '{key}'");
+        Assert.Equal(wire, Encoding.UTF8.GetString(Convert.FromBase64String(stored)));
+
+        using var changed = await PostRawIdempotentJsonAsync(h.Client, path, "{}", key.ToString("D"));
+        await AssertProblemAsync(changed, HttpStatusCode.Conflict, "idempotency_key_reused");
+        using var wrongTarget = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{created.Id}/reorder", payload, key.ToString("D"));
+        await AssertProblemAsync(wrongTarget, HttpStatusCode.Conflict, "idempotency_key_reused");
+
+        using var noCsrf = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+        };
+        noCsrf.Headers.Add("Idempotency-Key", key.ToString("D"));
+        using var csrfDenied = await h.Client.SendAsync(noCsrf);
+        await AssertProblemAsync(csrfDenied, HttpStatusCode.BadRequest, "csrf_invalid");
+
+        var sales = await CreateStaffAsync(h, "sales");
+        var content = await CreateStaffAsync(h, "content");
+        await h.LoginAsync(sales, StaffNewPassword);
+        using var anotherActor = await PostRawIdempotentJsonAsync(h.Client, path, payload, key.ToString("D"));
+        Assert.Equal(HttpStatusCode.Created, anotherActor.StatusCode);
+        Assert.NotEqual(first.Headers.Location, anotherActor.Headers.Location);
+        await h.LoginAsync(content, StaffNewPassword);
+        using var forbidden = await PostRawIdempotentJsonAsync(h.Client, path, payload, key.ToString("D"));
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Equal(3L, await ScalarAsync<long>(h, "SELECT count(*) FROM sales.orders"));
+    }
+
+    private static async Task<CatalogPage<AdminOrderListItemView>> SearchOrdersAsync(P009Harness h, string q)
+    {
+        using var response = await h.MutateAsync(HttpMethod.Post, OrdersRoot + "/search", new { q });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<CatalogPage<AdminOrderListItemView>>())!;
     }
 
     private static async Task LoginClientAsync(HttpClient client, string email, string password)
