@@ -7,13 +7,15 @@ using Microsoft.Extensions.Logging;
 using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
+using TeaPremium.Domain.Orders;
 using TeaPremium.Infrastructure.Persistence;
+using ShipmentRow = TeaPremium.Infrastructure.Persistence.Shipment;
 
 namespace TeaPremium.Infrastructure.Notifications;
 
 // Single-channel, single-recipient delivery consumer.
 // Persists platform.notification_logs via an independent short scope + pg_advisory_xact_lock
-// so failed attempts survive OutboxBatchProcessor savepoint rollbacks and post-send crashes never duplicate.
+// so failed attempts survive OutboxBatchProcessor savepoint rollbacks. SMTP acceptance can precede the sent log.
 public sealed partial class NotificationDeliveryHandler(
     AppDbContext db,
     IServiceScopeFactory scopeFactory,
@@ -29,13 +31,24 @@ public sealed partial class NotificationDeliveryHandler(
         if (!NotificationDeliveryPayload.TryParse(payload, out var delivery))
             throw new NotificationDeliveryException("invalid_notification_payload");
 
+        var customer = delivery.CustomerOrder;
+        if (customer is not null
+            && (messageId != NotificationContracts.CustomerOrderDeliveryId(delivery.RefId, delivery.Template)
+                || !options.CanSendCustomerEmail(customer.OccurredAt, clock.UtcNow)))
+        {
+            LogSkippedRecipientDisabled(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
+            return;
+        }
+
         if (!IsChannelConfigured(delivery.Channel))
         {
             LogSkippedUnconfigured(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
             return;
         }
 
-        var recipient = await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken);
+        var recipient = customer is null
+            ? await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken)
+            : await ResolveCustomerEmailAsync(delivery, cancellationToken);
         if (recipient is null)
         {
             LogSkippedRecipientDisabled(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
@@ -45,6 +58,7 @@ public sealed partial class NotificationDeliveryHandler(
         var channel = channels.SingleOrDefault(x => string.Equals(x.Code, delivery.Channel, StringComparison.Ordinal))
             ?? throw new NotificationDeliveryException("notification_channel_unavailable");
 
+        var rendered = customer is null ? null : await RenderCustomerEmailAsync(delivery, customer, cancellationToken);
         var (alreadySent, logId) = await BeginDeliveryLogAsync(delivery, cancellationToken);
         if (alreadySent)
         {
@@ -52,18 +66,24 @@ public sealed partial class NotificationDeliveryHandler(
             return;
         }
 
-        var message = new NotificationMessage(
-            delivery.Channel,
-            delivery.Template,
-            recipient,
-            delivery.Subject,
-            delivery.TextBody,
-            delivery.HtmlBody,
-            delivery.RefType,
-            delivery.RefId);
-
         try
         {
+            if (customer is not null)
+            {
+                // Perform the final read after the independent log transaction, immediately before SMTP.
+                recipient = await ResolveCustomerEmailAsync(delivery, cancellationToken);
+                if (recipient is null)
+                {
+                    await MarkFailedAsync(logId, "customer_delivery_suppressed");
+                    LogSkippedRecipientDisabled(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
+                    return;
+                }
+            }
+
+            var message = new NotificationMessage(
+                delivery.Channel, delivery.Template, recipient,
+                rendered?.Subject ?? delivery.Subject, rendered?.PlainText ?? delivery.TextBody,
+                rendered?.Html ?? delivery.HtmlBody, delivery.RefType, delivery.RefId);
             await channel.SendAsync(message, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -95,6 +115,36 @@ public sealed partial class NotificationDeliveryHandler(
         NotificationChannels.Email => options.IsSmtpConfigured,
         _ => false
     };
+
+    private async Task<string?> ResolveCustomerEmailAsync(NotificationDeliveryPayload delivery, CancellationToken ct)
+    {
+        var orders = CustomerOrderEmailStep.EligibleOrders(db, delivery.RefId);
+        if (delivery.Template == NotificationTemplateNames.PaymentReceivedCustomer)
+            orders = orders.Where(order => order.PaymentStatus == OrderPaymentStatus.Paid);
+
+        var email = await orders.Select(order => order.ContactEmail).SingleOrDefaultAsync(ct);
+        return EmailSecurity.IsValidEmailAddress(email)
+            && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
+            ? email
+            : null;
+    }
+
+    private async Task<RenderedCustomerEmail> RenderCustomerEmailAsync(
+        NotificationDeliveryPayload delivery, CustomerOrderDelivery customer, CancellationToken ct)
+    {
+        var order = await CustomerOrderEmailStep.EligibleOrders(db, delivery.RefId)
+            .Select(row => new { row.Code, row.ShippedAt }).SingleAsync(ct);
+        if (delivery.Template != NotificationTemplateNames.OrderShippedCustomer)
+            return NotificationTemplates.RenderCustomerOrder(delivery.Template, order.Code, customer.PaymentExpired);
+
+        // The original shipment and shipping transition persist the same timestamp in the same transaction.
+        var shipment = await db.Set<ShipmentRow>().AsNoTracking()
+            .Where(row => row.OrderId == delivery.RefId && row.Purpose == ShipmentPurpose.Order && row.CreatedAt == order.ShippedAt)
+            .Select(row => new { row.CarrierName, row.TrackingCode }).SingleOrDefaultAsync(ct)
+            ?? throw new NotificationDeliveryException("customer_order_shipment_unavailable");
+        return NotificationTemplates.RenderCustomerOrder(delivery.Template, order.Code, customer.PaymentExpired,
+            shipment.CarrierName, shipment.TrackingCode);
+    }
 
     private async Task<string?> ResolveRecipientAsync(string channel, string recipientHash, CancellationToken ct)
     {

@@ -28,10 +28,17 @@ public sealed class NotificationOptions
 
     public string AdminBaseUrl { get; set; } = "";
 
+    // Null keeps customer delivery disabled. A deployment sets and retains its UTC cutover.
+    public DateTimeOffset? CustomerEmailEnabledFromUtc { get; set; }
+
     public bool IsTelegramConfigured => !string.IsNullOrWhiteSpace(TelegramBotToken);
 
     public bool IsSmtpConfigured =>
         !string.IsNullOrWhiteSpace(SmtpHost) && !string.IsNullOrWhiteSpace(SmtpFromEmail);
+
+    internal bool CanSendCustomerEmail(DateTimeOffset occurredAt, DateTimeOffset now) =>
+        IsSmtpConfigured && CustomerEmailEnabledFromUtc is { } cutover
+        && cutover <= now && occurredAt >= cutover && occurredAt <= now;
 
     public TimeSpan TelegramConnectTimeout => TimeSpan.FromSeconds(TelegramConnectTimeoutSeconds);
     public TimeSpan TelegramRequestTimeout => TimeSpan.FromSeconds(TelegramRequestTimeoutSeconds);
@@ -122,6 +129,9 @@ public sealed class NotificationOptions
     public void Validate(string environmentName)
     {
         var allowLocalInsecure = IsLocalEnvironment(environmentName);
+
+        if (CustomerEmailEnabledFromUtc is { } cutover && (cutover.Offset != TimeSpan.Zero || cutover == default))
+            throw new InvalidOperationException("Invalid UTC cutover for customer email.");
 
         if (TelegramConnectTimeoutSeconds is < 1 or > 30
             || TelegramRequestTimeoutSeconds is < 1 or > 60

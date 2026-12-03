@@ -4,6 +4,9 @@ using Microsoft.Extensions.Hosting;
 using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Outbox;
+using TeaPremium.Application.Time;
+using TeaPremium.Domain.Orders;
+using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Notifications;
 
@@ -39,6 +42,18 @@ public static class NotificationRegistration
         services.AddScoped<IOutboxHandler, NotificationDeliveryHandler>();
         // G22: plug into P2-05's CompositeOrderOutboxHandler rather than registering a duplicate IOutboxHandler for OrderPlaced.
         services.AddScoped<IOrderOutboxStep, OrderPlacedNotificationHandler>();
+        foreach (var eventType in new[]
+        {
+            OrderEventTypes.OrderPlaced, OrderEventTypes.OrderConfirmed,
+            OrderEventTypes.OrderShipped, OrderEventTypes.OrderCancelled
+        })
+        {
+            services.AddScoped<IOrderOutboxStep>(provider => new CustomerOrderEmailStep(
+                eventType,
+                provider.GetRequiredService<AppDbContext>(),
+                provider.GetRequiredService<NotificationOptions>(),
+                provider.GetRequiredService<IClock>()));
+        }
 
         return services;
     }

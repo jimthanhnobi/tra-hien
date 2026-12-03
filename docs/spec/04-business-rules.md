@@ -156,7 +156,7 @@
 | pending → confirmed | staff (`orders.write`); hệ thống (BR-PAY-03) | `bank_transfer` (đơn web): `payment_status = paid`. COD: nhân viên đã liên hệ xác nhận (checkbox ghi chú bắt buộc nếu `orders.cod_requires_call=true`) | `confirmed_at` |
 | pending → cancelled | staff (lý do bắt buộc); khách (qua tra đơn/tài khoản, lý do tùy chọn); hệ thống (BR-ORD-05) | — | Nhả hàng, hoàn voucher, hủy referral, email khách |
 | confirmed → cancelled | staff (lý do bắt buộc) | Không có shipment đang hoạt động | Như trên. Nếu đã thu tiền → đơn hiện trong "Cần hoàn tiền" |
-| confirmed → shipping | staff | Tạo shipment (BR-SHP-02); `payment_status` ∈ {paid} **hoặc** `payment_method = cod` | Tiêu thụ reservation (BR-INV-04), chốt giá vốn, `shipped_at`, email kèm mã vận đơn |
+| confirmed → shipping | staff | Tạo shipment (BR-SHP-02); `payment_status` ∈ {paid} **hoặc** `payment_method = cod` | Tiêu thụ reservation (BR-INV-04), chốt giá vốn, `shipped_at`, email theo BR-PLT-03 |
 | shipping → delivered | staff; webhook (giai đoạn 5) | `delivered_at` ≤ now và ≥ `shipped_at` | BR-ORD-07 |
 | shipping → delivery_failed | staff; webhook | Lý do bắt buộc | BR-SHP-03 |
 
@@ -324,17 +324,21 @@ Kỳ báo cáo `[from, to)` theo ngày giờ Việt Nam. Chỉ người có `fin
 ## 14. PLT — Nền tảng
 
 - **BR-PLT-01** Audit theo 02 §5.4. Xem audit cần `audit.read`.
-- **BR-PLT-02** Outbox: tối đa 10 lần thử, backoff `min(2^attempts phút, 6 giờ)`; `dead` → hiện ở Admin "Sự cố hệ thống" + Telegram.
+- **BR-PLT-02** Outbox: tối đa 10 lần thử, backoff `min(2^attempts phút, 6 giờ)`. Bản ghi `dead` hiện ở Admin "Sự cố hệ thống" và kích hoạt cảnh báo Telegram. Riêng `NotificationDelivery` ở trạng thái `dead` lưu dấu vết thất bại và mã lỗi an toàn, không tạo cảnh báo Telegram để tránh lặp.
 - **BR-PLT-03** Thông báo (template tiếng Việt, lưu trong code):
 
 | Template | Kênh | Khi | Nội dung không được chứa |
 |---|---|---|---|
-| `order_placed_customer` | email | đặt đơn | — |
+| `order_placed_customer` | email | `OrderPlaced` | — |
 | `order_placed_shop` | Telegram + email shop | đặt đơn | SĐT, địa chỉ (chỉ mã đơn, tổng tiền, phương thức, số món, link Admin) |
-| `payment_received_customer` | email | đơn đủ tiền | — |
-| `order_shipped_customer` | email | shipping | — |
-| `order_cancelled_customer` | email | hủy (kể cả hết hạn) | — |
+| `payment_received_customer` | email | `OrderConfirmed(auto_confirmed_on_full_payment)` theo BR-PAY-03 và đơn vẫn `paid` khi gửi | — |
+| `order_shipped_customer` | email | `OrderShipped` | — |
+| `order_cancelled_customer` | email | `OrderCancelled` (biến thể riêng cho `payment_expired`) | Lý do dạng văn bản tự do |
 | `referral_reward_customer` | email | BR-MKT-07 | — |
 | `daily_digest_shop` | Telegram | 08:00 | PII. Gồm: đơn chờ xác nhận, chờ thanh toán sắp hết hạn, COD chưa đối soát, hẹn chăm sóc hôm nay, tồn thấp, outbox dead |
+
+  Bốn email đơn hàng chỉ áp dụng cho `origin=web`, `is_backfilled=false`, và sự kiện từ mốc bật gửi khách trở đi. Mỗi bộ đơn, template và kênh có một bản ghi delivery bền vững. Kiểm địa chỉ `orders.contact_email` và lưu hash đã chuẩn hóa khi xếp hàng. Đọc lại địa chỉ trên đơn ngay trước SMTP và bỏ qua nếu thiếu, sai định dạng, bị xóa hoặc không khớp hash. Thay đổi email hồ sơ CRM hoặc tài khoản không thay địa chỉ của đơn. Thư đang gửi có thể đã tới SMTP trước khi ghi nhận yêu cầu xóa. Nếu SMTP đã nhận thư trước khi trạng thái `sent` được commit, lần thử lại có thể gửi trùng.
+
+  Thư đang giao đọc tên hãng và mã tracking hiện có của vận đơn gốc `purpose=order` tại thời điểm gửi. Thư vẫn được gửi khi chưa có mã. Bổ sung mã qua PATCH và tạo vận đơn thay thế không kích hoạt thư mới.
 
 - **BR-PLT-04** Email gửi qua SMTP provider; thất bại không làm hỏng giao dịch gốc (đi qua outbox).

@@ -12,6 +12,8 @@ public sealed record RenderedShopNotification(
     string EmailPlainText,
     string EmailHtml);
 
+public sealed record RenderedCustomerEmail(string Subject, string PlainText, string Html);
+
 public static class TelegramHtml
 {
     public static string Escape(string? value) => EscapeCore(value, allowNewLines: false);
@@ -127,6 +129,40 @@ public static class NotificationTemplates
 
     public static string FormatVnd(long amountVnd) =>
         amountVnd.ToString("N0", VndNumberFormat) + " đ";
+
+    // BR-PLT-03: only the order code and the original carrier/tracking fields enter these templates.
+    public static RenderedCustomerEmail RenderCustomerOrder(
+        string template, string orderCode, bool paymentExpired, string? carrierName = null, string? trackingCode = null)
+    {
+        var (title, content) = template switch
+        {
+            NotificationTemplateNames.OrderPlacedCustomer =>
+                ("Đã đặt đơn", "Trà Hiên đã tiếp nhận đơn hàng của bạn."),
+            NotificationTemplateNames.PaymentReceivedCustomer =>
+                ("Đã nhận thanh toán", "Trà Hiên đã nhận đủ tiền thanh toán cho đơn hàng của bạn."),
+            NotificationTemplateNames.OrderShippedCustomer =>
+                ("Đơn hàng đang giao", "Đơn hàng của bạn đang được giao."),
+            NotificationTemplateNames.OrderCancelledCustomer when paymentExpired =>
+                ("Đơn hàng đã hủy", "Đơn hàng của bạn đã được hủy do hết hạn thanh toán."),
+            NotificationTemplateNames.OrderCancelledCustomer =>
+                ("Đơn hàng đã hủy", "Đơn hàng của bạn đã được hủy."),
+            _ => throw new NotificationDeliveryException("invalid_notification_payload")
+        };
+
+        var subject = EmailSecurity.ValidateHeaderValue($"{title} #{orderCode}");
+        var lines = new List<string> { content };
+        if (template == NotificationTemplateNames.OrderShippedCustomer)
+        {
+            if (!string.IsNullOrWhiteSpace(carrierName))
+                lines.Add($"Đơn vị vận chuyển: {carrierName}");
+            if (!string.IsNullOrWhiteSpace(trackingCode))
+                lines.Add($"Mã vận đơn: {trackingCode}");
+        }
+
+        var encoder = VietnameseHtmlEncoder;
+        return new(subject, subject + "\n\n" + string.Join('\n', lines),
+            $"<h2>{encoder.Encode(subject)}</h2>" + string.Concat(lines.Select(line => $"<p>{encoder.Encode(line)}</p>")));
+    }
 
     public static string PaymentMethodLabel(string paymentMethod) => paymentMethod switch
     {

@@ -26,6 +26,9 @@ public static class NotificationTemplateNames
     public const string OrderShippedCustomer = "order_shipped_customer";
     public const string OrderCancelledCustomer = "order_cancelled_customer";
     public const string ReferralRewardCustomer = "referral_reward_customer";
+
+    public static bool IsCustomerOrderTemplate(string template) => template is
+        OrderPlacedCustomer or PaymentReceivedCustomer or OrderShippedCustomer or OrderCancelledCustomer;
 }
 
 public static class NotificationRefTypes
@@ -80,6 +83,9 @@ public static class NotificationContracts
 
     public static Guid InventoryReconciliationRefId(Guid variantId, DateOnly vietnamDate) =>
         DeterministicGuid($"TeaPremium.Notification:{NotificationTemplateNames.InventoryReconciliationShop}:{variantId:D}:{vietnamDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+
+    public static Guid CustomerOrderDeliveryId(Guid orderId, string template) =>
+        DeterministicGuid($"TeaPremium.NotificationDelivery:{NotificationChannels.Email}:{orderId:D}:{template}");
 
     private static Guid DeterministicGuid(string input)
     {
@@ -142,7 +148,9 @@ public sealed record OrderPlacedNotification(
     }
 }
 
-// Single-channel, single-recipient delivery outbox payload. Carries RecipientHash only (no plaintext email/chat_id).
+public sealed record CustomerOrderDelivery(DateTimeOffset OccurredAt, bool PaymentExpired);
+
+// Customer content is rendered at delivery time. The payload carries no plaintext recipient or tracking data.
 public sealed record NotificationDeliveryPayload(
     string Channel,
     string Template,
@@ -151,7 +159,8 @@ public sealed record NotificationDeliveryPayload(
     string RecipientHash,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Subject,
     string TextBody,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HtmlBody)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HtmlBody,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustomerOrderDelivery? CustomerOrder = null)
 {
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions ReadOptions = new(JsonSerializerDefaults.Web)
@@ -184,7 +193,7 @@ public sealed record NotificationDeliveryPayload(
                 || parsed.RefType.Any(char.IsControl)
                 || parsed.RefId == Guid.Empty
                 || !IsSha256Hex(parsed.RecipientHash)
-                || string.IsNullOrWhiteSpace(parsed.TextBody))
+                || !HasValidContent(parsed))
                 return false;
             value = parsed;
             return true;
@@ -193,6 +202,19 @@ public sealed record NotificationDeliveryPayload(
         {
             return false;
         }
+    }
+
+    private static bool HasValidContent(NotificationDeliveryPayload delivery)
+    {
+        if (!NotificationTemplateNames.IsCustomerOrderTemplate(delivery.Template))
+            return delivery.CustomerOrder is null && !string.IsNullOrWhiteSpace(delivery.TextBody);
+
+        return delivery.Channel == NotificationChannels.Email
+            && delivery.RefType == NotificationRefTypes.Order
+            && delivery.CustomerOrder is { } order
+            && order.OccurredAt != default
+            && (!order.PaymentExpired || delivery.Template == NotificationTemplateNames.OrderCancelledCustomer)
+            && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
     }
 
     private static bool IsSha256Hex(string? value) =>
