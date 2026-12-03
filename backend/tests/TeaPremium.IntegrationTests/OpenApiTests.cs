@@ -31,7 +31,17 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(143, totalOperations);
+        Assert.Equal(151, totalOperations);
+        Assert.True(paths.GetProperty("/api/v1/admin/returns").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/api/v1/admin/returns/{id}").TryGetProperty("get", out _));
+        foreach (var path in new[] { "", "/{id}/approve", "/{id}/reject", "/{id}/receive-goods", "/{id}/resolve", "/{id}/shipments" })
+        {
+            var mutation = paths.GetProperty("/api/v1/admin/returns" + path).GetProperty("post");
+            var returnParameters = mutation.GetProperty("parameters").EnumerateArray().ToArray();
+            Assert.Contains(returnParameters, p => p.GetProperty("name").GetString() == "X-CSRF-TOKEN" && p.GetProperty("required").GetBoolean());
+            Assert.DoesNotContain(returnParameters, p => p.GetProperty("name").GetString() == "Idempotency-Key");
+            Assert.True(mutation.GetProperty("requestBody").GetProperty("required").GetBoolean());
+        }
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders", out var adminOrdersPath));
         Assert.True(adminOrdersPath.TryGetProperty("get", out var listOrdersOp));
         Assert.True(adminOrdersPath.TryGetProperty("post", out var createOrderOp));
@@ -285,6 +295,17 @@ public sealed class OpenApiTests
         Assert.Equal("integer", schemas.GetProperty("RefundRecordedView").GetProperty("properties").GetProperty("shippingAmountVnd").GetProperty("type").GetString());
         Assert.Equal("integer", schemas.GetProperty("AwaitingBankTransferItem").GetProperty("properties").GetProperty("effectivePaidVnd").GetProperty("type").GetString());
         AssertOpenApiEnum(schemas.GetProperty("PaymentVoidedView").GetProperty("properties").GetProperty("status"), "voided");
+
+        var replacementRequest = schemas.GetProperty("CreateReplacementShipmentRequest");
+        var replacementCost = replacementRequest.GetProperty("properties").GetProperty("shippingCostVnd");
+        Assert.DoesNotContain(replacementRequest.GetProperty("required").EnumerateArray(), x => x.GetString() == "shippingCostVnd");
+        var replacementCostTypes = replacementCost.GetProperty("type").EnumerateArray().Select(x => x.GetString()).ToArray();
+        Assert.Equal(2, replacementCostTypes.Length);
+        Assert.Contains("integer", replacementCostTypes);
+        Assert.Contains("null", replacementCostTypes);
+        Assert.False(replacementCost.TryGetProperty("pattern", out _));
+        Assert.Equal("int64", replacementCost.GetProperty("format").GetString());
+        Assert.Equal(0, replacementCost.GetProperty("minimum").GetInt64());
 
         foreach (var name in new[] { "CreateOrderShipmentRequest", "PatchShipmentRequest", "RecordShipmentEventRequest" })
             Assert.False(schemas.GetProperty(name).GetProperty("additionalProperties").GetBoolean());

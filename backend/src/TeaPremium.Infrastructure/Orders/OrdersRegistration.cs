@@ -23,7 +23,12 @@ public static class OrdersRegistration
     public static IServiceCollection AddOrders(this IServiceCollection services)
     {
         services.AddScoped<IProductSoldOutSync, EfProductSoldOutSync>();
-        services.AddScoped<IInventoryReservationService, EfInventoryReservationService>();
+        services.AddScoped<EfInventoryReservationService>();
+        services.AddScoped<IInventoryReservationService>(provider => provider.GetRequiredService<EfInventoryReservationService>());
+        services.AddScoped<IReturnInventory>(provider => provider.GetRequiredService<EfInventoryReservationService>());
+        services.AddScoped<IReturnStore, EfReturnStore>();
+        services.AddScoped<IReturnDetailReader, EfReturnDetailReader>();
+        services.AddScoped<IReplacementShipmentHook, ReplacementShipmentHook>();
         services.AddScoped<IVoucherRedemptionPort, EfVoucherRedemptionStore>();
         services.AddScoped<IOrderPricingRead, EfOrderPricingRead>();
         services.AddSingleton<IOrderCodeGenerator, RandomOrderCodeGenerator>();

@@ -143,6 +143,7 @@ app.MapCustomerPrivacy();
 app.MapAdminOrders();
 app.MapPayments();
 app.MapShipments();
+app.MapReturns();
 
 app.Run();
 

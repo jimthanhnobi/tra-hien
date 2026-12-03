@@ -250,29 +250,21 @@ public sealed class EfReturnRefundStore(AppDbContext db) : IReturnRefundPort
         return new LockedReturnRequestForRefund(row.Id, row.Code, row.OrderId, row.Status, row.Resolution, lines);
     }
 
-    // Counts only lines belonging to prior resolution='refund' requests that already have a kind='return' refund row.
-    // Never reads order_lines.returned_quantity and never includes replacement requests.
+    // Quantity entitlement also includes resolved zero-VND requests. Actual money stays on the refund ledger.
     public async Task<IReadOnlyDictionary<Guid, int>> GetPriorRefundedQuantitiesByOrderLineAsync(
         Guid orderId,
         Guid excludeReturnRequestId,
         CancellationToken ct)
     {
         var rows = await (
-            from rf in db.Set<Refund>().AsNoTracking()
-            join rr in db.Set<ReturnRequest>().AsNoTracking() on rf.ReturnRequestId equals rr.Id
+            from rr in db.Set<ReturnRequest>().AsNoTracking()
             join rl in db.Set<ReturnLine>().AsNoTracking() on rr.Id equals rl.ReturnRequestId
-            where rf.OrderId == orderId
-                && rf.Kind == RefundKind.Return
-                && rf.ReturnRequestId != null
-                && rr.OrderId == orderId
+            where rr.OrderId == orderId
+                && rr.Status == ReturnRequestStatus.Resolved
                 && rr.Resolution == ReturnResolution.Refund
                 && rr.Id != excludeReturnRequestId
             group rl by rl.OrderLineId into g
-            select new
-            {
-                OrderLineId = g.Key,
-                Quantity = g.Sum(x => x.Quantity)
-            }).ToArrayAsync(ct);
+            select new { OrderLineId = g.Key, Quantity = g.Sum(x => x.Quantity) }).ToArrayAsync(ct);
 
         return rows.ToDictionary(x => x.OrderLineId, x => x.Quantity);
     }
@@ -292,8 +284,25 @@ public sealed class EfReturnRefundStore(AppDbContext db) : IReturnRefundPort
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Resolving a return request requires an active transaction.");
 
-        var row = db.Set<ReturnRequest>().Local.SingleOrDefault(x => x.Id == returnRequestId)
-            ?? await db.Set<ReturnRequest>().SingleAsync(x => x.Id == returnRequestId, ct);
+        var row = db.Set<ReturnRequest>().Local.Single(x => x.Id == returnRequestId);
+
+        if (row.Status != ReturnRequestStatus.Approved)
+            throw new DomainException("invalid_status_transition", "Chỉ được chốt phiếu đổi trả đã duyệt.");
+
+        // All completion callers hold the order and return locks. Match both foreign keys explicitly.
+        var returned = await db.Set<ReturnLine>().AsNoTracking()
+            .Where(x => x.ReturnRequestId == row.Id)
+            .ToDictionaryAsync(x => x.OrderLineId, x => x.Quantity, ct);
+        var ids = returned.Keys.ToArray();
+        var lines = await db.Set<OrderLine>()
+            .Where(x => x.OrderId == row.OrderId && ids.Contains(x.Id))
+            .OrderBy(x => x.Id).ToArrayAsync(ct);
+        if (lines.Length == 0 || lines.Length != returned.Count
+            || lines.Any(x => returned[x.Id] <= 0 || returned[x.Id] > x.Quantity - x.ReturnedQuantity))
+            throw new DomainException("return_quantity_exceeded", "Không thể chốt số lượng đổi trả của phiếu.");
+
+        foreach (var line in lines)
+            line.ReturnedQuantity += returned[line.Id];
 
         row.Status = ReturnRequestStatus.Resolved;
         row.ResolvedAt = resolvedAt.UtcDateTime;

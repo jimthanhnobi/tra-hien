@@ -257,7 +257,7 @@ public sealed class ShipmentHandlers(
                 return Result.Failure<ShipmentDetailView>(MapConflictError(savedReplacement.ConflictCode!));
 
             foreach (var hook in replacementHooks)
-                await hook.OnReplacementShipmentEventAsync(shipment, replacementEntry, ct);
+                await hook.OnReplacementShipmentEventAsync(order, shipment, replacementEntry, ct);
 
             return Result.Success(ShipmentDetailView.From(shipment, order));
         }

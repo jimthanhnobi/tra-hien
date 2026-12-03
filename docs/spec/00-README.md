@@ -93,7 +93,7 @@ Code và test phải ghi mã luật ở comment hoặc tên test, ví dụ:
 | DEC-09 | Giao hàng nhập mã vận đơn tay; interface ShippingProvider để cắm GHN/GHTK sau | Như trên |
 | DEC-10 | Đơn chuyển khoản chưa thanh toán tự hủy sau 24 giờ; nhân viên được hủy sớm hoặc gia hạn | Giải phóng hàng độc bản |
 | DEC-11 | Phí ship đồng giá + miễn phí từ ngưỡng, cấu hình trong Admin | Đơn giản, dễ hiểu với khách |
-| DEC-12 | Đổi trả chỉ khi vỡ/lỗi do vận chuyển, có bằng chứng | Chính sách shop |
+| DEC-12 | Đổi trả cho 3 lý do lỗi: vỡ/hỏng vận chuyển, lỗi sản phẩm hoặc giao nhầm (`damaged_in_transit`, `defective`, `wrong_item`); bắt buộc ≥ 1 ảnh/video bằng chứng cho cả 3 lý do (chủ shop được ngoại lệ có lý do) | Chính sách shop (G27) |
 | DEC-13 | Đăng nhập khách tùy chọn: giai đoạn 2 có SĐT+mật khẩu và Google; OTP SMS/Zalo ZNS và Zalo Login ở giai đoạn 5 | Shop chưa có Zalo OA; giảm chi phí |
 | DEC-14 | Tài khoản nhân viên và tài khoản khách tách hoàn toàn (bảng, cookie, domain) | Giảm rủi ro leo quyền |
 | DEC-15 | Admin là app Next.js riêng trên subdomain `admin.`; storefront là app riêng | Cô lập cookie và bundle; storefront UX sẽ làm lại sau |
