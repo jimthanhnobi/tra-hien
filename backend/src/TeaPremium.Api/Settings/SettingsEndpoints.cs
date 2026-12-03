@@ -16,6 +16,14 @@ public static class SettingsEndpoints
 {
     public static void MapSettings(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/v1/store/settings", async (HttpContext http,
+            IQueryHandler<GetPublicSettings, PublicSettings> handler, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var result = await handler.Handle(new(), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        }).AllowAnonymous().WithTags("Store settings").Produces<PublicSettings>();
+
         var settings = endpoints.MapGroup("/api/v1/admin/settings").WithTags("Settings").RequireAuthorization(AdminSecurity.Ready);
         settings.MapGet("/{group}", async (string group, HttpContext http, IAuthorizationService authorization,
             IQueryHandler<GetSettings, SettingsGroup> handler, CancellationToken ct) =>

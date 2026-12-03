@@ -1,0 +1,5 @@
+FROM postgres:17-alpine
+RUN apk add --no-cache age aws-cli curl
+COPY infra/release/backup.sh infra/release/restore.sh infra/release/verify-restore.sql infra/release/schema-status.sh /opt/teapremium/
+USER postgres
+ENTRYPOINT ["sh", "/opt/teapremium/backup.sh"]

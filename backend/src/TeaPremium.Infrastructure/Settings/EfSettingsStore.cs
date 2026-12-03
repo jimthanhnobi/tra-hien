@@ -6,6 +6,10 @@ namespace TeaPremium.Infrastructure.Settings;
 
 public sealed class EfSettingsStore(AppDbContext db) : ISettingsStore
 {
+    public async Task<IReadOnlyDictionary<string, string>> ReadKeysAsync(string[] keys, CancellationToken ct)
+        => await db.Settings.AsNoTracking().Where(x => keys.Contains(x.Key))
+            .ToDictionaryAsync(x => x.Key, x => x.Value, StringComparer.Ordinal, ct);
+
     public async Task<IReadOnlyDictionary<string, string>> ReadAsync(string group, bool forUpdate, CancellationToken ct)
     {
         if (forUpdate)

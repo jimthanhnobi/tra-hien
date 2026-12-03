@@ -1,0 +1,3 @@
+# A local requester is the client. Accept no forwarded client-IP headers.
+
+skip_install_trust

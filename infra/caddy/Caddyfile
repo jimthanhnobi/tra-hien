@@ -1,0 +1,64 @@
+{
+	admin off
+	import /etc/caddy/servers.caddy
+}
+
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	encode zstd gzip
+}
+
+(api) {
+	reverse_proxy api:8080 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+https://{$TP_SHOP_HOST} {
+	import /etc/caddy/tls.caddy
+	import security
+	header X-Robots-Tag "noindex, nofollow"
+	@publicApi path_regexp (?i)^/api/v1/(store|account)(/|$)
+	route {
+		handle /health/ready {
+			import api
+		}
+		handle @publicApi {
+			import api
+		}
+		handle /api/* {
+			respond 404
+		}
+		handle {
+			reverse_proxy store:3000
+		}
+	}
+}
+
+https://{$TP_ADMIN_HOST} {
+	import /etc/caddy/tls.caddy
+	import security
+	header {
+		X-Frame-Options "DENY"
+		Cache-Control "no-store"
+		X-Robots-Tag "noindex, nofollow"
+	}
+	@adminApi path_regexp (?i)^/api/v1/admin(/|$)
+	route {
+		handle @adminApi {
+			import api
+		}
+		handle /api/* {
+			respond 404
+		}
+		handle {
+			reverse_proxy admin:3001
+		}
+	}
+}

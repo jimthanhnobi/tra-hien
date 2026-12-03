@@ -8,11 +8,12 @@ namespace TeaPremium.IntegrationTests;
 
 public sealed class OpenApiTests
 {
+    private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
     private static readonly string[] JsonTypes = ["array", "boolean", "null", "number", "object", "string"];
     private static readonly string[] CodSettlementRequestProperties = ["carrierName", "feeVnd", "paymentIds", "reference", "settledAt"];
 
     [Fact]
-    public async Task StoreCatalogPublishesExactlyElevenReadOperations()
+    public async Task StorePublishesTwelveReadOperations()
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
@@ -20,7 +21,15 @@ public sealed class OpenApiTests
         using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
         var paths = document.RootElement.GetProperty("paths");
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(11, store.Length);
+        Assert.Equal(12, store.Length);
+        Assert.False(paths.TryGetProperty("/health/live", out _));
+        Assert.False(paths.TryGetProperty("/health/ready", out _));
+        var settings = paths.GetProperty("/api/v1/store/settings").GetProperty("get");
+        Assert.Equal("#/components/schemas/PublicSettings", settings.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var storeSchemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        Assert.Equal(PublicSettingsFields,
+            storeSchemas.GetProperty("PublicSettings").GetProperty("properties").EnumerateObject().Select(x => x.Name).Order().ToArray());
         Assert.All(store, path => Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name));
         Assert.True(paths.TryGetProperty("/api/v1/store/provinces", out var storeProvincesPath));
         Assert.True(storeProvincesPath.TryGetProperty("get", out _));
@@ -31,7 +40,7 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(151, totalOperations);
+        Assert.Equal(152, totalOperations);
         Assert.True(paths.GetProperty("/api/v1/admin/returns").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/api/v1/admin/returns/{id}").TryGetProperty("get", out _));
         foreach (var path in new[] { "", "/{id}/approve", "/{id}/reject", "/{id}/receive-goods", "/{id}/resolve", "/{id}/shipments" })

@@ -1,0 +1,69 @@
+# P3-10 — Hạ tầng và diễn tập phục hồi
+
+## Chạy trên máy local
+
+Dùng Docker Desktop ở chế độ Linux, PowerShell 7 và Git for Windows. Từ gốc worktree chạy các lệnh sau.
+
+```powershell
+./infra/release/build-local.ps1
+./infra/release/local-drill.ps1 -LockWaitSeconds 180
+```
+
+Build tạo bản sao tạm của candidate, thử COPY với canary giả ở nhiều cấp rồi build năm image trong cùng context. Script xóa context tạm chứa canary. Kiểm luồng dừng sớm có thể chạy trong container PostgreSQL không mạng bằng `sh /repo/release/test-deploy.sh` khi mount `infra/` vào `/repo` chỉ đọc.
+
+Drill tạo hai project Compose riêng, volume mới, cổng loopback, CA local, hai PFX và khóa age dùng một lần. Script giữ host PG lock và dọn container/volume do lượt chạy tạo. Thư mục ignored `artifacts/p3-10/drill-*` chứa log và vật liệu thử nghiệm cần bảo quản theo quyền user. Các release local chỉ dùng digest từ Docker Desktop cho thử nghiệm và ghi mã CI local.
+
+Lượt kiểm tra gồm migration bằng owner và chạy lại, health khi DB ngừng/phục hồi, chặn API khi role runtime sai, smoke HTTPS và noindex, giữ dữ liệu bảo vệ qua thay container và xoay chứng chỉ, backup thực, checksum xấu, restore cô lập và rollback theo digest. Luồng HTTP trên DB đúng role cần vượt preflight key ring và mỗi kết nối EF production tự kiểm `current_user`.
+
+## Cấu hình môi trường
+
+Compose chính tách mạng edge, DB và backup egress. Chỉ Caddy publish cổng. Postgres khởi tạo cluster bằng entrypoint chính thức rồi chạy server dưới user postgres. API, web, migrate, backup và Caddy chạy dưới user riêng không đặc quyền. Không mở endpoint liveness của API ra ngoài. Uptime probe gọi đúng `/health/ready` qua shop origin. Probe kiểm DB truy cập được bằng phiên đăng nhập tp_app, migration của image đang chạy đã áp dụng và mọi khóa Data Protection giữ lại đều mở được. Quy trình release kiểm tương thích của bộ image quay lui trước migration. Dữ liệu tham chiếu và tích hợp ngoài có kiểm tra vận hành riêng.
+
+Đặt file cấu hình và secret ngoài checkout, ví dụ tại `/opt/teapremium`. Với deployment thật, thư mục cấu hình chỉ dành cho operator và file bí mật dùng mode 0600. Cấp quyền đọc riêng cho UID của workload đối với PFX hoặc identity được mount và quyền ghi cho UID Caddy trên thư mục state, UID của backup trên thư mục backup. Tiến trình local tự tạo toàn bộ giá trị thử nghiệm.
+
+| Đầu vào | Nội dung |
+|---|---|
+| `TP_COMPOSE_ENV` | `TP_IMAGE_PREFIX`, `APP_VERSION`, `TP_CONFIG_DIR`, `TP_DATABASE`, `TP_IAM_CERT_DIR`, `TP_CADDY_TLS_FILE`, `TP_CADDY_SERVERS_FILE`, `TP_CADDY_STATE_DIR`, `TP_BACKUP_DIR`, `TP_SHOP_HOST` và `TP_ADMIN_HOST`. Mặc định bind loopback và dùng subnet 172.30.0.0/24. |
+| `.env.postgres` | `POSTGRES_PASSWORD` và ba giá trị `TP_OWNER_PASSWORD`, `TP_APP_PASSWORD`, `TP_READONLY_PASSWORD` khi provision cluster mới. PostgreSQL dùng DB bảo trì `postgres`, SQL chung tạo DB ứng dụng thuộc `tp_owner`. |
+| `.env.api` | `ConnectionStrings__Default` với `tp_app` và danh sách ID chứng chỉ trước cần giữ. Chỉ thêm cấu hình dịch vụ ngoài đã được duyệt cho môi trường thật. |
+| `.env.migrate` | `PGPASSWORD` của `tp_owner`. Preflight SQL và EF bundle cùng dùng role này. |
+| `.env.backup` | `PGPASSWORD` của `tp_readonly` và `AGE_RECIPIENT`. Khi đã duyệt đích lưu mới cấu hình `S3_BACKUP_URI`, `S3_ENDPOINT`, credential ghi có phạm vi bucket/prefix, và Telegram nếu có. Chỉ drill synthetic local đặt `TP_BACKUP_LOCAL_ONLY=1`. |
+| `.env.restore-postgres`, `.env.restore` | Dùng project restore riêng với mật khẩu cluster tạm, cùng tên ba role và credential riêng. Khai báo `TP_RESTORE_DATABASE` có tiền tố `teapremium_restore_` và `TP_RESTORE_KEY_FILE` trên máy restore. |
+
+Local dùng fragment TLS nội bộ và server block không tin header forwarded từ client. Khi Owner phê duyệt VPS/domain, cấp thư mục Caddy state bền vững và dùng fragment TLS bỏ `tls internal` để bật cấp chứng chỉ cho domain thật. Fragment servers cần khối `servers` với `trusted_proxies static` cho các dải IPv4/IPv6 Cloudflare đã xác minh, `client_ip_headers CF-Connecting-IP` và `trusted_proxies_strict`. Đặt Cloudflare Full (strict), firewall nhà cung cấp hoặc DOCKER-USER chỉ cho Cloudflare vào 80/443 và IP quản trị vào SSH, kiểm chặn truy cập trực tiếp origin. Pin digest Caddy và PostgreSQL trước môi trường thật.
+
+Với volume DB có sẵn, entrypoint init không tự chạy lại. Theo quy trình hiện có, lấy backup, kiểm object owner/grants và chạy cùng SQL đã được Owner ủy quyền. Dừng khi phát hiện owner bất thường. Role backup chỉ cấp cho job backup. Điều tra dùng quyền riêng và dữ liệu đã che theo DEC-30.
+
+## Data Protection và khôi phục
+
+Mount thư mục secret chỉ đọc qua `TP_IAM_CERT_DIR`. Tệp `active.pfx` và `active.password` chứa vật liệu hiện hành. Mỗi chứng chỉ trước đó cần thư mục `previous/<id>/` chứa `certificate.pfx` và `password`. Khai báo đúng các ID cần giữ qua `Iam__PreviousKeyCertificates__0`, `Iam__PreviousKeyCertificates__1` và các chỉ số tiếp theo trong cấu hình API. Không đặt mật khẩu PFX trong biến môi trường. Cấp quyền đọc tệp cho UID runtime và giữ thư mục dưới quyền operator.
+
+1. Đóng lưu lượng và backup với bộ release đã xác minh. Lưu ngoài VPS một bản sao an toàn của từng PFX và mật khẩu, tách quyền truy cập theo quy trình Owner. Ghi fingerprint chứng chỉ hiện hành và các chứng chỉ trước đó bên cạnh ID backup. Key ring thuộc `platform.data_protection_keys` trong DB, vì vậy bắt buộc giữ bộ chứng chỉ khớp từng archive được lưu.
+2. Dừng API. Đưa chứng chỉ cũ vào `previous/<id>/`, khai báo ID và mount bộ hiện hành mới. Dùng ref API theo digest đã ghi trong trạng thái release.
+3. Chạy `docker compose run --rm --no-deps api check-data-protection-keys`. Lệnh mở các khóa giữ lại qua Data Protection trên DB bằng `tp_app`. Nếu preflight lỗi, giữ lưu lượng đóng và khôi phục bộ chứng chỉ phù hợp. Không xóa hoặc tái tạo key ring.
+4. Chạy `docker compose run --rm --no-deps api rotate-data-protection-key` để thêm khóa hiện hành được bảo vệ bằng chứng chỉ mới. Recreate API, kiểm readiness và kiểm phiên Admin cùng CSRF tạo từ trước và sau rotation. Sau khôi phục cô lập, chạy lại preflight bằng bộ chứng chỉ tương ứng và lặp các kiểm tra trước khi mở lưu lượng.
+5. Chỉ bỏ chứng chỉ khỏi bộ runtime khi không còn khóa giữ lại cần chứng chỉ đó và các kiểm tra phục hồi thực tế đã qua. Giữ vật liệu ngoài VPS cho đến khi backup và dữ liệu bảo vệ phụ thuộc đã hết hạn theo chính sách được duyệt. Hết hạn khóa tạo mã mới vẫn có thể cần khóa cũ để đọc dữ liệu đã bảo vệ.
+
+## Release, migration và rollback
+
+Workflow Release images chuẩn bị năm image theo SHA sau CI push-main thành công. Workflow Prepare production deployment xác minh full CI dispatch trên đúng SHA, kiểm OCI revision và lấy ref theo digest của cả năm image. Tải `release.txt` từ artifact của chính lượt chuẩn bị đã xác minh. Giữ file và thư mục trạng thái release dưới quyền ghi riêng của operator trên host. Metadata chứa SHA, CI run, fingerprint source migration và danh sách migration dự kiến cùng các ref digest. Bước SSH và thực thi thật cần Owner cấp quyền vận hành.
+
+Cấu hình `COMPOSE_PROJECT_NAME`, `TP_COMPOSE_ENV`, `TP_RELEASE_REPOSITORY`, `TP_RELEASE_FILE`, `TP_RELEASE_STATE_DIR`, `TP_SHOP_URL` và `TP_ADMIN_URL`, rồi gọi `sh infra/release/deploy.sh`. Dùng một thư mục trạng thái cho mỗi project và một file Compose env. Nếu tiến trình bị dừng cưỡng bức, xác minh tiến trình đã kết thúc trước khi dọn lock trong thư mục trạng thái.
+
+Script kiểm bộ digest đã xác minh từ release trước, fingerprint lịch sử đã áp và fingerprint schema DB trước khi backup/migrate. Cơ chế tự động chỉ chấp nhận rollback khi fingerprint toàn bộ nguồn migration và tập migration dự kiến khớp giữa hai release. Release có thay đổi schema cần quy trình recovery được phê duyệt riêng trước khi migrate. Dừng trước migration nếu metadata, ref, owner preflight hoặc fingerprint sai. Lỗi ở backup, pull hay migrate dừng trước khi đổi image runtime. Khi app hoặc smoke lỗi sau migration, chạy bộ digest đã ghi và kiểm smoke lại. Giữ lưu lượng đóng nếu rollback thất bại.
+
+Sau khi app healthy, schema đã kiểm và smoke qua, cập nhật file `known-good` bằng rename trên cùng filesystem. File giữ cả bản hiện hành và bản previous đã nghiệm thu. Tùy chọn bootstrap `TP_BOOTSTRAP=1` chỉ dùng cho cluster ứng dụng mới, DB đã provision và chưa có migration. Bootstrap dùng image backup đã xác minh của release đầu. Bootstrap lỗi giữ lưu lượng đóng để operator xử lý. Mọi phục hồi dữ liệu hoặc thay đổi schema sau dữ liệu thật đều theo hướng roll-forward và quy trình recovery được Owner duyệt.
+
+## Backup và restore
+
+Cài lịch operator chạy `docker compose --profile tools run --rm --no-deps backup` mỗi ngày lúc 02:30 giờ Việt Nam, trước mọi migration và báo kết quả qua Telegram. Dùng đúng file Compose, env file và project của môi trường. Với S3 đã được duyệt, cặp archive mã hóa và SHA-256 có cùng prefix theo lượt chạy. Chỉ chọn cặp đã có đủ hai object và kiểm integrity. Áp dụng retention 14 ngày, 8 tuần, 12 tháng, giữ một bản hằng tháng ngoài VPS và snapshot VPS hằng tuần nếu nhà cung cấp hỗ trợ. Bảo quản khóa giải mã ngoài VPS, hai nơi độc lập theo spec. Không ghi archive rõ ra đĩa.
+
+Diễn tập restore hằng tháng. Tải archive và sidecar vào thư mục staging riêng trên máy restore. Khởi động `infra/compose.restore.yml` với tên project duy nhất và volume mới. Chạy service restore với tên thư mục backup và identity mount read-only. Script xác minh checksum, xác thực age và restore giao dịch vào DB tạm trên mạng cô lập. So với snapshot trước backup qua số đơn, số khách và tổng tồn, kiểm role runtime và ghi thời gian thực tế. Nếu restore dữ liệu thật ở một ngày trước đó, đối chiếu nhật ký ID khách đã hoàn tất erase và chạy lại quy trình ẩn danh trong môi trường cô lập trước cutover. Báo Telegram qua quy trình operator. Mục tiêu NFR-05 là RPO ≤ 24 giờ và RTO ≤ 4 giờ. Đo trên quy mô vận hành thật trước khi nhận nghiệm thu chỉ tiêu.
+
+## Các cổng trước dữ liệu thật và go-live
+
+- G24 và Q1–Q8 cần bằng chứng riêng về nhà cung cấp, vùng lưu/xử lý dữ liệu, chi phí, pháp lý, kế toán, consent và các quyết định nghiệp vụ. Mọi dữ liệu và kết nối trong drill đều là synthetic, local.
+- B01 yêu cầu nghiệm thu HTTPS và ít nhất một owner thực tế đổi mật khẩu và hoàn tất TOTP, cùng CSRF, lockout, logout, quyền DB, audit và khôi phục.
+- Thiết lập monitor qua shop origin mỗi 1–5 phút và xác nhận cảnh báo Telegram khi ngừng quá 5 phút. Kiểm SPF/DKIM/DMARC, SMTP, R2, S3 và giới hạn tài nguyên trên hạ tầng có cấu hình thật. Giữ `SITE_INDEXABLE=false` trong Compose này. Mở index là quyết định go-live riêng.
+
+[Đặc tả vận hành](../spec/06-infrastructure.md) · [B01](../decisions/ADR-B01-right-sized-operations.md) · [DEC-30](../spec/03-database.md) · [Tooling và host PG lock](../TOOLING.md)

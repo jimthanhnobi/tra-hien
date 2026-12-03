@@ -1,0 +1,50 @@
+name: Release images
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api, file: infra/Dockerfile.release-api, option: "--target api" }
+          - { name: migrate, file: infra/Dockerfile.release-api, option: "--target migrate" }
+          - { name: store, file: infra/Dockerfile.release-web, option: "--build-arg APP=store" }
+          - { name: admin, file: infra/Dockerfile.release-web, option: "--build-arg APP=admin" }
+          - { name: backup, file: infra/Dockerfile.release-backup, option: "" }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Build Linux release image
+        env:
+          IMAGE_NAME: ${{ matrix.name }}
+          DOCKERFILE: ${{ matrix.file }}
+          OPTIONS: ${{ matrix.option }}
+        run: |
+          revision="$(git rev-parse HEAD)"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/teapremium-$IMAGE_NAME:$revision"
+          read -ra options <<< "$OPTIONS"
+          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$revision" -f "$DOCKERFILE" "${options[@]}" -t "$image" .
+          echo "TP_BUILT_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Publish successful main build
+        if: github.event_name == 'workflow_run'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$TP_BUILT_IMAGE"

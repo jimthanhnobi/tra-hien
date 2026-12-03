@@ -15,6 +15,7 @@ public sealed record PutSettings(string Group, string Version, JsonElement Value
 
 public interface ISettingsStore
 {
+    Task<IReadOnlyDictionary<string, string>> ReadKeysAsync(string[] keys, CancellationToken ct);
     Task<IReadOnlyDictionary<string, string>> ReadAsync(string group, bool forUpdate, CancellationToken ct);
     void SetValue(string key, string value, Guid actorId, DateTime updatedAt);
 }

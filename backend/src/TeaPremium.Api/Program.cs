@@ -1,3 +1,4 @@
+using TeaPremium.Api;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Api.Outbox;
 using TeaPremium.Api.Idempotency;
@@ -61,7 +62,8 @@ builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Query", LogLevel.None);
 // HttpClient URI logs can expose secrets embedded in URL paths (such as /bot<token>/sendMessage).
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.None);
 builder.Services.AddUseCasesFrom(typeof(ServiceRegistration).Assembly);
-builder.Services.AddPlatformPersistence(builder.Configuration);
+builder.Services.AddPlatformPersistence(builder.Configuration, builder.Environment.IsProduction());
+builder.Services.AddSingleton<OperationalKeyRing>();
 builder.Services.AddNotifications(builder.Configuration, builder.Environment);
 builder.Services.AddStaffIdentity(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddAdminSecurity(builder.Configuration);
@@ -105,6 +107,27 @@ if (args is ["bootstrap-owner"])
     return;
 }
 
+if (args is ["rotate-data-protection-key"] or ["check-data-protection-keys"])
+{
+    try
+    {
+        if (!app.Environment.IsProduction() || string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Default")))
+            throw new InvalidOperationException("A production key ring is required.");
+        var ring = app.Services.GetRequiredService<OperationalKeyRing>();
+        if (args[0] == "rotate-data-protection-key")
+            ring.Rotate();
+        else
+            ring.Check();
+        Console.WriteLine("Data Protection key ring verified.");
+    }
+    catch (Exception error) when (error is not OperationCanceledException)
+    {
+        Console.Error.WriteLine("Data Protection rotation preflight or activation failed.");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (importCommand)
 {
     Environment.ExitCode = await TeaPremium.Api.AdministrativeData.ImportProvincesConsole.RunAsync(app.Services, args);
@@ -120,6 +143,18 @@ if (builder.Configuration.GetSection("Iam:TrustedProxies").Get<string[]>() is { 
     app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("CI")) app.UseHsts();
 app.UseMiddleware<AdminTransportMiddleware>();
+if (app.Environment.IsProduction())
+    app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1"), branch =>
+        branch.Use(async (context, next) =>
+        {
+            if (HealthEndpoints.AcceptKeyRing(context.RequestServices))
+                await next(context);
+            else
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                await HealthEndpoints.Unavailable().ExecuteAsync(context);
+            }
+        }));
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<AdminSearchQueryMiddleware>();
@@ -128,6 +163,7 @@ app.UseRateLimiter();
 app.UseMiddleware<IdempotencyRequestBufferingMiddleware>();
 app.MapStaffIam();
 app.MapSettings();
+app.MapOperationalHealth();
 app.MapMedia();
 app.MapCatalogReference();
 app.MapCatalog();

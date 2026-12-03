@@ -31,6 +31,7 @@ public abstract class PeriodicJob : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
     private readonly string _connectionString;
+    private readonly bool _requireRuntimeRole;
     private readonly TimeSpan _interval;
     private readonly long _lockKey;
 
@@ -49,7 +50,12 @@ public abstract class PeriodicJob : BackgroundService
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("ConnectionStrings:Default is required for periodic jobs.");
         // Session locks require a pinned physical connection, never multiplexed commands.
-        _connectionString = new NpgsqlConnectionStringBuilder(connectionString) { Multiplexing = false }.ConnectionString;
+        using var scope = scopeFactory.CreateScope();
+        _requireRuntimeRole = scope.ServiceProvider.GetService<RuntimeDatabaseRoleGuard>() is not null;
+        var connectionOptions = new NpgsqlConnectionStringBuilder(connectionString) { Multiplexing = false };
+        if (_requireRuntimeRole)
+            connectionOptions.NoResetOnClose = false;
+        _connectionString = connectionOptions.ConnectionString;
         _lockKey = AdvisoryLockKey(name);
     }
 
@@ -68,6 +74,9 @@ public abstract class PeriodicJob : BackgroundService
     {
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
+        if (_requireRuntimeRole)
+            await RuntimeDatabaseRoleGuard.RequireAsync(connection, cancellationToken);
+
         try
         {
             if (!await LockAsync(connection, "SELECT pg_try_advisory_lock(@key)", cancellationToken)) return false;

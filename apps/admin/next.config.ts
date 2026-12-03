@@ -1,6 +1,9 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: process.env.TP_STANDALONE === "1" ? "standalone" : undefined,
+  outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   transpilePackages: ["@teapremium/api-client"],
   distDir: process.env.ADMIN_TEST_DIST_DIR ?? ".next",
   allowedDevOrigins: ["admin.localhost"],
