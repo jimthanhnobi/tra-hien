@@ -9078,6 +9078,116 @@
         },
         "type": "object"
       },
+      "PublicSettings": {
+        "properties": {
+          "paymentMethodsEnabled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "shippingFlatFeeVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "shippingFreeThresholdVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/PublicSiteSettings"
+          }
+        },
+        "required": [
+          "site",
+          "paymentMethodsEnabled",
+          "shippingFlatFeeVnd",
+          "shippingFreeThresholdVnd"
+        ],
+        "type": "object"
+      },
+      "PublicSiteSettings": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultOgAssetId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "facebookUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "faviconAssetId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hotline": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logoAssetId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "openingHours": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zaloUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "hotline",
+          "zaloUrl",
+          "facebookUrl",
+          "address",
+          "openingHours",
+          "logoAssetId",
+          "faviconAssetId",
+          "defaultOgAssetId"
+        ],
+        "type": "object"
+      },
       "PutCustomerConsentRequest": {
         "additionalProperties": false,
         "description": "Upserts staff-recorded customer consent by (channel, purpose). source is fixed to 'staff'; rowVersion is optional.",
@@ -24620,9 +24730,31 @@
           "Store administrative data"
         ]
       }
+    },
+    "/api/v1/store/settings": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSettings"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Store settings"
+        ]
+      }
     }
   },
   "tags": [
+    {
+      "name": "Store settings"
+    },
     {
       "name": "Inventory"
     },

@@ -1,0 +1,26 @@
+FROM node:22.22.2-bookworm-slim AS build
+WORKDIR /src
+ENV NEXT_TELEMETRY_DISABLED=1 TP_STANDALONE=1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/store/package.json ./apps/store/
+COPY apps/admin/package.json ./apps/admin/
+COPY packages/api-client/package.json ./packages/api-client/
+RUN corepack pnpm install --frozen-lockfile
+COPY apps/ ./apps/
+COPY packages/ ./packages/
+ARG APP
+RUN test "$APP" = store -o "$APP" = admin \
+    && corepack pnpm --dir "apps/$APP" run build \
+    && mkdir -p "/out/apps/$APP/.next" \
+    && cp -a "apps/$APP/.next/standalone/." /out/ \
+    && cp -a "apps/$APP/.next/static" "/out/apps/$APP/.next/static" \
+    && if [ -d "apps/$APP/public" ]; then cp -a "apps/$APP/public" "/out/apps/$APP/public"; fi
+
+FROM node:22.22.2-bookworm-slim
+ARG APP
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+WORKDIR /app
+COPY --from=build --chown=node:node /out/ ./
+WORKDIR /app/apps/$APP
+USER node
+ENTRYPOINT ["node", "server.js"]

@@ -1,4 +1,3 @@
-using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
@@ -37,15 +36,7 @@ public static class IamRegistration
             if (production && Uri.CheckHostName(configuration["Iam:AdminHost"]) == UriHostNameType.Unknown)
                 throw new InvalidOperationException("Iam:AdminHost must identify the production Admin origin host.");
             protection.PersistKeysToDbContext<AppDbContext>();
-            var path = configuration["Iam:KeyCertificatePath"];
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                var certificate = X509CertificateLoader.LoadPkcs12FromFile(path, configuration["Iam:KeyCertificatePassword"]);
-                if (!certificate.HasPrivateKey) throw new InvalidOperationException("Data Protection requires a certificate private key.");
-                protection.ProtectKeysWithCertificate(certificate);
-            }
-            else if (production)
-                throw new InvalidOperationException("Iam:KeyCertificatePath is required in Production with a database.");
+            KeyRingCertificates.Configure(protection, configuration, production);
         }
         return services;
     }

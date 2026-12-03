@@ -1,0 +1,38 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0.403 AS build
+WORKDIR /src
+COPY global.json ./
+COPY .config/dotnet-tools.json ./.config/dotnet-tools.json
+COPY backend/ ./backend/
+COPY infra/postgres/preflight.sql ./infra/postgres/preflight.sql
+RUN dotnet restore backend/src/TeaPremium.Api --locked-mode
+
+FROM build AS api-build
+RUN dotnet publish backend/src/TeaPremium.Api --no-restore -c Release -o /out/api
+
+FROM build AS migration-build
+RUN dotnet tool restore --tool-manifest .config/dotnet-tools.json \
+    && cd backend \
+    && ConnectionStrings__Default="Host=127.0.0.1;Port=1;Database=design_only;Username=tp_owner" dotnet ef migrations bundle --project src/TeaPremium.Infrastructure --startup-project src/TeaPremium.Infrastructure --configuration Release --output /out/migrate --target-runtime linux-x64 \
+    && export ConnectionStrings__Default="Host=127.0.0.1;Port=1;Database=design_only;Username=tp_owner" LC_ALL=C \
+    && dotnet ef migrations list --no-connect --no-build --configuration Release --project src/TeaPremium.Infrastructure --startup-project src/TeaPremium.Infrastructure > /tmp/migrations \
+    && history="$(grep -E '^[0-9]+_[A-Za-z0-9_]+$' /tmp/migrations | sort)" \
+    && test -n "$history" \
+    && sources="$(find src/TeaPremium.Infrastructure/Persistence/Migrations -type f | sort | xargs sha256sum | sha256sum | cut -d ' ' -f 1)" \
+    && printf '%s:%s\n' "$sources" "$(printf '%s' "$history" | sha256sum | cut -d ' ' -f 1)" > /out/schema-plan
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS api
+RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=api-build /out/api/ ./
+USER $APP_UID
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "TeaPremium.Api.dll"]
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS migrate
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=migration-build /out/migrate ./efbundle
+COPY --from=migration-build /out/schema-plan ./schema-plan
+COPY infra/postgres/preflight.sql infra/release/migrate.sh ./
+USER $APP_UID
+ENTRYPOINT ["sh", "/app/migrate.sh"]

@@ -1,0 +1,44 @@
+name: teapremium-restore
+
+services:
+  restore-db:
+    image: ${TP_POSTGRES_IMAGE:-postgres:17-alpine}
+    env_file: ${TP_CONFIG_DIR:?Configuration directory required}/.env.restore-postgres
+    environment:
+      POSTGRES_DB: postgres
+      TP_DATABASE: ${TP_RESTORE_DATABASE:?Disposable restore database required}
+    volumes:
+      - restored:/var/lib/postgresql/data
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ./postgres:/opt/teapremium:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$${TP_APP_PASSWORD}" psql -XAt -h 127.0.0.1 -U tp_app
+          -d "$${TP_DATABASE}" --no-password -v ON_ERROR_STOP=1 -c 'SELECT 1'
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    networks: [restore]
+
+  restore:
+    profiles: [tools]
+    image: ${TP_IMAGE_PREFIX:?Release image prefix required}-backup:${APP_VERSION:?Release tag required}
+    entrypoint: [sh, /opt/teapremium/restore.sh]
+    env_file: ${TP_CONFIG_DIR:?Configuration directory required}/.env.restore
+    environment:
+      PGDATABASE: ${TP_RESTORE_DATABASE:?Disposable restore database required}
+    volumes:
+      - ${TP_BACKUP_DIR:?Encrypted backup directory required}:/backups:ro
+      - ${TP_RESTORE_KEY_FILE:?Offline age identity required}:/run/teapremium/restore-key:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [restore]
+
+volumes:
+  restored:
+
+networks:
+  restore:
+    internal: true

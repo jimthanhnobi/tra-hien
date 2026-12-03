@@ -6,13 +6,16 @@ using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Infrastructure.Outbox;
+using Npgsql;
 
 namespace TeaPremium.Infrastructure.Persistence;
 
 public static class PersistenceRegistration
 {
-    public static IServiceCollection AddPlatformPersistence(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddPlatformPersistence(this IServiceCollection services, IConfiguration configuration, bool production = false)
     {
+        if (production)
+            services.AddSingleton<RuntimeDatabaseRoleGuard>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClock, SystemClock>();
         services.AddDbContext<AppDbContext>((provider, options) =>
@@ -20,6 +23,16 @@ public static class PersistenceRegistration
             var connectionString = configuration.GetConnectionString("Default");
             if (string.IsNullOrWhiteSpace(connectionString))
                 throw new InvalidOperationException("ConnectionStrings:Default must be configured before database access.");
+            if (production)
+            {
+                connectionString = new NpgsqlConnectionStringBuilder(connectionString)
+                {
+                    Multiplexing = false,
+                    NoResetOnClose = false
+                }.ConnectionString;
+                options.AddInterceptors(provider.GetRequiredService<RuntimeDatabaseRoleGuard>());
+            }
+
             options.UseNpgsql(connectionString);
             options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>());
         });
