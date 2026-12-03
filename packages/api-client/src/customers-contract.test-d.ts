@@ -26,7 +26,15 @@ type ExpectedCoreReasonCode =
   | "invalid_had_purchase";
 type ExpectedWarningCode = "zalo_only_reimport_risk" | "possible_duplicate_zalo_customer";
 
+type CustomerListQuery = NonNullable<paths["/api/v1/admin/customers"]["get"]["parameters"]["query"]>;
+type SearchCustomerOp = paths["/api/v1/admin/customers/search"]["post"];
+
 export type CustomerContractAssertions = [
+  Assert<"q" extends keyof CustomerListQuery ? false : true>,
+  Assert<{ q: string } extends components["schemas"]["SearchCustomersRequest"] ? true : false>,
+  Assert<string extends NonNullable<components["schemas"]["SearchCustomersRequest"]["page"]> ? false : true>,
+  Assert<SearchCustomerOp["requestBody"]["content"]["application/json"]["q"] extends string ? true : false>,
+  Assert<SearchCustomerOp["responses"][200]["content"]["application/json"]["items"][number] extends CustomerSummary ? true : false>,
   Assert<boolean extends ImportOp["parameters"]["query"]["dryRun"] ? true : false>,
   Assert<string extends ImportOp["requestBody"]["content"]["multipart/form-data"]["file"] ? true : false>,
   Assert<[boolean] extends [ImportSummary["committed"]] ? true : false>,

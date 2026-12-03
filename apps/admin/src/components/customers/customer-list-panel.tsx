@@ -39,7 +39,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   const api = useMemo(() => new CustomersApi(admin), [admin]);
 
   const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
+  const [term, setTerm] = useState({ text: "", revision: 0 });
   const [group, setGroup] = useState<CustomerGroup | "">("");
   const [contactStatus, setContactStatus] = useState<CustomerContactStatus | "">("");
   const [tagId, setTagId] = useState("");
@@ -49,11 +49,11 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   const [sort, setSort] = useState<CustomerSort>("createdAt:desc");
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
 
-  const searchPending = search.trim() !== q;
+  const searchPending = search.trim() !== term.text;
   useEffect(() => {
     if (!searchPending) return;
     const timer = window.setTimeout(() => {
-      setQ(search.trim());
+      setTerm(previous => ({ text: search.trim(), revision: previous.revision + 1 }));
       setPagination(prev => ({ ...prev, pageIndex: 0 }));
     }, 250);
     return () => window.clearTimeout(timer);
@@ -92,7 +92,6 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
 
   const queryParams = {
     ...paginationParams(pagination),
-    q: q || undefined,
     group: group || undefined,
     contactStatus: contactStatus || undefined,
     tag: effectiveTag,
@@ -103,8 +102,11 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   };
 
   const customersQuery = useQuery({
-    queryKey: [...customersListKey, queryParams],
-    queryFn: ({ signal }) => api.listCustomers(queryParams, signal),
+    // Keep the actual term out of cache keys and use the revision to partition results.
+    queryKey: [...customersListKey, queryParams, term.revision],
+    queryFn: ({ signal }) => term.text
+      ? api.searchCustomers({ ...queryParams, q: term.text }, signal)
+      : api.listCustomers(queryParams, signal),
     enabled: !hasFilterError
   });
 
@@ -121,7 +123,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
 
   function resetFilters() {
     setSearch("");
-    setQ("");
+    setTerm(previous => ({ text: "", revision: previous.revision + 1 }));
     setGroup("");
     setContactStatus("");
     setTagId("");

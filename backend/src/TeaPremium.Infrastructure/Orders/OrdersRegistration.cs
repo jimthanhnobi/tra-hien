@@ -29,6 +29,7 @@ public static class OrdersRegistration
         services.AddSingleton<IOrderCodeGenerator, RandomOrderCodeGenerator>();
         services.AddScoped<IOrderRepository, EfOrderRepository>();
         services.AddScoped<IAdminOrderQueries, EfAdminOrderQueries>();
+        services.AddScoped<IAdminOrderAuditQueries, EfAdminOrderAuditQueries>();
         services.AddScoped<IOrderFulfillmentTransitions, OrderFulfillmentTransitions>();
         services.AddSingleton<IShippingProvider, ManualShippingProvider>();
         services.AddScoped<IShipmentRepository, EfShipmentRepository>();

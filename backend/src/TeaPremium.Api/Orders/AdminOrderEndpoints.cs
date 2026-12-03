@@ -90,6 +90,20 @@ public sealed record ReorderAdminOrderRequest(
     string? PaymentMethod = null,
     string? InternalNote = null);
 
+public sealed record SearchAdminOrdersRequest(
+    string Q,
+    int Page = 1,
+    int PageSize = 20,
+    string? Sort = null,
+    string? Status = null,
+    string? PaymentStatus = null,
+    string? Channel = null,
+    string? Origin = null,
+    string? From = null,
+    string? To = null,
+    Guid? CustomerId = null,
+    string? Flag = null);
+
 public static class AdminOrderEndpoints
 {
     private const string OrdersRoot = "/api/v1/admin/orders";
@@ -113,6 +127,8 @@ public static class AdminOrderEndpoints
 
     public static void MapAdminOrders(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapAdminOrderAudit();
+
         // 1. GET /api/v1/admin/orders (05-api.md:179)
         endpoints.MapGet(OrdersRoot, async (
             HttpContext http,
@@ -127,20 +143,42 @@ public static class AdminOrderEndpoints
             string? origin = null,
             string? from = null,
             string? to = null,
-            string? q = null,
             Guid? customerId = null,
             string? flag = null) =>
         {
             var result = await handler.Handle(new ListAdminOrders(
-                page, pageSize, sort, status, paymentStatus, channel, origin, from, to, q, customerId, flag), ct);
+                page, pageSize, sort, status, paymentStatus, channel, origin, from, to, null, customerId, flag), ct);
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
         })
         .WithTags("Admin orders")
         .RequireAuthorization(AdminSecurity.Ready, "orders.read")
+        .WithMetadata(new RejectSensitiveSearchQuery())
         .Produces<CatalogPage<AdminOrderListItemView>>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        endpoints.MapPost(OrdersRoot + "/search", async (
+            HttpContext http,
+            IQueryHandler<ListAdminOrders, CatalogPage<AdminOrderListItemView>> handler,
+            CancellationToken ct) =>
+        {
+            if (http.Request.QueryString.HasValue) return InvalidBody(http);
+            var (body, error) = await ReadStrictJsonAsync<SearchAdminOrdersRequest>(http, MaxBodyBytes, null, ct);
+            if (error is not null) return error;
+            if (body is null || string.IsNullOrWhiteSpace(body.Q)) return InvalidBody(http);
+
+            var result = await handler.Handle(new ListAdminOrders(
+                body.Page, body.PageSize, body.Sort, body.Status, body.PaymentStatus, body.Channel,
+                body.Origin, body.From, body.To, body.Q, body.CustomerId, body.Flag), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .WithTags("Admin orders")
+        .RequireAuthorization(AdminSecurity.Ready, "orders.read")
+        .WithMetadata(new RequireCsrfHeader())
+        .WithJsonRequest<SearchAdminOrdersRequest>()
+        .Produces<CatalogPage<AdminOrderListItemView>>()
+        .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(415);
 
         // 2. GET /api/v1/admin/orders/{id} (05-api.md:180)
         endpoints.MapGet($"{OrdersRoot}/{{id:guid}}", async (
@@ -311,25 +349,45 @@ public static class AdminOrderEndpoints
         endpoints.MapPost($"{OrdersRoot}/{{id:guid}}/reorder", async (
             Guid id,
             HttpContext http,
-            ICommandHandler<ReorderAdminOrder, AdminOrderDetailView> handler,
+            ICommandHandler<ReorderAdminOrder, AdminOrderCreatedView> handler,
             CancellationToken ct) =>
         {
-            var (body, parseError) = await ReadOptionalJsonAsync<ReorderAdminOrderRequest>(http, MaxBodyBytes, ct);
-            if (parseError is not null) return parseError;
+            var (body, parseError) = await ReadOptionalJsonAsync<ReorderAdminOrderRequest>(http, MaxIdempotentBodyBytes, ct);
+            if (parseError is not null) return (object)parseError;
 
             var result = await handler.Handle(new ReorderAdminOrder(
                 id, body?.SalesChannel, body?.PaymentMethod, body?.InternalNote, Actor(http)), ct);
 
             return result.IsSuccess
-                ? Results.Created($"{OrdersRoot}/{result.Value.Id}", result.Value)
+                ? (object)new IdempotentResponse(StatusCodes.Status201Created, result.Value)
                 : result.Error.ToProblem(http);
         })
         .WithTags("Admin orders")
         .RequireAuthorization(AdminSecurity.Ready, "orders.write")
         .WithJsonRequest<ReorderAdminOrderRequest>(required: false)
         .WithMetadata(new RequireCsrfHeader())
-        .Produces<AdminOrderDetailView>(StatusCodes.Status201Created)
-        .WriteErrors();
+        .Produces<AdminOrderCreatedView>(StatusCodes.Status201Created)
+        .WriteErrors()
+        .WithIdempotency(new(
+            "orders.admin.reorder.v1",
+            http => AdminSecurity.Scheme + ":" + ActorId(http).ToString("D"),
+            SafeCreateOrderResponse,
+            body => $"{OrdersRoot}/{body.GetProperty("id").GetGuid():D}"))
+        .AddIdempotencyKeyHeaderParameter()
+        .AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Responses?.Remove("200");
+            if (operation.Responses?["201"] is OpenApiResponse response)
+            {
+                response.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                response.Headers["Location"] = new OpenApiHeader
+                {
+                    Required = true,
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
+            return Task.CompletedTask;
+        });
 
         // 8. GET /api/v1/admin/orders/{id}/packing-slip (05-api.md:190, BR-ORD-12)
         endpoints.MapGet($"{OrdersRoot}/{{id:guid}}/packing-slip", async (

@@ -216,19 +216,16 @@ public sealed class CustomersApiTests(PlatformDatabaseFixture fixture) : IClassF
 
         foreach (var query in new[] { "dang tran", "ĐẶNG", "tu sa", target.Code, "KH001", "0901 234 567", "+84901-234-567", "4567" })
         {
-            var page = (await h.Client.GetFromJsonAsync<CatalogPage<CustomerSummaryView>>(
-                $"{CustomersRoot}?q={Uri.EscapeDataString(query)}"))!;
+            var page = await SearchCustomersAsync(h, query);
             Assert.Contains(page.Items, x => x.Id == target.Id);
         }
 
         // LIKE metacharacters must be escaped literally
-        var percentPage = (await h.Client.GetFromJsonAsync<CatalogPage<CustomerSummaryView>>(
-            $"{CustomersRoot}?q={Uri.EscapeDataString("100%")}"))!;
+        var percentPage = await SearchCustomersAsync(h, "100%");
         Assert.Single(percentPage.Items);
         Assert.Equal("Lê Minh Quân", percentPage.Items[0].FullName);
 
-        var underscorePage = (await h.Client.GetFromJsonAsync<CatalogPage<CustomerSummaryView>>(
-            $"{CustomersRoot}?q={Uri.EscapeDataString("a_b")}"))!;
+        var underscorePage = await SearchCustomersAsync(h, "a_b");
         Assert.Empty(underscorePage.Items);
     }
 
@@ -350,7 +347,7 @@ INSERT INTO crm.consents(id,customer_id,channel,purpose,status,source,evidence,c
         Assert.Equal("do_not_contact", updated.ContactStatus);
         Assert.NotEqual(created.RowVersion, updated.RowVersion);
 
-        var found = (await h.Client.GetFromJsonAsync<CatalogPage<CustomerSummaryView>>($"{CustomersRoot}?q=pham%20doi%20ten"))!;
+        var found = await SearchCustomersAsync(h, "pham doi ten");
         Assert.Contains(found.Items, x => x.Id == created.Id);
     }
 
@@ -646,6 +643,13 @@ UPDATE crm.customers SET merged_into_customer_id = '{keeper.Id}', phone_e164 = N
 
     internal const string StaffInitialPassword = "Disposable-Staff-Init-2026!";
     internal const string StaffNewPassword = "Disposable-Staff-Ready-2026!";
+
+    internal static async Task<CatalogPage<CustomerSummaryView>> SearchCustomersAsync(P009Harness h, string q)
+    {
+        using var response = await h.MutateAsync(HttpMethod.Post, CustomersRoot + "/search", new { q });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<CatalogPage<CustomerSummaryView>>())!;
+    }
 
     internal static async Task<string> CreateStaffAsync(P009Harness h, string role, bool ready = true)
     {

@@ -74,6 +74,10 @@ export class CustomersApi {
     return required((await this.admin.client.GET("/api/v1/admin/customers", { params: { query }, signal })).data);
   }
 
+  async searchCustomers(body: Schemas["SearchCustomersRequest"], signal?: AbortSignal): Promise<CustomerPage> {
+    return required((await this.admin.client.POST("/api/v1/admin/customers/search", { body, signal })).data);
+  }
+
   async createCustomer(body: CreateCustomerRequest): Promise<CustomerDetail> {
     return required((await this.admin.client.POST("/api/v1/admin/customers", { body })).data);
   }

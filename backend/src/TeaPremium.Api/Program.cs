@@ -122,6 +122,7 @@ if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("CI")) ap
 app.UseMiddleware<AdminTransportMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AdminSearchQueryMiddleware>();
 app.UseMiddleware<AdminCsrfMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<IdempotencyRequestBufferingMiddleware>();

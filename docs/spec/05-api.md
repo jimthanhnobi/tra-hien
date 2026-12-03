@@ -104,6 +104,8 @@ Cột **Quyền** là permission tối thiểu. Mọi response có giá vốn/l�
 | GET/POST/PATCH | `admin/staff[/{id}]` (tạo, khóa, đổi vai trò, reset mật khẩu); POST `{email,displayName,initialPassword,roles}` | `staff.manage` |
 | GET | `admin/audit?entityType=&entityId=&actorId=&from=&to=` | `audit.read` |
 
+Phạm vi triển khai cho P2-15: `GET admin/audit?entityType=sales.orders&entityId=<uuid>&page=&pageSize=`; `entityType` và `entityId` bắt buộc; quyền `orders.read` + `audit.read`. Trả trang bản ghi audit của đúng đơn, gồm thời điểm, actor, hành động và thay đổi trước/sau theo allowlist đã lọc; `Cache-Control: no-store`. Các bộ lọc và loại thực thể khác nằm ngoài lát cắt này.
+
 Tạo thêm owner (không bắt buộc) dùng POST `admin/staff` với `roles=["owner"]` bởi owner đã hoàn tất onboarding, cookie `AdminCookie` + CSRF; owner mới có phiên riêng đổi mật khẩu và verify TOTP. Không giả định có Staff UI. Không có endpoint HTTP reset MFA; CLI `reset-staff-mfa` và cờ coverage **không nằm trong P0** theo B01/BR-IAM-07/08. API hiện hữu về staff, login, password, TOTP và phân quyền giữ nguyên.
 
 ### 4.2 Catalog
@@ -176,7 +178,8 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 ### 4.4 Đơn hàng, thanh toán, giao hàng, đổi trả
 | Method | Path | Quyền |
 |---|---|---|
-| GET | `admin/orders?status=&paymentStatus=&channel=&origin=&from=&to=&q=&customerId=&flag=needs_refund\|overpaid\|expiring` | `orders.read` |
+| GET | `admin/orders?status=&paymentStatus=&channel=&origin=&from=&to=&customerId=&flag=needs_refund\|overpaid\|expiring` | `orders.read` |
+| POST | `admin/orders/search` `{q, page?, pageSize?, sort?, status?, paymentStatus?, channel?, origin?, from?, to?, customerId?, flag?}` | `orders.read` |
 | GET | `admin/orders/{id}` (dòng, tiền, payments, refunds, shipments, returns, history) | `orders.read` |
 | POST | `admin/orders` **[idem]** `{customerId \| newCustomer{fullName, phone}, salesChannel, paymentMethod, lines[{variantId, quantity, unitPriceVnd?, priceOverrideReason?}], discountVnd?, discountNote?, shippingFeeVnd?, shipping{...}, internalNote?, confirmNow, callConfirmed?, callNote?, isBackfilled?, deliveredAt?}` | `orders.write` (+ `orders.override_price` nếu có giá tay; backfill: owner) |
 | PATCH | `admin/orders/{id}` (BR-ORD-08) `{rowVersion, lines?, shipping?, discountVnd?, shippingFeeVnd?, internalNote?}` | `orders.write` |
@@ -186,7 +189,7 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 | POST | `admin/orders/{id}/shipments` `{carrierName, trackingCode?, shippingCostVnd?, note?}` → đơn `shipping` | `orders.write` |
 | PATCH | `admin/shipments/{id}` `{trackingCode?, shippingCostVnd?, returnCostVnd?}` | `orders.write` |
 | POST | `admin/shipments/{id}/events` `{status: picked_up\|in_transit\|delivered\|failed\|returned, occurredAt, note?}` | `orders.write` |
-| POST | `admin/orders/{id}/reorder` (BR-ORD-03) | `orders.write` |
+| POST | `admin/orders/{id}/reorder` **[idem]** (BR-ORD-03); body tùy chọn `{salesChannel?, paymentMethod?, internalNote?}`; `201 AdminOrderCreatedView` kèm `Location: /api/v1/admin/orders/{newId}`. Cùng actor/key với đơn gốc hoặc payload khác trả `409 idempotency_key_reused`. | `orders.write` |
 | GET | `admin/orders/{id}/packing-slip` (HTML) | `orders.read` |
 | POST | `admin/orders/{id}/payments` **[idem]** `{method: bank_transfer\|cash, amountVnd, receivedAt, bankReference?, note?}` | `payments.write` |
 | POST | `admin/payments/{id}/void` `{reason}` | owner |
@@ -201,7 +204,8 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 ### 4.5 Khách hàng
 | Method | Path | Quyền |
 |---|---|---|
-| GET | `admin/customers?q=&group=&tag=&interest=<type>:<id>&lastDeliveredBefore=&lastDeliveredAfter=&minLtv=&contactStatus=&hasConsent=<channel>:<purpose>` | `customers.read` |
+| GET | `admin/customers?group=&tag=&interest=<type>:<id>&lastDeliveredBefore=&lastDeliveredAfter=&minLtv=&contactStatus=&hasConsent=<channel>:<purpose>` | `customers.read` |
+| POST | `admin/customers/search` `{q, page?, pageSize?, sort?, group?, tag?, interest?, lastDeliveredBefore?, lastDeliveredAfter?, minLtv?, contactStatus?, hasConsent?}` | `customers.read` |
 | POST | `admin/customers` | `customers.write` |
 | GET/PATCH | `admin/customers/{id}` (360°: thống kê, sở thích, consent, tags, địa chỉ) | `customers.read`/`write` |
 | POST | `admin/customers/{id}/correct-identity` `{phone?, origin?, acquisitionSource?, hadLegacyPurchase?, reason}` | BR-CRM-04 |
@@ -217,6 +221,8 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 | POST | `admin/customers/{id}/merge` `{mergeCustomerId}` | `customers.merge` |
 | POST | `admin/customers/{id}/erase` `{reason, requestChannel}` | `customers.erase` |
 | GET | `admin/customers/{id}/export` | `customers.export` |
+
+Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt buộc và không rỗng trong JSON body; POST chỉ đọc, cùng DTO phân trang và quy tắc lọc với GET, yêu cầu CSRF và `no-store`. GET danh sách tương ứng có `q` trả `400 validation_failed`.
 
 ### 4.6 Marketing
 | Method | Path | Quyền |

@@ -661,32 +661,34 @@ async function setupCrmFixture(
     }
 
     // Customers list / create
+    if ((path === "customers" && method === "GET") || (path === "customers/search" && method === "POST")) {
+      if (url.searchParams.has("q")) return respond({ code: "validation_failed" }, 400);
+      const filters = path === "customers/search" ? body ?? {} : Object.fromEntries(url.searchParams);
+      const q = typeof filters.q === "string" ? filters.q.toLowerCase() : "";
+      const group = filters.group ?? "";
+      const contactStatus = filters.contactStatus ?? "";
+      const tag = filters.tag ?? "";
+      const minLtv = filters.minLtv ? Number(filters.minLtv) : null;
+      const afterRaw = typeof filters.lastDeliveredAfter === "string" ? filters.lastDeliveredAfter : null;
+      const beforeRaw = typeof filters.lastDeliveredBefore === "string" ? filters.lastDeliveredBefore : null;
+      const parseVnStart = (raw: string | null) =>
+        raw ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00+07:00` : raw) : null;
+      const afterMs = parseVnStart(afterRaw);
+      const beforeMs = parseVnStart(beforeRaw);
+
+      const list = Object.values(details)
+        .filter(d => !q || `${d.fullName} ${d.zaloName ?? ""} ${d.code} ${d.phoneE164 ?? ""}`.toLowerCase().includes(q))
+        .filter(d => !group || d.customerGroup === group)
+        .filter(d => !contactStatus || d.contactStatus === contactStatus)
+        .filter(d => !tag || d.tags.some(t => t.id === tag))
+        .filter(d => minLtv === null || Number(d.stats.lifetimeValueVnd) >= minLtv)
+        .filter(d => afterMs === null || (d.stats.lastDeliveredAt !== null && Date.parse(d.stats.lastDeliveredAt) >= afterMs))
+        .filter(d => beforeMs === null || (d.stats.lastDeliveredAt !== null && Date.parse(d.stats.lastDeliveredAt) < beforeMs))
+        .map(toSummary);
+
+      return respond({ items: list, page: 1, pageSize: 20, totalItems: list.length });
+    }
     if (path === "customers") {
-      if (method === "GET") {
-        const q = (url.searchParams.get("q") ?? "").toLowerCase();
-        const group = url.searchParams.get("group") ?? "";
-        const contactStatus = url.searchParams.get("contactStatus") ?? "";
-        const tag = url.searchParams.get("tag") ?? "";
-        const minLtv = url.searchParams.get("minLtv") ? Number(url.searchParams.get("minLtv")) : null;
-        const afterRaw = url.searchParams.get("lastDeliveredAfter");
-        const beforeRaw = url.searchParams.get("lastDeliveredBefore");
-        const parseVnStart = (raw: string | null) =>
-          raw ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00+07:00` : raw) : null;
-        const afterMs = parseVnStart(afterRaw);
-        const beforeMs = parseVnStart(beforeRaw);
-
-        const list = Object.values(details)
-          .filter(d => !q || `${d.fullName} ${d.zaloName ?? ""} ${d.code} ${d.phoneE164 ?? ""}`.toLowerCase().includes(q))
-          .filter(d => !group || d.customerGroup === group)
-          .filter(d => !contactStatus || d.contactStatus === contactStatus)
-          .filter(d => !tag || d.tags.some(t => t.id === tag))
-          .filter(d => minLtv === null || Number(d.stats.lifetimeValueVnd) >= minLtv)
-          .filter(d => afterMs === null || (d.stats.lastDeliveredAt !== null && Date.parse(d.stats.lastDeliveredAt) >= afterMs))
-          .filter(d => beforeMs === null || (d.stats.lastDeliveredAt !== null && Date.parse(d.stats.lastDeliveredAt) < beforeMs))
-          .map(toSummary);
-
-        return respond({ items: list, page: 1, pageSize: 20, totalItems: list.length });
-      }
       if (method === "POST") {
         if (!canWrite) return respond({ code: "forbidden" }, 403);
         const phone = (body?.phone as string | null) ?? null;
@@ -952,6 +954,24 @@ async function setupCrmFixture(
     }
   };
 }
+
+test("tìm khách bằng body, giữ từ khóa ngoài URL và browser storage", async ({ page }) => {
+  const fx = await setupCrmFixture(page, { permissions: ["customers.read"], roles: ["sales"] });
+  await page.goto("/customers");
+  await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
+  const phone = "912345678";
+  await page.locator('input[type="search"]').fill(phone);
+  await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toHaveCount(0);
+  const calls = fx.calls.filter(c => c.path === "customers/search");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ method: "POST", url: "/api/v1/admin/customers/search", status: 200, body: { q: phone } });
+  expect(fx.calls.every(c => !c.query.has("q") && !c.url.includes(phone))).toBe(true);
+  expect(new URL(page.url()).search).toBe("");
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(phone);
+  await page.locator('input[type="search"]').fill("");
+  await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toBeVisible();
+});
 
 test("P2-14-B01 customer list filters, create duplicate-phone UX and redirect to 360 profile", async ({ page }) => {
   const fx = await setupCrmFixture(page, { permissions: ownerPerms, roles: ["owner"] });

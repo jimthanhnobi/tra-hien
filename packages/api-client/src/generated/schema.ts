@@ -358,6 +358,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    entityId: string;
+                    entityType: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogPageOfAdminOrderAuditEntry"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/auth/change-password": {
         parameters: {
             query?: never;
@@ -1494,7 +1561,6 @@ export interface paths {
                     minLtv?: number | string;
                     page?: number | string;
                     pageSize?: number | string;
-                    q?: string;
                     sort?: "createdAt:desc" | "createdAt:asc" | "lastDeliveredAt:desc" | "lastDeliveredAt:asc" | "lifetimeValueVnd:desc" | "lifetimeValueVnd:asc" | "fullName:asc" | "fullName:desc";
                     tag?: string;
                 };
@@ -3413,6 +3479,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/customers/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SearchCustomersRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogPageOfCustomerSummaryView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/follow-ups": {
         parameters: {
             query?: never;
@@ -4521,7 +4662,6 @@ export interface paths {
                     page?: number | string;
                     pageSize?: number | string;
                     paymentStatus?: "unpaid" | "partially_paid" | "paid" | "partially_refunded" | "refunded";
-                    q?: string;
                     sort?: "placedAt:desc" | "placedAt:asc" | "totalVnd:desc" | "totalVnd:asc" | "deliveredAt:desc" | "deliveredAt:asc";
                     status?: "pending" | "confirmed" | "shipping" | "delivered" | "delivery_failed" | "cancelled";
                     to?: string;
@@ -5325,7 +5465,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "Idempotency-Key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -5340,10 +5482,11 @@ export interface paths {
                 /** @description Created */
                 201: {
                     headers: {
+                        Location: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminOrderDetailView"];
+                        "application/json": components["schemas"]["AdminOrderCreatedView"];
                     };
                 };
                 /** @description Bad Request */
@@ -5506,6 +5649,81 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SearchAdminOrdersRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogPageOfAdminOrderListItemView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10563,6 +10781,22 @@ export interface components {
             name: string;
             provinceCode: string;
         };
+        AdminOrderAuditChange: {
+            after: null | string;
+            before: null | string;
+            field: string;
+        };
+        AdminOrderAuditEntry: {
+            action: string;
+            /** Format: uuid */
+            actorId: null | string;
+            actorType: string;
+            changes: components["schemas"]["AdminOrderAuditChange"][];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurredAt: string;
+        };
         AdminOrderCreatedView: {
             code: string;
             /** Format: date-time */
@@ -11039,6 +11273,15 @@ export interface components {
         };
         CatalogPage: {
             items: components["schemas"]["CatalogView"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int64 */
+            totalItems: number | string;
+        };
+        CatalogPageOfAdminOrderAuditEntry: {
+            items: components["schemas"]["AdminOrderAuditEntry"][];
             /** Format: int32 */
             page: number | string;
             /** Format: int32 */
@@ -12848,6 +13091,41 @@ export interface components {
             salePriceVnd: number;
             /** Format: date-time */
             startsAt: string;
+        };
+        SearchAdminOrdersRequest: {
+            channel?: null | string;
+            /** Format: uuid */
+            customerId?: null | string;
+            flag?: null | string;
+            from?: null | string;
+            origin?: null | string;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            paymentStatus?: null | string;
+            q: string;
+            sort?: null | string;
+            status?: null | string;
+            to?: null | string;
+        };
+        SearchCustomersRequest: {
+            contactStatus?: null | string;
+            group?: null | string;
+            hasConsent?: null | string;
+            interest?: null | string;
+            lastDeliveredAfter?: null | string;
+            lastDeliveredBefore?: null | string;
+            /** Format: int64 */
+            minLtv?: null | number;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            pageSize?: number;
+            q: string;
+            sort?: null | string;
+            /** Format: uuid */
+            tag?: null | string;
         };
         SettingsGroup: {
             group: string;

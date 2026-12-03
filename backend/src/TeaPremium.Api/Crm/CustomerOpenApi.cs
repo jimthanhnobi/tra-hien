@@ -39,6 +39,7 @@ public static class CustomerOpenApi
 
         foreach (var requestName in new[]
         {
+            nameof(SearchCustomersRequest),
             nameof(CreateCustomerRequest),
             nameof(PatchCustomerRequest),
             nameof(CorrectCustomerIdentityRequest),
@@ -61,6 +62,8 @@ public static class CustomerOpenApi
             }
         }
 
+        ConfigureSchema(schemas, nameof(SearchCustomersRequest), ["q"], ["q", "page", "pageSize"]);
+        StripStringNumericType(schemas, nameof(SearchCustomersRequest), "page", "pageSize", "minLtv");
         ConfigureSchema(schemas, nameof(CreateCustomerRequest), ["fullName"], ["fullName", "isVip", "hadLegacyPurchase"]);
         SetEnum(schemas, nameof(CreateCustomerRequest), "customerGroup", CustomerGroups, nullable: true);
         SetEnum(schemas, nameof(CreateCustomerRequest), "acquisitionSource", AcquisitionSources, nullable: true);
@@ -295,6 +298,7 @@ public static class CustomerOpenApi
             var copy = (OpenApiSchema)prop.CreateShallowCopy();
             copy.Type &= ~JsonSchemaType.String;
             copy.Pattern = null;
+            if (schemaName == nameof(SearchCustomersRequest)) copy.Default = null;
             schema.Properties[field] = copy;
         }
     }
