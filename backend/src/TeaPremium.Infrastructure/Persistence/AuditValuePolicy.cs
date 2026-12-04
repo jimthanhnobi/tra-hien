@@ -71,6 +71,14 @@ public static class AuditValuePolicy
             }
         }
 
+        if (entityType is "content.articles" or "content.pages" or "content.authors" or "content.article_categories")
+        {
+            if (field == "status" && value is "draft" or "in_review" or "published" or "archived") return value;
+            if (field == "robots_noindex" && value is bool) return value;
+            if (field == "sort_order" && value is int) return value;
+            return Redacted;
+        }
+
         // P2-02 CRM fail-closed classification. All PII, notes, search_text, tag names and account secrets stay redacted.
         if (entityType == "crm.customers")
         {

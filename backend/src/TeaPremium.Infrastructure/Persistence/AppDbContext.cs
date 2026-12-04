@@ -8,6 +8,7 @@ namespace TeaPremium.Infrastructure.Persistence;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<StaffUser, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
+    internal Guid? RedirectMutationTransaction { get; set; }
     private Customer? _customerStatsAuditTarget;
 
     internal bool IsCustomerStatsAuditAuthorized(Customer customer)
@@ -54,6 +55,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         base.OnModelCreating(builder);
         IamModel.Configure(builder);
         CatalogInventoryModel.Configure(builder);
+        ContentModel.Configure(builder);
         CrmSalesFinanceModel.Configure(builder);
         ReservationModel.Configure(builder);
         TeaPremium.Infrastructure.AdministrativeData.AdministrativeImportModel.Configure(builder);

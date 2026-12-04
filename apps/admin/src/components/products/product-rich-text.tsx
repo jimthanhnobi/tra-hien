@@ -41,6 +41,14 @@ const inlineCell = Extension.create({
   }
 });
 
+const productCard = Node.create({
+  name: "productCard",
+  group: "block",
+  atom: true,
+  addAttributes: () => ({ productId: { default: null } }),
+  renderHTML: ({ node }) => ["div", { "aria-label": "Thẻ sản phẩm" }, "Thẻ sản phẩm · " + node.attrs.productId]
+});
+
 const extensions = [
   StarterKit.configure({ code: false, codeBlock: false, horizontalRule: false, strike: false, underline: false,
     trailingNode: false, heading: { levels: [2, 3, 4] }, link: { openOnClick: false, autolink: false,
@@ -87,7 +95,7 @@ function htmlForSave(editor: Editor) {
   return body.innerHTML;
 }
 
-const jsonNodeAttributes = new Set(["level", "src", "alt", "width", "height", "colspan", "rowspan", "colwidth", "start"]);
+const jsonNodeAttributes = new Set(["level", "src", "alt", "width", "height", "colspan", "rowspan", "colwidth", "start", "productId"]);
 const jsonLinkAttributes = new Set(["href", "rel", "target"]);
 const blockNodes = new Set(["paragraph", "heading", "bulletList", "orderedList", "blockquote", "table", "figure", "image"]);
 
@@ -155,14 +163,15 @@ function installSource(editor: Editor, html: string | null | undefined, json: st
   return !html || htmlStructure(html) === htmlStructure(htmlForSave(editor), true);
 }
 
-export function ProductRichText({ id, label, initialHtml, initialJson, onChange, disabled }: {
+export function ProductRichText({ id, label, initialHtml, initialJson, onChange, disabled, productCards = false, contentTools }: {
   id: string; label: string; initialHtml?: string | null; initialJson?: string | null; onChange?: (value: RichChange | undefined) => void; disabled?: boolean;
+  productCards?: boolean; contentTools?: (editor: Editor) => React.ReactNode;
 }) {
   const [verified, setVerified] = useState<{ editor: Editor; html: typeof initialHtml; json: typeof initialJson; editing: boolean; supported: boolean }>();
   const baseline = useRef<DocumentNode | null>(null);
   const editing = !!onChange;
   const currentVerification = verified?.html === initialHtml && verified?.json === initialJson && verified?.editing === editing ? verified : undefined;
-  const editor = useEditor({ extensions, immediatelyRender: false, editable: false,
+  const editor = useEditor({ extensions: productCards ? [...extensions, productCard] : extensions, immediatelyRender: false, editable: false,
     editorProps: { attributes: { id, role: "textbox", "aria-multiline": "true", "aria-label": label, class: "product-rich-content" } },
     onUpdate: ({ editor }) => {
       if (disabled || !editing || currentVerification?.editor !== editor || !currentVerification.supported || !baseline.current) return;
@@ -201,6 +210,7 @@ export function ProductRichText({ id, label, initialHtml, initialJson, onChange,
       <button type="button" disabled={disabled} className="button secondary" aria-pressed={marks?.ordered} onClick={() => editor.chain().toggleOrderedList().run()}>Danh sách đánh số</button>
       <button type="button" disabled={disabled} className="button secondary" onClick={() => editor.chain().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run()}>Thêm bảng</button>
     </div>}
+    {editable && contentTools?.(editor)}
     <EditorContent editor={editor} />
   </section>;
 }

@@ -7,6 +7,7 @@ using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Infrastructure.Outbox;
 using Npgsql;
+using TeaPremium.Infrastructure.Content;
 
 namespace TeaPremium.Infrastructure.Persistence;
 
@@ -18,6 +19,8 @@ public static class PersistenceRegistration
             services.AddSingleton<RuntimeDatabaseRoleGuard>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClock, SystemClock>();
+        services.AddSingleton<RedirectLookupCache>();
+        services.AddSingleton<RedirectCacheTransactionInterceptor>();
         services.AddDbContext<AppDbContext>((provider, options) =>
         {
             var connectionString = configuration.GetConnectionString("Default");
@@ -34,7 +37,8 @@ public static class PersistenceRegistration
             }
 
             options.UseNpgsql(connectionString);
-            options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>());
+            options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>(),
+                provider.GetRequiredService<RedirectCacheTransactionInterceptor>());
         });
         services.AddScoped<IAuditContext, SystemAuditContext>();
         services.AddScoped<AuditSaveChangesInterceptor>();

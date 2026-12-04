@@ -80,7 +80,7 @@ VALUES ('00000000-0000-0000-0000-000000000251','{VariantId}','{OrderLineId}',1,'
 """);
 
         await ExecuteAsync(c, sql);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Latest, await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(1, await ScalarAsync<int>(c, "SELECT count(*)::int FROM inventory.reservations WHERE status='active'"));
     }
 

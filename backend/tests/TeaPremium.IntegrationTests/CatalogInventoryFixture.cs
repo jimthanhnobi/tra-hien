@@ -10,6 +10,7 @@ public sealed class CatalogInventoryFixture : IAsyncLifetime
     private SharedPostgresServer _server = null!;
     private readonly ConcurrentBag<string> _databases = [];
     public const string P0 = "202611180710_ReconcileRuntimeGrants";
+    public const string P101 = "202611190201_P1_01_CatalogInventoryFoundation";
 
     public async Task InitializeAsync() => _server = await SharedPostgresServer.GetAsync();
 

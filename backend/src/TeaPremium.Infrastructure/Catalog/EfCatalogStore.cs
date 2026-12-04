@@ -170,6 +170,7 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
             throw new InvalidOperationException("Redirect graph writes require the shared lock and snapshot in the same transaction.");
         var changed = before.Keys.Union(after.Keys, StringComparer.Ordinal).Where(k => !before.TryGetValue(k, out var a) || !after.TryGetValue(k, out var b) || a != b).ToArray();
         if (changed.Length == 0) return;
+        db.RedirectMutationTransaction = redirectSnapshotTransaction;
         var rows = await db.Set<Redirect>().Where(x => changed.Contains(x.SourcePath)).ToDictionaryAsync(x => x.SourcePath, ct);
         foreach (var source in changed)
         {

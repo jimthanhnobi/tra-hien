@@ -14,7 +14,7 @@ public sealed class CrmSalesFinanceRollbackTests(CrmSalesFinanceFixture fixture)
         var p1Reference = await fixture.DatabaseAsync(target: P1Head);
         var p1AclSnapshot = await AclSnapshotAsync(p1Reference);
 
-        var c = await fixture.DatabaseAsync();
+        var c = await fixture.DatabaseAsync(target: P207Head);
         await ExecuteAsync(c, P1PrerequisitesSeed + "INSERT INTO pricing.sale_prices(id,variant_id,sale_price_vnd,starts_at,ends_at,created_by) VALUES (gen_random_uuid(),'" + VariantId + "',900000,'2026-01-01Z','2026-02-01Z',gen_random_uuid());");
         var p1DataBefore = await CrmSalesFinanceDatabaseTests.P0P1FingerprintAsync(c);
 
@@ -30,8 +30,8 @@ public sealed class CrmSalesFinanceRollbackTests(CrmSalesFinanceFixture fixture)
         Assert.True(await ScalarAsync<bool>(c, "SELECT to_regclass('pricing.vouchers') IS NULL AND to_regclass('pricing.voucher_redemptions') IS NULL AND to_regclass('inventory.reservations') IS NULL"));
         Assert.Equal(p1AclSnapshot, await AclSnapshotAsync(c));
 
-        await db.Database.MigrateAsync();
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        await db.GetService<IMigrator>().MigrateAsync(P207Head);
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(p1DataBefore, await CrmSalesFinanceDatabaseTests.P0P1FingerprintAsync(c));
         Assert.Equal(27, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('crm','sales','finance','pricing')"));
         Assert.Equal(1, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname='inventory' AND tablename='reservations'"));
@@ -119,7 +119,7 @@ public sealed class CrmSalesFinanceRollbackTests(CrmSalesFinanceFixture fixture)
         await ExecuteAsync(c, remove);
         await db.GetService<IMigrator>().MigrateAsync(P1Head);
         Assert.True(await ScalarAsync<bool>(c, "SELECT to_regnamespace('crm') IS NULL AND to_regnamespace('sales') IS NULL AND to_regnamespace('finance') IS NULL"));
-        await db.Database.MigrateAsync();
+        await db.GetService<IMigrator>().MigrateAsync(P207Head);
         Assert.Equal(27, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('crm','sales','finance','pricing')"));
     }
 
