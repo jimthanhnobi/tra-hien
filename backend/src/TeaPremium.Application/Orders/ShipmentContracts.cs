@@ -18,6 +18,7 @@ public sealed record ShipmentDetailView(
     string OrderCode,
     string OrderStatus,
     string OrderRowVersion,
+    string RowVersion,
     string Purpose,
     Guid? ReturnRequestId,
     string Provider,
@@ -42,6 +43,7 @@ public sealed record ShipmentDetailView(
         order.Code,
         order.Status,
         CatalogVersions.Encode(order.Version),
+        CatalogVersions.Encode(shipment.Version),
         shipment.Purpose,
         shipment.ReturnRequestId,
         shipment.Provider,
@@ -72,6 +74,7 @@ public sealed record ShipmentDetailView(
 }
 
 public sealed record PatchShipmentChanges(
+    uint ExpectedVersion,
     bool HasTrackingCode,
     string? TrackingCode,
     bool HasShippingCostVnd,

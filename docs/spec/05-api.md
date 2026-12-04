@@ -8,7 +8,8 @@
 - Phân trang: `?page=1&pageSize=20` (tối đa 100) → `{ items, page, pageSize, totalItems }`.
 - Sắp xếp: `?sort=placedAt:desc`. Lọc: query string theo tên field.
 - Concurrency: response trả `rowVersion` chuỗi mờ (nguồn xmin uint hoặc ConcurrencyStamp IAM, không SecurityStamp); client chỉ gửi lại, không phân tích; malformed → 400, stale → 409; PATCH/POST thay đổi aggregate gửi lại `rowVersion`; lệch → 409.
-- Idempotency: header `Idempotency-Key: <uuid>` ở các endpoint ghi chú **[idem]**.
+- Idempotency dùng header `Idempotency-Key: <uuid>` ở các endpoint **[idem]**. Header tùy chọn `Idempotency-Mode: replay-only` chỉ cho phép phát lại receipt khớp, còn hạn theo 02 §5.3, gồm `Location` ban đầu nếu có. Mode sai hoặc lặp trả `400 validation_failed`. Mode không đi vào fingerprint. Receipt thiếu hoặc quá hạn trả `409 idempotency_reconciliation_required` và yêu cầu đối chiếu trước khi gửi mới.
+- Hợp đồng mode áp dụng cho các POST hiện có: tạo đơn Admin, reorder, ghi thu, hoàn tiền, đối soát COD, tạo phiếu đổi trả và xác nhận phiếu nhập.
 - CSRF: mọi method không phải GET/HEAD từ trình duyệt gửi header `X-CSRF-TOKEN` (lấy từ `GET .../auth/csrf`).
 - Lỗi: `application/problem+json`
   ```json
@@ -23,7 +24,7 @@
 | 401 | `unauthenticated` |
 | 403 | `forbidden`, `totp_required` |
 | 404 | `not_found` |
-| 409 | `concurrency_conflict`, `idempotency_key_reused`, `invalid_status_transition`, `out_of_stock`, `price_changed`, `customer_phone_exists`, `account_exists`, `unique_piece_violation`, `cart_has_unavailable_items` |
+| 409 | `concurrency_conflict`, `idempotency_key_reused`, `idempotency_reconciliation_required`, `invalid_status_transition`, `out_of_stock`, `price_changed`, `customer_phone_exists`, `account_exists`, `unique_piece_violation`, `cart_has_unavailable_items` |
 | 422 | `publish_requirements_not_met`, `voucher_*`, `referral_*`, `discount_requires_owner`, `price_below_allowed`, `too_many_pending_orders`, `return_window_expired` |
 | 429 | `rate_limited` |
 
@@ -96,7 +97,7 @@ Cột **Quyền** là permission tối thiểu. Mọi response có giá vốn/l�
 ### 4.1 Auth và nhân viên
 | Method | Path | Quyền |
 |---|---|---|
-| GET | `admin/auth/csrf` | — |
+| GET | `admin/auth/csrf` → `{token: string, actorId: UUID \| null}`, `Cache-Control: no-store`. `actorId` lấy từ cùng principal AdminCookie dùng để cấp token, yêu cầu chưa đăng nhập nhận `null`. | — |
 | POST | `admin/auth/login` `{email, password, totpCode?}` | — |
 | POST | `admin/auth/logout` · GET `admin/auth/me` (user, roles, permissions; không có ownerMfaCoverageOk trong P0) | đăng nhập |
 | POST | `admin/auth/totp/setup` · `admin/auth/totp/verify` `{code}` | đăng nhập |
@@ -187,7 +188,7 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 | POST | `admin/orders/{id}/cancel` `{rowVersion, reason}` | `orders.write` |
 | POST | `admin/orders/{id}/extend-payment` `{rowVersion, hours ≤ 72, reason}` | `orders.write` |
 | POST | `admin/orders/{id}/shipments` `{carrierName, trackingCode?, shippingCostVnd?, note?}` → đơn `shipping` | `orders.write` |
-| PATCH | `admin/shipments/{id}` `{trackingCode?, shippingCostVnd?, returnCostVnd?}` | `orders.write` |
+| PATCH | `admin/shipments/{id}` `{rowVersion, trackingCode?, shippingCostVnd?, returnCostVnd?}`. Thiếu hoặc sai phiên bản trả `400 validation_failed`, phiên bản cũ trả `409 concurrency_conflict` trước khi ghi. Trường lược bỏ giữ nguyên, `null` xóa giá trị. | `orders.write` |
 | POST | `admin/shipments/{id}/events` `{status: picked_up\|in_transit\|delivered\|failed\|returned, occurredAt, note?}` | `orders.write` |
 | POST | `admin/orders/{id}/reorder` **[idem]** (BR-ORD-03); body tùy chọn `{salesChannel?, paymentMethod?, internalNote?}`; `201 AdminOrderCreatedView` kèm `Location: /api/v1/admin/orders/{newId}`. Cùng actor/key với đơn gốc hoặc payload khác trả `409 idempotency_key_reused`. | `orders.write` |
 | GET | `admin/orders/{id}/packing-slip` (HTML) | `orders.read` |
@@ -196,11 +197,14 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 | GET | `admin/payments/awaiting?type=bank_transfer\|cod&carrier=&page=&pageSize=` (`type` bắt buộc; `bank_transfer` lọc `effective_paid < total_vnd`; `carrier` chỉ áp dụng cho `cod`) | `payments.write` |
 | POST | `admin/cod-settlements` **[idem]** `{carrierName, reference?, settledAt, paymentIds[], feeVnd}` | `payments.write` |
 | POST | `admin/orders/{id}/refunds` **[idem]** `{kind: overpayment\|return\|cancellation\|adjustment, amountVnd, shippingAmountVnd?, method, bankReference?, reason, returnRequestId?, refundedAt}` | `refunds.write` |
-| GET/POST | `admin/returns[/{id}]` `{orderId, reason, description, lines[{orderLineId, quantity}], evidenceAssetIds[], overrideReason?}` (chỉ owner dùng ngoại lệ khi vượt hạn hoặc thiếu bằng chứng) | `returns.write` |
+| GET | `admin/returns?orderId=&status=&page=&pageSize=` và `admin/returns/{id}` | `returns.write` |
+| POST | `admin/returns` **[idem]** `{orderId, reason, description, lines[{orderLineId, quantity}], evidenceAssetIds[], overrideReason?}` (chỉ owner dùng ngoại lệ khi vượt hạn hoặc thiếu bằng chứng). Bắt buộc `Idempotency-Key` UUID. Trả `201 ReturnSummary` và `Location: /api/v1/admin/returns/{id}`. Trong 48 giờ, cùng actor, operation, key và request trả lại `201`, body và `Location` ban đầu. Cùng actor, operation và key với request khác trả `409 idempotency_key_reused`. Mọi lần gọi yêu cầu Admin Ready, CSRF và quyền hiện hành, kể cả quyền owner khi có `overrideReason`. | `returns.write` |
 | POST | `admin/returns/{id}/approve` `{resolution, lines[{orderLineId, restockable}], note?}` · khi chuyển `approved/replacement → approved/refund` phải có `note`, giữ `restockable` và chỉ chuyển khi chưa gửi hoặc mọi lần gửi trước đã kết thúc và nhập hoàn đủ | `returns.write` |
 | POST | `admin/returns/{id}/reject` `{note}` · `.../receive-goods` (`422 no_restockable_lines` khi toàn bộ dòng không thể nhập lại) | `returns.write` |
 | POST | `admin/returns/{id}/shipments` `{carrierName, trackingCode?, shippingCostVnd?, note?}` cho lần gửi đầu và gửi lại | `returns.write` |
 | POST | `admin/returns/{id}/resolve` cho phiếu hoàn tiền khi trần tiền hàng và phí ship đủ điều kiện còn lại đều bằng 0 | `returns.write` và `refunds.write` |
+
+`ShipmentDetailView` luôn trả `rowVersion` mờ từ `xmin` của vận đơn, kể cả vận đơn lồng trong chi tiết đơn và các phản hồi ghi vận đơn thường hoặc thay thế. `orderRowVersion` vẫn là phiên bản của đơn hàng.
 
 > **Ghi chú §4.4 (Owner-approved `2026-11-26`: `O1=A`, `O2=A`, `O3a=C`, `O3b=Phương án 3`, `ASSUMPTION-P207-01/02/04=A`):** `POST admin/orders/{id}/refunds` yêu cầu `kind` tường minh (`shippingAmountVnd` tùy chọn, mặc định `0`), tuân theo quan hệ `1 returnRequestId ↔ tối đa 1 refund` (`kind = return` bắt buộc truyền `returnRequestId` và chỉ hoàn phí ship khi trả đủ 100% mọi dòng qua phiếu `resolution = refund`; `overpayment`/`cancellation` bắt buộc `shippingAmountVnd = 0`). `GET admin/payments/awaiting?type=bank_transfer` lọc các đơn chuyển khoản chưa backfill ở `pending|confirmed|shipping` còn thiếu tiền (`effective_paid < total_vnd`, tự loại đơn `0đ` và đơn đã thanh toán đủ sau hoàn thu thừa).
 

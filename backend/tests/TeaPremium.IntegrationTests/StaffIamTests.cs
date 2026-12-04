@@ -293,6 +293,52 @@ public sealed class StaffIamTests(StaffIamHostFixture fixture) : IClassFixture<S
     }
 
     [Fact]
+    public async Task CsrfIssuanceAndValidationUseThePrincipalOfEachRequest()
+    {
+        await using var h = await Harness.CreateAsync(fixture);
+        await h.BootstrapAsync();
+        using var browser = h.NewClient();
+        Assert.Null((await ReadCsrf()).ActorId);
+        await LoginOk(browser);
+        var owner = (await Me(browser)).User;
+        var employee = await Create(browser, roles: ["sales"]);
+        var ownerTokens = await Task.WhenAll(ReadCsrf(), ReadCsrf());
+        Assert.All(ownerTokens, csrf => Assert.Equal(owner.Id, csrf.ActorId));
+
+        // Reuse the same cookie jar, including its antiforgery cookie, after login changes the principal.
+        await FirstLogin(browser, employee.Email);
+        browser.DefaultRequestHeaders.Add("X-Staff-Id", owner.Id.ToString());
+        var employeeToken = await ReadCsrf();
+        Assert.Equal(employee.Id, employeeToken.ActorId);
+        foreach (var csrf in ownerTokens)
+        {
+            using var logout = LogoutWith(csrf.Token);
+            await Problem(await browser.SendAsync(logout), HttpStatusCode.BadRequest, "csrf_invalid");
+            Assert.Equal(employee.Id, (await Me(browser)).User.Id);
+        }
+
+        using var validLogout = LogoutWith(employeeToken.Token);
+        using var response = await browser.SendAsync(validLogout);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Null((await ReadCsrf()).ActorId);
+
+        async Task<TeaPremium.Api.Iam.CsrfResponse> ReadCsrf()
+        {
+            using var reply = await browser.GetAsync(Auth + "/csrf");
+            reply.EnsureSuccessStatusCode();
+            Assert.True(reply.Headers.CacheControl?.NoStore);
+            return (await reply.Content.ReadFromJsonAsync<TeaPremium.Api.Iam.CsrfResponse>())!;
+        }
+
+        static HttpRequestMessage LogoutWith(string token)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, Auth + "/logout");
+            request.Headers.Add("X-CSRF-TOKEN", token);
+            return request;
+        }
+    }
+
+    [Fact]
     public async Task T18T19MissingInvalidAndCrossUserCsrfRejectedBeforeEffectsAndLogoutWorks()
     {
         await using var h = await Harness.CreateAsync(fixture);

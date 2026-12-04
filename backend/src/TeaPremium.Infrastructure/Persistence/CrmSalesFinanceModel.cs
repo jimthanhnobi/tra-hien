@@ -628,6 +628,7 @@ internal static class CrmSalesFinanceModel
 
         builder.Entity<Shipment>(b =>
         {
+            b.Property(x => x.Version).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
             b.ToTable("shipments", "sales", t =>
             {
                 t.HasCheckConstraint("ck_shipments_purpose", "purpose IN ('order','replacement')");

@@ -207,6 +207,9 @@ public sealed class ShipmentHandlers(
         if (shipment is null || shipment.OrderId != order.Id)
             return Result.Failure<ShipmentDetailView>(new("not_found", "Không tìm thấy vận đơn.", ErrorType.NotFound));
 
+        if (shipment.Version != command.Changes.ExpectedVersion)
+            return Result.Failure<ShipmentDetailView>(new("concurrency_conflict", "Vận đơn đã thay đổi. Vui lòng tải lại.", ErrorType.Conflict));
+
         shipment.UpdateMetadata(
             command.Changes.HasTrackingCode,
             command.Changes.TrackingCode,

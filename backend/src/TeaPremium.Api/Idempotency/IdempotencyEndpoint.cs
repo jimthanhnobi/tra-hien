@@ -25,6 +25,8 @@ public sealed record IdempotencyEndpoint(
     Func<JsonElement, bool> ResponseIsSafe,
     Func<JsonElement, string>? CreatedLocation = null) : IEndpointFilter
 {
+    internal const string ModeHeader = "Idempotency-Mode";
+    internal const string ReplayOnlyMode = "replay-only";
     public const int MaxRequestBytes = 64 * 1024;
     public const int MaxResponseBytes = 64 * 1024;
     public static readonly TimeSpan Retention = TimeSpan.FromHours(48);
@@ -37,6 +39,10 @@ public sealed record IdempotencyEndpoint(
         var keys = http.Request.Headers["Idempotency-Key"];
         if (keys.Count != 1 || !Guid.TryParseExact(keys[0], "D", out var key))
             return InvalidKey().ToProblem(http);
+        var replayOnly = http.Request.Headers.TryGetValue(ModeHeader, out var modes);
+        if (replayOnly && (modes.Count != 1 || !string.Equals(modes[0], ReplayOnlyMode, StringComparison.Ordinal)))
+            return new Error("validation_failed", "Idempotency-Mode chỉ nhận một giá trị replay-only.", ErrorType.Validation).ToProblem(http);
+
         var actor = ActorScope(http);
         if (string.IsNullOrWhiteSpace(actor))
             return new Error("forbidden", "Không có định danh hợp lệ.", ErrorType.Forbidden).ToProblem(http);
@@ -66,9 +72,13 @@ public sealed record IdempotencyEndpoint(
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockKey})", token);
             var now = clock.UtcNow.UtcDateTime;
             var cutoff = now - Retention;
-            await db.IdempotencyKeys.Where(x => x.Scope == scope && x.Key == key && x.CreatedAt < cutoff)
-                .ExecuteDeleteAsync(token);
+            if (!replayOnly)
+                await db.IdempotencyKeys.Where(x => x.Scope == scope && x.Key == key && x.CreatedAt < cutoff)
+                    .ExecuteDeleteAsync(token);
             var stored = await db.IdempotencyKeys.AsNoTracking().SingleOrDefaultAsync(x => x.Scope == scope && x.Key == key, token);
+            if (replayOnly && (stored is null || stored.CreatedAt < cutoff))
+                return Result.Failure<int>(new Error("idempotency_reconciliation_required",
+                    "Không còn kết quả để phát lại. Hãy đối chiếu yêu cầu ban đầu.", ErrorType.Conflict));
             if (stored is not null)
             {
                 if (stored.RequestHash != hash)

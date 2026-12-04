@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Outbox;
@@ -150,7 +151,7 @@ public sealed class CustomerOrderEmailTests(PlatformDatabaseFixture fixture) : I
             new(original.Id, ShipmentStatus.Delivered, _clock.UtcNow, null, null, app.OwnerId));
 
         const string returns = "/api/v1/admin/returns";
-        using var created = await app.MutateAsync(HttpMethod.Post, returns, new
+        using var created = await PostIdempotentJsonAsync(app.Client, returns, new
         {
             orderId = order.Id,
             reason = ReturnReason.Defective,
@@ -158,7 +159,7 @@ public sealed class CustomerOrderEmailTests(PlatformDatabaseFixture fixture) : I
             lines = new[] { new ReturnRequestedLine(order.Lines[0].Id, 1) },
             evidenceAssetIds = Array.Empty<Guid>(),
             overrideReason = "Kiểm thử ngoại lệ bằng chứng"
-        });
+        }, Guid.NewGuid().ToString("D"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var request = (await created.Content.ReadFromJsonAsync<ReturnSummary>())!;
         using var approvedResponse = await app.MutateAsync(HttpMethod.Post, $"{returns}/{request.Id}/approve", new
@@ -196,7 +197,7 @@ public sealed class CustomerOrderEmailTests(PlatformDatabaseFixture fixture) : I
             new(order.Id, "Hãng <Giao>", null, null, null, app.OwnerId));
         await ProcessUntilQueuedAsync(app, order.Id, NotificationTemplateNames.OrderShippedCustomer);
         if (tracking is not null)
-            await PatchTrackingAsync(app, shipment.Id, tracking);
+            shipment = await PatchTrackingAsync(app, shipment, tracking);
         await ProcessAsync(app);
 
         var sent = Assert.Single(Subjects("Đơn hàng đang giao"));
@@ -206,7 +207,7 @@ public sealed class CustomerOrderEmailTests(PlatformDatabaseFixture fixture) : I
         else
             Assert.Contains("TRACK&lt;123&gt;", sent.HtmlBody);
 
-        await PatchTrackingAsync(app, shipment.Id, "LATE-TRACKING");
+        await PatchTrackingAsync(app, shipment, "LATE-TRACKING");
         await ProcessAsync(app);
         Assert.Single(Subjects("Đơn hàng đang giao"));
         await using var db = app.OwnerContext();
@@ -366,9 +367,12 @@ public sealed class CustomerOrderEmailTests(PlatformDatabaseFixture fixture) : I
         CommandAsync<CancelOrder, OrderSummary>(app, new(orderId, null, actor,
             actor == OrderActorType.Staff ? app.OwnerId : null, reason));
 
-    private static Task<ShipmentDetailView> PatchTrackingAsync(P009Harness app, Guid shipmentId, string tracking) =>
-        CommandAsync<PatchShipment, ShipmentDetailView>(app, new(shipmentId,
-            new(true, tracking, false, null, false, null), app.OwnerId));
+    private static Task<ShipmentDetailView> PatchTrackingAsync(P009Harness app, ShipmentDetailView shipment, string tracking)
+    {
+        Assert.True(CatalogVersions.TryDecode(shipment.RowVersion, out var version));
+        return CommandAsync<PatchShipment, ShipmentDetailView>(app, new(shipment.Id,
+            new(version, true, tracking, false, null, false, null), app.OwnerId));
+    }
 
     private static async Task<T> CommandAsync<TCommand, T>(P009Harness app, TCommand command)
         where TCommand : ICommand<T>

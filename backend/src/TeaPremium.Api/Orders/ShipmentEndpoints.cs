@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
+using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
@@ -18,6 +19,8 @@ public sealed record CreateOrderShipmentRequest(
 
 public sealed class PatchShipmentRequest
 {
+    public required string RowVersion { get; init; }
+
     public string? TrackingCode { get; init; }
 
     [JsonNumberHandling(JsonNumberHandling.Strict)]
@@ -248,6 +251,7 @@ public static class ShipmentEndpoints
             if (root.ValueKind != JsonValueKind.Object)
                 return (null, InvalidBody(http));
 
+            uint? expectedVersion = null;
             var hasTrackingCode = false;
             string? trackingCode = null;
             var hasShippingCost = false;
@@ -259,6 +263,13 @@ public static class ShipmentEndpoints
             {
                 switch (prop.Name)
                 {
+                    case "rowVersion":
+                        if (prop.Value.ValueKind != JsonValueKind.String
+                            || !CatalogVersions.TryDecode(prop.Value.GetString(), out var version))
+                            return (null, InvalidBody(http));
+                        expectedVersion = version;
+                        break;
+
                     case "trackingCode":
                         hasTrackingCode = true;
                         if (prop.Value.ValueKind == JsonValueKind.Null)
@@ -294,10 +305,11 @@ public static class ShipmentEndpoints
                 }
             }
 
-            if (!hasTrackingCode && !hasShippingCost && !hasReturnCost)
+            if (expectedVersion is null || !hasTrackingCode && !hasShippingCost && !hasReturnCost)
                 return (null, InvalidBody(http));
 
             return (new PatchShipmentChanges(
+                expectedVersion.Value,
                 hasTrackingCode,
                 trackingCode,
                 hasShippingCost,

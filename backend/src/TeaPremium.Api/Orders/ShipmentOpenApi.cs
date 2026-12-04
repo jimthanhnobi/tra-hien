@@ -35,7 +35,7 @@ public static class ShipmentOpenApi
         SetStrictMinimum(schemas, nameof(CreateOrderShipmentRequest), "shippingCostVnd", "0");
         SetStrictMinimum(schemas, nameof(CreateReplacementShipmentRequest), "shippingCostVnd", "0");
 
-        ConfigureRequired(schemas, nameof(PatchShipmentRequest), [], []);
+        ConfigureRequired(schemas, nameof(PatchShipmentRequest), ["rowVersion"], ["rowVersion"]);
         SetStrictMinimum(schemas, nameof(PatchShipmentRequest), "shippingCostVnd", "0");
         SetStrictMinimum(schemas, nameof(PatchShipmentRequest), "returnCostVnd", "0");
 

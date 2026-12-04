@@ -375,6 +375,7 @@ public sealed class Refund
 [TeaPremium.Domain.Audited]
 public sealed class Shipment
 {
+    public uint Version { get; set; }
     public Guid Id { get; set; }
     public Guid OrderId { get; set; }
     public string Purpose { get; set; } = null!;

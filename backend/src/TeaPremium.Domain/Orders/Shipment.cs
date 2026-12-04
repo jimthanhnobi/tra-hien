@@ -18,6 +18,10 @@ public sealed class Shipment
     private readonly List<ShipmentEventEntry> _events;
     private readonly List<ShipmentEventEntry> _newEvents = [];
 
+    public uint Version { get; private set; }
+
+    public void SetVersion(uint version) => Version = version;
+
     private Shipment(
         Guid id,
         Guid orderId,

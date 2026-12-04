@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using TeaPremium.Api.Iam;
 using TeaPremium.Application.Inventory;
 using TeaPremium.Application.Media;
 using TeaPremium.Application.Orders;
@@ -20,9 +22,10 @@ namespace TeaPremium.IntegrationTests;
 public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : IClassFixture<PlatformDatabaseFixture>
 {
     private const string Returns = "/api/v1/admin/returns";
-    private sealed class TestClock : IClock
+    private sealed class TestClock : TimeProvider, IClock
     {
         public DateTimeOffset UtcNow { get; set; } = new(2026, 12, 2, 8, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     [Fact]
@@ -210,6 +213,17 @@ public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : I
         using (var stale = Assert.Single(requests, x => x.StatusCode != HttpStatusCode.Created))
             await AssertProblemAsync(stale, HttpStatusCode.Conflict, "concurrency_conflict");
         Assert.Equal(0, sent.Shipment.CodAmountVnd);
+        Assert.False(string.IsNullOrEmpty(sent.Shipment.RowVersion));
+        var shipmentPath = $"/api/v1/admin/shipments/{sent.Shipment.Id}";
+        using var patch = await app.MutateAsync(HttpMethod.Patch, shipmentPath,
+            new { sent.Shipment.RowVersion, trackingCode = "REPLACEMENT-TRACK" });
+        var patchedShipment = await Read<ShipmentDetailView>(patch, HttpStatusCode.OK);
+        Assert.NotEqual(sent.Shipment.RowVersion, patchedShipment.RowVersion);
+        Assert.Equal(sent.Shipment.OrderRowVersion, patchedShipment.OrderRowVersion);
+        using (var stalePatch = await app.MutateAsync(HttpMethod.Patch, shipmentPath,
+            new { sent.Shipment.RowVersion, trackingCode = (string?)null }))
+            await AssertProblemAsync(stalePatch, HttpStatusCode.Conflict, "concurrency_conflict");
+
         Assert.Equal(1, await OnHand(app, variant));
         Assert.Equal(50_000L, await ScalarAsync<long>(app,
             $"SELECT unit_cost_vnd FROM inventory.stock_movements WHERE ref_id='{request.Id}' AND reason='replacement_shipment:{sent.Shipment.Id}'"));
@@ -490,7 +504,80 @@ public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : I
         Assert.Equal(1L, await Refunds(app, order));
     }
 
-    private async Task<P009Harness> OpenAsync(TestClock clock)
+    [Fact]
+    public async Task CreateReturnRequiresOneKeyAndReplaysConcurrentRequestsWithinRetention()
+    {
+        var clock = new TestClock();
+        await using var app = await OpenAsync(clock, services =>
+            services.PostConfigure<CookieAuthenticationOptions>(AdminSecurity.Scheme, options => options.TimeProvider = clock));
+        var (variant, _, order, _) = await DeliveredAsync(app, clock, "idemreturn");
+        var customer = await ScalarAsync<Guid>(app, $"SELECT customer_id FROM sales.orders WHERE id='{order.Id}'");
+        var otherOrder = await DeliverExistingAsync(app, clock, customer, variant, 2);
+        var payload = NewReturn(order, overrideReason: "Synthetic owner only");
+        var key = Guid.NewGuid().ToString("D");
+        var csrf = await GetCsrfTokenAsync(app.Client);
+
+        using (var missing = await PostIdempotentJsonAsync(app.Client, Returns, payload, null, csrf))
+            await AssertProblemAsync(missing, HttpStatusCode.BadRequest, "validation_failed");
+        using (var invalid = await PostIdempotentJsonAsync(app.Client, Returns, payload, "invalid", csrf))
+            await AssertProblemAsync(invalid, HttpStatusCode.BadRequest, "validation_failed");
+        using (var request = new HttpRequestMessage(HttpMethod.Post, Returns) { Content = JsonContent.Create(payload) })
+        {
+            request.Headers.Add("Idempotency-Key", new[] { key, key });
+            request.Headers.Add("X-CSRF-TOKEN", csrf);
+            using var duplicate = await app.Client.SendAsync(request);
+            await AssertProblemAsync(duplicate, HttpStatusCode.BadRequest, "validation_failed");
+        }
+
+        using var deniedCsrf = await PostIdempotentJsonAsync(app.Client, Returns, payload, key, "incorrect");
+        Assert.Equal(HttpStatusCode.BadRequest, deniedCsrf.StatusCode);
+        var replies = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            PostIdempotentJsonAsync(app.Client, Returns, payload, key, csrf)));
+        byte[] bytes;
+        Guid id;
+        try
+        {
+            Assert.All(replies, reply => Assert.Equal(HttpStatusCode.Created, reply.StatusCode));
+            bytes = await replies[0].Content.ReadAsByteArrayAsync();
+            using var json = System.Text.Json.JsonDocument.Parse(bytes);
+            id = json.RootElement.GetProperty("id").GetGuid();
+            Assert.Equal(9, json.RootElement.EnumerateObject().Count());
+            foreach (var reply in replies)
+            {
+                Assert.Equal(bytes, await reply.Content.ReadAsByteArrayAsync());
+                Assert.Equal($"{Returns}/{id:D}", reply.Headers.Location?.OriginalString);
+            }
+        }
+        finally { foreach (var reply in replies) reply.Dispose(); }
+
+        Assert.Equal(1L, await ScalarAsync<long>(app, $"SELECT count(*) FROM sales.return_requests WHERE order_id='{order.Id}'"));
+        var stored = await ScalarAsync<string>(app,
+            $"SELECT response_body->>'bodyBase64' FROM platform.idempotency_keys WHERE key='{key}'");
+        Assert.Equal(bytes, Convert.FromBase64String(stored));
+        using (var changed = await PostIdempotentJsonAsync(app.Client, Returns, NewReturn(otherOrder, overrideReason: "Synthetic owner only"), key, csrf))
+            await AssertProblemAsync(changed, HttpStatusCode.Conflict, "idempotency_key_reused");
+        using (var changed = await PostIdempotentJsonAsync(app.Client, Returns, NewReturn(order, 2, overrideReason: "Synthetic owner only"), key, csrf))
+            await AssertProblemAsync(changed, HttpStatusCode.Conflict, "idempotency_key_reused");
+
+        clock.UtcNow = clock.UtcNow.AddHours(47);
+        await app.LoginAsync();
+        using (var replay = await PostIdempotentJsonAsync(app.Client, Returns, payload, key))
+        {
+            Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+            Assert.Equal(bytes, await replay.Content.ReadAsByteArrayAsync());
+        }
+        clock.UtcNow = clock.UtcNow.AddHours(2);
+        await app.LoginAsync();
+        using (var expired = await PostIdempotentJsonAsync(app.Client, Returns, payload, key))
+        {
+            Assert.Equal(HttpStatusCode.Created, expired.StatusCode);
+            Assert.NotEqual($"{Returns}/{id:D}", expired.Headers.Location?.OriginalString);
+        }
+        using var overLimit = await PostIdempotentJsonAsync(app.Client, Returns, payload, Guid.NewGuid().ToString("D"));
+        await AssertProblemAsync(overLimit, HttpStatusCode.Conflict, "return_quantity_exceeded");
+    }
+
+    private async Task<P009Harness> OpenAsync(TestClock clock, Action<IServiceCollection>? configure = null)
     {
         var app = await P009Harness.CreateAsync(fixture, services =>
         {
@@ -498,6 +585,7 @@ public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : I
             services.AddSingleton<IClock>(clock);
             services.RemoveAll<IMediaStorage>();
             services.AddSingleton<IMediaStorage, FakeMediaStorage>();
+            configure?.Invoke(services);
         });
         await app.LoginAsync();
         return app;
@@ -524,7 +612,9 @@ public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : I
     }
 
     private static Task<HttpResponseMessage> Post(P009Harness app, string path, object body) =>
-        app.MutateAsync(HttpMethod.Post, path, body);
+        path == Returns
+            ? PostIdempotentJsonAsync(app.Client, path, body, Guid.NewGuid().ToString("D"))
+            : app.MutateAsync(HttpMethod.Post, path, body);
 
     private static async Task<T> Read<T>(HttpResponseMessage response, HttpStatusCode status)
     {

@@ -2341,6 +2341,8 @@ export interface paths {
                 query?: never;
                 header: {
                     "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                 };
                 path?: never;
                 cookie?: never;
@@ -2396,7 +2398,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5999,6 +6001,8 @@ export interface paths {
                 query?: never;
                 header: {
                     "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                 };
                 path?: never;
                 cookie?: never;
@@ -6054,7 +6058,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6538,6 +6542,8 @@ export interface paths {
                 query?: never;
                 header: {
                     "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                 };
                 path: {
                     id: string;
@@ -6595,7 +6601,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6644,6 +6650,8 @@ export interface paths {
                 query?: never;
                 header: {
                     "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                 };
                 path: {
                     id: string;
@@ -6701,7 +6709,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6750,6 +6758,8 @@ export interface paths {
                 query?: never;
                 header: {
                     "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                 };
                 path: {
                     id: string;
@@ -6808,7 +6818,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -10316,6 +10326,8 @@ export interface paths {
                 query?: never;
                 header: {
                     "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                 };
                 path: {
                     id: string;
@@ -10373,7 +10385,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -10694,6 +10706,9 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
+                    "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
                     "X-CSRF-TOKEN": string;
                 };
                 path?: never;
@@ -10708,6 +10723,7 @@ export interface paths {
                 /** @description Created */
                 201: {
                     headers: {
+                        Location: string;
                         [name: string]: unknown;
                     };
                     content: {
@@ -10750,7 +10766,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -14934,6 +14950,8 @@ export interface components {
             name: string;
         };
         CsrfResponse: {
+            /** Format: uuid */
+            actorId: null | string;
             token: string;
         };
         CustomerAccountSummaryView: {
@@ -15793,6 +15811,7 @@ export interface components {
         PatchShipmentRequest: {
             /** Format: int64 */
             returnCostVnd?: null | number;
+            rowVersion: string;
             /** Format: int64 */
             shippingCostVnd?: null | number;
             trackingCode?: null | string;
@@ -16511,6 +16530,7 @@ export interface components {
             returnedAt: null | string;
             /** Format: uuid */
             returnRequestId: null | string;
+            rowVersion: string;
             /** Format: int64 */
             shippingCostVnd: null | number;
             /** @enum {string} */

@@ -25,7 +25,7 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
             throw new InvalidOperationException("Loading a shipment for update requires an active transaction.");
 
         var row = (await db.Set<PersistenceShipment>().FromSqlInterpolated(
-            $"SELECT * FROM sales.shipments WHERE id = {shipmentId} FOR UPDATE")
+            $"SELECT *, xmin FROM sales.shipments WHERE id = {shipmentId} FOR UPDATE")
             .ToArrayAsync(ct)).SingleOrDefault();
 
         if (row is null) return null;
@@ -71,6 +71,7 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
         {
             await db.SaveChangesAsync(ct);
             await tx.ReleaseSavepointAsync("shipment_insert", ct);
+            shipment.SetVersion(row.Version);
             shipment.DrainNewEvents();
             return ShipmentWriteResult.Success();
         }
@@ -114,14 +115,21 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
         row.FailedAt = shipment.FailedAt?.UtcDateTime;
         row.ReturnedAt = shipment.ReturnedAt?.UtcDateTime;
 
-        foreach (var evt in shipment.PendingNewEvents)
-            db.Set<PersistenceShipmentEvent>().Add(ToPersistenceEvent(evt));
+        if (shipment.PendingNewEvents.Count > 0)
+        {
+            // An event can leave the status unchanged. Advance xmin for that
+            // aggregate write too, so the returned version covers its history.
+            db.Entry(row).Property(x => x.Status).IsModified = true;
+            foreach (var evt in shipment.PendingNewEvents)
+                db.Set<PersistenceShipmentEvent>().Add(ToPersistenceEvent(evt));
+        }
 
         await tx.CreateSavepointAsync("shipment_update", ct);
         try
         {
             await db.SaveChangesAsync(ct);
             await tx.ReleaseSavepointAsync("shipment_update", ct);
+            shipment.SetVersion(row.Version);
             shipment.DrainNewEvents();
             return ShipmentWriteResult.Success();
         }
@@ -209,8 +217,9 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
             e.CreatedBy)).ToArray();
     }
 
-    private static DomainShipment Rehydrate(PersistenceShipment row, IReadOnlyList<ShipmentEventEntry> events) =>
-        DomainShipment.Rehydrate(
+    private static DomainShipment Rehydrate(PersistenceShipment row, IReadOnlyList<ShipmentEventEntry> events)
+    {
+        var shipment = DomainShipment.Rehydrate(
             row.Id,
             row.OrderId,
             row.Purpose,
@@ -230,6 +239,9 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
             ToOffset(row.FailedAt),
             ToOffset(row.ReturnedAt),
             events);
+        shipment.SetVersion(row.Version);
+        return shipment;
+    }
 
     private static PersistenceShipment ToPersistenceShipment(DomainShipment shipment) => new()
     {
@@ -306,6 +318,7 @@ public sealed class EfOrderShipmentQueries(AppDbContext db) : IOrderShipmentQuer
             order.Code,
             order.Status,
             rowVersion,
+            CatalogVersions.Encode(s.Version),
             s.Purpose,
             s.ReturnRequestId,
             s.Provider,
