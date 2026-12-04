@@ -14,9 +14,9 @@ import { Field, OrderLoad, Pages, PersistentOrderForm, Status } from "./order-ui
 type CodItem = OrderSchemas["AwaitingCodPaymentItem"];
 const carrierKey = (name: string | null) => name?.trim().toLowerCase() ?? "";
 
-export function Settlements({ api }: { api: OrdersApi }) {
+export function Settlements({ api, initialType = "cod" }: { api: OrdersApi; initialType?: "cod" | "bank_transfer" }) {
   const { queries } = useAdmin();
-  const [type, setType] = useState<"cod" | "bank_transfer">("cod");
+  const [type, setType] = useState<"cod" | "bank_transfer">(initialType);
   const [page, setPage] = useState(1);
   const [carrier, setCarrier] = useState("");
   const [carrierDraft, setCarrierDraft] = useState("");

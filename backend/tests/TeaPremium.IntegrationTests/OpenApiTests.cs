@@ -40,7 +40,15 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(180, totalOperations);
+        Assert.Equal(181, totalOperations);
+        Assert.True(paths.TryGetProperty("/api/v1/admin/dashboard", out var dashboardPath));
+        var dashboardGet = Assert.Single(dashboardPath.EnumerateObject());
+        Assert.Equal("get", dashboardGet.Name);
+        var dashboardResponses = dashboardGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/DashboardView", dashboardResponses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(dashboardResponses.TryGetProperty("401", out _));
+        Assert.True(dashboardResponses.TryGetProperty("403", out _));
         var articlePatch = paths.GetProperty("/api/v1/admin/articles/{id}").GetProperty("patch").GetProperty("requestBody");
         Assert.True(articlePatch.GetProperty("required").GetBoolean());
         Assert.Equal("#/components/schemas/ArticlePatch", articlePatch.GetProperty("content").GetProperty("application/json")
@@ -246,6 +254,43 @@ public sealed class OpenApiTests
             var props = schemas.GetProperty(name).GetProperty("properties");
             Assert.All(props.EnumerateObject(), prop =>
                 Assert.DoesNotContain("cost", prop.Name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Dashboard schemas (P2-16 FR-FIN-08): explicit nullability for permission-gated sections & money fields, zero PII/cost/profit fields.
+        var dashboardViewSchema = schemas.GetProperty("DashboardView");
+        var dashboardViewProps = dashboardViewSchema.GetProperty("properties");
+        var dashboardViewRequired = dashboardViewSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        foreach (var section in new[] { "orders", "payments", "inventory", "customerCare", "monthlyRevenue", "operations" })
+        {
+            Assert.Contains(section, dashboardViewRequired);
+            var sectionProp = dashboardViewProps.GetProperty(section);
+            Assert.True(sectionProp.TryGetProperty("oneOf", out var oneOf), $"DashboardView.{section} must be nullable via oneOf");
+            Assert.Contains(oneOf.EnumerateArray(), branch => branch.TryGetProperty("type", out var t) && t.GetString() == "null");
+        }
+        var dashboardPaymentsProps = schemas.GetProperty("DashboardPaymentsSummary").GetProperty("properties");
+        foreach (var moneyField in new[] { "unsettledCodAmountVnd", "awaitingBankTransferAmountVnd" })
+        {
+            var types = dashboardPaymentsProps.GetProperty(moneyField).GetProperty("type").EnumerateArray().Select(x => x.GetString()!).Order().ToArray();
+            Assert.Equal(["integer", "null"], types);
+        }
+        foreach (var name in new[]
+        {
+            "DashboardView", "DashboardOrdersSummary", "DashboardPaymentsSummary", "DashboardInventorySummary",
+            "DashboardCustomerCareSummary", "DashboardMonthlyRevenueSummary", "DashboardOperationsSummary"
+        })
+        {
+            var props = schemas.GetProperty(name).GetProperty("properties");
+            Assert.All(props.EnumerateObject(), prop =>
+            {
+                Assert.DoesNotContain("cost", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("profit", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("cogs", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            });
         }
 
         foreach (var name in new[] { "CustomerSummaryView", "CustomerDetailView", "CustomerAccountSummaryView", "CustomerOrderSummaryView", "CustomerImportResult", "CustomerImportSummary", "CustomerImportRow", "CustomerInteractionView", "FollowUpItemView" })
