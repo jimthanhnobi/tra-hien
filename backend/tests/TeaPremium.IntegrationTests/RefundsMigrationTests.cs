@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using TeaPremium.Infrastructure.Persistence;
+using Xunit.Sdk;
 using static TeaPremium.IntegrationTests.CrmSalesFinanceFixture;
 
 namespace TeaPremium.IntegrationTests;
@@ -14,7 +15,7 @@ public sealed class RefundsMigrationTests(CrmSalesFinanceFixture fixture) : ICla
     [Fact]
     public async Task ModelHasNoPendingChangesAndP207MigrationMatchesAuthoringContract()
     {
-        var c = await fixture.DatabaseAsync();
+        var c = await fixture.DatabaseAsync(target: P207Head);
         await using var db = Context(c);
         Assert.False(db.Database.HasPendingModelChanges());
 
@@ -25,13 +26,15 @@ public sealed class RefundsMigrationTests(CrmSalesFinanceFixture fixture) : ICla
 
         var migration = assembly.CreateMigration(assembly.Migrations[id], db.Database.ProviderName!);
 
-        // Verify P2-07 Designer TargetModel matches the live design-time model with 0 differences
-        // and directly defines Kind, ShippingAmountVnd, ux_refunds_return_request, and all 6 CHECK constraints.
+        // Compare the frozen P2-07 target with PostgreSQL at the same stage.
         var targetModel = db.GetService<IModelRuntimeInitializer>().Initialize(migration.TargetModel, designTime: true);
-        var designTimeModel = db.GetService<IDesignTimeModel>().Model;
-        Assert.False(db.GetService<IMigrationsModelDiffer>().HasDifferences(
-            targetModel.GetRelationalModel(),
-            designTimeModel.GetRelationalModel()));
+        var refundTable = targetModel.GetRelationalModel().FindTable("refunds", "sales")!;
+        var columns = await ScalarAsync<string[]>(c, """
+SELECT ARRAY(SELECT attname::text FROM pg_attribute
+WHERE attrelid = 'sales.refunds'::regclass AND attnum > 0 AND NOT attisdropped)
+""");
+        Assert.Equal(refundTable.Columns.Select(column => column.Name).Order(StringComparer.Ordinal),
+            columns.Order(StringComparer.Ordinal));
 
         var refundEntity = targetModel.FindEntityType(typeof(Refund).FullName!);
         Assert.NotNull(refundEntity);
@@ -53,6 +56,11 @@ public sealed class RefundsMigrationTests(CrmSalesFinanceFixture fixture) : ICla
 
         var targetChecks = refundEntity.GetCheckConstraints().Select(ck => ck.Name).ToHashSet(StringComparer.Ordinal);
         Assert.Equal(6, targetChecks.Count);
+        var checksApplied = await ScalarAsync<string[]>(c, """
+SELECT ARRAY(SELECT conname::text FROM pg_constraint
+WHERE conrelid = 'sales.refunds'::regclass AND contype = 'c')
+""");
+        Assert.Equal(targetChecks.Order(StringComparer.Ordinal), checksApplied.Order(StringComparer.Ordinal));
         foreach (var expectedCheck in new[]
         {
             "ck_refunds_amount_vnd",
@@ -138,7 +146,7 @@ VALUES ('00000000-0000-0000-0000-000000000271','{OrderId}',100000,'bank_transfer
 """);
 
         await using var db = Context(c);
-        var err = await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync());
+        var err = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(P207Head));
         Assert.Equal("P0001", err.SqlState);
         Assert.Contains("P2-07 Up refused: existing rows in sales.refunds", err.MessageText, StringComparison.Ordinal);
         Assert.Equal(8, (await db.Database.GetAppliedMigrationsAsync()).Count());
@@ -147,8 +155,8 @@ VALUES ('00000000-0000-0000-0000-000000000271','{OrderId}',100000,'bank_transfer
 
         // After explicit cleanup (empty sales.refunds), upgrade to P207Head succeeds cleanly.
         await ExecuteAsync(c, "DELETE FROM sales.refunds;");
-        await db.Database.MigrateAsync();
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        await db.GetService<IMigrator>().MigrateAsync(P207Head);
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(2, await ScalarAsync<int>(c, "SELECT count(*)::int FROM information_schema.columns WHERE table_schema='sales' AND table_name='refunds' AND column_name IN ('kind','shipping_amount_vnd')"));
     }
 
@@ -157,7 +165,7 @@ VALUES ('00000000-0000-0000-0000-000000000271','{OrderId}',100000,'bank_transfer
     {
         var c = await fixture.DatabaseAsync(migrate: false);
         await using var db = Context(c);
-        var sql = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+        var sql = db.GetService<IMigrator>().GenerateScript(toMigration: P207Head, options: MigrationsSqlGenerationOptions.Idempotent);
 
         await ExecuteAsync(c, sql);
         await ExecuteAsync(c, CoreP2Seed + $"""
@@ -167,7 +175,7 @@ VALUES ('00000000-0000-0000-0000-000000000272','{OrderId}','overpayment',50000,0
 
         // Second execution of idempotent script must skip P2-07 via __EFMigrationsHistory and keep existing refund rows intact.
         await ExecuteAsync(c, sql);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(1, await ScalarAsync<int>(c, "SELECT count(*)::int FROM sales.refunds WHERE kind='overpayment' AND shipping_amount_vnd=0"));
     }
 
@@ -177,7 +185,7 @@ VALUES ('00000000-0000-0000-0000-000000000272','{OrderId}','overpayment',50000,0
         var p205Ref = await fixture.DatabaseAsync(target: P205Head);
         var p205Acl = await RefundsAclAsync(p205Ref);
 
-        var c = await fixture.DatabaseAsync();
+        var c = await fixture.DatabaseAsync(target: P207Head);
         await using var db = Context(c);
 
         // Clean Down to P205Head when sales.refunds is empty.
@@ -188,8 +196,8 @@ VALUES ('00000000-0000-0000-0000-000000000272','{OrderId}','overpayment',50000,0
         Assert.Equal(p205Acl, await RefundsAclAsync(c));
 
         // Up back to P207Head.
-        await db.Database.MigrateAsync();
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        await db.GetService<IMigrator>().MigrateAsync(P207Head);
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
         Assert.True(await ScalarAsync<bool>(c, "SELECT to_regclass('sales.ux_refunds_return_request') IS NOT NULL"));
 
         // Guard 1: refuse Down when sales.refunds contains data.
@@ -200,27 +208,27 @@ VALUES ('00000000-0000-0000-0000-000000000273','{OrderId}','cancellation',100000
         var dataErr = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(P205Head));
         Assert.Equal("P0001", dataErr.SqlState);
         Assert.Contains("P2-07 Down refused: data in sales.refunds", dataErr.MessageText, StringComparison.Ordinal);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
 
         // Guard 2: refuse Down when an external view depends on kind/shipping_amount_vnd.
         await ExecuteAsync(c, "DELETE FROM sales.refunds; CREATE VIEW public.p207_outside_view AS SELECT id, kind, shipping_amount_vnd FROM sales.refunds;");
         var depErr = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(P205Head));
         Assert.Equal("P0001", depErr.SqlState);
         Assert.Contains("object/dependency outside migration scope", depErr.MessageText, StringComparison.Ordinal);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
 
         // Drop external dependency -> Down -> Up succeeds cleanly.
         await ExecuteAsync(c, "DROP VIEW public.p207_outside_view;");
         await db.GetService<IMigrator>().MigrateAsync(P205Head);
         Assert.Equal(8, (await db.Database.GetAppliedMigrationsAsync()).Count());
-        await db.Database.MigrateAsync();
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        await db.GetService<IMigrator>().MigrateAsync(P207Head);
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
     }
 
     [Fact]
     public async Task DownRefusesDriftedUxRefundsReturnRequestAndPreservesExternalIndex()
     {
-        var c = await fixture.DatabaseAsync();
+        var c = await fixture.DatabaseAsync(target: P207Head);
         await using var db = Context(c);
 
         // Simulate schema drift: replace sales.ux_refunds_return_request with an identically named index on sales.payments.
@@ -232,7 +240,7 @@ CREATE INDEX ux_refunds_return_request ON sales.payments(order_id);
         var err = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(P205Head));
         Assert.Equal("P0001", err.SqlState);
         Assert.Contains("ux_refunds_return_request missing or drifted outside migration scope", err.MessageText, StringComparison.Ordinal);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
 
         // Verify the external index on sales.payments was NOT dropped by Down.
         Assert.Equal("payments", await ScalarAsync<string>(c, """
@@ -248,7 +256,7 @@ WHERE ns.nspname = 'sales' AND idx.relname = 'ux_refunds_return_request'
     [Fact]
     public async Task DownRefusesDriftedCheckConstraintAndPreservesExternalConstraint()
     {
-        var c = await fixture.DatabaseAsync();
+        var c = await fixture.DatabaseAsync(target: P207Head);
         await using var db = Context(c);
 
         // Simulate schema drift on empty sales.refunds: replace ck_refunds_kind with an external CHECK (amount_vnd > 0).
@@ -260,7 +268,7 @@ ALTER TABLE sales.refunds ADD CONSTRAINT ck_refunds_kind CHECK (amount_vnd > 0);
         var err = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(P205Head));
         Assert.Equal("P0001", err.SqlState);
         Assert.Contains("expected P2-07 CHECK constraint missing or drifted outside migration scope", err.MessageText, StringComparison.Ordinal);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
 
         // Verify the external ck_refunds_kind constraint on sales.refunds was NOT dropped by Down.
         Assert.Equal("CHECK ((amount_vnd > 0))", await ScalarAsync<string>(c, """
@@ -276,7 +284,7 @@ WHERE conrelid = 'sales.refunds'::regclass
         var missingErr = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(P205Head));
         Assert.Equal("P0001", missingErr.SqlState);
         Assert.Contains("expected P2-07 CHECK constraint missing or drifted outside migration scope", missingErr.MessageText, StringComparison.Ordinal);
-        Assert.Equal(9, (await db.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
     }
 
     [Fact]
@@ -287,7 +295,7 @@ WHERE conrelid = 'sales.refunds'::regclass
         await ExecuteAsync(c, preflightSql);
 
         await using var db = Context(c);
-        await db.Database.MigrateAsync();
+        await db.GetService<IMigrator>().MigrateAsync(P207Head);
         await ExecuteAsync(c, preflightSql);
         await ExecuteAsync(c, GrantsSql.Preflight);
 
@@ -363,4 +371,69 @@ VALUES (gen_random_uuid(),'{OrderId}','{ReturnRequestId}','return',10000,0,'cash
     private static Task<string> RefundsAclAsync(string c) => ScalarAsync<string>(c, """
 SELECT coalesce(relacl::text, '') FROM pg_class WHERE oid = 'sales.refunds'::regclass
 """);
+}
+
+public sealed class PreContentRelationalModelTests
+{
+    [Fact]
+    public void FullSchemaDiffFromP207ContainsOnlyApprovedContentStructures()
+    {
+        using var db = Context("Host=127.0.0.1;Port=1;Database=design_only;Username=fixture");
+        AssertApprovedContentDelta(db);
+    }
+
+    [Fact]
+    public void RejectsDriftInHistoricalColumnTypeAndCheckDefinition()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=design_only;Username=fixture")
+            .ReplaceService<IModelCustomizer, DriftedRefundsModel>()
+            .Options;
+        using var db = new AppDbContext(options);
+        var failure = Assert.ThrowsAny<XunitException>(() => AssertApprovedContentDelta(db));
+        Assert.Contains(nameof(AlterColumnOperation), failure.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(AddCheckConstraintOperation), failure.Message, StringComparison.Ordinal);
+    }
+
+    private static void AssertApprovedContentDelta(AppDbContext db)
+    {
+        var assembly = db.GetService<IMigrationsAssembly>();
+        var previous = assembly.CreateMigration(assembly.Migrations[P207Head], db.Database.ProviderName!);
+        var content = assembly.CreateMigration(assembly.Migrations[ExpectedMigrationHistory.Content], db.Database.ProviderName!);
+        var historical = db.GetService<IModelRuntimeInitializer>().Initialize(previous.TargetModel, designTime: true);
+        var latest = db.GetService<IDesignTimeModel>().Model;
+
+        // Compare every relational structure, including types, defaults, indexes and constraint expressions.
+        var actual = db.GetService<IMigrationsModelDiffer>().GetDifferences(historical.GetRelationalModel(), latest.GetRelationalModel());
+        var approved = content.UpOperations.Where(operation => operation is not SqlOperation).ToArray();
+        var tables = ContentMigrationTests.AddedTables;
+        Assert.Equal(tables.Order(StringComparer.Ordinal),
+            actual.OfType<CreateTableOperation>().Select(table => table.Name).Order(StringComparer.Ordinal));
+        Assert.All(actual, operation => Assert.True(operation switch
+        {
+            CreateTableOperation table => table.Schema == "content" && tables.Contains(table.Name),
+            CreateIndexOperation index => index.Schema == "content" && tables.Contains(index.Table),
+            _ => false
+        }, $"Unexpected structural delta: {operation.GetType().Name}"));
+
+        // Compare the emitted definitions of the approved operations, independently of ordering.
+        var sql = db.GetService<IMigrationsSqlGenerator>();
+        Assert.Equal(Statements(approved), Statements(actual));
+
+        string[] Statements(IEnumerable<MigrationOperation> operations) =>
+            operations.SelectMany(operation => sql.Generate([operation], latest))
+                .Select(command => command.CommandText).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    private sealed class DriftedRefundsModel(ModelCustomizerDependencies dependencies) : ModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            var refund = modelBuilder.Entity<Refund>();
+            refund.Property(row => row.Reason).HasColumnType("character varying(200)");
+            refund.ToTable("refunds", "sales", table =>
+                table.HasCheckConstraint("ck_refunds_amount_vnd", "amount_vnd >= 0"));
+        }
+    }
 }

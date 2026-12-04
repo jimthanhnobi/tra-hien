@@ -13,7 +13,7 @@ public sealed class OpenApiTests
     private static readonly string[] CodSettlementRequestProperties = ["carrierName", "feeVnd", "paymentIds", "reference", "settledAt"];
 
     [Fact]
-    public async Task StorePublishesTwelveReadOperations()
+    public async Task StorePublishesSixteenReadOperations()
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
@@ -21,7 +21,7 @@ public sealed class OpenApiTests
         using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
         var paths = document.RootElement.GetProperty("paths");
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(12, store.Length);
+        Assert.Equal(16, store.Length);
         Assert.False(paths.TryGetProperty("/health/live", out _));
         Assert.False(paths.TryGetProperty("/health/ready", out _));
         var settings = paths.GetProperty("/api/v1/store/settings").GetProperty("get");
@@ -40,7 +40,12 @@ public sealed class OpenApiTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
         var totalOperations = paths.EnumerateObject().Sum(p => p.Value.EnumerateObject()
             .Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete"));
-        Assert.Equal(152, totalOperations);
+        Assert.Equal(180, totalOperations);
+        var articlePatch = paths.GetProperty("/api/v1/admin/articles/{id}").GetProperty("patch").GetProperty("requestBody");
+        Assert.True(articlePatch.GetProperty("required").GetBoolean());
+        Assert.Equal("#/components/schemas/ArticlePatch", articlePatch.GetProperty("content").GetProperty("application/json")
+            .GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(paths.GetProperty("/api/v1/store/redirects").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/api/v1/admin/returns").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/api/v1/admin/returns/{id}").TryGetProperty("get", out _));
         foreach (var path in new[] { "", "/{id}/approve", "/{id}/reject", "/{id}/receive-goods", "/{id}/resolve", "/{id}/shipments" })

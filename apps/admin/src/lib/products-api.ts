@@ -91,12 +91,12 @@ export class ProductsApi {
     return required((await this.admin.client.POST(`/api/v1/admin/products/{id}/${action}`, { ...productWritePath(id), body })).data);
   }
 
-  async upload(file: File, slug?: string, send = fetch) {
+  async upload(file: File, slug?: string, send = fetch, purpose: "catalog" | "content" = "catalog") {
     if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type) || file.size === 0 || file.size > 15 * 1024 * 1024) {
       throw new ProductUploadError("Chọn ảnh JPEG, PNG, WebP hoặc AVIF có dung lượng từ 1 byte đến 15 MiB.");
     }
     const intent = required((await this.admin.client.POST("/api/v1/admin/media/upload-intents", {
-      body: { fileName: file.name, mimeType: file.type, byteSize: file.size, purpose: "catalog", slugHint: slug }
+      body: { fileName: file.name, mimeType: file.type, byteSize: file.size, purpose, slugHint: slug }
     })).data);
     const url = URL.canParse(intent.putUrl) ? new URL(intent.putUrl) : null;
     const remaining = Date.parse(intent.expiresAt) - Date.now();
@@ -119,7 +119,7 @@ export class ProductsApi {
     const asset = required((await this.admin.client.POST("/api/v1/admin/media/upload-intents/{id}/complete", {
       params: { path: { id: intent.uploadId } }
     })).data);
-    if (asset.purpose !== "catalog" || !asset.mimeType.startsWith("image/") || asset.urlExpiresAt) {
+    if (asset.purpose !== purpose || !asset.mimeType.startsWith("image/") || asset.urlExpiresAt) {
       throw new ProductUploadError("Ảnh chưa sẵn sàng để sử dụng công khai.");
     }
     return asset;

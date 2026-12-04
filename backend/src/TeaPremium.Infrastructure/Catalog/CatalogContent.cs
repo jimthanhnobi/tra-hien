@@ -16,19 +16,22 @@ public sealed class CatalogContentSanitizer(MediaStorageOptions media) : ICatalo
         { "p", "div", "h2", "h3", "h4", "ul", "ol", "li", "blockquote", "table", "thead", "tbody", "tr", "td", "th", "figure", "figcaption", "br" };
     private static readonly HashSet<string> RemovedBlocks = new(StringComparer.OrdinalIgnoreCase)
         { "div", "section", "article", "main", "aside", "nav", "header", "footer", "address", "h1", "h5", "h6", "pre", "dl", "dt", "dd", "form", "fieldset", "legend", "details", "summary", "hr" };
-    public CatalogContent Sanitize(string? json, string? html)
+    public CatalogContent Sanitize(string? json, string? html) => Sanitize(json, html, false);
+    internal CatalogContent SanitizeContent(string json) => Sanitize(json, null, true);
+
+    private CatalogContent Sanitize(string? json, string? html, bool content)
     {
-        try { return SanitizeCore(json, html); }
+        try { return SanitizeCore(json, html, content); }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException)
         { throw new ArgumentException("Invalid rich content.", nameof(json), exception); }
     }
-    private CatalogContent SanitizeCore(string? json, string? html)
+    private CatalogContent SanitizeCore(string? json, string? html, bool content)
     {
         if (json is not null)
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 64 });
             if (document.RootElement.GetProperty("type").GetString() != "doc") throw new ArgumentException("Rich content must be a document.");
-            html = Render(document.RootElement, 0);
+            html = Render(document.RootElement, 0, content);
         }
         var parser = new HtmlParser();
         var raw = parser.ParseDocument("<!doctype html><html><body>" + (html ?? "") + "</body></html>");
@@ -77,13 +80,13 @@ public sealed class CatalogContentSanitizer(MediaStorageOptions media) : ICatalo
     private static bool LinkUrl(string? value) => !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl) && !value.Contains('\\')
         && (value.StartsWith('#') || value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal)
             || Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0);
-    private string Render(JsonElement node, int depth)
+    private string Render(JsonElement node, int depth, bool content)
     {
         if (depth > 32 || node.ValueKind != JsonValueKind.Object || node.EnumerateObject().Any(x => x.Name is not ("type" or "attrs" or "content" or "text" or "marks")))
             throw new ArgumentException("Invalid rich content node.");
         var type = node.GetProperty("type").GetString();
         var inner = new StringBuilder();
-        if (node.TryGetProperty("content", out var children)) foreach (var child in children.EnumerateArray()) inner.Append(Render(child, depth + 1));
+        if (node.TryGetProperty("content", out var children)) foreach (var child in children.EnumerateArray()) inner.Append(Render(child, depth + 1, content));
         if (type == "text")
         {
             var text = WebUtility.HtmlEncode(node.GetProperty("text").GetString() ?? "");
@@ -111,7 +114,17 @@ public sealed class CatalogContentSanitizer(MediaStorageOptions media) : ICatalo
         {
             var src = UrlAttribute(attrs, "src", true);
             var alt = attrs.TryGetProperty("alt", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : "";
-            return "<img src=\"" + WebUtility.HtmlEncode(src) + "\" alt=\"" + WebUtility.HtmlEncode(alt) + "\">";
+            if (content)
+            {
+                var origin = new Uri(media.PublicBaseUrl);
+                var image = new Uri(src);
+                var relative = image.AbsolutePath[(origin.AbsolutePath.TrimEnd('/').Length + 1)..];
+                if (image.Query.Length != 0 || image.Fragment.Length != 0 ||
+                    relative.StartsWith("evidence/", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Invalid public Content image.");
+            }
+            var dimensions = content ? ImageDimension(attrs, "width") + ImageDimension(attrs, "height") : "";
+            return "<img src=\"" + WebUtility.HtmlEncode(src) + "\" alt=\"" + WebUtility.HtmlEncode(alt) + "\"" + dimensions + ">";
         }
         var tag = type switch
         {
@@ -133,6 +146,10 @@ public sealed class CatalogContentSanitizer(MediaStorageOptions media) : ICatalo
         };
         return tag.Length == 0 ? inner.ToString() : tag == "br" ? "<br>" : "<" + tag + ">" + inner + "</" + tag + ">";
     }
+    private static string ImageDimension(JsonElement attrs, string name) =>
+        attrs.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
+            ? " " + name + "=\"" + number.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"" : "";
+
     private static string Heading(JsonElement attrs) => attrs.TryGetProperty("level", out var level) && level.TryGetInt32(out var value) && value is >= 2 and <= 4
         ? "h" + value.ToString(System.Globalization.CultureInfo.InvariantCulture) : throw new ArgumentException("Invalid heading level.");
     private string UrlAttribute(JsonElement attrs, string name, bool image)

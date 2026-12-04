@@ -1106,6 +1106,7 @@ CREATE TABLE content.articles (
   content_json   jsonb NOT NULL,
   content_html   text NOT NULL,
   cover_media_id uuid REFERENCES media.assets(id),
+  cover_alt      text NULL,
   category_id    uuid REFERENCES content.article_categories(id),
   author_id      uuid NOT NULL REFERENCES content.authors(id),
   created_by_staff_id uuid NOT NULL,

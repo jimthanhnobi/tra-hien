@@ -18,7 +18,7 @@ public sealed class CatalogInventoryRollbackTests(CatalogInventoryFixture fixtur
     [InlineData(Seed + "INSERT INTO pricing.sale_prices(id,variant_id,sale_price_vnd,starts_at,ends_at,created_by) SELECT gen_random_uuid(),id,1,now(),now()+interval '1 hour',gen_random_uuid() FROM catalog.variants;")]
     public async Task DownWithDataRefusesBeforeAnyDrop(string seed)
     {
-        var c = await fixture.DatabaseAsync(target: "202611190201_P1_01_CatalogInventoryFoundation");
+        var c = await fixture.DatabaseAsync(target: P101);
         await ExecuteAsync(c, seed);
         var before = await ShapeAsync(c);
         await using var db = Context(c);
@@ -47,7 +47,7 @@ public sealed class CatalogInventoryRollbackTests(CatalogInventoryFixture fixtur
     [InlineData("CREATE TABLE public.p101_outside(id bigint DEFAULT nextval('catalog.sku_number_seq'))", "DROP TABLE public.p101_outside")]
     public async Task DownWithOutsideObjectOrDependencyRefusesAndThenRecovers(string create, string remove)
     {
-        var c = await fixture.DatabaseAsync(target: "202611190201_P1_01_CatalogInventoryFoundation");
+        var c = await fixture.DatabaseAsync(target: P101);
         await ExecuteAsync(c, create);
         var before = await ShapeAsync(c);
         await using var db = Context(c);
@@ -58,14 +58,14 @@ public sealed class CatalogInventoryRollbackTests(CatalogInventoryFixture fixtur
         await ExecuteAsync(c, remove);
         await db.GetService<IMigrator>().MigrateAsync(P0);
         Assert.Equal(0, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content')"));
-        await db.Database.MigrateAsync();
-        Assert.Equal(25, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content') AND NOT (schemaname='pricing' AND tablename IN ('vouchers','voucher_redemptions')) AND NOT (schemaname='inventory' AND tablename='reservations')"));
+        await db.GetService<IMigrator>().MigrateAsync(P101);
+        Assert.Equal(25, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content')"));
     }
 
     [Fact]
     public async Task ExternalAdministratorOperatorFamilyBlocksDown()
     {
-        var c = await fixture.DatabaseAsync(target: "202611190201_P1_01_CatalogInventoryFoundation");
+        var c = await fixture.DatabaseAsync(target: P101);
         var admin = fixture.Admin(c);
         // PostgreSQL requires superuser for CREATE OPERATOR FAMILY. Keep runtime
         // and migration role permissions unchanged; only this disposable fixture
@@ -81,14 +81,14 @@ public sealed class CatalogInventoryRollbackTests(CatalogInventoryFixture fixtur
         Assert.Equal(family, await ScalarAsync<uint>(c, "SELECT oid FROM pg_opfamily WHERE opfnamespace='catalog'::regnamespace AND opfname='outside_scope'"));
         await ExecuteAsync(admin, "DROP OPERATOR FAMILY catalog.outside_scope USING btree");
         await db.GetService<IMigrator>().MigrateAsync(P0);
-        await db.Database.MigrateAsync();
-        Assert.Equal(25, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content') AND NOT (schemaname='pricing' AND tablename IN ('vouchers','voucher_redemptions')) AND NOT (schemaname='inventory' AND tablename='reservations')"));
+        await db.GetService<IMigrator>().MigrateAsync(P101);
+        Assert.Equal(25, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content')"));
     }
 
     [Fact]
     public async Task ExternalCollationBlocksDownBeforeAnyDropAndEmptyDownUpStillWorks()
     {
-        var c = await fixture.DatabaseAsync(target: "202611190201_P1_01_CatalogInventoryFoundation");
+        var c = await fixture.DatabaseAsync(target: P101);
         Assert.StartsWith("17.", await ScalarAsync<string>(c, "SHOW server_version"), StringComparison.Ordinal);
         await ExecuteAsync(c, """
 CREATE COLLATION catalog.g4_outside FROM pg_catalog."C";
@@ -115,15 +115,15 @@ SELECT setval('catalog.sku_number_seq',9876);
         await db.GetService<IMigrator>().MigrateAsync(P0);
         Assert.Equal(0, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content')"));
         Assert.Equal(p0, await CatalogInventoryDatabaseTests.P0FingerprintAsync(c));
-        await db.Database.MigrateAsync();
-        Assert.Equal(25, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content') AND NOT (schemaname='pricing' AND tablename IN ('vouchers','voucher_redemptions')) AND NOT (schemaname='inventory' AND tablename='reservations')"));
+        await db.GetService<IMigrator>().MigrateAsync(P101);
+        Assert.Equal(25, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('media','catalog','inventory','pricing','content')"));
         Assert.Equal(p0, await CatalogInventoryDatabaseTests.P0FingerprintAsync(c));
     }
 
     [Fact]
     public async Task EmptyDownUpPreservesP0AndRestrictedPermissions()
     {
-        var c = await fixture.DatabaseAsync(target: "202611190201_P1_01_CatalogInventoryFoundation");
+        var c = await fixture.DatabaseAsync(target: P101);
         await ExecuteAsync(c, "INSERT INTO platform.settings(key,value) VALUES ('p101.down_fixture','{}')");
         var before = await CatalogInventoryDatabaseTests.P0FingerprintAsync(c);
         await using var db = Context(c);
@@ -132,7 +132,7 @@ SELECT setval('catalog.sku_number_seq',9876);
         Assert.Equal(4, (await db.Database.GetAppliedMigrationsAsync()).Count());
         Assert.True(await ScalarAsync<bool>(c, "SELECT to_regclass('catalog.sku_number_seq') IS NULL"));
         await ErrorAsync(DatabaseProvisioning.Login(c, "tp_app"), "DELETE FROM platform.audit_logs", "42501");
-        await db.Database.MigrateAsync();
+        await db.GetService<IMigrator>().MigrateAsync(P101);
         Assert.Equal(before, await CatalogInventoryDatabaseTests.P0FingerprintAsync(c));
         await ExecuteAsync(DatabaseProvisioning.Login(c, "tp_app"), Seed);
     }
