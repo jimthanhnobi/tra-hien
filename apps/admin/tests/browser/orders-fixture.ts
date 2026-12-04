@@ -106,6 +106,21 @@ export async function setup(page: Page, options: {
     const created = () => ok({ id: nextId, code: "DH-002", totalVnd: 145000 }, 201, { Location: root + "/orders/" + nextId });
     if (path === root + "/auth/me") return ok(auth);
     if (path === root + "/auth/csrf") return ok({ token: "test-csrf", actorId: auth.user.id });
+    if (path === root + "/dashboard" && method === "GET") {
+      const perms = new Set(auth.user.permissions);
+      const hasFinance = perms.has("finance.read");
+      const hasPayments = perms.has("orders.read") || perms.has("payments.write");
+      return ok({
+        generatedAtUtc: time,
+        vietnamDate: "2026-11-20",
+        orders: perms.has("orders.read") ? { pendingConfirmationOrders: 1, confirmedOrders: 0, awaitingBankTransferOrders: 0, needsRefundOrders: 0 } : null,
+        payments: hasPayments ? { unsettledCodCount: codItems.length, unsettledCodAmountVnd: hasFinance ? codItems.length * 100000 : null, awaitingBankTransferAmountVnd: hasFinance ? 0 : null } : null,
+        inventory: perms.has("inventory.read") && perms.has("inventory.write") ? { lowStockCount: 0, inventoryMismatchCount: 0 } : null,
+        customerCare: perms.has("customers.read") ? { followUpsDueTodayCount: 0 } : null,
+        monthlyRevenue: hasFinance ? { month: "2026-11", fromDateVn: "2026-11-01", toDateVn: "2026-11-30", deliveredOrdersCount: 0, grossMerchandiseVnd: 0, shippingFeeVnd: 0, refundsVnd: 0, netRevenueVnd: 0 } : null,
+        operations: perms.has("staff.manage") ? { deadOutboxCount: 0 } : null
+      }, 200, { "Cache-Control": "no-store" });
+    }
     if (path === "/api/v1/store/provinces") return ok({ items: [{ code: "01", name: "Hà Nội", sortOrder: 1 }] });
     if (path === "/api/v1/store/provinces/01/wards") return ok({ provinceCode: "01", items: [{ code: "00001", name: "Phúc Xá", provinceCode: "01", sortOrder: 1 }] });
     if (path === root + "/customers/search" && method === "POST") return ok({

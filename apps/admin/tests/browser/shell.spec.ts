@@ -20,10 +20,27 @@ async function iam(page: Page, initial: Auth | null = null) {
   const calls: { path: string; body: unknown; csrf: string | undefined }[] = [];
   await page.route("**/api/**", async route => {
     const request = route.request();
-    const path = new URL(request.url()).pathname.replace("/api/v1/admin/auth/", "");
+    const pathname = new URL(request.url()).pathname;
+    const path = pathname.replace("/api/v1/admin/auth/", "");
     const body: unknown = request.postDataJSON();
     calls.push({ path, body, csrf: request.headers()["x-csrf-token"] });
     const json = (value: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value), headers: { "Cache-Control": "no-store" } });
+    if (pathname === "/api/v1/admin/dashboard") {
+      if (!session) return json({ code: "unauthenticated" }, 401);
+      const perms = new Set(session.user.permissions);
+      const hasFinance = perms.has("finance.read");
+      const hasPayments = perms.has("orders.read") || perms.has("payments.write");
+      return json({
+        generatedAtUtc: "2026-11-15T03:00:00Z",
+        vietnamDate: "2026-11-15",
+        orders: perms.has("orders.read") ? { pendingConfirmationOrders: 0, confirmedOrders: 0, awaitingBankTransferOrders: 0, needsRefundOrders: 0 } : null,
+        payments: hasPayments ? { unsettledCodCount: 0, unsettledCodAmountVnd: hasFinance ? 0 : null, awaitingBankTransferAmountVnd: hasFinance ? 0 : null } : null,
+        inventory: perms.has("inventory.read") && perms.has("inventory.write") ? { lowStockCount: 0, inventoryMismatchCount: 0 } : null,
+        customerCare: perms.has("customers.read") ? { followUpsDueTodayCount: 0 } : null,
+        monthlyRevenue: hasFinance ? { month: "2026-11", fromDateVn: "2026-11-01", toDateVn: "2026-11-30", deliveredOrdersCount: 0, grossMerchandiseVnd: 0, shippingFeeVnd: 0, refundsVnd: 0, netRevenueVnd: 0 } : null,
+        operations: perms.has("staff.manage") ? { deadOutboxCount: 0 } : null
+      });
+    }
     if (path === "csrf") return json({ token: `csrf-${++csrfVersion}` });
     if (request.method() === "POST") expect(request.headers()["x-csrf-token"]).toBe(`csrf-${csrfVersion}`);
     if (path === "me") return meError ? json({ code: "forbidden" }, meError) : session ? json(session) : json({ code: "unauthenticated" }, 401);

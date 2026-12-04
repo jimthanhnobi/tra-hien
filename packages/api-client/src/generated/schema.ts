@@ -4839,6 +4839,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Permission-scoped operational and monthly revenue summary (FR-FIN-08). Missing permissions return null sections or null *Vnd fields, never 0. Never includes PII or cost/profit fields. Always served with Cache-Control: no-store. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DashboardView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/follow-ups": {
         parameters: {
             query?: never;
@@ -15429,6 +15483,67 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+        };
+        DashboardCustomerCareSummary: {
+            /** Format: int64 */
+            followUpsDueTodayCount: number;
+        };
+        DashboardInventorySummary: {
+            /** Format: int64 */
+            inventoryMismatchCount: number;
+            /** Format: int64 */
+            lowStockCount: number;
+        };
+        DashboardMonthlyRevenueSummary: {
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: date */
+            fromDateVn: string;
+            /** Format: int64 */
+            grossMerchandiseVnd: number;
+            month: string;
+            /** Format: int64 */
+            netRevenueVnd: number;
+            /** Format: int64 */
+            refundsVnd: number;
+            /** Format: int64 */
+            shippingFeeVnd: number;
+            /** Format: date */
+            toDateVn: string;
+        };
+        DashboardOperationsSummary: {
+            /** Format: int64 */
+            deadOutboxCount: number;
+        };
+        DashboardOrdersSummary: {
+            /** Format: int64 */
+            awaitingBankTransferOrders: number;
+            /** Format: int64 */
+            confirmedOrders: number;
+            /** Format: int64 */
+            needsRefundOrders: number;
+            /** Format: int64 */
+            pendingConfirmationOrders: number;
+        };
+        DashboardPaymentsSummary: {
+            /** Format: int64 */
+            awaitingBankTransferAmountVnd: null | number;
+            /** Format: int64 */
+            unsettledCodAmountVnd: null | number;
+            /** Format: int64 */
+            unsettledCodCount: number;
+        };
+        DashboardView: {
+            customerCare: null | components["schemas"]["DashboardCustomerCareSummary"];
+            /** Format: date-time */
+            generatedAtUtc: string;
+            inventory: null | components["schemas"]["DashboardInventorySummary"];
+            monthlyRevenue: null | components["schemas"]["DashboardMonthlyRevenueSummary"];
+            operations: null | components["schemas"]["DashboardOperationsSummary"];
+            orders: null | components["schemas"]["DashboardOrdersSummary"];
+            payments: null | components["schemas"]["DashboardPaymentsSummary"];
+            /** Format: date */
+            vietnamDate: string;
         };
         DeleteCustomerAddressRequest: {
             rowVersion?: null | string;

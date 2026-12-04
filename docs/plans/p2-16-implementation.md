@@ -1,0 +1,90 @@
+# Immutable Implementation Record — P2-16: Admin Dashboard
+
+> **Quy tắc hồ sơ (xem [WORKFLOW.md](../WORKFLOW.md) §2.2):** Tệp này là **Immutable Implementation Record** cho task roadmap `P2-16` từ `docs/spec/07-roadmap.md`, hoàn tất **trước** khi đóng băng `candidate.manifest`. Mọi **Dynamic Task Status** (manifest SHA-256, log verify sau freeze, verdict G4, published commit SHA, URL PR, kết quả 4 job CI, trạng thái merge) được lưu riêng trong báo cáo bàn giao, PR body và `artifacts/`.
+
+## P2-16: Admin Dashboard (`FR-FIN-08`)
+
+- **Tier:** `A` — chạm tới số liệu tiền tệ (`finance.read`, doanh thu tháng `BR-FIN-01/02`, tổng COD/chuyển khoản chờ thu), phân quyền không rò rỉ dữ liệu theo từng permission claim (`null`-gating, không lộ số đếm/tồn thấp/PII), và bảo mật phiên Admin (`Cache-Control: no-store`, `AdminSecurity.Ready`).
+- **Approved BASE & Context:**
+  - `origin/main` SHA: `da8ef8db28fa4ddd66d169bf79a42e04b16d8341` (sau khi merge PR #65 `P2-15`).
+  - Branch: `feature/p2-16-admin-dashboard`.
+  - Worktree: `D:\tra-hien-p2-16`.
+- **Scope / Out of scope:**
+  - **In scope:**
+    - Endpoint chỉ đọc `GET /api/v1/admin/dashboard` trong `TeaPremium.Application.Reports` / `TeaPremium.Infrastructure.Reports` / `TeaPremium.Api.Reports`.
+    - Phân quyền lọc JSON theo từng permission claim (`null` khi thiếu quyền, tuyệt đối không trả `0`), thực thi trong một snapshot PostgreSQL `RepeatableRead`.
+    - Công thức doanh thu tháng `BR-FIN-01/02` (`NR = R1 + S - RF`) theo lịch giờ Việt Nam (`Asia/Ho_Chi_Minh`), `is_backfilled = false`.
+    - Cập nhật OpenAPI (`180 -> 181` operations) và sinh lại `@teapremium/api-client` với kiểu nullable khớp chính xác.
+    - Nâng cấp route `/` trong `apps/admin` thành `DashboardScreen` (TanStack Query `staleTime: 30_000`, nút `Làm mới`, responsive 390px–1440px, WCAG 2.1 AA, liên kết trực tiếp có whitelist phi-PII tới `/orders`, `/orders/settlements`, `/inventory`, `/customers/follow-ups`).
+    - Giữ nguyên tiêu đề `Chào {displayName},` và khu vực `Khu vực làm việc` tương thích ngược hoàn toàn với các bộ test `shell.spec.ts`, `orders.spec.ts`, và E2E IAM/Products.
+  - **Out of scope:**
+    - Không thêm migration DB (`0` migration) và không chỉnh sửa `docs/spec/`.
+    - Không tính `COGS`, `GP`, `CM1`, `CM2`, `NP`, chi phí, hoặc báo cáo P&L / dòng tiền / xuất Excel (thuộc `P4-02`–`P4-06`).
+    - Không thay đổi màn hình quản trị Outbox dead / Settings (thuộc `P5`/`P6`); trên Dashboard chỉ hiển thị chỉ số cảnh báo `deadOutboxCount` khi có `staff.manage`.
+- **Readiness & Decision References:**
+  - **Full G1 Audited Spec SHA:** `cadce575597738bf40ad7c45689482de5a5fbc3d` (`docs/analysis/spec-inventory.md:5`). Không có thay đổi nào ở `docs/spec/` trong candidate này.
+  - **Dependencies đã merge trên `main` (`da8ef8d`):** `P0-*` (IAM, outbox, `BusinessCalendar`, admin shell), `P1-*` (catalog, inventory alerts & reconciliation), `P2-01`–`P2-15` (CRM/follow-ups, orders, payments, COD settlements, shipments, returns, notifications/daily digest, admin orders UI).
+  - **Trạng thái quyết định tham chiếu:**
+    - `DEC-07` (`OWNER_APPROVED`, `docs/spec/00-README.md`): ghi nhận doanh thu tại thời điểm giao thành công (`delivered_at`).
+    - `DEC-14/15/16` (`OWNER_APPROVED`, `docs/spec/02-architecture.md` §7): phân quyền dựa trên claim `permission`, không hardcode tên role.
+    - `O3a=C` & `O3b Phương án 3` (`OWNER_APPROVED` 2026-11-26, `docs/spec/04-business-rules.md:294-301`): `RF` chỉ gồm `refunds.kind IN ('return','adjustment')` của đơn đã từng `delivered` (`delivered_at IS NOT NULL`) và `is_backfilled = false`, không trừ `overpayment`/`cancellation`, `0` double-count.
+    - `GAP-P216-01 = Option A` (`OWNER_APPROVED` phiên hiện hành): lọc JSON theo từng permission (`null` khi thiếu quyền, tuyệt đối không trả `0`); mọi field `*Vnd` chỉ trả khi có `finance.read`; `inventory` (`lowStockCount`, `inventoryMismatchCount`) yêu cầu đồng thời `inventory.read` + `inventory.write`; `customerCare` chỉ trả count (0 PII) khi có `customers.read`; `operations.deadOutboxCount` yêu cầu `staff.manage`.
+    - `GAP-P216-02 = Option A` (`OWNER_APPROVED` phiên hiện hành): doanh thu tháng `NR = R1 + S - RF` theo `BR-FIN-01/02` giờ VN (`BusinessCalendar`), `is_backfilled = false`, không clamp `NR` về `0` khi hoàn tiền chéo tháng làm `NR < 0`; không gồm `COGS/GP/NP`.
+    - `GAP-P216-03 = Option A` (`OWNER_APPROVED` phiên hiện hành): API trả `Cache-Control: no-store`; Admin UI dùng React Query `staleTime: 30_000` (`gcTime: 60_000`) + nút `Làm mới`; tách rõ `pendingConfirmationOrders`, `confirmedOrders`, `awaitingBankTransferOrders`, `needsRefundOrders` khớp bộ lọc `/orders` và `/orders/settlements`.
+- **Requirements & Spec Traceability:**
+  - `FR-FIN-08` (`docs/spec/01-requirements.md`, `docs/spec/05-api.md` §Dashboard & Báo cáo, `docs/spec/07-roadmap.md` `P2-16`) → `DashboardContracts.cs`, `EfDashboardQueries.cs`, `DashboardEndpoints.cs`, `DashboardOpenApi.cs`, `dashboard-api.ts`, `dashboard-screen.tsx`.
+  - `BR-FIN-01`, `BR-FIN-02` (`docs/spec/04-business-rules.md:293-301`, `docs/spec/schema.sql:994-1011`) → `DashboardRevenueRules`, `EfDashboardQueries.cs` (`monthlyRevenueSummary`), `DashboardRevenueAndRulesTests.cs`, `DashboardApiTests.cs`.
+  - `BR-INV-11`, `BR-INV-13`, `docs/spec/05-api.md:169,176` → `EfDashboardQueries.cs` (`inventorySummary` đồng bộ `EfInventoryQueries` & `EfDailyDigestRead`, yêu cầu `inventory.read` + `inventory.write`).
+  - `BR-CRM-06` (`docs/spec/04-business-rules.md:250`) → `EfDashboardQueries.cs` (`customerCareSummary` đồng bộ `EfInteractionQueries` & `EfDailyDigestRead`, loại khách `erased` / `merged`, không PII).
+  - `BR-PAY-02`, `BR-PAY-05`, `BR-ORD-07` → `EfDashboardQueries.cs` (`ordersSummary` & `paymentsSummary` đồng bộ `EfAdminOrderQueries`, `EfPaymentStores`, `EfDailyDigestRead`).
+  - `BR-PLT-02` (`docs/spec/04-business-rules.md:327`, `docs/spec/05-api.md:269`) → `EfDashboardQueries.cs` (`operationsSummary.deadOutboxCount`, yêu cầu `staff.manage`).
+  - `02-architecture.md` §3.2 (ngoại lệ đọc xuyên schema cho `Reports`), §7 (phân quyền theo claim), `NFR-04` (không đưa `q` / PII lên URL) → `CompiledArchitectureTests`, `DashboardApiTests.cs`, `parseOrdersDeepLink`, `dashboard.test.tsx`, `dashboard.spec.ts`.
+- **Design Decisions & Shared Contracts:**
+  - **Snapshot nhất quán:** `EfDashboardQueries` mở một transaction `IsolationLevel.RepeatableRead` duy nhất và dùng `.AsNoTracking()` cho toàn bộ truy vấn; bỏ qua hoàn toàn truy vấn SQL cho những section người dùng không có quyền.
+  - **Không rò rỉ dữ liệu (`null`-gating):** `DashboardView` serialize đầy đủ 6 key section (`orders`, `payments`, `inventory`, `customerCare`, `monthlyRevenue`, `operations`) với giá trị JSON `null` khi thiếu quyền; `DashboardPaymentsSummary` serialize `unsettledCodAmountVnd` và `awaitingBankTransferAmountVnd` là JSON `null` khi thiếu `finance.read`. OpenAPI 3.1 chuẩn hóa bằng `DashboardOpenApi` (`oneOf` + `["integer", "null"]`, loại `string` khỏi kiểu số nguyên) để `@teapremium/api-client` sinh chính xác `T | null`.
+  - **Cách ly cache phiên:** `dashboardKey = ["dashboard"]` không bắt đầu bằng `"auth"`, đảm bảo `AdminRuntime.clearOtherQueries()` trong `providers.tsx` tự động xóa sạch dữ liệu tổng quan khi đăng xuất, gặp `401`, đổi tài khoản hoặc đổi danh sách quyền.
+  - **Deep links phi-PII:** `/orders` chỉ đọc whitelist `status` và `flag` qua `parseOrdersDeepLink`; `/orders/settlements` chỉ đọc whitelist `type` (`cod` | `bank_transfer`) qua `parseSettlementDeepLink`. Mọi tham số lạ hoặc `q` trên URL đều bị bỏ qua hoàn toàn.
+- **Changed Assets:**
+  - Backend Application/Infrastructure/API:
+    - `backend/src/TeaPremium.Application/Reports/DashboardContracts.cs`
+    - `backend/src/TeaPremium.Infrastructure/Reports/EfDashboardQueries.cs`
+    - `backend/src/TeaPremium.Infrastructure/Reports/ReportsRegistration.cs`
+    - `backend/src/TeaPremium.Api/Reports/DashboardEndpoints.cs`
+    - `backend/src/TeaPremium.Api/Reports/DashboardOpenApi.cs`
+    - `backend/src/TeaPremium.Api/Program.cs`
+  - Backend Tests:
+    - `backend/tests/TeaPremium.UnitTests/DashboardRevenueAndRulesTests.cs`
+    - `backend/tests/TeaPremium.IntegrationTests/DashboardApiTests.cs`
+    - `backend/tests/TeaPremium.IntegrationTests/OpenApiTests.cs`
+  - Generated API Contracts:
+    - `packages/api-client/openapi.json`
+    - `packages/api-client/src/generated/schema.ts`
+  - Admin UI & Frontend Tests:
+    - `apps/admin/src/lib/dashboard-api.ts`
+    - `apps/admin/src/components/dashboard/dashboard-screen.tsx`
+    - `apps/admin/src/components/admin-screen.tsx`
+    - `apps/admin/src/app/orders/page.tsx`
+    - `apps/admin/src/app/orders/settlements/page.tsx`
+    - `apps/admin/src/components/orders/orders-screen.tsx`
+    - `apps/admin/src/components/orders/settlements.tsx`
+    - `apps/admin/src/app/globals.css`
+    - `apps/admin/tests/dashboard.test.tsx`
+    - `apps/admin/tests/browser/dashboard.spec.ts`
+    - `apps/admin/tests/browser/shell.spec.ts`
+    - `apps/admin/tests/browser/orders-fixture.ts`
+  - Documentation:
+    - `docs/plans/p2-16-implementation.md` (tệp này)
+- **Migration / Recovery:** `none` (`0` migration, không thay đổi DDL/grants `tp_app`/`tp_readonly`, không tác động dữ liệu; rollback thuần bằng revert commit ứng dụng).
+- **Pre-Freeze Evidence:**
+  - **Ma trận kiểm thử:**
+    - Pure rules & timezone boundary: `DashboardRevenueAndRulesTests` (VN month rollover `16:59:59Z` vs `17:00:00Z`, leap-year Feb 2028, Dec rollover, `NR = R1 + S - RF` kể cả âm, `DashboardScope.CanReadPayments`).
+    - Transport, auth & onboarding: `DashboardApiTests.TransportAuthenticationOnboardingAndCacheControlEnforced` (HTTP `400 https_required`, anonymous `401 unauthenticated`, onboarding chưa xong `403 forbidden`, `Cache-Control: no-store`, DB rỗng trả `0` chứ không phải `null` cho `owner`).
+    - Role & single-permission `null`-gating + PII/cost exclusion: `DashboardApiTests.RoleBasedNullGatingMetricsAndVietnamMonthRevenueRulesMatchSpec` (`owner`, `sales`, `content`) và `DashboardApiTests.SinglePermissionLeastPrivilegeMatrixReturnsStrictNullGating` (0 quyền và từng quyền đơn lẻ `inventory.read`, `inventory.write`, `inventory.read+write`, `orders.read`, `payments.write`, `finance.read`, `customers.read`, `staff.manage`).
+    - Cross-month negative `NR`: `DashboardApiTests.CrossMonthCommercialRefundProducesNegativeNetRevenueWithoutClamping`.
+    - OpenAPI & architecture: `OpenApiTests` (`181` ops, `DashboardView` nullable `oneOf`, `DashboardPaymentsSummary` `["integer","null"]`, không có field `cost`/`profit`/`cogs`/`phone`/`email`/`address`/`password`), `CompiledArchitectureTests` (38/38 xanh).
+    - Frontend unit & Playwright: `apps/admin/tests/dashboard.test.tsx`, `apps/admin/tests/browser/dashboard.spec.ts` (owner/sales/content, manual refresh, lỗi 503 + thử lại, deep links `/orders` & `/orders/settlements` chứng minh bỏ `q`, responsive & axe WCAG 2.1 AA tại `1440×900`, `768×1024`, `390×844`), cùng toàn bộ regression `shell.spec.ts` và `orders.spec.ts`.
+  - **Kiểm chứng trước freeze:** đã chạy `verify-linux.ps1 -Mode backend -Filter ...` (Unit 4/4, Arch 38/38, Integration 10/10 xanh), `verify-linux.ps1 -Mode api -WriteBack` (`RESULT=PASS`), và `verify-linux.ps1 -Mode frontend` (`RESULT=PASS`, 170/170 Playwright xanh, production `next build` xanh). Lượt kiểm chứng đầy đủ gắn manifest (`-Mode full -Manifest`) được chạy ngay sau khi đóng băng và ghi trong báo cáo bàn giao cùng `artifacts/verify-linux/`.
+- **Known Limitations, Residual Risks & Follow-ups:**
+  - Số liệu Dashboard được tính trực tiếp từ PostgreSQL trên mỗi lần gọi API (kèm `staleTime: 30s` phía client); khi dữ liệu đơn hàng tăng lớn trong giai đoạn sau có thể cân nhắc bổ sung chỉ mục chuyên biệt nếu cần (hiện giữ `0` migration theo quyết định phạm vi).
+  - Các chỉ số `COGS`, `GP`, `NP`, độ đầy đủ dữ liệu (`BR-FIN-03`), dòng tiền (`BR-FIN-04`) và xuất Excel (`BR-FIN-08`) thuộc phạm vi `P4-02`–`P4-06`.
+  - Màn hình xử lý sự cố Outbox dead thuộc `P5`/`P6`; hiện tại thẻ `Sự cố hệ thống (Outbox dead)` chỉ hiển thị trạng thái và số lượng cảnh báo cho người có quyền `staff.manage`.

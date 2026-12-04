@@ -16,18 +16,29 @@ import { CreateOrder } from "./create-order";
 import { OrderDetail } from "./order-detail";
 import { Settlements } from "./settlements";
 
-export type OrdersPage = "list" | "new" | "settlements" | { id: string };
+export type OrdersPage =
+  | "list"
+  | { kind: "list"; initialStatus?: OrderQuery["status"]; initialFlag?: OrderQuery["flag"] }
+  | "new"
+  | "settlements"
+  | { kind: "settlements"; initialType?: "cod" | "bank_transfer" }
+  | { id: string };
 
 export function OrdersScreen({ page, user }: { page: OrdersPage; user: Auth["user"] }) {
   const { api } = useAdmin();
   const orders = useMemo(() => new OrdersApi(api, user.id), [api, user.id]);
   if (page === "new") return user.permissions.includes("orders.write")
     ? <CreateOrder api={orders} user={user} /> : <Denied />;
-  if (page === "settlements") return user.permissions.includes("payments.write")
-    ? <Settlements api={orders} /> : <Denied />;
-  if (typeof page === "object") return isUuid(page.id) ? <OrderDetail key={page.id} id={page.id} api={orders} user={user} />
+  if (page === "settlements" || (typeof page === "object" && "kind" in page && page.kind === "settlements")) {
+    const initialType = typeof page === "object" && "kind" in page ? page.initialType : undefined;
+    return user.permissions.includes("payments.write")
+      ? <Settlements key={initialType ?? "cod"} api={orders} initialType={initialType} /> : <Denied />;
+  }
+  if (typeof page === "object" && "id" in page) return isUuid(page.id) ? <OrderDetail key={page.id} id={page.id} api={orders} user={user} />
     : <section className="panel"><h1>Không tìm thấy đơn hàng</h1><Link href="/orders">Về danh sách đơn</Link></section>;
-  return <OrdersList api={orders} user={user} />;
+  const initialStatus = typeof page === "object" && "kind" in page ? page.initialStatus : undefined;
+  const initialFlag = typeof page === "object" && "kind" in page ? page.initialFlag : undefined;
+  return <OrdersList key={`${initialStatus ?? ""}|${initialFlag ?? ""}`} api={orders} user={user} initialStatus={initialStatus} initialFlag={initialFlag} />;
 }
 
 function Denied() {
@@ -43,8 +54,10 @@ const flags = { needs_refund: "Cần hoàn tiền", overpaid: "Thu thừa", expi
 const filterPaymentStatuses = { unpaid: paymentStatuses.unpaid, partially_paid: paymentStatuses.partially_paid, paid: paymentStatuses.paid,
   partially_refunded: paymentStatuses.partially_refunded, refunded: paymentStatuses.refunded };
 
-function OrdersList({ api, user }: { api: OrdersApi; user: Auth["user"] }) {
-  const [query, setQuery] = useState<OrderQuery>({ page: 1, pageSize: 20 });
+function OrdersList({ api, user, initialStatus, initialFlag }: {
+  api: OrdersApi; user: Auth["user"]; initialStatus?: OrderQuery["status"]; initialFlag?: OrderQuery["flag"];
+}) {
+  const [query, setQuery] = useState<OrderQuery>({ page: 1, pageSize: 20, status: initialStatus, flag: initialFlag });
   const [customerLabel, setCustomerLabel] = useState("");
   const [draft, setDraft] = useState("");
   const [term, setTerm] = useState("");
@@ -79,7 +92,13 @@ function OrdersList({ api, user }: { api: OrdersApi; user: Auth["user"] }) {
         <button className="button">Tìm đơn</button>
         {term && <button type="button" className="button secondary" onClick={() => { setDraft(""); setTerm(""); filter("page", 1); }}>Xóa từ khóa</button>}
       </form>
-      <details className="order-disclosure"><summary>Bộ lọc và sắp xếp</summary>
+      {query.flag && (
+        <div className="order-actions" role="status" aria-live="polite">
+          <span className="order-status danger">Đang lọc: {flags[query.flag]}</span>
+          <button type="button" className="button secondary" onClick={() => filter("flag", undefined)}>Bỏ lọc cần xử lý</button>
+        </div>
+      )}
+      <details className="order-disclosure" open={Boolean(initialFlag)}><summary>Bộ lọc và sắp xếp</summary>
         <div className="order-grid">
           <SelectField label="Thanh toán" value={query.paymentStatus ?? ""} onChange={event => filter("paymentStatus", (event.target.value || undefined) as OrderQuery["paymentStatus"])}>
             <option value="">Tất cả</option><Options labels={filterPaymentStatuses} />

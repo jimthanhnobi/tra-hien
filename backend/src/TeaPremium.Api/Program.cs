@@ -26,6 +26,8 @@ using TeaPremium.Api.Orders;
 using TeaPremium.Infrastructure.Orders;
 using TeaPremium.Api.Payments;
 using TeaPremium.Infrastructure.Payments;
+using TeaPremium.Api.Reports;
+using TeaPremium.Infrastructure.Reports;
 using TeaPremium.Infrastructure.Notifications;
 
 // Import arguments are file paths, never deployment configuration or host options.
@@ -50,6 +52,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(PaymentOpenApi.TransformAsync);
     options.AddDocumentTransformer(ShipmentOpenApi.TransformAsync);
     options.AddDocumentTransformer(AdminOrdersOpenApi.TransformAsync);
+    options.AddDocumentTransformer(DashboardOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
 // Framework scopes include RequestPath. Keep them out of stdout and log only safe fields explicitly.
@@ -81,6 +84,7 @@ builder.Services.AddScoped<IInventoryDocumentStore, EfInventoryDocumentStore>();
 builder.Services.AddScoped<InventoryDocuments>();
 builder.Services.AddOrders();
 builder.Services.AddPayments();
+builder.Services.AddReports();
 builder.Services.Configure<OutboxDispatcherOptions>(builder.Configuration.GetSection("OutboxDispatcher"));
 builder.Services.AddHostedService<OutboxDispatcher>();
 // Scaffold/OpenAPI generation can start without a DB. Production supplies this setting.
@@ -184,6 +188,7 @@ app.MapAdminOrders();
 app.MapPayments();
 app.MapShipments();
 app.MapReturns();
+app.MapDashboard();
 
 app.Run();
 
