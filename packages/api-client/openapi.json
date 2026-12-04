@@ -4805,12 +4805,20 @@
       },
       "CsrfResponse": {
         "properties": {
+          "actorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "token": {
             "type": "string"
           }
         },
         "required": [
-          "token"
+          "token",
+          "actorId"
         ],
         "type": "object"
       },
@@ -8321,6 +8329,9 @@
               "integer"
             ]
           },
+          "rowVersion": {
+            "type": "string"
+          },
           "shippingCostVnd": {
             "format": "int64",
             "minimum": 0,
@@ -8336,6 +8347,9 @@
             ]
           }
         },
+        "required": [
+          "rowVersion"
+        ],
         "type": "object"
       },
       "PatchStaffRequest": {
@@ -11246,6 +11260,9 @@
               "string"
             ]
           },
+          "rowVersion": {
+            "type": "string"
+          },
           "shippingCostVnd": {
             "format": "int64",
             "type": [
@@ -11278,6 +11295,7 @@
           "orderCode",
           "orderStatus",
           "orderRowVersion",
+          "rowVersion",
           "purpose",
           "returnRequestId",
           "provider",
@@ -15429,6 +15447,17 @@
       "post": {
         "parameters": [
           {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -15507,7 +15536,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {
@@ -19761,6 +19790,17 @@
       "post": {
         "parameters": [
           {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -19839,7 +19879,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {
@@ -20414,6 +20454,17 @@
             }
           },
           {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -20492,7 +20543,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {
@@ -20529,6 +20580,17 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
               "type": "string"
             }
           },
@@ -20611,7 +20673,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {
@@ -20648,6 +20710,17 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
               "type": "string"
             }
           },
@@ -20737,7 +20810,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {
@@ -24592,6 +24665,17 @@
             }
           },
           {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -24670,7 +24754,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {
@@ -25032,6 +25116,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -25053,7 +25157,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -25103,7 +25215,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
           },
           "415": {
             "content": {

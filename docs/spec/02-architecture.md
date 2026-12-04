@@ -116,8 +116,9 @@ public sealed class ConfirmOrderHandler(IOrderRepository orders, IUnitOfWork uow
   Khi giữ nhiều variant trong 1 đơn, xử lý theo thứ tự `variant_id` tăng dần để tránh deadlock.
 
 ### 5.3 Idempotency
-- Header `Idempotency-Key` (UUID) bắt buộc cho: đặt đơn web, tạo đơn admin, ghi thanh toán, hoàn tiền, xác nhận phiếu nhập.
-- Bảng `platform.idempotency_keys(key, scope, request_hash, response_status, response_body, created_at)`; cùng key + cùng hash → trả lại response cũ; cùng key khác hash → 409 `idempotency_key_reused`. Giữ 48 giờ.
+- Header `Idempotency-Key` (UUID) bắt buộc trên endpoint **[idem]**. Có thể thêm đúng một header `Idempotency-Mode: replay-only` để chỉ phát lại kết quả. Bỏ header giữ hành vi hiện hành cho lần gửi đầu. Mode sai hoặc lặp trả `400 validation_failed`. Mode nằm ngoài fingerprint của request.
+- Bảng `platform.idempotency_keys(key, scope, request_hash, response_status, response_body, created_at)`. Dưới khóa giao dịch của cùng actor, thao tác và key, receipt còn hạn khi `created_at >= thời điểm kiểm - 48 giờ`, kể cả đúng mốc. Cùng fingerprint trả kết quả và `Location` ban đầu nếu có. Fingerprint khác trên receipt còn hạn trả `409 idempotency_key_reused`.
+- Với `replay-only`, receipt thiếu hoặc quá hạn trả `409 idempotency_reconciliation_required`. Đường phát lại không chạy lệnh nghiệp vụ, tạo reservation hay gia hạn receipt.
 
 ### 5.4 Audit
 - `SaveChanges` interceptor ghi `platform.audit_logs` cho mọi entity **đã chủ động đánh dấu** `[Audited]`: entity, id, action, actor (staff/customer/system), thay đổi trước/sau theo field, correlation id. **Phạm vi v1:** bật audit cho giá, kho/sổ kho, trạng thái đơn/hoàn tiền, quyền nhân viên, settings, consent/xóa/sửa thông tin khách nhạy cảm; không đánh dấu toàn bộ entity hoặc log thao tác đọc/UI. Giữ những entity đã audit ở P0, chỉ bổ sung theo feature có yêu cầu. Không tắt audit đang chạy bằng comment code.

@@ -1,12 +1,15 @@
 using System.Security.Claims;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.OpenApi;
 using TeaPremium.Api.Iam;
+using TeaPremium.Api.Idempotency;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
+using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Api.Orders;
 
@@ -43,14 +46,44 @@ public static class ReturnEndpoints
         group.MapPost("", async (ICommandHandler<CreateReturn, ReturnSummary> handler, HttpContext http, CancellationToken ct) =>
         {
             var (body, error) = await ShipmentEndpoints.ReadStrictJsonAsync<CreateReturnRequest>(http, null, ct);
-            if (error is not null) return error;
+            if (error is not null) return (object)error;
             if (body!.Lines is null || body.Lines.Any(x => x is null) || body.EvidenceAssetIds is null)
-                return Invalid(http);
+                return (object)Invalid(http);
 
             var result = await handler.Handle(new CreateReturn(body.OrderId, body.Reason, body.Description, body.Lines,
                 body.EvidenceAssetIds, body.OverrideReason, Actor(http), http.User.IsInRole("owner")), ct);
-            return result.IsSuccess ? Results.Created($"/api/v1/admin/returns/{result.Value.Id}", result.Value) : result.Error.ToProblem(http);
-        }).WriteReturn<CreateReturnRequest, ReturnSummary>(201);
+            return result.IsSuccess
+                ? (object)new IdempotentResponse(StatusCodes.Status201Created, result.Value)
+                : result.Error.ToProblem(http);
+        }).WriteReturn<CreateReturnRequest, ReturnSummary>(201)
+            .AddEndpointFilter(AuthorizeCreateReturnReplayAsync)
+            .WithIdempotency(new(
+                "orders.admin.returns.create.v1",
+                http => AdminSecurity.Scheme + ":" + Actor(http).ToString("D"),
+                SafeCreatedReturn,
+                json => $"/api/v1/admin/returns/{json.GetProperty("id").GetGuid():D}"))
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Parameters ??= [];
+                operation.Parameters.Add(new OpenApiParameter
+                {
+                    Name = "Idempotency-Key",
+                    In = ParameterLocation.Header,
+                    Required = true,
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" }
+                });
+                operation.Responses?.Remove("200");
+                if (operation.Responses?["201"] is OpenApiResponse response)
+                {
+                    response.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                    response.Headers["Location"] = new OpenApiHeader
+                    {
+                        Required = true,
+                        Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                    };
+                }
+                return Task.CompletedTask;
+            });
 
         group.MapPost("/{id:guid}/approve", async (
             Guid id, ICommandHandler<ApproveReturn, ReturnSummary> handler, HttpContext http, CancellationToken ct) =>
@@ -105,6 +138,59 @@ public static class ReturnEndpoints
                 ? Results.Created($"/api/v1/admin/shipments/{result.Value.Shipment.Id}", result.Value)
                 : result.Error.ToProblem(http);
         }).WriteReturn<CreateReplacementShipmentRequest, ReplacementShipmentCreated>(201);
+    }
+
+    // Authorization middleware and CSRF run before this filter. Recheck the
+    // conditional Owner rule before the idempotency filter can read a receipt.
+    private static async ValueTask<object?> AuthorizeCreateReturnReplayAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (!http.User.IsInRole("owner"))
+        {
+            var input = http.Request.Body;
+            try
+            {
+                var (body, error) = await ShipmentEndpoints.ReadStrictJsonAsync<CreateReturnRequest>(http, null, http.RequestAborted);
+                if (error is not null) return error;
+                if (body!.OverrideReason is not null)
+                    return new Error("forbidden", "Chỉ chủ shop được dùng ngoại lệ đổi trả.", ErrorType.Forbidden).ToProblem(http);
+            }
+            finally { input.Position = 0; }
+        }
+
+        return await next(context);
+    }
+
+    internal static bool SafeCreatedReturn(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object) return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject())
+        {
+            var field = property.Value;
+            if (!seen.Add(property.Name)) return false;
+            if (property.Name is "resolvedAt" or "resolution")
+            {
+                if (field.ValueKind != JsonValueKind.Null) return false;
+                continue;
+            }
+
+            if (field.ValueKind != JsonValueKind.String) return false;
+            var text = field.GetString();
+            var valid = property.Name switch
+            {
+                "id" or "orderId" => field.TryGetGuid(out var id) && id != Guid.Empty,
+                "code" => ReturnCode.IsValid(text) && text!.Length <= 29,
+                "reason" => ReturnReason.IsValid(text),
+                "status" => text == ReturnRequestStatus.Requested,
+                "requestedAt" => field.TryGetDateTimeOffset(out var requested) && requested > DateTimeOffset.MinValue,
+                "rowVersion" => CatalogVersions.TryDecode(text, out var version) && CatalogVersions.Encode(version) == text,
+                _ => false
+            };
+            if (!valid) return false;
+        }
+        return seen.Count == 9;
     }
 
     private static RouteHandlerBuilder WriteReturn<TRequest, TResponse>(this RouteHandlerBuilder route, int status = 200) =>

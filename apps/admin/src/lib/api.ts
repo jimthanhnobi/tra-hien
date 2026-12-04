@@ -113,22 +113,28 @@ const ADMINISTRATIVE_GEO_SCHEMA_PATHS = new Set<string>([
 ]);
 
 export class AdminApi {
-  private csrf: string | undefined;
   private readonly fetcher: typeof fetch;
   onUnauthorized: () => void = () => {};
   readonly client;
   constructor(fetcher: typeof fetch = (...args) => fetch(...args)) {
     this.fetcher = fetcher;
-    this.client = createClient<paths>({
-      credentials: "include", cache: "no-store", fetch: fetcher
+    this.client = this.forActor();
+  }
+
+  forActor(expectedActor?: string) {
+    const client = createClient<paths>({
+      credentials: "include", cache: "no-store", fetch: this.fetcher
     });
-    this.client.use({
+    client.use({
       onRequest: async ({ request, schemaPath }) => {
         if (!schemaPath.startsWith("/api/v1/admin/")) throw new Error("Unsupported admin API path");
         if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
           // Fresh token per unsafe operation, memory only; never replay a mutation.
-          await this.refreshCsrf();
-          request.headers.set("X-CSRF-TOKEN", this.csrf!);
+          const csrf = await this.refreshCsrf();
+          if (expectedActor !== undefined && csrf.actorId !== expectedActor) {
+            throw new ApiError(409, { code: "order_actor_changed" });
+          }
+          request.headers.set("X-CSRF-TOKEN", csrf.token);
         }
         return request;
       },
@@ -140,6 +146,7 @@ export class AdminApi {
         }
       }
     });
+    return client;
   }
   /**
    * Creates a strictly allowlisted, read-only `openapi-fetch` client bound to `@teapremium/api-client`
@@ -168,11 +175,10 @@ export class AdminApi {
     });
     return geoClient;
   }
-  reset() { this.csrf = undefined; }
   async refreshCsrf() {
     const { data } = await this.client.GET("/api/v1/admin/auth/csrf");
     if (!data?.token) throw new ApiError(502, {});
-    this.csrf = data.token;
+    return data;
   }
   async me(signal?: AbortSignal) {
     try {

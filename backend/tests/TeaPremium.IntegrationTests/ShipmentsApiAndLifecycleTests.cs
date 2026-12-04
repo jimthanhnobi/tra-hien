@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Inventory;
 using TeaPremium.Application.Orders;
@@ -294,8 +295,73 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
         Assert.Equal(HttpStatusCode.Created, sCResp.StatusCode);
 
         // PATCH trackingCode on sB to collide with sA -> 409 tracking_code_exists (via SAVEPOINT).
-        using (var dupPatch = await app.MutateAsync(HttpMethod.Patch, $"/api/v1/admin/shipments/{sB.Id}", new { trackingCode = "GHTK-UNIQ-01" }))
+        using (var dupPatch = await app.MutateAsync(HttpMethod.Patch, $"/api/v1/admin/shipments/{sB.Id}", new { sB.RowVersion, trackingCode = "GHTK-UNIQ-01" }))
             await AssertProblemAsync(dupPatch, HttpStatusCode.Conflict, "tracking_code_exists");
+    }
+
+    [Fact]
+    public async Task ConcurrentShipmentPatchesWithTheSameVersionCommitOnce()
+    {
+        await using var app = await P009Harness.CreateAsync(fixture);
+        await app.LoginAsync();
+        var (customer, _, variant, _) = await SeedProductVariantAndCustomerAsync(
+            app, isUniquePiece: false, onHand: 5, priceVnd: 600_000L, suffix: "shpxmin");
+        var order = await CreateAdminOrderAsync(app, customer, variant, paymentMethod: OrderPaymentMethod.Cod, confirmNow: true);
+
+        using var created = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/orders/{order.Id}/shipments",
+            new { carrierName = "Manual", trackingCode = "ORIGINAL" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var shipment = (await created.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
+        var path = $"/api/v1/admin/shipments/{shipment.Id}";
+        var csrf = await GetCsrfTokenAsync(app.Client);
+        var auditSql = $"SELECT count(*) FROM platform.audit_logs WHERE entity_type='sales.shipments' AND entity_id='{shipment.Id}'";
+        var before = await ScalarAsync<long>(app, auditSql);
+
+        await using var blocker = new NpgsqlConnection(app.RuntimeConnection);
+        await blocker.OpenAsync();
+        await using var transaction = await blocker.BeginTransactionAsync();
+        await using var orderLock = new NpgsqlCommand("SELECT id FROM sales.orders WHERE id = @id FOR UPDATE", blocker, transaction);
+        orderLock.Parameters.AddWithValue("id", order.Id);
+        Assert.Equal(order.Id, await orderLock.ExecuteScalarAsync());
+
+        Task<HttpResponseMessage>[] pending =
+        [
+            SendWithCsrfAsync(app.Client, HttpMethod.Patch, path, new { shipment.RowVersion, trackingCode = "FIRST" }, csrf),
+            SendWithCsrfAsync(app.Client, HttpMethod.Patch, path, new { shipment.RowVersion, trackingCode = "SECOND" }, csrf)
+        ];
+        await using var observer = new NpgsqlConnection(app.RuntimeConnection);
+        await observer.OpenAsync();
+        await using var waiting = new NpgsqlCommand("""
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND query LIKE '%FROM sales.orders WHERE id = %FOR UPDATE%'
+              AND cardinality(pg_blocking_pids(pid)) > 0
+            """, observer);
+        var bothBlocked = false;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            while (!(bothBlocked = (long)(await waiting.ExecuteScalarAsync(deadline.Token))! == 2)
+                && !pending.Any(task => task.IsCompleted))
+                await Task.Delay(50, deadline.Token);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        finally { await transaction.RollbackAsync(); }
+        var requests = await Task.WhenAll(pending);
+        Assert.True(bothBlocked, "Both PATCH requests must overlap while waiting for the same order.");
+        using var winner = Assert.Single(requests, response => response.StatusCode == HttpStatusCode.OK);
+        using var loser = Assert.Single(requests, response => response.StatusCode == HttpStatusCode.Conflict);
+        await AssertProblemAsync(loser, HttpStatusCode.Conflict, "concurrency_conflict");
+        var saved = (await winner.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
+        Assert.NotEqual(shipment.RowVersion, saved.RowVersion);
+        Assert.Equal(shipment.OrderRowVersion, saved.OrderRowVersion);
+        using var read = await app.Client.GetAsync($"/api/v1/admin/orders/{order.Id}");
+        read.EnsureSuccessStatusCode();
+        var detail = (await read.Content.ReadFromJsonAsync<AdminOrderDetailView>(WebJson))!;
+        var projected = Assert.Single(detail.Shipments);
+        Assert.Equal(saved.RowVersion, projected.RowVersion);
+        Assert.Equal(saved.TrackingCode, projected.TrackingCode);
+        Assert.Equal(before + 1, await ScalarAsync<long>(app, auditSql));
     }
 
     // I04: PATCH partial updates, null clearing, BR-SHP-05 post-delivery cost entry, and PII-redacted audit logs
@@ -327,50 +393,54 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
         Assert.Equal(HttpStatusCode.Created, createdResp.StatusCode);
         var shipment = (await createdResp.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
 
-        // Reject empty body, unknown field, empty string trackingCode, negative cost -> 400 validation_failed.
-        using (var r1 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", "{}"))
-            await AssertProblemAsync(r1, HttpStatusCode.BadRequest, "validation_failed");
-        using (var r2 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", """{"unknownField":1}"""))
-            await AssertProblemAsync(r2, HttpStatusCode.BadRequest, "validation_failed");
-        using (var r3 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", """{"trackingCode":"   "}"""))
-            await AssertProblemAsync(r3, HttpStatusCode.BadRequest, "validation_failed");
-        using (var r4 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", """{"shippingCostVnd":-1}"""))
-            await AssertProblemAsync(r4, HttpStatusCode.BadRequest, "validation_failed");
-
-        // Partial update only trackingCode -> keeps shippingCostVnd.
-        using (var p1 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", """{"trackingCode":"  NEW-TRACK-777  "}"""))
+        var patchPath = $"/api/v1/admin/shipments/{shipment.Id}";
+        Assert.False(string.IsNullOrEmpty(shipment.RowVersion));
+        foreach (var badBody in new object[]
         {
-            Assert.Equal(HttpStatusCode.OK, p1.StatusCode);
-            var dto = (await p1.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
-            Assert.Equal("NEW-TRACK-777", dto.TrackingCode);
-            Assert.Equal(25_000L, dto.ShippingCostVnd);
+            new { }, new { shippingCostVnd = 1 }, new { rowVersion = "malformed", shippingCostVnd = 1 },
+            new { shipment.RowVersion }, new { shipment.RowVersion, unknownField = 1 },
+            new { shipment.RowVersion, trackingCode = "   " }, new { shipment.RowVersion, shippingCostVnd = -1 }
+        })
+        {
+            using var bad = await app.MutateAsync(HttpMethod.Patch, patchPath, badBody);
+            await AssertProblemAsync(bad, HttpStatusCode.BadRequest, "validation_failed");
         }
 
-        // Clear trackingCode to null explicitly.
-        using (var p2 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", """{"trackingCode":null}"""))
-        {
-            Assert.Equal(HttpStatusCode.OK, p2.StatusCode);
-            var dto = (await p2.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
-            Assert.Null(dto.TrackingCode);
-            Assert.Equal(25_000L, dto.ShippingCostVnd);
-        }
+        using var p1 = await app.MutateAsync(HttpMethod.Patch, patchPath, new { shipment.RowVersion, trackingCode = "  NEW-TRACK-777  " });
+        Assert.Equal(HttpStatusCode.OK, p1.StatusCode);
+        var tracked = (await p1.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
+        Assert.Equal("NEW-TRACK-777", tracked.TrackingCode);
+        Assert.Equal(25_000L, tracked.ShippingCostVnd);
+        Assert.NotEqual(shipment.RowVersion, tracked.RowVersion);
+        Assert.Equal(shipment.OrderRowVersion, tracked.OrderRowVersion);
+
+        using var stale = await app.MutateAsync(HttpMethod.Patch, patchPath, new { shipment.RowVersion, trackingCode = "STALE" });
+        await AssertProblemAsync(stale, HttpStatusCode.Conflict, "concurrency_conflict");
+
+        using var p2 = await app.MutateAsync(HttpMethod.Patch, patchPath, new { tracked.RowVersion, trackingCode = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, p2.StatusCode);
+        var cleared = (await p2.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
+        Assert.Null(cleared.TrackingCode);
+        Assert.Equal(25_000L, cleared.ShippingCostVnd);
+        Assert.NotEqual(tracked.RowVersion, cleared.RowVersion);
 
         // Deliver shipment, then update shippingCostVnd post-delivery (BR-SHP-05).
         clock.UtcNow = clock.UtcNow.AddHours(2);
-        using (var del = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/shipments/{shipment.Id}/events", new
+        using var del = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/shipments/{shipment.Id}/events", new
         {
             status = "delivered",
             occurredAt = clock.UtcNow.AddMinutes(-5).ToString("O")
-        }))
-            Assert.Equal(HttpStatusCode.OK, del.StatusCode);
+        });
+        Assert.Equal(HttpStatusCode.OK, del.StatusCode);
+        var delivered = (await del.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
+        Assert.NotEqual(cleared.RowVersion, delivered.RowVersion);
 
-        using (var p3 = await SendRawJsonWithCsrfAsync(app.Client, HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", """{"shippingCostVnd":31500,"returnCostVnd":0}"""))
-        {
-            Assert.Equal(HttpStatusCode.OK, p3.StatusCode);
-            var dto = (await p3.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
-            Assert.Equal(31_500L, dto.ShippingCostVnd);
-            Assert.Equal(0L, dto.ReturnCostVnd);
-        }
+        using var p3 = await app.MutateAsync(HttpMethod.Patch, patchPath, new { delivered.RowVersion, shippingCostVnd = 31500L, returnCostVnd = 0L });
+        Assert.Equal(HttpStatusCode.OK, p3.StatusCode);
+        var updated = (await p3.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
+        Assert.Equal(31_500L, updated.ShippingCostVnd);
+        Assert.Equal(0L, updated.ReturnCostVnd);
+        Assert.NotEqual(delivered.RowVersion, updated.RowVersion);
 
         // Verify platform.audit_logs on sales.shipments: records numeric/status/defaulted create fields and redacts PII!
         var auditChanges = await ScalarAsync<string>(app, $"SELECT string_agg(changes::text, ' ') FROM platform.audit_logs WHERE entity_type='sales.shipments' AND entity_id='{shipment.Id}'");
@@ -1024,7 +1094,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
         Assert.Equal(HttpStatusCode.Created, salesCreate.StatusCode);
         var shipment = (await salesCreate.Content.ReadFromJsonAsync<ShipmentDetailView>(WebJson))!;
 
-        using (var salesPatch = await app.MutateAsync(HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", new { shippingCostVnd = 30_000L }))
+        using (var salesPatch = await app.MutateAsync(HttpMethod.Patch, $"/api/v1/admin/shipments/{shipment.Id}", new { shipment.RowVersion, shippingCostVnd = 30_000L }))
             Assert.Equal(HttpStatusCode.OK, salesPatch.StatusCode);
 
         // Reject offset-less occurredAt with 400 validation_failed.

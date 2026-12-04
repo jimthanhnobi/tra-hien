@@ -14,7 +14,7 @@ public sealed record PasswordRequest(string CurrentPassword, string NewPassword)
 public sealed record TotpRequest(string Code);
 public sealed record CreateStaffRequest(string Email, string DisplayName, string InitialPassword, string[] Roles);
 public sealed record PatchStaffRequest(string RowVersion, bool? IsActive, bool? Locked, string[]? Roles, string? NewPassword);
-public sealed record CsrfResponse(string Token);
+public sealed record CsrfResponse(string Token, Guid? ActorId);
 public sealed record AuthResponse(StaffView User, bool PasswordChangeRequired, bool TotpRequired);
 
 public static class AdminEndpoints
@@ -25,7 +25,10 @@ public static class AdminEndpoints
         auth.MapGet("/csrf", (HttpContext http, IAntiforgery csrf) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return TypedResults.Ok(new CsrfResponse(csrf.GetAndStoreTokens(http).RequestToken!));
+            var actorId = http.User.Identity is { IsAuthenticated: true, AuthenticationType: AdminSecurity.Scheme }
+                ? (Guid?)Actor(http)
+                : null;
+            return TypedResults.Ok(new CsrfResponse(csrf.GetAndStoreTokens(http).RequestToken!, actorId));
         }).AllowAnonymous();
         auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting("staff-login")
             .Produces<AuthResponse>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(429);

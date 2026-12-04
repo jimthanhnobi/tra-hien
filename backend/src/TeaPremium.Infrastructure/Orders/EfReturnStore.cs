@@ -146,7 +146,7 @@ public sealed class EfReturnStore(AppDbContext db) : IReturnStore
     {
         RequireTransaction();
         var rows = await db.Set<ShipmentRow>().FromSqlInterpolated(
-            $"SELECT * FROM sales.shipments WHERE order_id = {orderId} AND return_request_id = {id} AND purpose = 'replacement' ORDER BY id FOR UPDATE")
+            $"SELECT *, xmin FROM sales.shipments WHERE order_id = {orderId} AND return_request_id = {id} AND purpose = 'replacement' ORDER BY id FOR UPDATE")
             .AsNoTracking().ToArrayAsync(ct);
         return rows.Select(x => new ReturnShipmentSummary(x.Id, x.Status)).ToArray();
     }

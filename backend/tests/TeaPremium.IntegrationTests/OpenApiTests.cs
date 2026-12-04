@@ -46,6 +46,35 @@ public sealed class OpenApiTests
         Assert.Equal("#/components/schemas/ArticlePatch", articlePatch.GetProperty("content").GetProperty("application/json")
             .GetProperty("schema").GetProperty("$ref").GetString());
         Assert.True(paths.GetProperty("/api/v1/store/redirects").TryGetProperty("get", out _));
+        string[] replayPaths =
+        [
+            "/api/v1/admin/cod-settlements",
+            "/api/v1/admin/orders",
+            "/api/v1/admin/orders/{id}/payments",
+            "/api/v1/admin/orders/{id}/refunds",
+            "/api/v1/admin/orders/{id}/reorder",
+            "/api/v1/admin/receipts/{id}/post",
+            "/api/v1/admin/returns"
+        ];
+        var documentedReplayPaths = new List<string>();
+        foreach (var endpoint in paths.EnumerateObject())
+        {
+            foreach (var operation in endpoint.Value.EnumerateObject())
+            {
+                if (!operation.Value.TryGetProperty("parameters", out var operationParameters)) continue;
+                var modes = operationParameters.EnumerateArray().Where(p => p.GetProperty("name").GetString() == "Idempotency-Mode").ToArray();
+                if (modes.Length == 0) continue;
+                var mode = Assert.Single(modes);
+                Assert.Equal("post", operation.Name);
+                Assert.Equal("header", mode.GetProperty("in").GetString());
+                Assert.False(mode.TryGetProperty("required", out var required) && required.GetBoolean());
+                Assert.Equal("replay-only", Assert.Single(mode.GetProperty("schema").GetProperty("enum").EnumerateArray()).GetString());
+                Assert.Contains("idempotency_reconciliation_required", operation.Value.GetProperty("responses").GetProperty("409")
+                    .GetProperty("description").GetString());
+                documentedReplayPaths.Add(endpoint.Name);
+            }
+        }
+        Assert.Equal(replayPaths, documentedReplayPaths.Order(StringComparer.Ordinal));
         Assert.True(paths.GetProperty("/api/v1/admin/returns").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/api/v1/admin/returns/{id}").TryGetProperty("get", out _));
         foreach (var path in new[] { "", "/{id}/approve", "/{id}/reject", "/{id}/receive-goods", "/{id}/resolve", "/{id}/shipments" })
@@ -53,7 +82,22 @@ public sealed class OpenApiTests
             var mutation = paths.GetProperty("/api/v1/admin/returns" + path).GetProperty("post");
             var returnParameters = mutation.GetProperty("parameters").EnumerateArray().ToArray();
             Assert.Contains(returnParameters, p => p.GetProperty("name").GetString() == "X-CSRF-TOKEN" && p.GetProperty("required").GetBoolean());
-            Assert.DoesNotContain(returnParameters, p => p.GetProperty("name").GetString() == "Idempotency-Key");
+            if (path == "")
+            {
+                Assert.Contains(returnParameters, p => p.GetProperty("name").GetString() == "Idempotency-Key" && p.GetProperty("required").GetBoolean());
+                var responses = mutation.GetProperty("responses");
+                Assert.False(responses.TryGetProperty("200", out _));
+                var created = responses.GetProperty("201");
+                Assert.True(created.GetProperty("headers").GetProperty("Location").GetProperty("required").GetBoolean());
+                Assert.Equal("#/components/schemas/ReturnSummary", created.GetProperty("content")
+                    .GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+                foreach (var code in new[] { "400", "401", "403", "404", "409", "415", "422" })
+                    Assert.True(responses.TryGetProperty(code, out _), code);
+            }
+            else
+            {
+                Assert.DoesNotContain(returnParameters, p => p.GetProperty("name").GetString() == "Idempotency-Key");
+            }
             Assert.True(mutation.GetProperty("requestBody").GetProperty("required").GetBoolean());
         }
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders", out var adminOrdersPath));
@@ -320,6 +364,17 @@ public sealed class OpenApiTests
         Assert.False(replacementCost.TryGetProperty("pattern", out _));
         Assert.Equal("int64", replacementCost.GetProperty("format").GetString());
         Assert.Equal(0, replacementCost.GetProperty("minimum").GetInt64());
+
+        var csrfSchema = schemas.GetProperty("CsrfResponse");
+        var csrfActor = csrfSchema.GetProperty("properties").GetProperty("actorId");
+        Assert.Equal("uuid", csrfActor.GetProperty("format").GetString());
+        Assert.Contains("actorId", csrfSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()));
+        foreach (var schemaName in new[] { "PatchShipmentRequest", "ShipmentDetailView" })
+        {
+            var versioned = schemas.GetProperty(schemaName);
+            Assert.Contains("rowVersion", versioned.GetProperty("required").EnumerateArray().Select(x => x.GetString()));
+            Assert.Equal("string", versioned.GetProperty("properties").GetProperty("rowVersion").GetProperty("type").GetString());
+        }
 
         foreach (var name in new[] { "CreateOrderShipmentRequest", "PatchShipmentRequest", "RecordShipmentEventRequest" })
             Assert.False(schemas.GetProperty(name).GetProperty("additionalProperties").GetBoolean());

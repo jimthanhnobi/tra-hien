@@ -404,20 +404,29 @@ public sealed class PreContentRelationalModelTests
         var latest = db.GetService<IDesignTimeModel>().Model;
 
         // Compare every relational structure, including types, defaults, indexes and constraint expressions.
+        // The historical P2-07 model predates P2-15's EF mapping of PostgreSQL's sales.shipments.xmin system column;
+        // allow only that exact zero-DDL system-column mapping alongside the approved P3-07 Content structures.
         var actual = db.GetService<IMigrationsModelDiffer>().GetDifferences(historical.GetRelationalModel(), latest.GetRelationalModel());
         var approved = content.UpOperations.Where(operation => operation is not SqlOperation).ToArray();
         var tables = ContentMigrationTests.AddedTables;
         Assert.Equal(tables.Order(StringComparer.Ordinal),
             actual.OfType<CreateTableOperation>().Select(table => table.Name).Order(StringComparer.Ordinal));
+        var shipmentXmin = Assert.Single(actual.OfType<AddColumnOperation>());
+        Assert.Equal("sales", shipmentXmin.Schema);
+        Assert.Equal("shipments", shipmentXmin.Table);
+        Assert.Equal("xmin", shipmentXmin.Name);
+        Assert.Equal("xid", shipmentXmin.ColumnType);
         Assert.All(actual, operation => Assert.True(operation switch
         {
             CreateTableOperation table => table.Schema == "content" && tables.Contains(table.Name),
             CreateIndexOperation index => index.Schema == "content" && tables.Contains(index.Table),
+            AddColumnOperation column => ReferenceEquals(column, shipmentXmin),
             _ => false
         }, $"Unexpected structural delta: {operation.GetType().Name}"));
 
         // Compare the emitted definitions of the approved operations, independently of ordering.
         var sql = db.GetService<IMigrationsSqlGenerator>();
+        Assert.Empty(sql.Generate([shipmentXmin], latest));
         Assert.Equal(Statements(approved), Statements(actual));
 
         string[] Statements(IEnumerable<MigrationOperation> operations) =>

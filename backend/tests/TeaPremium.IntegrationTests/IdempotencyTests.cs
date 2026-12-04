@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -353,6 +354,132 @@ public sealed class IdempotencyTests(IdempotencyHostFixture hostFixture) : IClas
     }
 
     [Fact]
+    public async Task ReplayOnlyReturnsOriginalBytesAndLocationAndRejectsOtherActorOrFingerprint()
+    {
+        var probe = new Probe();
+        using var factory = Factory(probe);
+        using var client = factory.CreateClient();
+        var key = Guid.NewGuid();
+        using var first = await Send(client, key);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.NotNull(first.Headers.Location);
+
+        using var replay = await Send(client, key, replayOnly: true);
+        Assert.Equal(first.StatusCode, replay.StatusCode);
+        Assert.Equal(first.Headers.Location, replay.Headers.Location);
+        Assert.Equal(await first.Content.ReadAsByteArrayAsync(), await replay.Content.ReadAsByteArrayAsync());
+
+        using var changed = await Send(client, key, "{\"value\":2}", replayOnly: true);
+        await AssertProblem(changed, HttpStatusCode.Conflict, "idempotency_key_reused");
+        using var otherActor = await Send(client, key, actor: "other-actor", replayOnly: true);
+        await AssertProblem(otherActor, HttpStatusCode.Conflict, "idempotency_reconciliation_required");
+        using var denied = await Send(client, key, actor: "denied", replayOnly: true);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        Assert.Equal(1, probe.Executions);
+        await AssertCommitted(probe, key, 1);
+    }
+
+    [Fact]
+    public async Task ReplayOnlyWaitsForConcurrentOriginalAndNeverExecutesAgain()
+    {
+        var probe = new Probe { Pause = true };
+        using var factory = Factory(probe);
+        using var client = factory.CreateClient();
+        var key = Guid.NewGuid();
+        var original = Send(client, key);
+        Task<HttpResponseMessage> retry;
+        try
+        {
+            await probe.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            retry = Send(client, key, replayOnly: true);
+            await WaitForLockWaiter();
+        }
+        finally { probe.Release.TrySetResult(); }
+
+        using var first = await original;
+        using var replay = await retry;
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(first.StatusCode, replay.StatusCode);
+        Assert.Equal(first.Headers.Location, replay.Headers.Location);
+        Assert.Equal(await first.Content.ReadAsByteArrayAsync(), await replay.Content.ReadAsByteArrayAsync());
+        Assert.Equal(1, probe.Executions);
+        await AssertCommitted(probe, key, 1);
+    }
+
+    [Fact]
+    public async Task ReplayOnlyAfterRollbackDoesNotStartANewTransactionForBusiness()
+    {
+        var probe = new Probe { CommitFailure = "before" };
+        using var factory = Factory(probe);
+        using var client = factory.CreateClient();
+        var key = Guid.NewGuid();
+        using var first = await Send(client, key);
+        await AssertProblem(first, HttpStatusCode.InternalServerError, "internal_error");
+        await AssertCommitted(probe, key, 0);
+
+        using var replay = await Send(client, key, replayOnly: true);
+        await AssertProblem(replay, HttpStatusCode.Conflict, "idempotency_reconciliation_required");
+        Assert.Equal(1, probe.Executions);
+        await AssertCommitted(probe, key, 0);
+
+        using var newInitial = await Send(client, key);
+        Assert.Equal(HttpStatusCode.Created, newInitial.StatusCode);
+        Assert.Equal(2, probe.Executions);
+        await AssertCommitted(probe, key, 1);
+    }
+
+    [Theory]
+    [InlineData("Replay-Only")]
+    [InlineData("initial")]
+    [InlineData("replay-only, replay-only")]
+    [InlineData("replay-only", "replay-only")]
+    public async Task InvalidReplayModeReturnsValidationFailureBeforeExecuting(string mode, string? duplicate = null)
+    {
+        var probe = new Probe();
+        using var factory = Factory(probe);
+        using var client = factory.CreateClient();
+        var key = Guid.NewGuid();
+        using var request = Request(key.ToString("D"));
+        request.Headers.TryAddWithoutValidation("Idempotency-Mode", duplicate is null ? [mode] : [mode, duplicate]);
+        using var response = await client.SendAsync(request);
+        await AssertProblem(response, HttpStatusCode.BadRequest, "validation_failed");
+        Assert.Equal(0, probe.Executions);
+        await AssertCommitted(probe, key, 0);
+    }
+
+    [Fact]
+    public async Task EmptyReplayModeReturnsValidationFailureBeforeExecuting()
+    {
+        var probe = new Probe();
+        using var factory = Factory(probe);
+        var key = Guid.NewGuid();
+        using var request = Request(key.ToString("D"));
+        using var body = await request.Content!.ReadAsStreamAsync();
+
+        // The TestServer HttpClient bridge drops empty header values before routing.
+        var context = await factory.Server.SendAsync(http =>
+        {
+            http.Request.Method = request.Method.Method;
+            http.Request.Path = request.RequestUri!.OriginalString;
+            foreach (var header in request.Headers)
+                http.Request.Headers[header.Key] = header.Value.ToArray();
+            http.Request.ContentType = request.Content.Headers.ContentType!.ToString();
+            http.Request.ContentLength = body.Length;
+            http.Request.Body = body;
+            http.Request.Headers["Idempotency-Mode"] = string.Empty;
+        });
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType);
+        using var problem = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal("validation_failed", problem.RootElement.GetProperty("code").GetString());
+        Assert.True(problem.RootElement.TryGetProperty("traceId", out _));
+        Assert.Equal(0, probe.Executions);
+        await AssertCommitted(probe, key, 0);
+    }
+
+    [Fact]
     public async Task IntegrityAssertionsDetectDeliberateDuplicateBusinessExecution()
     {
         var probe = new Probe { Duplicate = true };
@@ -405,11 +532,11 @@ public sealed class IdempotencyTests(IdempotencyHostFixture hostFixture) : IClas
         validRequest.Headers.Add("X-CSRF-TOKEN", csrf!.Token);
         using var success = await client.SendAsync(validRequest);
         Assert.Equal(HttpStatusCode.Created, success.StatusCode);
-        using var deniedReplay = await Send(client, key, actor: "denied", path: "/__idem/secure");
+        using var deniedReplay = await Send(client, key, actor: "denied", path: "/__idem/secure", replayOnly: true);
         Assert.Equal(HttpStatusCode.Forbidden, deniedReplay.StatusCode);
-        using var invalidCsrfReplay = await Send(client, key, path: "/__idem/secure");
+        using var invalidCsrfReplay = await Send(client, key, path: "/__idem/secure", replayOnly: true);
         Assert.Equal(HttpStatusCode.Forbidden, invalidCsrfReplay.StatusCode);
-        using var replayRequest = Request(key.ToString("D"), path: "/__idem/secure");
+        using var replayRequest = Request(key.ToString("D"), path: "/__idem/secure", replayOnly: true);
         replayRequest.Headers.Add("X-CSRF-TOKEN", csrf.Token);
         using var replay = await client.SendAsync(replayRequest);
         Assert.Equal(await success.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
@@ -494,17 +621,18 @@ public sealed class IdempotencyTests(IdempotencyHostFixture hostFixture) : IClas
     }
 
     private static async Task<HttpResponseMessage> Send(HttpClient client, Guid key, string body = "{\"value\":1}",
-        string path = "/__idem/work", string actor = "private-actor")
+        string path = "/__idem/work", string actor = "private-actor", bool replayOnly = false)
     {
-        using var request = Request(key.ToString("D"), body, path, actor);
+        using var request = Request(key.ToString("D"), body, path, actor, replayOnly);
         return await client.SendAsync(request);
     }
 
     private static HttpRequestMessage Request(string? key, string body = "{\"value\":1}",
-        string path = "/__idem/work", string actor = "private-actor")
+        string path = "/__idem/work", string actor = "private-actor", bool replayOnly = false)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         if (key is not null) request.Headers.TryAddWithoutValidation("Idempotency-Key", key);
+        if (replayOnly) request.Headers.Add("Idempotency-Mode", "replay-only");
         request.Headers.Add("X-Test-Actor", actor);
         request.Headers.Add("Authorization", "Bearer test-secret-token");
         return request;
@@ -583,7 +711,8 @@ public sealed class IdempotencyTests(IdempotencyHostFixture hostFixture) : IClas
                 http => http.User.Identity?.IsAuthenticated == true
                     ? "test:issuer:" + http.User.FindFirstValue(ClaimTypes.NameIdentifier) : null,
                 json => json.ValueKind == JsonValueKind.Object && json.EnumerateObject().Count() == 1
-                    && json.TryGetProperty("id", out var id) && id.TryGetGuid(out _)));
+                    && json.TryGetProperty("id", out var id) && id.TryGetGuid(out _),
+                json => "/__idem/receipt/" + json.GetProperty("id").GetGuid().ToString("D")));
         }
     }
 
@@ -789,6 +918,7 @@ public sealed class IdempotencyHostFixture : IAsyncLifetime
     internal sealed class HostHandle(WebApplicationFactory<Program> factory) : IDisposable
     {
         public IServiceProvider Services => factory.Services;
+        public TestServer Server => factory.Server;
         public HttpClient CreateClient() => factory.CreateClient();
         public HttpClient CreateClient(WebApplicationFactoryClientOptions options) => factory.CreateClient(options);
         public void Dispose() { }
