@@ -29,6 +29,9 @@ using TeaPremium.Infrastructure.Payments;
 using TeaPremium.Api.Reports;
 using TeaPremium.Infrastructure.Reports;
 using TeaPremium.Infrastructure.Notifications;
+using TeaPremium.Api.Store;
+using TeaPremium.Application.Retention;
+using TeaPremium.Infrastructure.Carts;
 
 // Import arguments are file paths, never deployment configuration or host options.
 // Leave the ordinary API/bootstrap-owner command-line behavior unchanged.
@@ -53,6 +56,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(ShipmentOpenApi.TransformAsync);
     options.AddDocumentTransformer(AdminOrdersOpenApi.TransformAsync);
     options.AddDocumentTransformer(DashboardOpenApi.TransformAsync);
+    options.AddDocumentTransformer(StoreCartOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
 // Framework scopes include RequestPath. Keep them out of stdout and log only safe fields explicitly.
@@ -72,8 +76,10 @@ builder.Services.AddSingleton<OperationalKeyRing>();
 builder.Services.AddNotifications(builder.Configuration, builder.Environment);
 builder.Services.AddStaffIdentity(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.AddAdminSecurity(builder.Configuration);
+builder.Services.AddStoreSecurity();
 builder.Services.AddMedia(builder.Configuration, builder.Environment);
 builder.Services.AddCatalog();
+builder.Services.AddCart();
 builder.Services.AddContent();
 builder.Services.AddCrm();
 builder.Services.AddScoped<TeaPremium.Application.Catalog.IStoreCatalogRead, EfStoreCatalogRead>();
@@ -86,6 +92,7 @@ builder.Services.AddOrders();
 builder.Services.AddPayments();
 builder.Services.AddReports();
 builder.Services.Configure<OutboxDispatcherOptions>(builder.Configuration.GetSection("OutboxDispatcher"));
+builder.Services.Configure<DataRetentionOptions>(builder.Configuration.GetSection(DataRetentionOptions.SectionName));
 builder.Services.AddHostedService<OutboxDispatcher>();
 // Scaffold/OpenAPI generation can start without a DB. Production supplies this setting.
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Default")))
@@ -97,6 +104,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<DailyShopDigestJob>());
     builder.Services.AddSingleton<RecomputeCustomerStats>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<RecomputeCustomerStats>());
+    builder.Services.AddSingleton<DataRetentionJob>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<DataRetentionJob>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();
@@ -166,9 +175,12 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<AdminSearchQueryMiddleware>();
 app.UseMiddleware<AdminCsrfMiddleware>();
+app.UseMiddleware<StoreCsrfMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<IdempotencyRequestBufferingMiddleware>();
 app.MapStaffIam();
+app.MapStoreSecurity();
+app.MapStoreCart();
 app.MapSettings();
 app.MapOperationalHealth();
 app.MapMedia();

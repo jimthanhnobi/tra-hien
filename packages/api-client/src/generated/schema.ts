@@ -13872,6 +13872,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/auth/csrf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CsrfResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/authors/{slug}": {
         parameters: {
             query?: never;
@@ -13941,6 +13976,144 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreCartView"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/cart/items/{variantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    variantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PutCartItemRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreCartView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -17432,6 +17605,10 @@ export interface components {
             openingHours: null | string;
             zaloUrl: null | string;
         };
+        PutCartItemRequest: {
+            /** Format: int32 */
+            quantity: number | string;
+        };
         /** @description Upserts staff-recorded customer consent by (channel, purpose). source is fixed to 'staff'; rowVersion is optional. */
         PutCustomerConsentRequest: {
             /** @enum {string} */
@@ -17842,6 +18019,45 @@ export interface components {
             slug: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        StoreCartItemView: {
+            /** @enum {string} */
+            availability: "in_stock" | "out_of_stock" | "sold";
+            image: null | components["schemas"]["StoreImage"];
+            isAvailable: boolean;
+            isUniquePiece: boolean;
+            /** Format: int64 */
+            lineTotalVnd: number | string;
+            /** Format: int64 */
+            listPriceVnd: null | number | string;
+            lowStock: boolean;
+            productName: string;
+            productSlug: string;
+            /** Format: int32 */
+            quantity: number | string;
+            sku: string;
+            /** @enum {null|string} */
+            unavailableReason: "variant_not_sellable" | "out_of_stock" | null;
+            /** Format: int64 */
+            unitPriceVnd: null | number | string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+        };
+        StoreCartView: {
+            hasUnavailableItems: boolean;
+            items: components["schemas"]["StoreCartItemView"][];
+            /** Format: int64 */
+            merchandiseVnd: number | string;
+            /** Format: int32 */
+            totalQuantity: number | string;
+            warnings: components["schemas"]["StoreCartWarning"][];
+        };
+        StoreCartWarning: {
+            code: string;
+            message: string;
+            /** Format: uuid */
+            variantId: null | string;
         };
         StoreCategoryNode: {
             children: components["schemas"]["StoreCategoryNode"][];

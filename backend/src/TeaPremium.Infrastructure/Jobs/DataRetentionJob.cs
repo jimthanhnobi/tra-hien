@@ -1,0 +1,250 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using TeaPremium.Application.Retention;
+using TeaPremium.Application.Time;
+using TeaPremium.Infrastructure.Persistence;
+
+namespace TeaPremium.Infrastructure.Jobs;
+
+/// <summary>
+/// BR-CRM-12 / 02-architecture.md §5.5 / GAP-P301-01:
+/// Runs daily at/after 03:00 Asia/Ho_Chi_Minh under PeriodicJob advisory lock and JobExecutionGuard.
+/// Defaults to fail-closed dry-run (DataRetention:DeletionEnabled = false) with 0 DELETE and zero-PII JSON logging.
+/// When enabled, deletes in bounded tracked batches (&lt;= 500) using RemoveRange:
+/// expired sales.carts, aged platform.notification_logs, and aged media.upload_sessions in status='expired'.
+/// </summary>
+public sealed partial class DataRetentionJob(
+    IServiceScopeFactory scopeFactory,
+    IConfiguration configuration,
+    TimeProvider timeProvider,
+    IClock clock,
+    IOptionsMonitor<DataRetentionOptions> optionsMonitor,
+    ILogger<DataRetentionJob> logger)
+    : PeriodicJob(JobName, PollInterval, scopeFactory, configuration, timeProvider, logger)
+{
+    public const string JobName = "DataRetention";
+    public const string DryRunCompletionMessageType = "DataRetentionDryRunCompleted";
+    public const string DeletionCompletionMessageType = "DataRetentionDeletionCompleted";
+    public const int BatchSize = 500;
+    public static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(5);
+
+    private DataRetentionRunSummary? _pendingSummary;
+    public DataRetentionRunSummary? LastCommittedSummary { get; private set; }
+
+    protected override async Task ExecuteJobAsync(AppDbContext db, CancellationToken cancellationToken)
+    {
+        _pendingSummary = null;
+
+        var now = clock.UtcNow;
+        if (!DataRetentionSchedule.IsDueForVietnamDate(now, out var vietnamDate))
+        {
+            return;
+        }
+
+        var deletionEnabled = optionsMonitor.CurrentValue.DeletionEnabled;
+        var dayStartUtc = BusinessCalendar.ToUtc(vietnamDate, TimeOnly.MinValue).UtcDateTime;
+        var dayEndUtc = BusinessCalendar.ToUtc(vietnamDate.AddDays(1), TimeOnly.MinValue).UtcDateTime;
+
+        var alreadyCompleted = deletionEnabled
+            ? await db.OutboxMessages.AnyAsync(x => x.Type == DeletionCompletionMessageType
+                    && x.Status == "processed"
+                    && x.OccurredAt >= dayStartUtc
+                    && x.OccurredAt < dayEndUtc, cancellationToken)
+            : await db.OutboxMessages.AnyAsync(x => (x.Type == DryRunCompletionMessageType || x.Type == DeletionCompletionMessageType)
+                    && x.Status == "processed"
+                    && x.OccurredAt >= dayStartUtc
+                    && x.OccurredAt < dayEndUtc, cancellationToken);
+
+        if (alreadyCompleted)
+        {
+            return;
+        }
+
+        var rawSettings = await db.Settings.AsNoTracking()
+            .Where(x => x.Key == "retention.carts_days"
+                || x.Key == "retention.notification_logs_days"
+                || x.Key == "retention.abandoned_upload_hours")
+            .ToDictionaryAsync(x => x.Key, x => x.Value, StringComparer.Ordinal, cancellationToken);
+
+        var retention = DataRetentionSettings.FromRaw(rawSettings);
+        var nowUtc = now.UtcDateTime;
+        var cartsCutoffUtc = nowUtc - TimeSpan.FromDays(retention.CartsDays);
+        var notificationLogsCutoffUtc = nowUtc - TimeSpan.FromDays(retention.NotificationLogsDays);
+        var expiredUploadsCutoffUtc = nowUtc - TimeSpan.FromHours(retention.AbandonedUploadHours);
+
+        var eligibleCarts = await db.Set<Persistence.Cart>().AsNoTracking()
+            .CountAsync(c => c.ExpiresAt < nowUtc || c.UpdatedAt < cartsCutoffUtc, cancellationToken);
+
+        var eligibleNotificationLogs = await db.NotificationLogs.AsNoTracking()
+            .CountAsync(n => n.CreatedAt < notificationLogsCutoffUtc, cancellationToken);
+
+        var eligibleExpiredUploads = await db.Set<UploadSession>().AsNoTracking()
+            .CountAsync(u => u.Status == "expired" && u.CreatedAt < expiredUploadsCutoffUtc, cancellationToken);
+
+        var deletedCarts = 0;
+        var deletedNotificationLogs = 0;
+        var deletedExpiredUploads = 0;
+
+        if (deletionEnabled)
+        {
+            deletedCarts = await DeleteExpiredCartsAsync(db, nowUtc, cartsCutoffUtc, cancellationToken);
+            deletedNotificationLogs = await DeleteExpiredNotificationLogsAsync(db, notificationLogsCutoffUtc, cancellationToken);
+            deletedExpiredUploads = await DeleteExpiredUploadSessionsAsync(db, expiredUploadsCutoffUtc, cancellationToken);
+        }
+
+        db.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = Guid.CreateVersion7(),
+            Type = deletionEnabled ? DeletionCompletionMessageType : DryRunCompletionMessageType,
+            OccurredAt = nowUtc,
+            AvailableAt = nowUtc,
+            ProcessedAt = nowUtc,
+            Status = "processed"
+        });
+
+        _pendingSummary = new DataRetentionRunSummary(
+            vietnamDate,
+            deletionEnabled,
+            retention.CartsDays,
+            retention.NotificationLogsDays,
+            retention.AbandonedUploadHours,
+            eligibleCarts,
+            eligibleNotificationLogs,
+            eligibleExpiredUploads,
+            deletedCarts,
+            deletedNotificationLogs,
+            deletedExpiredUploads);
+    }
+
+    protected override void OnJobCommitted()
+    {
+        if (_pendingSummary is { } summary)
+        {
+            _pendingSummary = null;
+            LastCommittedSummary = summary;
+            LogCompleted(
+                logger,
+                summary.VietnamDate,
+                summary.DeletionEnabled ? "delete" : "dry_run",
+                summary.CartsDays,
+                summary.NotificationLogsDays,
+                summary.AbandonedUploadHours,
+                summary.EligibleCarts,
+                summary.EligibleNotificationLogs,
+                summary.EligibleExpiredUploadSessions,
+                summary.DeletedCarts,
+                summary.DeletedNotificationLogs,
+                summary.DeletedExpiredUploadSessions);
+        }
+    }
+
+    private static async Task<int> DeleteExpiredCartsAsync(
+        AppDbContext db,
+        DateTime nowUtc,
+        DateTime cartsCutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await db.Set<Persistence.Cart>()
+                .Where(c => c.ExpiresAt < nowUtc || c.UpdatedAt < cartsCutoffUtc)
+                .OrderBy(c => c.ExpiresAt)
+                .ThenBy(c => c.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
+            db.Set<Persistence.Cart>().RemoveRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+
+        return total;
+    }
+
+    private static async Task<int> DeleteExpiredNotificationLogsAsync(
+        AppDbContext db,
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await db.NotificationLogs
+                .Where(n => n.CreatedAt < cutoffUtc)
+                .OrderBy(n => n.CreatedAt)
+                .ThenBy(n => n.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
+            db.NotificationLogs.RemoveRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+
+        return total;
+    }
+
+    private static async Task<int> DeleteExpiredUploadSessionsAsync(
+        AppDbContext db,
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await db.Set<UploadSession>()
+                .Where(u => u.Status == "expired" && u.CreatedAt < cutoffUtc)
+                .OrderBy(u => u.CreatedAt)
+                .ThenBy(u => u.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
+            db.Set<UploadSession>().RemoveRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+
+        return total;
+    }
+
+    [LoggerMessage(
+        EventId = 1,
+        EventName = "DataRetentionCompleted",
+        Level = LogLevel.Information,
+        Message = "DataRetention completed for vietnamDate={VietnamDate} mode={Mode}: windows(cartsDays={CartsDays}, notificationLogsDays={NotificationLogsDays}, abandonedUploadHours={AbandonedUploadHours}) eligible(carts={EligibleCarts}, notificationLogs={EligibleNotificationLogs}, expiredUploadSessions={EligibleExpiredUploadSessions}) deleted(carts={DeletedCarts}, notificationLogs={DeletedNotificationLogs}, expiredUploadSessions={DeletedExpiredUploadSessions})")]
+    private static partial void LogCompleted(
+        ILogger logger,
+        DateOnly vietnamDate,
+        string mode,
+        int cartsDays,
+        int notificationLogsDays,
+        int abandonedUploadHours,
+        int eligibleCarts,
+        int eligibleNotificationLogs,
+        int eligibleExpiredUploadSessions,
+        int deletedCarts,
+        int deletedNotificationLogs,
+        int deletedExpiredUploadSessions);
+}

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
+using TeaPremium.Api.Store;
 using TeaPremium.Application.Iam;
 using TeaPremium.Application.Time;
 
@@ -25,7 +26,13 @@ public static class AdminSecurity
 
     public static IServiceCollection AddAdminSecurity(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddAuthentication(Scheme).AddCookie(Scheme, options =>
+        services.AddAuthentication(StoreSecurity.PathPolicyScheme)
+            .AddPolicyScheme(StoreSecurity.PathPolicyScheme, StoreSecurity.PathPolicyScheme, options =>
+            {
+                options.ForwardDefaultSelector = StoreSecurity.SelectAuthenticationScheme;
+            })
+            .AddScheme<AuthenticationSchemeOptions, StoreAnonymousAuthenticationHandler>(StoreSecurity.AnonymousScheme, _ => { })
+            .AddCookie(Scheme, options =>
         {
             options.Cookie.Name = "__Host-tp_admin";
             options.Cookie.Path = "/";

@@ -205,12 +205,10 @@ INSERT INTO sales.refunds(id,order_id,return_request_id,kind,amount_vnd,shipping
         await using var h = await P009Harness.CreateAsync(fixture);
         await h.LoginAsync();
 
-        // O6b = B guard: DataRetentionJob MUST NOT exist or run in P2-12.
-        var retentionTypes = new[] { typeof(CustomerPrivacyAudit).Assembly, typeof(Program).Assembly }
-            .SelectMany(a => a.GetTypes())
-            .Where(t => t.Name.Contains("DataRetention", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        Assert.Empty(retentionTypes);
+        // P3-01 supersedes P2-12 O6b = B deferral: DataRetentionJob now exists and MUST default fail-closed (DeletionEnabled = false).
+        var defaultRetentionOptions = h.Factory.Services
+            .GetRequiredService<Microsoft.Extensions.Options.IOptions<TeaPremium.Application.Retention.DataRetentionOptions>>().Value;
+        Assert.False(defaultRetentionOptions.DeletionEnabled);
 
         var customerA = await CreateCustomerAsync(h, new { fullName = "Khách Đích A", phone = "0901444011", email = "a@example.test" });
         var customerB = await CreateCustomerAsync(h, new { fullName = "Stub Tầng 1 B", phone = "0901444012", email = "b@example.test", zaloName = "Zalo B" });

@@ -5,15 +5,54 @@ public sealed class OpenApiStoreContractTests
     private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesNineteenReadOperationsAndPublicSchemas()
+    public async Task StorePublishesTwentyThreeOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(19, store.Length);
-        Assert.All(store, path => Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name));
+        Assert.Equal(22, store.Length);
+        var storeOps = store
+            .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(23, storeOps.Length);
+        Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
+        Assert.Contains("GET /api/v1/store/cart", storeOps);
+        Assert.Contains("DELETE /api/v1/store/cart", storeOps);
+        Assert.Contains("PUT /api/v1/store/cart/items/{variantId}", storeOps);
+        foreach (var path in store.Where(p => p.Name is not ("/api/v1/store/cart" or "/api/v1/store/cart/items/{variantId}")))
+            Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name);
+
+        // P3-01: Store CSRF and Cart contract assertions (no raw stock, cost, or internal token fields).
+        var storeCsrfGet = paths.GetProperty("/api/v1/store/auth/csrf").GetProperty("get");
+        Assert.Equal("#/components/schemas/CsrfResponse", storeCsrfGet.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+
+        var storeCartGet = paths.GetProperty("/api/v1/store/cart").GetProperty("get");
+        Assert.Equal("#/components/schemas/StoreCartView", storeCartGet.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(paths.GetProperty("/api/v1/store/cart").GetProperty("delete").GetProperty("responses").TryGetProperty("204", out _));
+
+        var storeCartItemPut = paths.GetProperty("/api/v1/store/cart/items/{variantId}").GetProperty("put");
+        Assert.Equal("#/components/schemas/PutCartItemRequest", storeCartItemPut.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/StoreCartView", storeCartItemPut.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(storeCartItemPut.GetProperty("responses").TryGetProperty("409", out _));
+        Assert.True(storeCartItemPut.GetProperty("responses").TryGetProperty("422", out _));
+
+        var cartItemProps = schemas.GetProperty("StoreCartItemView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(cartItemProps.GetProperty("availability"), "in_stock", "out_of_stock", "sold");
+        var unavailableReasonSchema = cartItemProps.GetProperty("unavailableReason");
+        Assert.Equal(["null", "string"], unavailableReasonSchema.GetProperty("type").EnumerateArray().Select(x => x.GetString()!).Order().ToArray());
+        Assert.Equal(["out_of_stock", "variant_not_sellable"], unavailableReasonSchema.GetProperty("enum").EnumerateArray().Select(x => x.GetString()!).Order().ToArray());
+        foreach (var forbidden in new[] { "onHand", "reserved", "available", "avgCostVnd", "lowStockThreshold", "costVnd", "tokenHash" })
+        {
+            Assert.False(cartItemProps.TryGetProperty(forbidden, out _));
+            Assert.False(schemas.GetProperty("StoreCartView").GetProperty("properties").TryGetProperty(forbidden, out _));
+        }
 
         var settings = paths.GetProperty("/api/v1/store/settings").GetProperty("get");
         Assert.Equal("#/components/schemas/PublicSettings", settings.GetProperty("responses").GetProperty("200")
