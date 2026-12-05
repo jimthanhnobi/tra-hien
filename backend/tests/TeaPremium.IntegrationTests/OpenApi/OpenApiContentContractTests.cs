@@ -43,11 +43,24 @@ public sealed class OpenApiContentContractTests
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var articlePatch = paths.GetProperty("/api/v1/admin/articles/{id}").GetProperty("patch").GetProperty("requestBody");
         Assert.True(articlePatch.GetProperty("required").GetBoolean());
         Assert.Equal("#/components/schemas/ArticlePatch", articlePatch.GetProperty("content").GetProperty("application/json")
             .GetProperty("schema").GetProperty("$ref").GetString());
+
+        // BR-SEO-23: optional noindexReason exposed on both ArticleRequest and ArticlePatch.
+        foreach (var schemaName in new[] { "ArticleRequest", "ArticlePatch" })
+        {
+            var schema = schemas.GetProperty(schemaName);
+            var props = schema.GetProperty("properties");
+            Assert.True(props.TryGetProperty("noindexReason", out _), schemaName + ".noindexReason");
+            if (schema.TryGetProperty("required", out var required))
+            {
+                Assert.DoesNotContain(required.EnumerateArray(), x => x.GetString() == "noindexReason");
+            }
+        }
     }
 
     [Fact]

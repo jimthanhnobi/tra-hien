@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TeaPremium.Application.Catalog;
@@ -12,7 +13,7 @@ namespace TeaPremium.Infrastructure.Content;
 
 public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock clock, IAuditContext actor,
     ContentRichText richText, IPublicImageAssets media, ContentRouting routing, IStoreCatalogRead catalogRead,
-    IConfiguration config)
+    IConfiguration config, IDataProtectionProvider protection)
 {
     private const string ArticlePrefix = "/kien-thuc/";
     private const string CategoryPrefix = "/kien-thuc/chuyen-muc/";
@@ -395,6 +396,11 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
         if (!ContentRules.OptionalText(request.SeoDescription, 1_000)) return Fail<AdminArticle>("seoDescription");
         if (!ContentRules.OptionalText(request.FocusKeyword, 200)) return Fail<AdminArticle>("focusKeyword");
         if (!ContentRules.Canonical(ContentRules.Clean(request.CanonicalUrl))) return Fail<AdminArticle>("canonicalUrl");
+        if (!ContentRules.OptionalText(request.NoindexReason, 1_000)) return Fail<AdminArticle>("noindexReason");
+        var oldNoindex = id is not null && row.RobotsNoindex;
+        var cleanNoindexReason = ContentRules.Clean(request.NoindexReason);
+        if (request.RobotsNoindex && !oldNoindex && cleanNoindexReason is null)
+            return Fail<AdminArticle>("noindexReason");
         var author = await db.Set<ContentAuthor>().FindAsync([request.AuthorId], token);
         if (author is null) return Fail<AdminArticle>("authorId");
         if (request.CategoryId is Guid category && !await db.Set<ArticleCategory>().AnyAsync(x => x.Id == category, token))
@@ -434,6 +440,27 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
 
         if (id is null) db.Add(row);
         else db.Entry(row).Property(x => x.UpdatedAt).IsModified = true;
+        if (request.RobotsNoindex && !oldNoindex && cleanNoindexReason is not null)
+        {
+            // BR-SEO-23: protect free-text noindex reason via DataProtection so PII is never stored in plaintext audit JSON.
+            db.AuditLogs.Add(new AuditLog
+            {
+                Id = Guid.CreateVersion7(),
+                EntityType = "content.articles",
+                EntityId = row.Id,
+                Action = "state_change",
+                ActorType = actor.ActorType,
+                ActorId = actor.ActorId,
+                OccurredAt = Now,
+                CorrelationId = actor.CorrelationId,
+                Changes = JsonSerializer.Serialize(new
+                {
+                    robots_noindex = new { before = oldNoindex, after = true },
+                    reason = protection.CreateProtector("teapremium.content.noindex-reason.v1").Protect(cleanNoindexReason),
+                    reason_format = "data_protection_v1"
+                })
+            });
+        }
         await ReplaceLinks(row.Id, links, token);
         await db.SaveChangesAsync(token);
         if (row.Status == "published")

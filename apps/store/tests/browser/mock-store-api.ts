@@ -265,6 +265,7 @@ const seoState = {
   siteIndexable: true,
   cacheProductPriceVnd: 2500000,
   topicFourProducts: false,
+  soldUniqueLifecycleArchived: false,
   dynamicRedirects: {} as Record<string, string>,
   redirectLookups: {} as Record<string, number>
 };
@@ -413,6 +414,9 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.siteIndexable === "boolean") seoState.siteIndexable = body.siteIndexable;
     if (typeof body.cacheProductPriceVnd === "number") seoState.cacheProductPriceVnd = body.cacheProductPriceVnd;
     if (typeof body.topicFourProducts === "boolean") seoState.topicFourProducts = body.topicFourProducts;
+    if (typeof body.soldUniqueLifecycleArchived === "boolean") {
+      seoState.soldUniqueLifecycleArchived = body.soldUniqueLifecycleArchived;
+    }
     if (body.resetRedirectLookups === true) seoState.redirectLookups = {};
     if (body.setDynamicRedirect && typeof body.setDynamicRedirect === "object") {
       const { source, target } = body.setDynamicRedirect as { source?: unknown; target?: unknown };
@@ -488,6 +492,10 @@ const server = http.createServer(async (req, res) => {
     seoState.redirectLookups[reqPath] = (seoState.redirectLookups[reqPath] ?? 0) + 1;
     if (seoState.dynamicRedirects[reqPath]) {
       sendJson(res, 200, { targetPath: seoState.dynamicRedirects[reqPath] });
+      return;
+    }
+    if (seoState.soldUniqueLifecycleArchived && reqPath === "/san-pham/am-doc-ban-vong-doi") {
+      sendJson(res, 200, { targetPath: "/nghe-nhan/chu-ban" });
       return;
     }
     if (reqPath === "/san-pham/am-cu-da-doi-slug") {
@@ -786,6 +794,87 @@ const server = http.createServer(async (req, res) => {
       ],
       relatedProducts: [],
       seo: { title: "Ấm Tây Thi Độc Bản", description: "Tác phẩm độc bản", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null, canonicalUrl: null }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/am-doc-ban-vong-doi") {
+    if (seoState.soldUniqueLifecycleArchived) {
+      sendJson(res, 404, { code: "not_found", status: 404 });
+      return;
+    }
+    sendJson(res, 200, {
+      slug: "am-doc-ban-vong-doi",
+      name: "Ấm Thạch Biều Độc Bản Chu Bân",
+      subtitle: "Tác phẩm độc bản kiểm chứng vòng đời 180 ngày",
+      shortDescription: "Ấm Thạch Biều độc bản đất chu nê đã bán, giữ 180 ngày trước khi lưu trữ 301.",
+      descriptionHtml: "<p>Tác phẩm độc bản dáng Thạch Biều được nghệ nhân Chu Bân hoàn thiện thủ công từ đất chu nê nguyên khoáng, kiểm chứng trọn vòng đời SEO sau khi bán.</p>",
+      careHtml: null,
+      originNote: "Nghi Hưng",
+      type: { name: "Ấm tử sa", slug: "am_tu_sa" },
+      material: { name: "Chu Nê", slug: "chu-ne" },
+      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      categoryBreadcrumb: [
+        { name: "Trà cụ", slug: "tra-cu" },
+        { name: "Ấm tử sa", slug: "am-tu-sa" }
+      ],
+      collections: [],
+      attributes: [],
+      images: [
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Thạch Biều Độc Bản Chu Bân", width: 800, height: 600 } }
+      ],
+      variants: [
+        {
+          id: "11111111-1111-4111-8111-111111111188",
+          sku: "ATS-CN-0180",
+          name: "170ml Độc bản",
+          price: { effectivePriceVnd: 9200000, originalPriceVnd: null },
+          saleEndsAt: null,
+          availability: "sold",
+          lowStock: false,
+          attributes: []
+        }
+      ],
+      relatedProducts: [],
+      seo: { title: "Ấm Thạch Biều Độc Bản", description: "Tác phẩm độc bản đã bán", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 165, ogImage: null, canonicalUrl: null }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/am-doc-ban-fallback-chat-lieu") {
+    sendJson(res, 200, {
+      slug: "am-doc-ban-fallback-chat-lieu",
+      name: "Ấm Độc Bản Nghệ Nhân Ít Tác Phẩm",
+      subtitle: "Kiểm chứng bù khối tác phẩm tương tự theo chất liệu",
+      shortDescription: "Nghệ nhân chưa có tác phẩm khác còn hàng -> tự bù tác phẩm cùng chất liệu Chu Nê.",
+      descriptionHtml: "<p>Tác phẩm độc bản của nghệ nhân mới, kiểm chứng thứ tự ưu tiên cùng nghệ nhân rồi đến cùng chất liệu và cùng loại.</p>",
+      careHtml: null,
+      originNote: null,
+      type: { name: "Ấm tử sa", slug: "am_tu_sa" },
+      material: { name: "Chu Nê", slug: "chu-ne" },
+      artisan: { name: "Nghệ Nhân Đơn Lẻ", slug: "nghe-nhan-khong-con-hang" },
+      categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      categoryBreadcrumb: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      collections: [],
+      attributes: [],
+      images: [
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Độc Bản Fallback", width: 800, height: 600 } }
+      ],
+      variants: [
+        {
+          id: "11111111-1111-4111-8111-111111111189",
+          sku: "ATS-CN-0181",
+          name: "150ml Độc bản",
+          price: { effectivePriceVnd: 6800000, originalPriceVnd: null },
+          saleEndsAt: null,
+          availability: "sold",
+          lowStock: false,
+          attributes: []
+        }
+      ],
+      relatedProducts: [],
+      seo: { title: "Ấm Độc Bản Fallback", description: "Kiểm chứng bù tác phẩm tương tự", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null, canonicalUrl: null }
     });
     return;
   }

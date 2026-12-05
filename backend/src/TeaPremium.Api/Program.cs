@@ -114,6 +114,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<ExpireUnpaidOrdersJob>());
     builder.Services.AddSingleton<ActivateScheduledPricesJob>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<ActivateScheduledPricesJob>());
+    builder.Services.AddSingleton<ArchiveSoldUniqueProductsJob>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<ArchiveSoldUniqueProductsJob>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();

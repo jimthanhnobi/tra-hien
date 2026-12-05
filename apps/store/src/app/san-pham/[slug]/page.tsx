@@ -75,15 +75,32 @@ export default async function ProductDetailPage({
   const allSold =
     product.variants.length > 0 && product.variants.every((v) => v.availability === "sold");
 
-  // BR-SEO-21: When a unique piece is sold, show similar in-stock works right below the hero gallery.
-  let similarWorks = [] as NonNullable<Awaited<ReturnType<typeof getStoreProducts>>["data"]>["items"];
+  // BR-SEO-21: When a unique piece is sold, show up to 8 similar in-stock works right below the hero gallery,
+  // prioritized in strict order: same artisan -> same material -> same product type.
+  const similarWorks = [] as NonNullable<Awaited<ReturnType<typeof getStoreProducts>>["data"]>["items"];
   if (allSold) {
-    const similarParams = new URLSearchParams({ inStock: "true", page: "1", pageSize: "8" });
-    if (product.artisan?.slug) similarParams.set("artisan", product.artisan.slug);
-    else if (product.material?.slug) similarParams.set("material", product.material.slug);
-    else if (product.type?.slug) similarParams.set("type", product.type.slug);
-    const similarRes = await getStoreProducts(similarParams);
-    similarWorks = (similarRes.data?.items ?? []).filter((item) => item.slug !== product.slug);
+    const seen = new Set<string>([product.slug]);
+    const tiers: Array<[string, string]> = [];
+    if (product.artisan?.slug) tiers.push(["artisan", product.artisan.slug]);
+    if (product.material?.slug) tiers.push(["material", product.material.slug]);
+    if (product.type?.slug) tiers.push(["type", product.type.slug]);
+
+    for (const [paramKey, paramValue] of tiers) {
+      if (similarWorks.length >= 8) break;
+      const similarParams = new URLSearchParams({
+        inStock: "true",
+        page: "1",
+        pageSize: "9",
+        [paramKey]: paramValue
+      });
+      const similarRes = await getStoreProducts(similarParams);
+      for (const item of similarRes.data?.items ?? []) {
+        if (similarWorks.length >= 8) break;
+        if (seen.has(item.slug)) continue;
+        seen.add(item.slug);
+        similarWorks.push(item);
+      }
+    }
   }
 
   const siteUrl = resolveSiteUrl();
