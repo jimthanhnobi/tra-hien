@@ -153,6 +153,28 @@ export async function setup(page: Page, options: {
     }
     if (path.endsWith("/confirm")) { order = { ...order, status: "confirmed", rowVersion: "v4" }; return ok(order); }
     if (path.endsWith("/cancel")) { order = { ...order, status: "cancelled", rowVersion: "v5" }; return ok(order); }
+    if (path.endsWith("/extend-payment")) {
+      if (body.rowVersion !== order.rowVersion) return failure(409, "concurrency_conflict");
+      const hours = Number(body.hours);
+      const baseMs = Math.max(order.paymentDueAt ? Date.parse(order.paymentDueAt) : Date.parse(time), Date.parse(time));
+      const nextDue = new Date(baseMs + hours * 60 * 60 * 1000).toISOString();
+      order = {
+        ...order,
+        paymentDueAt: nextDue,
+        isExpiring: false,
+        rowVersion: "v-ext-" + attempts(path, method).length,
+        history: [...order.history, {
+          id: uuid(5000 + order.history.length),
+          fromStatus: "pending",
+          toStatus: "pending",
+          actorType: "staff",
+          actorId: auth.user.id,
+          reason: `Gia hạn thanh toán +${hours} giờ: ${String(body.reason)}`,
+          occurredAt: time
+        }]
+      };
+      return ok(order);
+    }
     if (path.endsWith("/reorder")) return first() ? route.abort() : created();
     if (path.endsWith("/audit")) return ok({
       items: [{ id: uuid(88), occurredAt: time, actorType: "staff", actorId: uuid(101), action: "update",

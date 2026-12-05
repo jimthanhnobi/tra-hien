@@ -112,6 +112,13 @@ public sealed record CancelAdminOrder(
     string Reason,
     OrderActor Actor) : ICommand<AdminOrderDetailView>;
 
+public sealed record ExtendAdminOrderPayment(
+    Guid OrderId,
+    uint ExpectedVersion,
+    int Hours,
+    string Reason,
+    OrderActor Actor) : ICommand<AdminOrderDetailView>;
+
 public sealed record ReorderAdminOrder(
     Guid OrderId,
     string? SalesChannel,
@@ -321,6 +328,20 @@ public sealed class CancelAdminOrderValidator : AbstractValidator<CancelAdminOrd
     }
 }
 
+public sealed class ExtendAdminOrderPaymentValidator : AbstractValidator<ExtendAdminOrderPayment>
+{
+    public ExtendAdminOrderPaymentValidator()
+    {
+        RuleFor(x => x.OrderId).NotEmpty();
+        RuleFor(x => x.Actor.Id).NotEmpty();
+        RuleFor(x => x.Hours).InclusiveBetween(1, 72);
+        RuleFor(x => x.Reason)
+            .NotNull()
+            .Must(CatalogInput.WithoutNul)
+            .Must(v => v is not null && v.Trim().Length is >= 3 and <= 500);
+    }
+}
+
 public sealed class ReorderAdminOrderValidator : AbstractValidator<ReorderAdminOrder>
 {
     public ReorderAdminOrderValidator()
@@ -414,6 +435,7 @@ public sealed class AdminOrderCommandHandlers(
     ICommandHandler<PatchAdminOrder, AdminOrderDetailView>,
     ICommandHandler<ConfirmAdminOrder, AdminOrderDetailView>,
     ICommandHandler<CancelAdminOrder, AdminOrderDetailView>,
+    ICommandHandler<ExtendAdminOrderPayment, AdminOrderDetailView>,
     ICommandHandler<ReorderAdminOrder, AdminOrderCreatedView>
 {
     public async Task<Result<AdminOrderCreatedView>> Handle(CreateAdminOrderHttp command, CancellationToken cancellationToken)
@@ -1036,6 +1058,50 @@ public sealed class AdminOrderCommandHandlers(
 
         await orders.SaveUpdatedOrderAsync(order, null, ct);
         EnqueueEvents(order);
+        return await ReloadDetailAsync(order.Id, command.Actor.HasCostsRead, null, ct);
+    }
+
+    public async Task<Result<AdminOrderDetailView>> Handle(ExtendAdminOrderPayment command, CancellationToken cancellationToken)
+    {
+        var ct = cancellationToken;
+        var now = clock.UtcNow;
+        var loaded = await orders.LoadForUpdateAsync(command.OrderId, command.ExpectedVersion, ct);
+        if (loaded.ConcurrencyConflict) return ConcurrencyFailure();
+        if (loaded.Order is not { } order) return NotFoundFailure();
+
+        if (order.IsBackfilled
+            || order.Origin != OrderOrigin.Web
+            || order.PaymentMethod != OrderPaymentMethod.BankTransfer
+            || order.Status != OrderStatus.Pending)
+        {
+            return Result.Failure<AdminOrderDetailView>(new(
+                "invalid_status_transition",
+                "Chỉ đơn chuyển khoản web đang chờ thanh toán chưa đủ tiền mới có thể gia hạn.",
+                ErrorType.Conflict));
+        }
+
+        var ledger = await paymentLedger.GetOrderLedgerTotalsAsync(order.Id, ct);
+        var paymentCalc = OrderPaymentStatusCalculator.Calculate(
+            ledger.ConfirmedPaidVnd,
+            ledger.RefundedVnd,
+            ledger.OverpaymentRefundedVnd,
+            order.TotalVnd,
+            order.Status,
+            order.IsBackfilled);
+        order.ApplyPaymentCalculation(paymentCalc, now);
+
+        if (order.TotalVnd <= 0L
+            || paymentCalc.RemainingToPayVnd <= 0L
+            || order.PaymentStatus is not (OrderPaymentStatus.Unpaid or OrderPaymentStatus.PartiallyPaid))
+        {
+            return Result.Failure<AdminOrderDetailView>(new(
+                "invalid_status_transition",
+                "Chỉ đơn chuyển khoản web đang chờ thanh toán chưa đủ tiền mới có thể gia hạn.",
+                ErrorType.Conflict));
+        }
+
+        order.ExtendPayment(command.Actor.Id, command.Hours, command.Reason, now);
+        await orders.SaveUpdatedOrderAsync(order, null, ct);
         return await ReloadDetailAsync(order.Id, command.Actor.HasCostsRead, null, ct);
     }
 

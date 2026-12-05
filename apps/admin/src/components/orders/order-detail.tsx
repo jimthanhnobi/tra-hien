@@ -8,7 +8,7 @@ import type { Auth } from "../../lib/api";
 import { customersRootKey } from "../../lib/customers-api";
 import { inventoryKey } from "../../lib/inventory-api";
 import { type Order, type OrdersApi, ordersKey, type OrderSchemas } from "../../lib/orders-api";
-import { dateTime, invalidField, label, optionalInteger, orderStatuses, paymentMethods, paymentStatuses, readText, salesChannels, vnd } from "../../lib/orders-forms";
+import { dateTime, invalidField, label, optionalInteger, orderStatuses, paymentMethods, paymentStatuses, readInteger, readText, salesChannels, vnd } from "../../lib/orders-forms";
 import { useAdmin } from "../providers";
 import { reconcileOrderEdit, type EditChoices } from "../../lib/order-edit-reconciliation";
 import { Feedback } from "../ui";
@@ -58,6 +58,10 @@ function OrderContent(props: OrderPanelProps & { warnings: Order["warnings"]; se
     && (order.origin !== "web" || order.paymentMethod !== "bank_transfer" || order.paymentStatus === "paid");
   const canCancel = canEdit && (order.status === "pending" || !order.shipments.some(shipment =>
     shipment.purpose === "order" && ["created", "picked_up", "in_transit"].includes(shipment.status)));
+  const canExtendPayment = writable && !order.isBackfilled && order.origin === "web"
+    && order.paymentMethod === "bank_transfer" && order.status === "pending"
+    && (order.paymentStatus === "unpaid" || order.paymentStatus === "partially_paid")
+    && order.remainingToPayVnd > 0;
   const canReorder = writable && ["delivered", "delivery_failed", "cancelled"].includes(order.status);
   return <>
     <header className="order-heading">
@@ -87,6 +91,9 @@ function OrderContent(props: OrderPanelProps & { warnings: Order["warnings"]; se
           <p>{[order.addressLine, order.wardName, order.provinceName].filter(Boolean).join(", ")}</p>
           {order.customerNote && <p>{order.customerNote}</p>}
         </div>
+        {order.paymentDueAt && <div><h3>Hạn thanh toán</h3><p>{dateTime(order.paymentDueAt)}</p>
+          {order.isExpiring && <p>Sắp hết hạn thanh toán</p>}
+        </div>}
         {order.internalNote && <div><h3>Ghi chú nội bộ</h3><p>{order.internalNote}</p></div>}
       </div>
       {canEdit && <div hidden={!editing}>
@@ -110,6 +117,20 @@ function OrderContent(props: OrderPanelProps & { warnings: Order["warnings"]; se
           <VersionedAction order={order} refresh={refresh} submit="Xác nhận hủy đơn" danger
             prepare={(data, rowVersion) => () => api.cancel(order.id, { rowVersion, reason: readText(data, "reason") })}>
             <Note label="Lý do hủy đơn" name="reason" required />
+          </VersionedAction>
+        </Action>}
+        {canExtendPayment && <Action title="Gia hạn thanh toán">
+          <VersionedAction order={order} refresh={refresh} submit="Xác nhận gia hạn"
+            prepare={(data, rowVersion) => {
+              const hours = readInteger(readText(data, "hours"), "hours", 1, 72);
+              const reason = readText(data, "reason");
+              if (reason.length < 3 || reason.length > 500) {
+                throw invalidField("reason", "Lý do gia hạn thanh toán phải từ 3 đến 500 ký tự.");
+              }
+              return () => api.extendPayment(order.id, { rowVersion, hours, reason });
+            }}>
+            <Field label="Số giờ gia hạn (1–72)" name="hours" type="number" min={1} max={72} step={1} required defaultValue={24} />
+            <Note label="Lý do gia hạn thanh toán" name="reason" required />
           </VersionedAction>
         </Action>}
         {canReorder && <Action title="Tạo lại đơn"><Reorder {...props} /></Action>}

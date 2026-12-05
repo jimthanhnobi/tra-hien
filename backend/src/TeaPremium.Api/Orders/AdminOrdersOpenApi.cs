@@ -56,6 +56,7 @@ public static class AdminOrdersOpenApi
             nameof(PatchAdminOrderShippingRequest),
             nameof(ConfirmAdminOrderRequest),
             nameof(CancelAdminOrderRequest),
+            nameof(ExtendOrderPaymentRequest),
             nameof(ReorderAdminOrderRequest),
             nameof(SearchAdminOrdersRequest)
         })
@@ -116,6 +117,8 @@ public static class AdminOrdersOpenApi
         ConfigureRequired(schemas, nameof(ConfirmAdminOrderRequest), ["rowVersion"], ["rowVersion", "callConfirmed"]);
         ClearDefault(schemas, nameof(ConfirmAdminOrderRequest), "callConfirmed");
         ConfigureRequired(schemas, nameof(CancelAdminOrderRequest), ["rowVersion", "reason"], ["rowVersion", "reason"]);
+        ConfigureRequired(schemas, nameof(ExtendOrderPaymentRequest), ["rowVersion", "hours", "reason"], ["rowVersion", "hours", "reason"]);
+        SetStrictRange(schemas, nameof(ExtendOrderPaymentRequest), "hours", "1", "72");
 
         ConfigureRequired(schemas, nameof(ReorderAdminOrderRequest), [], []);
         SetEnum(schemas, nameof(ReorderAdminOrderRequest), "salesChannel", AdminSalesChannels, nullable: true);
@@ -264,6 +267,16 @@ public static class AdminOrdersOpenApi
         string field,
         string minimum)
     {
+        SetStrictRange(schemas, schemaName, field, minimum, maximum: null);
+    }
+
+    private static void SetStrictRange(
+        IDictionary<string, IOpenApiSchema> schemas,
+        string schemaName,
+        string field,
+        string minimum,
+        string? maximum)
+    {
         if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema
             || schema.Properties is null || !schema.Properties.TryGetValue(field, out var prop))
             return;
@@ -272,6 +285,8 @@ public static class AdminOrdersOpenApi
         copy.Type &= ~JsonSchemaType.String;
         copy.Pattern = null;
         copy.Minimum = minimum;
+        if (maximum is not null)
+            copy.Maximum = maximum;
         schema.Properties[field] = copy;
     }
 

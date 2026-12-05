@@ -866,3 +866,94 @@ test("expired payment replay keeps its marker and requires manual reconciliation
   await expect(acknowledge).toBeDisabled();
   expect(writes).toHaveLength(2);
 });
+
+test("P3-03 displays paymentDueAt and extends payment for eligible web bank_transfer orders across reload", async ({ page }) => {
+  const initialDue = "2026-11-21T03:00:00Z";
+  const extendedDue = "2026-11-22T03:00:00Z";
+  const formatVn = (iso: string) =>
+    new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+
+  const fixture = await setup(page, {
+    order: {
+      origin: "web",
+      salesChannel: "web",
+      paymentMethod: "bank_transfer",
+      status: "pending",
+      paymentStatus: "unpaid",
+      paymentDueAt: initialDue,
+      isExpiring: true
+    }
+  });
+
+  await page.goto("/orders/" + orderId);
+  await expect(page.getByRole("heading", { name: "Hạn thanh toán" })).toBeVisible();
+  await expect(page.getByText(formatVn(initialDue), { exact: true })).toBeVisible();
+  await expect(page.getByText("Sắp hết hạn thanh toán", { exact: true })).toBeVisible();
+
+  await page.getByText("Gia hạn thanh toán", { exact: true }).click();
+  await page.getByLabel("Số giờ gia hạn (1–72)").fill("24");
+  await page.getByLabel("Lý do gia hạn thanh toán").fill("Khách hẹn chuyển khoản vào sáng mai");
+  await page.getByRole("button", { name: "Xác nhận gia hạn" }).click();
+
+  await expect(page.getByText(formatVn(extendedDue), { exact: true })).toBeVisible();
+  await expect(page.getByText("Sắp hết hạn thanh toán", { exact: true })).toHaveCount(0);
+
+  const calls = fixture.attempts(root + "/orders/" + orderId + "/extend-payment", "POST");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({
+    csrf: "test-csrf",
+    body: { rowVersion: "v1", hours: 24, reason: "Khách hẹn chuyển khoản vào sáng mai" }
+  });
+
+  await page.reload();
+  await expect(page.getByText(formatVn(extendedDue), { exact: true })).toBeVisible();
+});
+
+test("P3-03 hides extend-payment when actor lacks orders.write or order is ineligible", async ({ page }) => {
+  const initialDue = "2026-11-21T03:00:00Z";
+  await setup(page, {
+    permissions: readOnly,
+    order: {
+      origin: "web",
+      salesChannel: "web",
+      paymentMethod: "bank_transfer",
+      status: "pending",
+      paymentStatus: "unpaid",
+      paymentDueAt: initialDue
+    }
+  });
+  await page.goto("/orders/" + orderId);
+  await expect(page.getByRole("heading", { name: "Hạn thanh toán" })).toBeVisible();
+  await expect(page.getByText("Gia hạn thanh toán", { exact: true })).toHaveCount(0);
+
+  await page.context().unrouteAll();
+  await setup(page, {
+    order: {
+      origin: "web",
+      salesChannel: "web",
+      paymentMethod: "bank_transfer",
+      status: "pending",
+      paymentStatus: "partially_paid",
+      paidVnd: 50000,
+      remainingToPayVnd: 100000,
+      paymentDueAt: initialDue
+    }
+  });
+  await page.reload();
+  await expect(page.getByText("Gia hạn thanh toán", { exact: true })).toBeVisible();
+
+  await page.context().unrouteAll();
+  await setup(page, {
+    order: {
+      origin: "admin",
+      salesChannel: "phone",
+      paymentMethod: "bank_transfer",
+      status: "pending",
+      paymentStatus: "unpaid",
+      paymentDueAt: null
+    }
+  });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Hạn thanh toán" })).toHaveCount(0);
+  await expect(page.getByText("Gia hạn thanh toán", { exact: true })).toHaveCount(0);
+});
