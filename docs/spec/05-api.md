@@ -67,6 +67,7 @@ Giữ `search_text` chuẩn và AND token literal đã bỏ dấu theo BR-CAT-10
 ### Giỏ hàng và checkout (cookie `tp_cart`, CSRF)
 | Method | Path | Mô tả |
 |---|---|---|
+| GET | `store/auth/csrf` | Token CSRF storefront (`AllowAnonymous`, `Cache-Control: no-store`, trả `{token: string, actorId: UUID \| null}`; nền chung Store/Account `G09`, cookie `__Host-tp_store_csrf` + header `X-CSRF-TOKEN`) |
 | GET | `store/cart` | Giỏ đã tính lại (BR-CRT-03) |
 | PUT | `store/cart/items/{variantId}` | Body `{quantity}`; 0 = xóa |
 | DELETE | `store/cart` | Xóa giỏ |

@@ -139,12 +139,12 @@ public sealed class ConfirmOrderHandler(IOrderRepository orders, IUnitOfWork uow
 | Job | Chu kỳ | Việc |
 |---|---|---|
 | `ExpireUnpaidOrders` | 5 phút | BR-ORD-07 |
-| `ExpireCarts` | 1 giờ | xóa giỏ hết hạn |
+| `ExpireCarts` | Gộp vào `DataRetention` (03:00 VN) | (owner-approved P3-01) gộp dọn giỏ hết hạn vào `DataRetentionJob`, không tạo job xóa ngầm mỗi giờ |
 | `ExpireUploadSessions` | 1 giờ | dọn upload dở |
 | `RecomputeCustomerStats` | 02:00 hằng ngày | đối chiếu chỉ số khách (sự kiện cập nhật realtime, job này sửa lệch) |
 | `ActivateScheduledPrices` | 5 phút | P3-09 revalidate cache khi giá KM bắt đầu/kết thúc, trước khi bật cache giá/tồn |
 | `QualifyReferrals` | 1 giờ | BR-MKT-07 |
-| `DataRetention` | 03:00 hằng ngày | BR-CRM-12 |
+| `DataRetention` | 03:00 hằng ngày (giờ VN) | BR-CRM-12 (dọn giỏ hết hạn, `notification_logs`, `upload_sessions` trạng thái `expired` theo `retention.*`; fail-closed dry-run cho tới khi bật `DataRetention:DeletionEnabled`) |
 | `PurgeIdempotencyKeys` | 1 giờ | xóa key > 48h |
 
 ### 5.6 Provider mở rộng

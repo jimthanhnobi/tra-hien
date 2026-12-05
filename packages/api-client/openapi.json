@@ -11271,6 +11271,22 @@
         ],
         "type": "object"
       },
+      "PutCartItemRequest": {
+        "properties": {
+          "quantity": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "type": "object"
+      },
       "PutCustomerConsentRequest": {
         "additionalProperties": false,
         "description": "Upserts staff-recorded customer consent by (channel, purpose). source is fixed to 'staff'; rowVersion is optional.",
@@ -12976,6 +12992,184 @@
           "avatar",
           "updatedAt",
           "articles"
+        ],
+        "type": "object"
+      },
+      "StoreCartItemView": {
+        "properties": {
+          "availability": {
+            "enum": [
+              "in_stock",
+              "out_of_stock",
+              "sold"
+            ],
+            "type": "string"
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StoreImage"
+              }
+            ]
+          },
+          "isAvailable": {
+            "type": "boolean"
+          },
+          "isUniquePiece": {
+            "type": "boolean"
+          },
+          "lineTotalVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "listPriceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "lowStock": {
+            "type": "boolean"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productSlug": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": "string"
+          },
+          "unavailableReason": {
+            "enum": [
+              "variant_not_sellable",
+              "out_of_stock"
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitPriceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "variantId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "variantId",
+          "productSlug",
+          "productName",
+          "sku",
+          "variantName",
+          "image",
+          "isUniquePiece",
+          "quantity",
+          "listPriceVnd",
+          "unitPriceVnd",
+          "lineTotalVnd",
+          "isAvailable",
+          "unavailableReason",
+          "availability",
+          "lowStock"
+        ],
+        "type": "object"
+      },
+      "StoreCartView": {
+        "properties": {
+          "hasUnavailableItems": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoreCartItemView"
+            },
+            "type": "array"
+          },
+          "merchandiseVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "totalQuantity": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/StoreCartWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "totalQuantity",
+          "merchandiseVnd",
+          "hasUnavailableItems",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "StoreCartWarning": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "variantId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "variantId",
+          "message"
         ],
         "type": "object"
       },
@@ -29923,6 +30117,25 @@
         ]
       }
     },
+    "/api/v1/store/auth/csrf": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Store security"
+        ]
+      }
+    },
     "/api/v1/store/authors/{slug}": {
       "get": {
         "parameters": [
@@ -30015,6 +30228,125 @@
         },
         "tags": [
           "Store content"
+        ]
+      }
+    },
+    "/api/v1/store/cart": {
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "tags": [
+          "Store cart"
+        ]
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCartView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Store cart"
+        ]
+      }
+    },
+    "/api/v1/store/cart/items/{variantId}": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "variantId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutCartItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCartView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "tags": [
+          "Store cart"
         ]
       }
     },
@@ -30810,6 +31142,12 @@
     },
     {
       "name": "Staff management"
+    },
+    {
+      "name": "Store security"
+    },
+    {
+      "name": "Store cart"
     },
     {
       "name": "Settings"
