@@ -101,6 +101,25 @@ public sealed class EfOrderRepository(AppDbContext db, IOrderCodeGenerator codeG
         return new(RehydrateOrder(row, lineRows), false);
     }
 
+    public async Task<DomainOrder?> LoadForUpdateByCodeAsync(string code, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Loading an order for update requires an active transaction.");
+
+        var row = (await db.Set<PersistenceOrder>().FromSqlInterpolated(
+            $"SELECT *, xmin FROM sales.orders WHERE code = {code} FOR UPDATE")
+            .ToArrayAsync(ct)).SingleOrDefault();
+
+        if (row is null) return null;
+
+        var lineRows = await db.Set<OrderLine>().AsNoTracking()
+            .Where(x => x.OrderId == row.Id)
+            .OrderBy(x => x.Id)
+            .ToArrayAsync(ct);
+
+        return RehydrateOrder(row, lineRows);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, DomainOrder>> LoadManyForUpdateAsync(
         IReadOnlyCollection<Guid> orderedOrderIds,
         CancellationToken ct)

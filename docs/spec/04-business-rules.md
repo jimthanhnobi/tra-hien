@@ -155,7 +155,7 @@
 | Chuyển | Ai | Điều kiện | Tác động |
 |---|---|---|---|
 | pending → confirmed | staff (`orders.write`); hệ thống (BR-PAY-03) | `bank_transfer` (đơn web): `payment_status = paid`. COD: nhân viên đã liên hệ xác nhận (checkbox ghi chú bắt buộc nếu `orders.cod_requires_call=true`) | `confirmed_at` |
-| pending → cancelled | staff (lý do bắt buộc); khách (qua tra đơn/tài khoản, lý do tùy chọn); hệ thống (BR-ORD-05) | — | Nhả hàng, hoàn voucher, hủy referral, email khách |
+| pending → cancelled | staff (lý do bắt buộc); khách (qua tra đơn/tài khoản, lý do tùy chọn); hệ thống (BR-ORD-05) | Khách chỉ được tự hủy khi đơn ở trạng thái `pending`, không phải đơn backfill và chưa có thanh toán xác nhận (`confirmedPaidVnd == 0`; đã có thanh toán xác nhận → chặn hủy `409 order_has_payments`, phải liên hệ shop) | Nhả hàng, hoàn voucher, hủy referral, email khách |
 | confirmed → cancelled | staff (lý do bắt buộc) | Không có shipment đang hoạt động | Như trên. Nếu đã thu tiền → đơn hiện trong "Cần hoàn tiền" |
 | confirmed → shipping | staff | Tạo shipment (BR-SHP-02); `payment_status` ∈ {paid} **hoặc** `payment_method = cod` | Tiêu thụ reservation (BR-INV-04), chốt giá vốn, `shipped_at`, email theo BR-PLT-03 |
 | shipping → delivered | staff; webhook (giai đoạn 5) | `delivered_at` ≤ now và ≥ `shipped_at` | BR-ORD-07 |

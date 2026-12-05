@@ -9,7 +9,8 @@ public static class ProblemMapping
     {
         "invalid_status_transition", "out_of_stock", "price_changed", "customer_phone_exists",
         "account_exists", "unique_piece_violation", "cart_has_unavailable_items",
-        "active_shipment_exists", "tracking_code_exists", "reservation_mismatch"
+        "active_shipment_exists", "tracking_code_exists", "reservation_mismatch",
+        "order_has_payments"
     };
 
     public static IResult ToProblem(this Error error, HttpContext context)

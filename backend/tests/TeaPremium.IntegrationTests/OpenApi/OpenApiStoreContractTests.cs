@@ -5,31 +5,99 @@ public sealed class OpenApiStoreContractTests
     private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesTwentyFiveOperationsAndPublicSchemas()
+    public async Task StorePublishesTwentySevenOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(24, store.Length);
+        Assert.Equal(26, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(25, storeOps.Length);
+        Assert.Equal(27, storeOps.Length);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
         Assert.Contains("GET /api/v1/store/cart", storeOps);
         Assert.Contains("DELETE /api/v1/store/cart", storeOps);
         Assert.Contains("PUT /api/v1/store/cart/items/{variantId}", storeOps);
         Assert.Contains("POST /api/v1/store/checkout/quote", storeOps);
         Assert.Contains("POST /api/v1/store/checkout/orders", storeOps);
+        Assert.Contains("POST /api/v1/store/orders/lookup", storeOps);
+        Assert.Contains("POST /api/v1/store/orders/lookup/cancel", storeOps);
         foreach (var path in store.Where(p => p.Name is not (
             "/api/v1/store/cart"
             or "/api/v1/store/cart/items/{variantId}"
             or "/api/v1/store/checkout/quote"
-            or "/api/v1/store/checkout/orders")))
+            or "/api/v1/store/checkout/orders"
+            or "/api/v1/store/orders/lookup"
+            or "/api/v1/store/orders/lookup/cancel")))
             Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name);
+
+        // P3-04: Public order lookup & self-cancel contracts (strict JSON, masked PII, no cost/street/email/note leaks).
+        var lookupPost = paths.GetProperty("/api/v1/store/orders/lookup").GetProperty("post");
+        Assert.Equal("#/components/schemas/StoreOrderLookupRequest", lookupPost.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var lookupResponses = lookupPost.GetProperty("responses");
+        Assert.Equal("#/components/schemas/StoreOrderLookupView", lookupResponses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        foreach (var status in new[] { "400", "404", "415", "429" })
+            Assert.True(lookupResponses.TryGetProperty(status, out _));
+
+        var cancelPost = paths.GetProperty("/api/v1/store/orders/lookup/cancel").GetProperty("post");
+        Assert.Equal("#/components/schemas/StoreOrderLookupCancelRequest", cancelPost.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var cancelResponses = cancelPost.GetProperty("responses");
+        Assert.Equal("#/components/schemas/StoreOrderLookupView", cancelResponses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        foreach (var status in new[] { "400", "404", "409", "415", "429" })
+            Assert.True(cancelResponses.TryGetProperty(status, out _));
+
+        var lookupReqSchema = schemas.GetProperty("StoreOrderLookupRequest");
+        Assert.False(lookupReqSchema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["code", "phone"], lookupReqSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).Order().ToArray());
+
+        var cancelReqSchema = schemas.GetProperty("StoreOrderLookupCancelRequest");
+        Assert.False(cancelReqSchema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["code", "phone"], cancelReqSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).Order().ToArray());
+        Assert.True(cancelReqSchema.GetProperty("properties").TryGetProperty("reason", out _));
+
+        var lookupViewProps = schemas.GetProperty("StoreOrderLookupView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(lookupViewProps.GetProperty("status"),
+            "pending", "confirmed", "shipping", "delivered", "delivery_failed", "cancelled");
+        OpenApiContractFixture.AssertOpenApiEnum(lookupViewProps.GetProperty("paymentMethod"), "cod", "bank_transfer");
+        OpenApiContractFixture.AssertOpenApiEnum(lookupViewProps.GetProperty("paymentStatus"),
+            "unpaid", "partially_paid", "paid", "partially_refunded", "refunded");
+        foreach (var intField in new[] { "subtotalVnd", "discountVnd", "shippingFeeVnd", "totalVnd", "paidVnd", "remainingVnd" })
+            Assert.Equal("integer", lookupViewProps.GetProperty(intField).GetProperty("type").GetString());
+
+        var lookupShippingProps = schemas.GetProperty("StoreOrderLookupShippingView").GetProperty("properties");
+        Assert.Equal(
+            ["provinceName", "receiverNameMasked", "receiverPhoneMasked", "wardName"],
+            lookupShippingProps.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal).ToArray());
+
+        var lookupShipmentProps = schemas.GetProperty("StoreOrderLookupShipmentView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(lookupShipmentProps.GetProperty("purpose"), "order", "replacement");
+        OpenApiContractFixture.AssertOpenApiEnum(lookupShipmentProps.GetProperty("status"),
+            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "cancelled");
+
+        var lookupLineProps = schemas.GetProperty("StoreOrderLookupLineView").GetProperty("properties");
+        foreach (var forbidden in new[]
+        {
+            "addressLine", "street", "line1", "contactEmail", "email", "contactPhone", "receiverPhone",
+            "contactName", "receiverName", "unitCostVnd", "avgCostVnd", "costVnd", "shippingCostVnd",
+            "returnCostVnd", "internalNote", "customerNote", "discountNote", "statusReason",
+            "priceOverrideReason", "note", "customerId", "customerAccountId", "createdByStaffId",
+            "createdBy", "id", "orderId", "variantId", "productId", "rowVersion", "utm",
+            "trackingLinkId", "campaignId"
+        })
+        {
+            Assert.False(lookupViewProps.TryGetProperty(forbidden, out _));
+            Assert.False(lookupShippingProps.TryGetProperty(forbidden, out _));
+            Assert.False(lookupLineProps.TryGetProperty(forbidden, out _));
+            Assert.False(lookupShipmentProps.TryGetProperty(forbidden, out _));
+        }
 
         // P3-02: Store Checkout quote & place order contracts (anti-oracle, idempotency, strict enums, no stock/cost leaks).
         var quotePost = paths.GetProperty("/api/v1/store/checkout/quote").GetProperty("post");

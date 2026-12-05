@@ -30,6 +30,7 @@ public interface IOrderRepository
 {
     Task<Guid?> GetCustomerIdAsync(Guid orderId, CancellationToken ct);
     Task<OrderLoadResult> LoadForUpdateAsync(Guid orderId, uint? expectedVersion, CancellationToken ct);
+    Task<Order?> LoadForUpdateByCodeAsync(string code, CancellationToken ct);
     Task<IReadOnlyDictionary<Guid, Order>> LoadManyForUpdateAsync(IReadOnlyCollection<Guid> orderedOrderIds, CancellationToken ct);
     Task<bool> HasActiveOrderShipmentAsync(Guid orderId, CancellationToken ct);
     Task<bool> HasOrderShipmentAsync(Guid orderId, CancellationToken ct);
