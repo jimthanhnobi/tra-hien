@@ -673,16 +673,16 @@ test("P1-13-B05 opening-import dry-run -> apply, file switch invalidation, commi
   fx.rejectNext({ status: 400, code: "opening_preview_invalid" });
   await applyBtn.click();
   await page.getByRole("dialog").getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" }).click();
-  await expect(page.getByText(/hết hạn 30 phút/)).toBeVisible();
+  await expect(page.getByRole("alert").getByText(/hết hạn 30 phút/)).toBeVisible();
   await expect(applyBtn).toBeDisabled();
 
   fx.rejectNext({ status: 413, code: "file_limit_exceeded" });
   await dryRunBtn.click();
-  await expect(page.getByText(/5 MiB/)).toBeVisible();
+  await expect(page.getByRole("alert").getByText(/5 MiB/)).toBeVisible();
 
   fx.rejectNext({ status: 415, code: "unsupported_format" });
   await dryRunBtn.click();
-  await expect(page.getByText(/CSV hoặc XLSX/)).toBeVisible();
+  await expect(page.getByRole("alert").getByText(/CSV hoặc XLSX/)).toBeVisible();
 
   // 5) Successful dry-run -> apply commit.
   await dryRunBtn.click();
