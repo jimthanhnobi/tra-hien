@@ -2528,6 +2528,12 @@
               "array"
             ]
           },
+          "noindexReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "ogMediaId": {
             "format": "uuid",
             "type": [
@@ -2658,6 +2664,12 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "noindexReason": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "ogMediaId": {

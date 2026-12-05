@@ -101,6 +101,8 @@ public sealed class EfInventoryStockStore(AppDbContext db) : IInventoryStockStor
         });
     }
 
+    public Task FlushAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+
     private Guid CurrentTransactionId() => db.Database.CurrentTransaction?.TransactionId
         ?? throw new InvalidOperationException("Inventory writes require the command transaction.");
 }

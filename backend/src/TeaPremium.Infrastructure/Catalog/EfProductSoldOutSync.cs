@@ -15,7 +15,11 @@ public sealed class EfProductSoldOutSync(
     IOutboxWriter outbox,
     IClock clock) : IProductSoldOutSync
 {
-    public async Task SyncSoldOutStateAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct)
+    public async Task SyncSoldOutStateAsync(
+        IReadOnlyCollection<Guid> productIds,
+        CancellationToken ct,
+        bool emitInvalidation = true,
+        bool invalidateUnchangedUnique = true)
     {
         if (productIds.Count == 0) return;
         if (db.Database.CurrentTransaction is null)
@@ -37,12 +41,32 @@ public sealed class EfProductSoldOutSync(
             ? new HashSet<Guid>()
             : await inventory.SoldUniqueVariantIdsAsync(uniqueActiveIds, ct);
 
-        var categorySlugsByProduct = (await (
-            from link in db.Set<ProductCategory>().AsNoTracking()
-            join cat in db.Set<Category>().AsNoTracking() on link.CategoryId equals cat.Id
-            where orderedIds.Contains(link.ProductId) && cat.Status == "visible"
-            select new { link.ProductId, cat.Slug }).ToArrayAsync(ct))
-            .ToLookup(x => x.ProductId, x => x.Slug);
+        var categorySlugsByProduct = emitInvalidation
+            ? (await (
+                from link in db.Set<ProductCategory>().AsNoTracking()
+                join cat in db.Set<Category>().AsNoTracking() on link.CategoryId equals cat.Id
+                where orderedIds.Contains(link.ProductId) && cat.Status == "visible"
+                select new { link.ProductId, cat.Slug }).ToArrayAsync(ct))
+                .ToLookup(x => x.ProductId, x => x.Slug)
+            : null;
+
+        var artisanIds = emitInvalidation
+            ? products.Select(p => p.ArtisanId).OfType<Guid>().Distinct().ToArray()
+            : [];
+        var artisanSlugs = artisanIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Set<Artisan>().AsNoTracking()
+                .Where(a => artisanIds.Contains(a.Id) && a.Status == "published")
+                .ToDictionaryAsync(a => a.Id, a => a.Slug, ct);
+
+        var materialIds = emitInvalidation
+            ? products.Select(p => p.MaterialId).OfType<Guid>().Distinct().ToArray()
+            : [];
+        var materialSlugs = materialIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Set<Material>().AsNoTracking()
+                .Where(m => materialIds.Contains(m.Id) && m.Status == "published")
+                .ToDictionaryAsync(m => m.Id, m => m.Slug, ct);
 
         var variantsByProduct = activeVariants.ToLookup(v => v.ProductId);
         var now = clock.UtcNow.UtcDateTime;
@@ -74,11 +98,15 @@ public sealed class EfProductSoldOutSync(
 
             // R-P205-02: transitioning confirmed -> shipping keeps available == 0, so explicitly
             // invalidate storefront whenever sold_out_at changed or any active unique piece belongs to the product.
-            if (soldOutChanged || actives.Any(v => v.IsUniquePiece))
+            if (emitInvalidation && (soldOutChanged || (invalidateUnchangedUnique && actives.Any(v => v.IsUniquePiece))))
             {
                 invalidationTags.Add("product:" + product.Slug);
-                foreach (var slug in categorySlugsByProduct[product.Id])
+                foreach (var slug in categorySlugsByProduct![product.Id])
                     invalidationTags.Add("category:" + slug);
+                if (product.ArtisanId is { } artisanId && artisanSlugs.TryGetValue(artisanId, out var artisanSlug))
+                    invalidationTags.Add("artisan:" + artisanSlug);
+                if (product.MaterialId is { } materialId && materialSlugs.TryGetValue(materialId, out var materialSlug))
+                    invalidationTags.Add("material:" + materialSlug);
             }
         }
 

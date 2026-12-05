@@ -36,7 +36,7 @@ public sealed record ArticleReference(string TargetType, Guid TargetId);
 public sealed record ArticleRequest(string? Slug, string? Title, JsonElement ContentJson, Guid AuthorId, string? RowVersion = null,
     string? Excerpt = null, Guid? CategoryId = null, Guid? CoverMediaId = null, string? CoverAlt = null, string? FocusKeyword = null,
     string? SeoTitle = null, string? SeoDescription = null, string? CanonicalUrl = null, bool RobotsNoindex = false,
-    Guid? OgMediaId = null, ArticleReference[]? Links = null);
+    Guid? OgMediaId = null, ArticleReference[]? Links = null, string? NoindexReason = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PageRequest(string? Slug, string? Title, JsonElement ContentJson, string? Kind = null,
@@ -46,7 +46,7 @@ public sealed record PageRequest(string? Slug, string? Title, JsonElement Conten
 public sealed record ArticlePatch(string RowVersion, string? Slug = null, string? Title = null, JsonElement? ContentJson = null,
     Guid? AuthorId = null, string? Excerpt = null, Guid? CategoryId = null, Guid? CoverMediaId = null, string? CoverAlt = null,
     string? FocusKeyword = null, string? SeoTitle = null, string? SeoDescription = null, string? CanonicalUrl = null,
-    bool? RobotsNoindex = null, Guid? OgMediaId = null, ArticleReference[]? Links = null);
+    bool? RobotsNoindex = null, Guid? OgMediaId = null, ArticleReference[]? Links = null, string? NoindexReason = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PagePatch(string RowVersion, string? Slug = null, string? Title = null, JsonElement? ContentJson = null,

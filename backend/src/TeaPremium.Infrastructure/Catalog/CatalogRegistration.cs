@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Pricing;
 using TeaPremium.Infrastructure.Pricing;
@@ -13,6 +14,8 @@ public static class CatalogRegistration
         services.AddScoped<ProductWorkflow>();
         services.AddScoped<IProductImportReference, EfProductImportReference>();
         services.AddScoped<IProductStore, EfProductStore>();
+        services.TryAddScoped<IProductSoldOutSync, EfProductSoldOutSync>();
+        services.AddScoped<ISoldUniqueArchiveStore, EfSoldUniqueArchiveStore>();
         services.AddScoped<ISalePriceStore, EfSalePriceStore>();
         services.AddScoped<ProductAudit>();
         services.AddScoped<TeaPremium.Infrastructure.Inventory.EfCatalogInventoryRead>();
