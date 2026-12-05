@@ -347,4 +347,75 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
       });
     }
   });
+
+  test("AC-P3-12 & AC-P3-13: sold unique piece serves 200 (SoldOut + similar works with fallback), then 301 -> 200 after archive; never-published archived returns 404", async ({
+    page,
+    request
+  }) => {
+    const lifecycleSlug = "am-doc-ban-vong-doi";
+    const lifecyclePath = `/san-pham/${lifecycleSlug}`;
+
+    try {
+      // Reset lifecycle state and caches
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, {
+        data: { soldUniqueLifecycleArchived: false }
+      });
+      await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["redirects", `product:${lifecycleSlug}`, "catalog", "sitemap"] }
+      });
+
+      // 1. Before 180 days: HTTP 200, "Đã bán" badge, JSON-LD SoldOut, and "Tác phẩm tương tự còn hàng" right below hero
+      const soldRes = await page.goto(lifecyclePath);
+      expect(soldRes?.status()).toBe(200);
+      await expect(page.getByTestId("pdp-availability")).toHaveText("Đã bán");
+      await expect(page.getByTestId("pdp-sold-unique-notice")).toBeVisible();
+      await expect(page.getByTestId("sold-similar-works")).toBeVisible();
+      await expect(page.getByTestId("sold-similar-works")).toContainText("Ấm Văn Lộ Chu Nê");
+      await expect(page.getByTestId("sold-similar-works")).not.toContainText("Ấm Thạch Biều Độc Bản Chu Bân");
+
+      const soldLd = await extractJsonLd(page);
+      const soldProduct = soldLd.find((d) => d["@type"] === "Product");
+      expect(soldProduct).toBeTruthy();
+      expect((soldProduct?.offers as Record<string, unknown>).availability).toBe("https://schema.org/SoldOut");
+
+      // 1b. When artisan has 0 other in-stock works, similar works seamlessly falls back to same material (BR-SEO-21)
+      const fallbackRes = await page.goto("/san-pham/am-doc-ban-fallback-chat-lieu");
+      expect(fallbackRes?.status()).toBe(200);
+      await expect(page.getByTestId("sold-similar-works")).toBeVisible();
+      await expect(page.getByTestId("sold-similar-works")).toContainText("Ấm Văn Lộ Chu Nê");
+
+      // 2. Simulate ArchiveSoldUniqueProductsJob after 180 days + StorefrontInvalidate ("redirects", "product:...")
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, {
+        data: { soldUniqueLifecycleArchived: true }
+      });
+      const rev = await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["redirects", `product:${lifecycleSlug}`, "artisan:chu-ban", "catalog", "sitemap", "feed"] }
+      });
+      expect(rev.status()).toBe(200);
+
+      // Single-hop 301 to artisan page (/nghe-nhan/chu-ban), and following redirect lands on HTTP 200
+      const archivedHop = await request.get(lifecyclePath, { maxRedirects: 0 });
+      expect(archivedHop.status()).toBe(301);
+      expect(archivedHop.headers()["location"]).toMatch(/\/nghe-nhan\/chu-ban$/);
+
+      const finalResponse = await page.goto(lifecyclePath);
+      expect(finalResponse?.status()).toBe(200);
+      await expect(page).toHaveURL(/\/nghe-nhan\/chu-ban$/);
+      await expect(page.locator("h1")).toContainText("Chu Bân");
+
+      // 3. AC-P3-13: Never-published archived product has no redirect and returns true HTTP 404
+      const neverPublishedRes = await request.get("/san-pham/san-pham-nhap-chua-tung-publish", { maxRedirects: 0 });
+      expect(neverPublishedRes.status()).toBe(404);
+    } finally {
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, {
+        data: { soldUniqueLifecycleArchived: false }
+      });
+      await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["redirects", `product:${lifecycleSlug}`, "catalog", "sitemap"] }
+      });
+    }
+  });
 });

@@ -26,6 +26,7 @@ public interface IInventoryStockStore
     Task<IReadOnlyDictionary<string, InventoryPosition>> PreviewAsync(string[] skus, CancellationToken ct);
     Task<IReadOnlyDictionary<Guid, InventoryPosition>> LockAsync(Guid[] variantIds, CancellationToken ct);
     void Stage(StockPosting posting, DateTime now);
+    Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
 // Callers lock and validate all lines inside their command UoW before staging any writes.

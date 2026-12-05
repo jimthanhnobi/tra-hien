@@ -29,6 +29,7 @@ public sealed partial class EfProductStore
             discoveredTarget = ResolveArchiveTarget(TaxonomyRules.Redirects(discovery, oldPath, path), p.ArchivedRedirectPath, path);
             discoveredPublic = await PublicArchiveDestinationAsync(discoveredTarget, true, ct);
         }
+        var redirectsChanged = false;
         var graph = p.FirstPublishedAt is null ? null : await routing.RedirectsAsync(ct);
         if (graph is not null)
         {
@@ -42,6 +43,7 @@ public sealed partial class EfProductStore
                 next = TaxonomyRules.Redirects(next, path, target); p.ArchivedRedirectPath = target;
             }
             await routing.SaveRedirectsAsync(graph, next, ct);
+            redirectsChanged = db.RedirectMutationTransaction == db.Database.CurrentTransaction?.TransactionId;
         }
         Copy(p, row); row.UpdatedBy = actor.Id;
         if (create) db.Add(row); else db.Entry(row).Property(x => x.UpdatedAt).IsModified = true;
@@ -105,8 +107,21 @@ public sealed partial class EfProductStore
             if (entity is null) { entity = new ProductMedia { Id = image.Id, ProductId = p.Id }; db.Add(entity); }
             entity.AssetId = image.AssetId; entity.VariantId = image.VariantId; entity.AltText = image.AltText; entity.SortOrder = image.SortOrder; entity.IsCover = image.IsCover;
         }
+        var artisanIds = new[] { before?.ArtisanId, p.ArtisanId }.OfType<Guid>().Distinct().ToArray();
+        var materialIds = new[] { before?.MaterialId, p.MaterialId }.OfType<Guid>().Distinct().ToArray();
+        var extraTags = new List<string>();
+        if (artisanIds.Length > 0)
+        {
+            var slugs = await db.Set<Artisan>().AsNoTracking().Where(x => artisanIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
+            foreach (var slug in slugs) extraTags.Add("artisan:" + slug);
+        }
+        if (materialIds.Length > 0)
+        {
+            var slugs = await db.Set<Material>().AsNoTracking().Where(x => materialIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
+            foreach (var slug in slugs) extraTags.Add("material:" + slug);
+        }
         audit.Record(before, p, noindexReason);
-        ProductInvalidation.Enqueue(outbox, p.Slug, categorySlugs, before?.Slug);
+        ProductInvalidation.Enqueue(outbox, p.Slug, categorySlugs, before?.Slug, includeRedirects: redirectsChanged, extraTags: extraTags);
         if (touchedVariants.Count > 0)
         {
             var availableByVariant = await inventory.AvailableAsync(touchedVariants.Select(x => x.Id).ToArray(), ct);
@@ -120,6 +135,8 @@ public sealed partial class EfProductStore
             }
         }
         await Flush(ct);
+        if (!create && touchedVariants.Count > 0)
+            await soldOutSync.SyncSoldOutStateAsync([p.Id], ct, emitInvalidation: false);
         // Reuse exactly the canonical consumer's SQL, synchronously in the write UoW. Rename producers remain outbox based.
         await RebuildProductSearchTextHandler.RebuildAsync(db, [p.Id], ct);
     }

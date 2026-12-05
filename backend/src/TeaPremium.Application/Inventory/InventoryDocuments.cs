@@ -8,7 +8,7 @@ using TeaPremium.Domain.Inventory;
 namespace TeaPremium.Application.Inventory;
 
 public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInventoryStockStore stock,
-    InventoryMutation mutation, IUnitOfWork uow, IClock clock)
+    InventoryMutation mutation, IProductSoldOutSync soldOutSync, IUnitOfWork uow, IClock clock)
 {
     public const int MaxLines = 500;
     private static Error Missing => new("not_found", "Không tìm thấy dữ liệu.", ErrorType.NotFound);
@@ -90,6 +90,11 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
             doc.PostedBy = actor;
             mutation.Stage(postings);
             await documents.SaveReceiptAsync(doc, false, false, token);
+            await soldOutSync.SyncSoldOutStateAsync(
+                postings.Select(x => x.Position.Variant.ProductId).Distinct().ToArray(),
+                token,
+                emitInvalidation: true,
+                invalidateUnchangedUnique: false);
             return Result.Success(new ReceiptPosted(id, doc.Status, CatalogVersions.Encode(doc.Version)));
         }, ct);
 
@@ -109,6 +114,12 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
                 "adjustment", reference, reason, "staff", actor), out var posting);
             if (error is not null) return Fail<AdjustmentView>(MovementFailure(error));
             mutation.Stage([posting!]);
+            await stock.FlushAsync(token);
+            await soldOutSync.SyncSoldOutStateAsync(
+                [posting!.Position.Variant.ProductId],
+                token,
+                emitInvalidation: true,
+                invalidateUnchangedUnique: false);
             return Result.Success(new AdjustmentView(reference, id, delta, posting!.BalanceAfter.OnHand));
         }, ct);
     }
@@ -154,6 +165,7 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
             var doc = await documents.StocktakeAsync(id, true, token);
             if (doc is null) return Fail<StocktakeView>(Missing);
             if (CheckVersion(version, doc.Version) is { } error) return Fail<StocktakeView>(error);
+            Guid[]? stocktakeProductIds = null;
             switch (action, doc.Status)
             {
                 case ("submit", "counting"):
@@ -165,17 +177,27 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
                     doc.Status = "cancelled";
                     break;
                 case ("approve", "submitted"):
-                    if (await ApproveAsync(doc, actor, token) is { } denied) return Fail<StocktakeView>(denied);
+                    var approveResult = await ApproveAsync(doc, actor, token);
+                    if (approveResult.Error is { } denied) return Fail<StocktakeView>(denied);
+                    stocktakeProductIds = approveResult.ProductIds;
                     break;
                 default: return Fail<StocktakeView>(WrongState);
             }
             await documents.SaveStocktakeAsync(doc, false, null, token);
+            if (stocktakeProductIds is { Length: > 0 })
+            {
+                await soldOutSync.SyncSoldOutStateAsync(
+                    stocktakeProductIds,
+                    token,
+                    emitInvalidation: true,
+                    invalidateUnchangedUnique: false);
+            }
             return Result.Success(doc.View);
         }, ct);
 
-    private async Task<Error?> ApproveAsync(StocktakeDocument doc, Guid actor, CancellationToken ct)
+    private async Task<(Error? Error, Guid[] ProductIds)> ApproveAsync(StocktakeDocument doc, Guid actor, CancellationToken ct)
     {
-        if (doc.Lines.Length == 0) return Invalid("lines");
+        if (doc.Lines.Length == 0) return (Invalid("lines"), []);
         var variants = doc.Lines.Select(x => x.VariantId).ToArray();
         var positions = await stock.LockAsync(variants, ct);
         var affected = doc.Lines.Where(x => x.CountedQty != x.SystemQtyAtCount).Select(x => x.VariantId).ToArray();
@@ -195,7 +217,7 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
                         position.Balance.AvgCostVnd, "stocktake", doc.Id, null, "staff", actor), postings, failures);
             }
         }
-        if (failures.Count != 0) return LineFailure(failures, "stocktake_lines_invalid");
+        if (failures.Count != 0) return (LineFailure(failures, "stocktake_lines_invalid"), []);
         // Coordinated by variant locks. Keep comparisons strict at PostgreSQL microsecond precision,
         // including concurrent instances and readings that share the same system-clock tick.
         var lastCount = await documents.LatestPendingStocktakeCountAsync(affected, ct);
@@ -204,7 +226,7 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
         doc.ApprovedAt = After(lastCount > submittedAt ? lastCount.Value : submittedAt);
         doc.ApprovedBy = actor;
         mutation.Stage(postings);
-        return null;
+        return (null, postings.Select(x => x.Position.Variant.ProductId).Distinct().ToArray());
     }
 
     private DateTime After(DateTime previous)

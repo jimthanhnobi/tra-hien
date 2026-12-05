@@ -77,7 +77,7 @@ public sealed class PreviewOpeningHandler(IInventoryStockStore stock) : IQueryHa
     }
 }
 
-public sealed class ApplyOpeningHandler(IInventoryStockStore stock, InventoryMutation mutation) : ICommandHandler<ApplyOpening, OpeningResult>
+public sealed class ApplyOpeningHandler(IInventoryStockStore stock, InventoryMutation mutation, IProductSoldOutSync soldOutSync) : ICommandHandler<ApplyOpening, OpeningResult>
 {
     public async Task<Result<OpeningResult>> Handle(ApplyOpening command, CancellationToken cancellationToken)
     {
@@ -91,7 +91,17 @@ public sealed class ApplyOpeningHandler(IInventoryStockStore stock, InventoryMut
         var plans = lines.Select((line, i) => OpeningValidation.Plan(line,
             states.GetValueOrDefault(command.PreviewedVariants[i]), command.ActorId, reference, true)).ToArray();
         var commit = plans.All(x => x.Posting is not null);
-        if (commit) mutation.Stage(plans.Select(x => x.Posting!).ToArray());
+        if (commit)
+        {
+            var postings = plans.Select(x => x.Posting!).ToArray();
+            mutation.Stage(postings);
+            await stock.FlushAsync(cancellationToken);
+            await soldOutSync.SyncSoldOutStateAsync(
+                postings.Select(x => x.Position.Variant.ProductId).Distinct().ToArray(),
+                cancellationToken,
+                emitInvalidation: true,
+                invalidateUnchangedUnique: false);
+        }
         return Result.Success(OpeningResult.From(false, commit, plans.Select(x => x.Row).ToArray()));
     }
 }

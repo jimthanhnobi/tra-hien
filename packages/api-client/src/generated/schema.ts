@@ -17505,6 +17505,7 @@ export interface components {
                 targetId: string;
                 targetType: string;
             }[];
+            noindexReason?: null | string;
             /** Format: uuid */
             ogMediaId?: null | string;
             robotsNoindex?: null | boolean;
@@ -17536,6 +17537,7 @@ export interface components {
                 targetId: string;
                 targetType: string;
             }[];
+            noindexReason?: null | string;
             /** Format: uuid */
             ogMediaId?: null | string;
             /** @default false */

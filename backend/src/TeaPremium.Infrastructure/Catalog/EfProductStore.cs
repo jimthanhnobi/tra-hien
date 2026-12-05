@@ -11,7 +11,7 @@ namespace TeaPremium.Infrastructure.Catalog;
 
 public sealed partial class EfProductStore(AppDbContext db, IConfiguration configuration, ICatalogStore routing,
     IOutboxWriter outbox, ProductAudit audit, TeaPremium.Application.Inventory.ICatalogInventoryRead inventory, IEnumerable<IVariantUsage> usage,
-    TeaPremium.Application.Media.IPublicImageAssets assets) : IProductStore
+    TeaPremium.Application.Media.IPublicImageAssets assets, IProductSoldOutSync soldOutSync) : IProductStore
 {
     public async Task LockAsync(bool routingWrite, CancellationToken ct)
     {
@@ -60,7 +60,16 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         if (p.MaterialId is { } material)
         { var slug = await db.Set<Material>().Where(x => x.Id == material && x.Status == "published" && x.FirstPublishedAt != null).Select(x => x.Slug).SingleOrDefaultAsync(ct); if (slug is not null) return "/chat-lieu/" + slug; }
         if (p.PrimaryCategoryId is { } category)
-        { var slug = await db.Set<Category>().Where(x => x.Id == category && x.Status == "visible" && x.FirstPublishedAt != null).Select(x => x.Slug).SingleOrDefaultAsync(ct); if (slug is not null) return "/danh-muc/" + slug; }
+        {
+            var visible = db.Set<Category>().AsNoTracking().Where(c => c.Status == "visible");
+            var roots = visible.Where(c => c.ParentId == null).Select(c => c.Id);
+            var children = visible.Where(c => c.ParentId != null && roots.Contains(c.ParentId.Value)).Select(c => c.Id);
+            var slug = await visible
+                .Where(x => x.Id == category && x.FirstPublishedAt != null
+                    && (x.ParentId == null || roots.Contains(x.ParentId.Value) || children.Contains(x.ParentId.Value)))
+                .Select(x => x.Slug).SingleOrDefaultAsync(ct);
+            if (slug is not null) return "/danh-muc/" + slug;
+        }
         return null;
     }
     internal static async Task<Product?> LockProductAsync(AppDbContext db, Guid id, CancellationToken ct)
