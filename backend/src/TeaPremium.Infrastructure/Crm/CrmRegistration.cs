@@ -14,6 +14,7 @@ public static class CrmRegistration
         services.AddScoped<ICustomerQueries, EfCustomerQueries>();
         services.AddScoped<ICustomerStore, EfCustomerStore>();
         services.AddScoped<ICustomerOrderResolver, EfCustomerOrderResolver>();
+        services.AddScoped<IStoreCheckoutCustomerPort, EfStoreCheckoutCustomerPort>();
         services.AddScoped<ICustomerPrivacyStore, EfCustomerPrivacyStore>();
         services.AddScoped<ICustomerInterestStore, EfCustomerInterestStore>();
         services.AddScoped<IInteractionQueries, EfInteractionQueries>();

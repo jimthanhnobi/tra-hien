@@ -1,0 +1,54 @@
+# P3-02: Checkout quote + đặt đơn web + VietQR + G06 Consent + G10 Referral Placeholder
+
+- **Tier:** `A` (tiền tệ VND, giữ tồn kho nguyên tử, đặt đơn web công khai, bảo mật CSRF/Idempotency/rate limit, ghi consent PII `crm.consents`, 0 migration).
+- **Approved BASE & Context:** `origin/main` SHA `365445540978525be12f0ea02f97f0b884e92ee1` (sau merge `P3-01` & `P3-14`), branch `feature/p3-02-checkout-vietqr`, worktree `D:\tra-hien-p3-02`.
+- **Scope / Out of scope:**
+  - **Trong phạm vi (`P3-02`):**
+    - 2 Spec amendments `OWNER_APPROVED`: `docs/spec/05-api.md` (thêm `referralCode?` vào checkout quote & place order, ghi rõ `G10`), `docs/spec/07-roadmap.md` (làm rõ `G06` consent tại checkout).
+    - `POST /api/v1/store/checkout/quote` (CSRF `G09`, `no-store`, chống phone oracle, tính lại giỏ + KM + voucher + phí ship qua `CheckoutCalculator`).
+    - `POST /api/v1/store/checkout/orders` (`[idem]`, CSRF `G09`, rate limit `10/min/IP`, `no-store`, `201 Created`, tái sử dụng `CheckoutCalculator`, `Order.PlaceWeb`, `EfInventoryReservationService`, `EfVoucherRedemptionStore`, outbox `OrderPlaced`).
+    - `IPaymentProvider` (`02 §5.6`) + VietQR EMVCo NAPAS `QRIBFTTA` + CRC16-CCITT (`0x1021`, init `0xFFFF`) tại server, validate `account_number <= 19` ký tự và `bank_name`/`account_name <= 200` ký tự đồng bộ `PaymentBankConfig`, `SettingsCatalog` và `SafePlaceWebOrderResponse`, 0 gọi dịch vụ ngoài, sẵn sàng tái dùng cho `P3-04`.
+    - `G06` Consent tại checkout (`marketingConsent == true` ghi `crm.consents` với `channel='zalo_personal'`, `purpose='marketing_new_products'`, `status='granted'`, `source='checkout'`, `evidence=orderCode`, audit tự che `evidence`; `false` không thu hồi consent cũ).
+    - `G10` Voucher & Referral placeholder (`discountCode` + `referralCode` đồng thời → `400 validation_failed`; `referralCode` → `422 referral_not_available`).
+    - `AC-P3-01` (`409 price_changed` kèm `ProblemDetails.data = { expectedTotalVnd, quote }` không PII), Store `409 out_of_stock` kẹp trần `available <= max_quantity_per_line_web` (độc bản `1`), `422 payment_method_unavailable` khi tắt phương thức hoặc thiếu/sai `payment.bank` với `remaining > 0`, đơn `0đ` trả `paymentInstructions = null`.
+    - Guest idempotency `ActorScope = "StoreCart:" + sha256(tp_cart)`, xóa giỏ DB và giữ nguyên cookie `tp_cart` ở `201`; `BR-CRT-09` khóa `pg_advisory_xact_lock` theo SĐT (tối đa 3 đơn chuyển khoản `pending` chưa thanh toán và 5 đơn/ngày), honeypot `website`, `tp_utm` allowlist 4 key ASCII (`utm_source`, `utm_medium`, `utm_campaign`, `referrer_host`).
+    - Cập nhật OpenAPI (`196 → 198` ops, `replayPaths 7 → 8`), TypeScript schema và đầy đủ unit/integration tests.
+  - **Ngoài phạm vi:** Job tự hủy quá hạn & gia hạn (`P3-03`), tra cứu/hủy đơn công khai (`P3-04`), đăng ký/đăng nhập tài khoản khách (`P3-05`), UI storefront Next.js (`P3-08`), UI `account/consents` đa kênh (`P5-06`), referral đầy đủ (`P5-05`), pháp lý go-live (`G24`, `P3-12`).
+- **Readiness & Decision References:**
+  - **Audited Full G1 spec SHA:** `cadce575597738bf40ad7c45689482de5a5fbc3d` ([spec-inventory.md](../analysis/spec-inventory.md)); delta `docs/spec/` sau audited SHA chỉ gồm các amendment đã được Owner duyệt (`P1-14`, `P2-07`, `P3-14`, `P3-01` và 2 amendment của `P3-02` này).
+  - **Dependencies đã merge trên `origin/main`:** `P2-05` (Order aggregate, `CheckoutCalculator`, reservation, voucher redemption), `P2-13` & `P3-06` (outbox `OrderPlaced` shop/customer subscribers), `P3-01` (Store cart, `StoreSecurity` CSRF/PolicyScheme/`HttpAuditContext`).
+  - **Trạng thái quyết định:**
+    - `OWNER_APPROVED`: `G06`, `G09`, `G10`, `GAP-P302-01` (gồm spec amendments `05-api.md` & `07-roadmap.md`), `AC-P3-01`, `DEC-10`, `DEC-20`.
+    - `EXTERNAL_VERIFICATION / OPEN`: `G24` & `Q1–Q8` (giữ nguyên tới gate go-live `P3-12`, không kết luận tuân thủ pháp lý).
+- **Requirements & Spec Traceability:**
+  - `docs/spec/02-architecture.md` (§5.2, §5.3, §5.6, §5.7, §6) · `docs/spec/04-business-rules.md` (`BR-CRT-05..09`, `BR-PRC-04/05`, `BR-SHP-01`, `BR-PAY-02/03/04`, `BR-CRM-01/09`, `BR-MKT-09`, `BR-PLT-03`) · `docs/spec/05-api.md` (§1, §2 dòng 74–75) · `docs/spec/07-roadmap.md` (`P3-02`, `AC-P3-01`).
+  - Domain: `VietQrPayloadBuilder.cs`, `CheckoutUtm.cs` → `VietQrAndCheckoutRulesTests.cs`.
+  - Application: `PaymentProviderContracts.cs`, `PaymentProviders.cs`, `IStoreCheckoutCustomerPort.cs`, `StoreCheckoutContracts.cs`, `StoreCheckoutUseCases.cs`, `SettingsCatalog.cs` → `VietQrAndCheckoutRulesTests.cs`, `StoreCheckoutTests.cs`.
+  - Infrastructure: `VietQrPaymentProvider.cs`, `EfStoreCheckoutCustomerPort.cs`, `EfStoreCheckoutCartPort.cs`, `EfStoreCheckoutAntiAbusePort.cs` → `StoreCheckoutTests.cs`, `CompiledArchitectureTests.cs` (`CrmModuleBoundaryRule`).
+  - API & OpenAPI: `StoreCheckoutEndpoints.cs`, `StoreCheckoutOpenApi.cs`, `StoreSecurity.cs`, `AdminSecurity.cs`, `Program.cs`, `packages/api-client/openapi.json`, `packages/api-client/src/generated/schema.ts` → `OpenApiCoreContractTests.cs`, `OpenApiStoreContractTests.cs`, `StoreCheckoutTests.cs`.
+- **Design Decisions & Shared Contracts:**
+  - **Ranh giới module CRM (`CrmModuleBoundaryRule`):** Mọi thao tác trên `crm.customers`, `crm.customer_accounts`, `crm.customer_addresses`, `crm.consents` đi qua port `IStoreCheckoutCustomerPort` (đặt ở `TeaPremium.Application.Crm.Contracts`) và hiện thực `EfStoreCheckoutCustomerPort` (đặt ở `TeaPremium.Infrastructure.Crm`, chỉ chạm đúng entity thuộc schema `crm`).
+  - **Thứ tự khóa toàn cục không chu trình:** `Idempotency` advisory lock → `Cart` advisory lock → `Phone` advisory lock (`BR-CRT-09`) → `crm.customers` (`FOR SHARE`/`FOR NO KEY UPDATE`) → `L2 catalog.products` → `L3 catalog.variants` → `L4 inventory.stock_levels` → `L5 pricing.vouchers` → insert `sales.orders` / reserve / redeem / consent / address / delete cart.
+  - **Idempotency & HTTP safety:** `EnsureNoStoreFilter` chạy trước `IdempotencyEndpoint` nên mọi phản hồi (`201`, replay `201`, `400/403/409/415/422/429`) đều có `Cache-Control: no-store` mà không mutate header trong handler; `SafePlaceWebOrderResponse` allowlist cứng DTO trả về (0 PII khách hàng trong `platform.idempotency_keys`); giữ cookie `tp_cart` ở `201` để retry giải đúng `ActorScope`.
+  - **Không rò rỉ dữ liệu nhạy cảm:** `quote` không nhận `phone` (`UnmappedMemberHandling.Disallow`), `409 price_changed` không chứa PII, `409 out_of_stock` kẹp trần `available <= max_quantity_per_line_web` (độc bản `1`), `crm.consents.evidence` và `sales.orders.utm` được `AuditValuePolicy` che `[redacted]`.
+- **Changed Assets:**
+  - Spec amendments (2): `docs/spec/05-api.md`, `docs/spec/07-roadmap.md`.
+  - Domain (2 mới): `backend/src/TeaPremium.Domain/Orders/VietQrPayloadBuilder.cs`, `backend/src/TeaPremium.Domain/Orders/CheckoutUtm.cs`.
+  - Application (5 mới, 1 sửa): `PaymentProviderContracts.cs`, `PaymentProviders.cs`, `IStoreCheckoutCustomerPort.cs`, `StoreCheckoutContracts.cs`, `StoreCheckoutUseCases.cs`, `SettingsCatalog.cs`.
+  - Infrastructure (4 mới, 4 sửa): `VietQrPaymentProvider.cs`, `PaymentsRegistration.cs`, `EfStoreCheckoutCustomerPort.cs`, `CrmRegistration.cs`, `EfStoreCheckoutCartPort.cs`, `CartRegistration.cs`, `EfStoreCheckoutAntiAbusePort.cs`, `OrdersRegistration.cs`.
+  - API (2 mới, 3 sửa): `StoreCheckoutEndpoints.cs`, `StoreCheckoutOpenApi.cs`, `StoreSecurity.cs`, `AdminSecurity.cs`, `Program.cs`.
+  - Generated API contracts (2 sửa qua `-Mode api -WriteBack`): `packages/api-client/openapi.json`, `packages/api-client/src/generated/schema.ts`.
+  - Tests (2 mới, 2 sửa): `VietQrAndCheckoutRulesTests.cs`, `StoreCheckoutTests.cs`, `OpenApiCoreContractTests.cs`, `OpenApiStoreContractTests.cs`.
+  - Record (1 mới): `docs/plans/p3-02-implementation.md`.
+- **Migration / Recovery:** `none` (0 migration, 0 sửa `docs/spec/schema.sql`, không chạm `ExpectedMigrationHistory.cs`).
+- **Pre-Freeze Evidence:**
+  - **Ma trận kiểm thử:**
+    - Unit (`VietQrAndCheckoutRulesTests`): CRC16-CCITT vector (`"123456789" -> 0x29B1`), EMVCo NAPAS `QRIBFTTA` TLV + chống sửa 1 ký tự, `account_number <= 19` ký tự & `bank_name`/`account_name <= 200` ký tự (`PaymentBankConfig` & `SettingsCatalog`), `IPaymentProvider` cho COD/0đ/chuyển khoản, `CheckoutUtmData` allowlist 4 key + lọc injection + `BR-MKT-09`, `G10` mutual exclusion & referral placeholder.
+    - Architecture (`CompiledArchitectureTests`): 38/38 pass gồm `CrmModuleBoundaryRule` (IL check) & `NoDirectClockRule`.
+    - OpenAPI (`OpenApiCoreContractTests`, `OpenApiStoreContractTests`): 198 ops khớp committed snapshot, `replayPaths = 8`, Store 24 paths / 25 ops, schema anti-oracle & cấm rò tồn/giá vốn.
+    - PG17 Integration (`StoreCheckoutTests`): quote (CSRF, chống phone oracle, KM+voucher+freeship, loại dòng unavailable), đặt đơn COD & `bank_transfer` (VietQR, UTM, tạo/gắn khách `BR-CRT-07`, outbox `OrderPlaced` qua `OutboxBatchProcessor`, idempotent replay giữ `tp_cart` + `replay-only` + `idempotency_key_reused`), đơn `0đ` & `422 payment_method_unavailable`, `AC-P3-01` `409 price_changed` kèm `ProblemDetails.data` 0 PII + `409 out_of_stock` kẹp trần `available`, `G06` `crm.consents` true/false + audit redaction, khách đăng nhập `CustomerCookie` (bound voucher, `saveAddress`, mua hộ khác SĐT) & cô lập `AdminCookie`, honeypot & referral, concurrency PG17 10 luồng hàng độc bản cuối cùng, concurrency PG17 cùng SĐT `BR-CRT-09` (3 pending bank_transfer + 5 đơn/ngày) và rate limit `429`, khách `do_not_contact` vẫn đặt được đơn web và giữ nguyên `contact_status = 'do_not_contact'` (`BR-CRT-08`).
+  - **Kiểm chứng trước freeze:** Host `dotnet build -warnaserror`, `dotnet format whitespace --verify-no-changes`, `git diff --check`, `validate_docs`, `./scripts/verify-linux.ps1 -Mode api -WriteBack` (`RESULT=PASS`), và focused Docker PG17 (`RESULT=FOCUSED_PASS`, 18/18 pass cho `VietQrAndCheckoutRulesTests` + `StoreCheckoutTests`). Lượt kiểm chứng đầy đủ gắn manifest (`-Mode full -Manifest`) và kiểm toán `prepare-g4-handoff.ps1` thực hiện sau khi đóng băng và ghi trong báo cáo bàn giao / `artifacts/verify-linux/`.
+- **Known Limitations, Residual Risks & Follow-ups:**
+  - `GitHub Actions CI` và `Docker regression builds` ở trạng thái `NOT_RUN` tại local (sẽ chạy sau khi Owner phê duyệt publish PR).
+  - `P3-04` sẽ tái sử dụng `IPaymentProvider` / `IPaymentProviderResolver` / `IStorePaymentSettingsRead` cho hướng dẫn thanh toán khi tra cứu đơn công khai.
+  - `G24` (tuân thủ pháp lý consent/dữ liệu cá nhân) giữ trạng thái `EXTERNAL_VERIFICATION / OPEN` tới gate go-live `P3-12`.

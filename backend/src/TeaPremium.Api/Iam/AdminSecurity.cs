@@ -85,7 +85,11 @@ public static class AdminSecurity
             options.AddPolicy("staff-login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
                 { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
-            options.OnRejected = (context, _) => new ValueTask(Problem(context.HttpContext, 429, "rate_limited").ExecuteAsync(context.HttpContext));
+            options.OnRejected = (context, _) =>
+            {
+                context.HttpContext.Response.Headers.CacheControl = "no-store";
+                return new ValueTask(Problem(context.HttpContext, 429, "rate_limited").ExecuteAsync(context.HttpContext));
+            };
         });
         return services;
     }

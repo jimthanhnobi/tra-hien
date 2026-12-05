@@ -1,4 +1,5 @@
 using System.Text.Json;
+using TeaPremium.Application.Payments;
 
 namespace TeaPremium.Application.Settings;
 
@@ -67,7 +68,10 @@ public static class SettingsCatalog
         if (key == "payment.bank") return Shape(value, ["bin", "bank_name", "account_number", "account_name"])
             && value.EnumerateObject().All(x => Text(x.Value))
             && value.GetProperty("bin").GetString() is { Length: 6 } bin && bin.All(char.IsAsciiDigit)
-            && value.GetProperty("account_number").GetString()!.All(char.IsAsciiDigit);
+            && value.GetProperty("account_number").GetString() is { Length: >= 1 and <= 19 } accountNumber
+            && accountNumber.All(char.IsAsciiDigit)
+            && value.GetProperty("bank_name").GetString()!.Trim().Length <= PaymentBankConfig.MaxLabelLength
+            && value.GetProperty("account_name").GetString()!.Trim().Length <= PaymentBankConfig.MaxLabelLength;
         if (key == "referral.reward_voucher")
         {
             if (!Shape(value, ["type", "value", "max_discount_vnd", "min_order_vnd", "valid_days"])) return false;

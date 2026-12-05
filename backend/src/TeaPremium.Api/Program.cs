@@ -57,6 +57,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(AdminOrdersOpenApi.TransformAsync);
     options.AddDocumentTransformer(DashboardOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreCartOpenApi.TransformAsync);
+    options.AddDocumentTransformer(StoreCheckoutOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
 // Framework scopes include RequestPath. Keep them out of stdout and log only safe fields explicitly.
@@ -181,6 +182,7 @@ app.UseMiddleware<IdempotencyRequestBufferingMiddleware>();
 app.MapStaffIam();
 app.MapStoreSecurity();
 app.MapStoreCart();
+app.MapStoreCheckout();
 app.MapSettings();
 app.MapOperationalHealth();
 app.MapMedia();
