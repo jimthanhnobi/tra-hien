@@ -5,11 +5,19 @@ const nextConfig: NextConfig = {
   output: process.env.TP_STANDALONE === "1" ? "standalone" : undefined,
   outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   transpilePackages: ["@teapremium/api-client"],
-  async rewrites() {
-    const apiUrl = process.env.API_INTERNAL_URL;
-    return apiUrl
-      ? [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }]
-      : [];
+  distDir: process.env.STORE_TEST_DIST_DIR ?? ".next",
+  images: { unoptimized: true },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" }
+        ]
+      }
+    ];
   }
 };
 

@@ -1,0 +1,1182 @@
+import http from "node:http";
+import crypto from "node:crypto";
+
+const port = Number(process.env.MOCK_API_PORT ?? "3199");
+const imgBase = `http://127.0.0.1:${port}/img`;
+
+type CartLine = {
+  variantId: string;
+  quantity: number;
+};
+
+type OrderRecord = {
+  orderCode: string;
+  status: string;
+  statusLabel: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  subtotalVnd: number;
+  discountVnd: number;
+  shippingFeeVnd: number;
+  totalVnd: number;
+  paidVnd: number;
+  remainingVnd: number;
+  canCancel: boolean;
+  placedAt: string;
+  contactName: string;
+  contactPhone: string;
+  receiverName: string;
+  receiverPhone: string;
+  provinceName: string;
+  wardName: string;
+  addressLine: string;
+  lines: Array<{
+    sku: string;
+    productName: string;
+    variantName: string | null;
+    quantity: number;
+    unitPriceVnd: number;
+    lineTotalVnd: number;
+  }>;
+  paymentInstructions: {
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    amountVnd: number;
+    transferContent: string;
+    vietQrPayload: string;
+    dueAt: string;
+  } | null;
+};
+
+const VARIANTS: Record<
+  string,
+  {
+    id: string;
+    productSlug: string;
+    productName: string;
+    sku: string;
+    variantName: string;
+    listPriceVnd: number;
+    unitPriceVnd: number;
+    isUniquePiece: boolean;
+    availability: "in_stock" | "out_of_stock" | "sold";
+    lowStock: boolean;
+    imageUrl: string;
+  }
+> = {
+  "11111111-1111-4111-8111-111111111101": {
+    id: "11111111-1111-4111-8111-111111111101",
+    productSlug: "am-van-lo-chu-ne",
+    productName: "Ấm Văn Lộ Chu Nê",
+    sku: "ATS-CN-0001-180ML",
+    variantName: "180ml",
+    listPriceVnd: 3800000,
+    unitPriceVnd: 3500000,
+    isUniquePiece: false,
+    availability: "in_stock",
+    lowStock: true,
+    imageUrl: `${imgBase}/teapot-1.svg`
+  },
+  "11111111-1111-4111-8111-111111111102": {
+    id: "11111111-1111-4111-8111-111111111102",
+    productSlug: "am-van-lo-chu-ne",
+    productName: "Ấm Văn Lộ Chu Nê",
+    sku: "ATS-CN-0001-245ML",
+    variantName: "245ml",
+    listPriceVnd: 4200000,
+    unitPriceVnd: 4200000,
+    isUniquePiece: false,
+    availability: "in_stock",
+    lowStock: false,
+    imageUrl: `${imgBase}/teapot-2.svg`
+  },
+  "11111111-1111-4111-8111-111111111103": {
+    id: "11111111-1111-4111-8111-111111111103",
+    productSlug: "am-doc-ban-chu-ban",
+    productName: "Ấm Tây Thi Độc Bản Chu Bân",
+    sku: "ATS-CN-0002",
+    variantName: "160ml Độc bản",
+    listPriceVnd: 8500000,
+    unitPriceVnd: 8500000,
+    isUniquePiece: true,
+    availability: "sold",
+    lowStock: false,
+    imageUrl: `${imgBase}/teapot-3.svg`
+  },
+  "11111111-1111-4111-8111-111111111104": {
+    id: "11111111-1111-4111-8111-111111111104",
+    productSlug: "chen-tra-tu-ne",
+    productName: "Chén Khải Tử Nê 120ml",
+    sku: "CTT-TN-0003",
+    variantName: "120ml",
+    listPriceVnd: 950000,
+    unitPriceVnd: 950000,
+    isUniquePiece: false,
+    availability: "in_stock",
+    lowStock: false,
+    imageUrl: `${imgBase}/teapot-2.svg`
+  }
+};
+
+const PRODUCT_CARDS = [
+  {
+    slug: "am-van-lo-chu-ne",
+    name: "Ấm Văn Lộ Chu Nê",
+    subtitle: "Chế tác thủ công bởi nghệ nhân Chu Bân",
+    shortDescription: "Ấm tử sa đất chu nê nguyên khoáng, lọc hoa mai 9 lỗ, giữ hương ô long xuất sắc.",
+    cover: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê góc chính diện", width: 640, height: 480 },
+    price: { effectivePriceVnd: 3500000, originalPriceVnd: 3800000 },
+    availability: "in_stock",
+    lowStock: true,
+    representativeVariantId: "11111111-1111-4111-8111-111111111101",
+    typeCode: "am_tu_sa",
+    capacityMl: 180,
+    materialSlug: "chu-ne",
+    artisanSlug: "chu-ban",
+    categorySlug: "am-tu-sa",
+    collectionSlug: "qua-tang-cao-cap",
+    landingSlug: "am-tu-sa-chu-ne"
+  },
+  {
+    slug: "chen-tra-tu-ne",
+    name: "Chén Khải Tử Nê 120ml",
+    subtitle: "Đất tử nê già lửa, cầm chắc tay",
+    shortDescription: "Chén khải 120ml thích hợp pha trà phổ nhĩ và hồng trà.",
+    cover: { url: `${imgBase}/teapot-2.svg`, alt: "Chén Khải Tử Nê 120ml", width: 640, height: 480 },
+    price: { effectivePriceVnd: 950000, originalPriceVnd: null },
+    availability: "in_stock",
+    lowStock: false,
+    representativeVariantId: "11111111-1111-4111-8111-111111111104",
+    typeCode: "chen_tra",
+    capacityMl: 180,
+    materialSlug: "tu-ne",
+    artisanSlug: "chu-ban",
+    categorySlug: "chen-tra",
+    collectionSlug: "qua-tang-cao-cap",
+    landingSlug: "am-tu-sa-chu-ne"
+  },
+  {
+    slug: "am-doc-ban-chu-ban",
+    name: "Ấm Tây Thi Độc Bản Chu Bân",
+    subtitle: "Tác phẩm độc bản duy nhất",
+    shortDescription: "Dáng Tây Thi cổ điển bằng đất chu nê tuyển chọn.",
+    cover: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 640, height: 480 },
+    price: { effectivePriceVnd: 8500000, originalPriceVnd: null },
+    availability: "sold",
+    lowStock: false,
+    representativeVariantId: "11111111-1111-4111-8111-111111111103",
+    typeCode: "am_tu_sa",
+    capacityMl: 160,
+    materialSlug: "chu-ne",
+    artisanSlug: "chu-ban",
+    categorySlug: "am-tu-sa",
+    collectionSlug: "qua-tang-cao-cap",
+    landingSlug: "am-tu-sa-chu-ne"
+  }
+];
+
+const carts = new Map<string, CartLine[]>();
+const orders = new Map<string, OrderRecord>();
+const sessions = new Map<
+  string,
+  {
+    profile: {
+      accountId: string;
+      customerId: string;
+      customerCode: string;
+      phoneE164: string;
+      fullName: string;
+      email: string | null;
+      emailVerifiedAt: string | null;
+      phoneVerifiedAt: string | null;
+      historyUnlockedAt: string | null;
+      hasPassword: boolean;
+      linkedProviders: string[];
+      createdAt: string;
+      lastLoginAt: string | null;
+    };
+    addresses: Array<{
+      id: string;
+      label: string | null;
+      receiverName: string;
+      receiverPhone: string;
+      provinceCode: string;
+      provinceName: string;
+      wardCode: string | null;
+      wardName: string | null;
+      wardNameText: string | null;
+      addressLine: string;
+      isDefault: boolean;
+      isLocationActive: boolean;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+  }
+>();
+
+// Seed one lookup order for direct lookup tests
+orders.set("TH261205-0001", {
+  orderCode: "TH261205-0001",
+  status: "pending",
+  statusLabel: "Chờ thanh toán",
+  paymentMethod: "bank_transfer",
+  paymentStatus: "unpaid",
+  subtotalVnd: 3500000,
+  discountVnd: 0,
+  shippingFeeVnd: 0,
+  totalVnd: 3500000,
+  paidVnd: 0,
+  remainingVnd: 3500000,
+  canCancel: true,
+  placedAt: "2026-12-05T08:00:00Z",
+  contactName: "Nguyễn Minh",
+  contactPhone: "+84912345678",
+  receiverName: "Nguyễn Minh",
+  receiverPhone: "+84912345678",
+  provinceName: "Thành phố Hà Nội",
+  wardName: "Phường Láng Hạ",
+  addressLine: "123 Đường Láng",
+  lines: [
+    {
+      sku: "ATS-CN-0001-180ML",
+      productName: "Ấm Văn Lộ Chu Nê",
+      variantName: "180ml",
+      quantity: 1,
+      unitPriceVnd: 3500000,
+      lineTotalVnd: 3500000
+    }
+  ],
+  paymentInstructions: {
+    bankName: "Vietcombank",
+    accountNumber: "0123456789",
+    accountName: "TRA HIEN TEA",
+    amountVnd: 3500000,
+    transferContent: "TH261205-0001",
+    vietQrPayload: "00020101021238570010A00000072701270006970436011001234567890208QRIBFTTA5303704540735000005802VN62170813TH261205-00016304ABCD",
+    dueAt: "2026-12-06T08:00:00Z"
+  }
+});
+
+let orderCounter = 10;
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!header) return result;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0) {
+      result[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return result;
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+    req.on("end", () => {
+      try {
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders: Record<string, string | string[]> = {}
+) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...extraHeaders
+  });
+  res.end(body === null ? "" : JSON.stringify(body));
+}
+
+function buildCartResponse(cartId: string) {
+  const lines = carts.get(cartId) ?? [];
+  const items = lines
+    .map((line) => {
+      const v = VARIANTS[line.variantId];
+      if (!v) return null;
+      const isAvailable = v.availability === "in_stock";
+      return {
+        variantId: v.id,
+        productSlug: v.productSlug,
+        productName: v.productName,
+        sku: v.sku,
+        variantName: v.variantName,
+        image: { url: v.imageUrl, alt: v.productName, width: 640, height: 480 },
+        isUniquePiece: v.isUniquePiece,
+        quantity: line.quantity,
+        listPriceVnd: v.listPriceVnd,
+        unitPriceVnd: v.unitPriceVnd,
+        lineTotalVnd: isAvailable ? v.unitPriceVnd * line.quantity : 0,
+        availability: v.availability,
+        lowStock: v.lowStock,
+        isAvailable,
+        unavailableReason: isAvailable ? null : "Hết hàng"
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const merchandiseVnd = items.reduce((sum, i) => sum + (i.isAvailable ? i.lineTotalVnd : 0), 0);
+  const totalQuantity = items.reduce((sum, i) => sum + i.quantity, 0);
+  return {
+    items,
+    merchandiseVnd,
+    totalQuantity,
+    hasUnavailableItems: items.some((i) => !i.isAvailable),
+    warnings: []
+  };
+}
+
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return `*******${digits.slice(-3)}`;
+}
+
+function buildLookupView(o: OrderRecord) {
+  return {
+    orderCode: o.orderCode,
+    status: o.status,
+    statusLabel: o.statusLabel,
+    paymentMethod: o.paymentMethod,
+    paymentStatus: o.paymentStatus,
+    subtotalVnd: o.subtotalVnd,
+    discountVnd: o.discountVnd,
+    shippingFeeVnd: o.shippingFeeVnd,
+    totalVnd: o.totalVnd,
+    paidVnd: o.paidVnd,
+    remainingVnd: o.remainingVnd,
+    canCancel: o.canCancel,
+    placedAt: o.placedAt,
+    paymentDueAt: o.paymentInstructions?.dueAt ?? null,
+    confirmedAt: null,
+    shippedAt: null,
+    deliveredAt: null,
+    cancelledAt: o.status === "cancelled" ? new Date().toISOString() : null,
+    failedAt: null,
+    contactNameMasked: `${o.contactName.slice(0, 1)}***`,
+    contactPhoneMasked: maskPhone(o.contactPhone),
+    shipping: {
+      receiverNameMasked: `${o.receiverName.slice(0, 1)}***`,
+      receiverPhoneMasked: maskPhone(o.receiverPhone),
+      provinceName: o.provinceName,
+      wardName: o.wardName
+    },
+    lines: o.lines,
+    shipments: [],
+    paymentInstructions: o.canCancel ? o.paymentInstructions : null
+  };
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
+  const pathname = url.pathname;
+  const method = (req.method ?? "GET").toUpperCase();
+  const cookies = parseCookies(req.headers.cookie);
+
+  if (pathname === "/health") {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("ok");
+    return;
+  }
+
+  if (pathname.startsWith("/img/")) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect width="640" height="480" fill="#efe7db"/><circle cx="320" cy="240" r="110" fill="#7c2d12"/><text x="320" y="248" text-anchor="middle" fill="#ffffff" font-family="serif" font-size="24">Trà Hiên</text></svg>`;
+    res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
+    res.end(svg);
+    return;
+  }
+
+  // CSRF check for all unsafe requests
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const csrf = req.headers["x-csrf-token"];
+    if (!csrf || typeof csrf !== "string" || !csrf.startsWith("mock-csrf-")) {
+      sendJson(res, 403, { code: "csrf_invalid", title: "CSRF token missing or invalid", status: 403 });
+      return;
+    }
+  }
+
+  if (pathname === "/api/v1/store/auth/csrf" || pathname === "/api/v1/account/auth/csrf") {
+    sendJson(
+      res,
+      200,
+      { token: `mock-csrf-${crypto.randomBytes(6).toString("hex")}`, actorId: cookies.tp_customer ?? null },
+      { "Set-Cookie": "tp_store_csrf=ok; Path=/; SameSite=Lax" }
+    );
+    return;
+  }
+
+  if (pathname === "/api/v1/store/settings") {
+    sendJson(res, 200, {
+      site: {
+        name: "Trà Hiên",
+        hotline: "0909 123 456",
+        address: "18 Yên Phụ, Tây Hồ, Hà Nội",
+        openingHours: "09:00 – 21:00 hằng ngày",
+        zaloUrl: "https://zalo.me/0909123456",
+        facebookUrl: "https://facebook.com/trahien",
+        logoAssetId: null,
+        faviconAssetId: null,
+        defaultOgAssetId: null
+      },
+      paymentMethodsEnabled: ["bank_transfer", "cod"],
+      shippingFlatFeeVnd: 35000,
+      shippingFreeThresholdVnd: 2000000
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/navigation") {
+    sendJson(res, 200, {
+      categories: [
+        { name: "Ấm tử sa", slug: "am-tu-sa", children: [] },
+        { name: "Chén trà", slug: "chen-tra", children: [] }
+      ],
+      collections: [
+        { name: "Quà tặng cao cấp", slug: "qua-tang-cao-cap" }
+      ]
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products" && method === "GET") {
+    const category = url.searchParams.get("category");
+    const collection = url.searchParams.get("collection");
+    const type = url.searchParams.get("type");
+    const material = url.searchParams.get("material");
+    const artisan = url.searchParams.get("artisan");
+    const landing = url.searchParams.get("landing");
+    const inStock = url.searchParams.get("inStock") === "true";
+    const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+    const sort = url.searchParams.get("sort") ?? "newest";
+    const capParam = url.searchParams.get("attr.capacity_ml");
+
+    let capMin: number | null = null;
+    let capMax: number | null = null;
+    if (capParam !== null) {
+      // Mirror StoreCatalogQueryParser.cs: numeric attr MUST use inclusive min-max range!
+      const match = /^(-?[0-9]{1,10}(?:\.[0-9]{1,2})?)-(-?[0-9]{1,10}(?:\.[0-9]{1,2})?)$/.exec(capParam);
+      if (!match) {
+        sendJson(res, 400, { code: "validation_failed", detail: "Numeric attr must be min-max range", status: 400 });
+        return;
+      }
+      capMin = Number(match[1]);
+      capMax = Number(match[2]);
+    }
+
+    let filtered = [...PRODUCT_CARDS];
+    if (category) filtered = filtered.filter((p) => p.categorySlug === category);
+    if (collection) filtered = filtered.filter((p) => p.collectionSlug === collection);
+    if (type) filtered = filtered.filter((p) => p.typeCode === type);
+    if (material) filtered = filtered.filter((p) => p.materialSlug === material);
+    if (artisan) filtered = filtered.filter((p) => p.artisanSlug === artisan);
+    if (landing) filtered = filtered.filter((p) => p.landingSlug === landing);
+    if (inStock) filtered = filtered.filter((p) => p.availability === "in_stock");
+    if (capMin !== null && capMax !== null) {
+      filtered = filtered.filter((p) => p.capacityMl >= capMin! && p.capacityMl <= capMax!);
+    }
+    if (q) {
+      filtered = filtered.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.subtitle.toLowerCase().includes(q) ||
+          p.artisanSlug.includes(q.replace(/\s+/g, "-"))
+      );
+    }
+    if (sort === "price_asc") {
+      filtered.sort((a, b) => a.price.effectivePriceVnd - b.price.effectivePriceVnd);
+    } else if (sort === "price_desc") {
+      filtered.sort((a, b) => b.price.effectivePriceVnd - a.price.effectivePriceVnd);
+    }
+
+    sendJson(res, 200, {
+      items: filtered.map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        subtitle: p.subtitle,
+        shortDescription: p.shortDescription,
+        cover: p.cover,
+        price: p.price,
+        availability: p.availability,
+        lowStock: p.lowStock,
+        representativeVariantId: p.representativeVariantId
+      })),
+      facets: [
+        { key: "category", value: "am-tu-sa", label: "Ấm tử sa", productCount: 2, type: null },
+        { key: "category", value: "chen-tra", label: "Chén trà", productCount: 1, type: null },
+        { key: "collection", value: "qua-tang-cao-cap", label: "Quà tặng cao cấp", productCount: 3, type: null },
+        { key: "type", value: "am_tu_sa", label: "Ấm tử sa", productCount: 2, type: null },
+        { key: "type", value: "chen_tra", label: "Chén trà", productCount: 1, type: null },
+        { key: "material", value: "chu-ne", label: "Chu Nê", productCount: 2, type: null },
+        { key: "material", value: "tu-ne", label: "Tử Nê", productCount: 1, type: null },
+        { key: "artisan", value: "chu-ban", label: "Chu Bân", productCount: 3, type: null },
+        { key: "attr.capacity_ml", value: "180", label: "180", productCount: 1, type: "am_tu_sa" },
+        { key: "attr.capacity_ml", value: "180", label: "180", productCount: 1, type: "chen_tra" }
+      ],
+      page: 1,
+      pageSize: 20,
+      totalItems: filtered.length
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/am-van-lo-chu-ne") {
+    sendJson(res, 200, {
+      slug: "am-van-lo-chu-ne",
+      name: "Ấm Văn Lộ Chu Nê",
+      subtitle: "Chế tác thủ công bởi nghệ nhân Chu Bân",
+      shortDescription: "Ấm tử sa đất chu nê nguyên khoáng, giữ hương trà ô long sắc nét.",
+      descriptionHtml: "<p>Ấm Văn Lộ Chu Nê được chế tác hoàn toàn thủ công từ nguồn khoáng chu nê Nghi Hưng tuyển chọn, nung ở nhiệt độ cao cho thành ấm mịn, độ co ngót rõ và khả năng tụ hương vượt trội khi pha trà ô long cao sơn và thiết quan âm.</p>",
+      careHtml: "<p>Tráng ấm bằng nước sôi trước khi pha, không dùng xà phòng rửa ấm tử sa.</p>",
+      originNote: "Nghi Hưng, Giang Tô",
+      type: { name: "Ấm tử sa", slug: "am-tu-sa" },
+      material: { name: "Chu Nê", slug: "chu-ne" },
+      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      attributes: [
+        { code: "filter_type", name: "Kiểu lọc", optionCode: "hoa-mai", optionLabel: "Lọc hoa mai 9 lỗ", text: null, number: null, unit: null, boolean: null, dimensions: null }
+      ],
+      images: [
+        { isCover: true, variantId: "11111111-1111-4111-8111-111111111101", image: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê 180ml", width: 800, height: 600 } },
+        { isCover: false, variantId: "11111111-1111-4111-8111-111111111102", image: { url: `${imgBase}/teapot-2.svg`, alt: "Ấm Văn Lộ Chu Nê 245ml", width: 800, height: 600 } }
+      ],
+      variants: [
+        {
+          id: "11111111-1111-4111-8111-111111111101",
+          sku: "ATS-CN-0001-180ML",
+          name: "180ml",
+          price: { effectivePriceVnd: 3500000, originalPriceVnd: 3800000 },
+          availability: "in_stock",
+          lowStock: true,
+          attributes: [{ code: "capacity", name: "Dung tích", optionCode: null, optionLabel: null, text: null, number: 180, unit: "ml", boolean: null, dimensions: null }]
+        },
+        {
+          id: "11111111-1111-4111-8111-111111111102",
+          sku: "ATS-CN-0001-245ML",
+          name: "245ml",
+          price: { effectivePriceVnd: 4200000, originalPriceVnd: null },
+          availability: "in_stock",
+          lowStock: false,
+          attributes: [{ code: "capacity", name: "Dung tích", optionCode: null, optionLabel: null, text: null, number: 245, unit: "ml", boolean: null, dimensions: null }]
+        }
+      ],
+      relatedProducts: [{ name: "Chén Khải Tử Nê 120ml", slug: "chen-tra-tu-ne" }],
+      seo: { title: "Ấm Văn Lộ Chu Nê", description: "Ấm tử sa chu nê thủ công", indexable: true, manualNoindex: false, thinDescription: false, descriptionWordCount: 180, ogImage: null }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/am-doc-ban-chu-ban") {
+    sendJson(res, 200, {
+      slug: "am-doc-ban-chu-ban",
+      name: "Ấm Tây Thi Độc Bản Chu Bân",
+      subtitle: "Tác phẩm độc bản duy nhất",
+      shortDescription: "Ấm Tây Thi độc bản đã có chủ sở hữu.",
+      descriptionHtml: "<p>Tác phẩm độc bản dáng Tây Thi được nghệ nhân Chu Bân hoàn thiện trong mùa thu.</p>",
+      careHtml: null,
+      originNote: "Nghi Hưng",
+      type: { name: "Ấm tử sa", slug: "am-tu-sa" },
+      material: { name: "Chu Nê", slug: "chu-ne" },
+      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      attributes: [],
+      images: [
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 800, height: 600 } }
+      ],
+      variants: [
+        {
+          id: "11111111-1111-4111-8111-111111111103",
+          sku: "ATS-CN-0002",
+          name: "160ml Độc bản",
+          price: { effectivePriceVnd: 8500000, originalPriceVnd: null },
+          availability: "sold",
+          lowStock: false,
+          attributes: []
+        }
+      ],
+      relatedProducts: [],
+      seo: { title: "Ấm Tây Thi Độc Bản", description: "Tác phẩm độc bản", indexable: true, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/upstream-503-test") {
+    sendJson(res, 503, { code: "service_unavailable", status: 503 });
+    return;
+  }
+
+  if (pathname.startsWith("/api/v1/store/products/")) {
+    sendJson(res, 404, { code: "not_found", status: 404 });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/categories/am-tu-sa") {
+    sendJson(res, 200, {
+      slug: "am-tu-sa",
+      name: "Ấm tử sa",
+      summary: "Tuyển chọn ấm tử sa Nghi Hưng nguyên khoáng.",
+      descriptionHtml: "<p>Khám phá các dòng ấm tử sa chu nê, tử nê và đoạn nê tuyển chọn tại Trà Hiên.</p>",
+      bodyHtml: "<h2>Hướng dẫn chọn ấm tử sa</h2><p>Chọn dung tích theo số người thưởng trà và chất đất theo dòng trà yêu thích.</p>",
+      image: null,
+      kind: null,
+      seo: { title: "Ấm tử sa", description: "Ấm tử sa nguyên khoáng", indexable: true }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/collections/qua-tang-cao-cap") {
+    sendJson(res, 200, {
+      slug: "qua-tang-cao-cap",
+      name: "Quà tặng cao cấp",
+      summary: "Bộ trà cụ biếu tặng sang trọng và tinh tế.",
+      descriptionHtml: "<p>Quà tặng trà cụ kèm hộp gỗ chỉn chu.</p>",
+      bodyHtml: null,
+      image: null,
+      kind: null,
+      seo: { title: "Quà tặng cao cấp", description: "Bộ quà tặng trà cụ", indexable: true }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/materials") {
+    sendJson(res, 200, [
+      { slug: "chu-ne", name: "Chu Nê", summary: "Chất đất sắc đỏ son, độ co ngót cao, giữ hương trà xuất sắc.", image: { url: `${imgBase}/teapot-1.svg`, alt: "Chu Nê", width: 640, height: 480 } },
+      { slug: "tu-ne", name: "Tử Nê", summary: "Chất đất truyền thống ôn hòa, phù hợp nhiều dòng trà.", image: { url: `${imgBase}/teapot-2.svg`, alt: "Tử Nê", width: 640, height: 480 } }
+    ]);
+    return;
+  }
+
+  if (pathname === "/api/v1/store/materials/chu-ne") {
+    sendJson(res, 200, {
+      slug: "chu-ne",
+      name: "Chu Nê",
+      summary: "Đất chu nê nguyên khoáng giúp nâng hương trà ô long và thiết quan âm.",
+      descriptionHtml: "<p>Chu Nê là dòng khoáng liệu quý của Nghi Hưng với tỷ lệ sắt cao, sau khi nung cho âm thanh thanh trong và bề mặt óng mịn theo thời gian dưỡng ấm.</p>",
+      bodyHtml: null,
+      image: { url: `${imgBase}/teapot-1.svg`, alt: "Chất đất Chu Nê", width: 640, height: 480 },
+      kind: "clay",
+      seo: { title: "Chu Nê", description: "Tìm hiểu chất đất Chu Nê", indexable: true }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/artisans") {
+    sendJson(res, 200, [
+      { slug: "chu-ban", name: "Chu Bân", summary: "Nghệ nhân chế tác ấm dáng cổ truyền Nghi Hưng.", image: { url: `${imgBase}/teapot-3.svg`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 } }
+    ]);
+    return;
+  }
+
+  if (pathname === "/api/v1/store/artisans/chu-ban") {
+    sendJson(res, 200, {
+      slug: "chu-ban",
+      name: "Chu Bân",
+      summary: "Hơn 20 năm gắn bó với các dáng ấm Văn Lộ và Tây Thi cổ điển.",
+      descriptionHtml: "<p>Nghệ nhân Chu Bân nổi tiếng với kỹ nghệ tạo hình cân đối và nắp ấm khít nước.</p>",
+      bodyHtml: null,
+      image: { url: `${imgBase}/teapot-3.svg`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 },
+      kind: null,
+      seo: { title: "Nghệ nhân Chu Bân", description: "Hồ sơ nghệ nhân Chu Bân", indexable: true }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/landing-pages") {
+    sendJson(res, 200, {
+      items: [
+        {
+          slug: "am-tu-sa-chu-ne",
+          title: "Ấm tử sa chu nê",
+          h1: "Ấm tử sa chu nê nguyên khoáng",
+          cover: null,
+          indexable: true,
+          robotsNoindex: false,
+          matchingProductCount: 4,
+          belowMinimumProducts: false
+        }
+      ],
+      page: 1,
+      pageSize: 12,
+      totalItems: 1
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/landing-pages/am-tu-sa-chu-ne") {
+    sendJson(res, 200, {
+      slug: "am-tu-sa-chu-ne",
+      title: "Ấm tử sa chu nê",
+      h1: "Ấm tử sa chu nê nguyên khoáng",
+      introHtml: "<p>Tuyển tập các mẫu ấm tử sa chu nê phù hợp pha trà ô long và thiết quan âm.</p>",
+      bodyHtml: "<p>Lưu ý chọn dung tích 150–200ml cho bàn trà 2–4 người.</p>",
+      cover: null,
+      indexable: true,
+      robotsNoindex: false,
+      matchingProductCount: 4,
+      belowMinimumProducts: false,
+      updatedAt: "2026-12-01T00:00:00Z",
+      seo: { title: "Ấm tử sa chu nê", description: "Tuyển tập ấm chu nê", indexable: true }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/articles") {
+    sendJson(res, 200, {
+      items: [
+        {
+          slug: "cach-khai-am-tu-sa",
+          title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+          excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
+          publishedAt: "2026-12-01T08:00:00Z",
+          category: { name: "Kinh nghiệm dùng ấm", slug: "kinh-nghiem-dung-am" },
+          author: { name: "Minh Trà", slug: "minh-tra" }
+        }
+      ],
+      page: 1,
+      pageSize: 12,
+      totalItems: 1
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/articles/cach-khai-am-tu-sa") {
+    sendJson(res, 200, {
+      article: {
+        slug: "cach-khai-am-tu-sa",
+        title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+        excerpt: "Hướng dẫn 4 bước khai ấm tử sa nguyên khoáng.",
+        publishedAt: "2026-12-01T08:00:00Z",
+        category: { name: "Kinh nghiệm dùng ấm", slug: "kinh-nghiem-dung-am" },
+        author: { name: "Minh Trà", slug: "minh-tra" }
+      },
+      coverUrl: `${imgBase}/teapot-1.svg`,
+      coverAlt: "Khai ấm tử sa",
+      ogUrl: null,
+      canonicalUrl: null,
+      seoTitle: "Cách khai ấm tử sa đúng chuẩn",
+      seoDescription: "Hướng dẫn khai ấm tử sa nguyên khoáng.",
+      robotsNoindex: false,
+      updatedAt: "2026-12-02T08:00:00Z",
+      parts: [
+        { html: "<p>Trước khi pha trà lần đầu, bạn nên tráng ấm bằng nước sôi sạch để loại bỏ bụi khoáng còn sót lại từ lò nung.</p>", productId: null }
+      ]
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/authors/minh-tra") {
+    sendJson(res, 200, {
+      slug: "minh-tra",
+      name: "Minh Trà",
+      jobTitle: "Biên tập viên trà cụ",
+      bioHtml: "<p>Người nghiên cứu chất đất tử sa và trà cổ thụ Việt Nam tại Trà Hiên.</p>",
+      avatar: { url: `${imgBase}/teapot-3.svg`, alt: "Minh Trà", width: 120, height: 120 },
+      updatedAt: "2026-12-01T00:00:00Z",
+      articles: {
+        items: [
+          {
+            slug: "cach-khai-am-tu-sa",
+            title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+            excerpt: "Hướng dẫn 4 bước khai ấm tử sa nguyên khoáng.",
+            publishedAt: "2026-12-01T08:00:00Z",
+            category: { name: "Kinh nghiệm dùng ấm", slug: "kinh-nghiem-dung-am" },
+            author: { name: "Minh Trà", slug: "minh-tra" }
+          }
+        ],
+        page: 1,
+        pageSize: 12,
+        totalItems: 1
+      }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/pages/chinh-sach-doi-tra") {
+    sendJson(res, 200, {
+      slug: "chinh-sach-doi-tra",
+      title: "Chính sách đổi trả & bảo hành vận chuyển",
+      kind: "policy",
+      contentHtml: "<p>Trà Hiên hỗ trợ đổi mới hoặc hoàn tiền trong 7 ngày nếu trà cụ bị vỡ, nứt hoặc lỗi do vận chuyển có video mở hộp.</p>",
+      seoTitle: "Chính sách đổi trả",
+      seoDescription: "Chính sách đổi trả tại Trà Hiên",
+      updatedAt: "2026-12-01T00:00:00Z"
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/provinces") {
+    sendJson(res, 200, {
+      items: [
+        { code: "01", name: "Thành phố Hà Nội", sortOrder: 1 },
+        { code: "79", name: "Thành phố Hồ Chí Minh", sortOrder: 2 }
+      ]
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/provinces/01/wards") {
+    sendJson(res, 200, {
+      provinceCode: "01",
+      provinceName: "Thành phố Hà Nội",
+      items: [{ code: "00001", name: "Phường Láng Hạ", provinceCode: "01" }]
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/provinces/79/wards") {
+    sendJson(res, 200, {
+      provinceCode: "79",
+      provinceName: "Thành phố Hồ Chí Minh",
+      items: [{ code: "26734", name: "Phường Bến Nghé", provinceCode: "79" }]
+    });
+    return;
+  }
+
+  // Cart endpoints
+  let cartId = cookies.tp_cart;
+  const setCookieHeaders: Record<string, string> = {};
+  if (!cartId) {
+    cartId = crypto.randomUUID();
+    setCookieHeaders["Set-Cookie"] = `tp_cart=${cartId}; Path=/; HttpOnly; SameSite=Lax`;
+  }
+
+  if (pathname === "/api/v1/store/cart" && method === "GET") {
+    sendJson(res, 200, buildCartResponse(cartId), setCookieHeaders);
+    return;
+  }
+
+  if (pathname === "/api/v1/store/cart" && method === "DELETE") {
+    carts.delete(cartId);
+    res.writeHead(204, { "Cache-Control": "no-store", ...setCookieHeaders });
+    res.end();
+    return;
+  }
+
+  if (pathname.startsWith("/api/v1/store/cart/items/") && method === "PUT") {
+    const variantId = decodeURIComponent(pathname.slice("/api/v1/store/cart/items/".length));
+    const body = await readJsonBody(req);
+    const qty = Number(body.quantity ?? 0);
+    const current = carts.get(cartId) ?? [];
+    const next = current.filter((x) => x.variantId !== variantId);
+    if (qty > 0 && VARIANTS[variantId]) {
+      next.push({ variantId, quantity: qty });
+    }
+    carts.set(cartId, next);
+    sendJson(res, 200, buildCartResponse(cartId), setCookieHeaders);
+    return;
+  }
+
+  if (pathname === "/api/v1/store/checkout/quote" && method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.discountCode && body.referralCode) {
+      sendJson(res, 400, { code: "validation_failed", detail: "Chỉ dùng tối đa 1 mã.", status: 400 });
+      return;
+    }
+    if (body.referralCode) {
+      sendJson(res, 422, { code: "referral_not_available", status: 422 });
+      return;
+    }
+    const cart = buildCartResponse(cartId);
+    const shippingFeeVnd = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
+    sendJson(res, 200, {
+      lines: cart.items.map((i) => ({
+        variantId: i.variantId,
+        productSlug: i.productSlug,
+        productName: i.productName,
+        sku: i.sku,
+        variantName: i.variantName,
+        image: i.image,
+        isUniquePiece: i.isUniquePiece,
+        quantity: i.quantity,
+        listPriceVnd: i.listPriceVnd,
+        unitPriceVnd: i.unitPriceVnd,
+        priceSource: i.unitPriceVnd < i.listPriceVnd ? "sale" : "list",
+        lineTotalVnd: i.lineTotalVnd,
+        isAvailable: i.isAvailable,
+        unavailableReason: i.unavailableReason
+      })),
+      merchandiseVnd: cart.merchandiseVnd,
+      discountVnd: 0,
+      discountLabel: null,
+      shippingFeeVnd,
+      totalVnd: cart.merchandiseVnd + shippingFeeVnd,
+      hasUnavailableItems: cart.hasUnavailableItems,
+      warnings: []
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/checkout/orders" && method === "POST") {
+    const idemKey = req.headers["idempotency-key"];
+    if (!idemKey || typeof idemKey !== "string") {
+      sendJson(res, 400, { code: "validation_failed", detail: "Missing Idempotency-Key", status: 400 });
+      return;
+    }
+    const body = await readJsonBody(req);
+    const cart = buildCartResponse(cartId);
+    const baseShipping = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
+    const simulatedIncrease = body.customerNote === "SIMULATE_PRICE_CHANGE" ? 100000 : 0;
+    const serverTotal = cart.merchandiseVnd + baseShipping + simulatedIncrease;
+    const expectedTotal = Number(body.expectedTotalVnd ?? 0);
+
+    if (expectedTotal !== serverTotal) {
+      sendJson(res, 409, {
+        code: "price_changed",
+        status: 409,
+        data: {
+          expectedTotalVnd: expectedTotal,
+          quote: {
+            lines: cart.items.map((i) => ({
+              variantId: i.variantId,
+              productSlug: i.productSlug,
+              productName: i.productName,
+              sku: i.sku,
+              variantName: i.variantName,
+              image: i.image,
+              isUniquePiece: i.isUniquePiece,
+              quantity: i.quantity,
+              listPriceVnd: i.listPriceVnd,
+              unitPriceVnd: i.unitPriceVnd + simulatedIncrease,
+              priceSource: "list",
+              lineTotalVnd: i.lineTotalVnd + simulatedIncrease,
+              isAvailable: true,
+              unavailableReason: null
+            })),
+            merchandiseVnd: cart.merchandiseVnd + simulatedIncrease,
+            discountVnd: 0,
+            discountLabel: null,
+            shippingFeeVnd: baseShipping,
+            totalVnd: serverTotal,
+            hasUnavailableItems: false,
+            warnings: []
+          }
+        }
+      });
+      return;
+    }
+
+    orderCounter += 1;
+    const orderCode = `TH261205-${String(orderCounter).padStart(4, "0")}`;
+    const paymentMethod = String(body.paymentMethod ?? "bank_transfer");
+    const contact = (body.contact ?? {}) as Record<string, string>;
+    const shipping = (body.shipping ?? {}) as Record<string, string>;
+    const paymentInstructions =
+      paymentMethod === "bank_transfer"
+        ? {
+            bankName: "Vietcombank",
+            accountNumber: "0123456789",
+            accountName: "TRA HIEN TEA",
+            amountVnd: serverTotal,
+            transferContent: orderCode,
+            vietQrPayload: `00020101021238570010A00000072701270006970436011001234567890208QRIBFTTA53037045407${serverTotal}5802VN62170813${orderCode}6304ABCD`,
+            dueAt: "2026-12-06T15:00:00Z"
+          }
+        : null;
+
+    orders.set(orderCode, {
+      orderCode,
+      status: "pending",
+      statusLabel: paymentMethod === "bank_transfer" ? "Chờ thanh toán" : "Chờ xác nhận",
+      paymentMethod,
+      paymentStatus: "unpaid",
+      subtotalVnd: cart.merchandiseVnd + simulatedIncrease,
+      discountVnd: 0,
+      shippingFeeVnd: baseShipping,
+      totalVnd: serverTotal,
+      paidVnd: 0,
+      remainingVnd: serverTotal,
+      canCancel: true,
+      placedAt: new Date().toISOString(),
+      contactName: contact.name ?? "Khách",
+      contactPhone: contact.phone ?? "+84912345678",
+      receiverName: shipping.receiverName ?? contact.name ?? "Khách",
+      receiverPhone: shipping.receiverPhone ?? contact.phone ?? "+84912345678",
+      provinceName: shipping.provinceCode === "79" ? "Thành phố Hồ Chí Minh" : "Thành phố Hà Nội",
+      wardName: shipping.wardCode === "26734" ? "Phường Bến Nghé" : "Phường Láng Hạ",
+      addressLine: shipping.addressLine ?? "123 Đường Láng",
+      lines: cart.items.map((i) => ({
+        sku: i.sku,
+        productName: i.productName,
+        variantName: i.variantName,
+        quantity: i.quantity,
+        unitPriceVnd: i.unitPriceVnd,
+        lineTotalVnd: i.lineTotalVnd
+      })),
+      paymentInstructions
+    });
+    carts.delete(cartId);
+
+    sendJson(res, 201, {
+      orderCode,
+      status: "pending",
+      totalVnd: serverTotal,
+      paymentMethod,
+      paymentInstructions
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/orders/lookup" && method === "POST") {
+    const body = await readJsonBody(req);
+    const o = orders.get(String(body.code ?? "").trim());
+    const phoneDigits = String(body.phone ?? "").replace(/\D/g, "").slice(-9);
+    if (!o || !o.contactPhone.replace(/\D/g, "").endsWith(phoneDigits)) {
+      sendJson(res, 404, { code: "not_found", status: 404 });
+      return;
+    }
+    sendJson(res, 200, buildLookupView(o));
+    return;
+  }
+
+  if (pathname === "/api/v1/store/orders/lookup/cancel" && method === "POST") {
+    const body = await readJsonBody(req);
+    const o = orders.get(String(body.code ?? "").trim());
+    if (!o || !o.canCancel) {
+      sendJson(res, 409, { code: "invalid_status_transition", status: 409 });
+      return;
+    }
+    o.status = "cancelled";
+    o.statusLabel = "Đã hủy";
+    o.canCancel = false;
+    sendJson(res, 200, buildLookupView(o));
+    return;
+  }
+
+  // Account auth & dashboard endpoints
+  if (pathname === "/api/v1/account/auth/login" && method === "POST") {
+    const body = await readJsonBody(req);
+    const phone = String(body.phone ?? "");
+    const password = String(body.password ?? "");
+    if (!phone.includes("912345678") || password !== "Secret1234") {
+      sendJson(res, 401, { code: "invalid_credentials", status: 401 });
+      return;
+    }
+    const sid = crypto.randomUUID();
+    sessions.set(sid, {
+      profile: {
+        accountId: "22222222-2222-4222-8222-222222222201",
+        customerId: "33333333-3333-4333-8333-333333333301",
+        customerCode: "KH-0001",
+        phoneE164: "+84912345678",
+        fullName: "Nguyễn Minh Trà",
+        email: "minhtra@example.com",
+        emailVerifiedAt: null,
+        phoneVerifiedAt: null,
+        historyUnlockedAt: null,
+        hasPassword: true,
+        linkedProviders: [],
+        createdAt: "2026-12-01T00:00:00Z",
+        lastLoginAt: new Date().toISOString()
+      },
+      addresses: []
+    });
+    sendJson(
+      res,
+      200,
+      { account: sessions.get(sid)!.profile, returnUrl: "/tai-khoan" },
+      { "Set-Cookie": `tp_customer=${sid}; Path=/; HttpOnly; SameSite=Lax` }
+    );
+    return;
+  }
+
+  if (pathname === "/api/v1/account/auth/logout" && method === "POST") {
+    if (cookies.tp_customer) sessions.delete(cookies.tp_customer);
+    res.writeHead(204, {
+      "Cache-Control": "no-store",
+      "Set-Cookie": "tp_customer=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+    });
+    res.end();
+    return;
+  }
+
+  if (pathname === "/api/v1/account/auth/forgot-password" && method === "POST") {
+    res.writeHead(202, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
+  const session = cookies.tp_customer ? sessions.get(cookies.tp_customer) : undefined;
+  if (pathname.startsWith("/api/v1/account/")) {
+    if (!session) {
+      sendJson(res, 401, { code: "unauthenticated", status: 401 });
+      return;
+    }
+    if (pathname === "/api/v1/account/profile" && method === "GET") {
+      sendJson(res, 200, session.profile);
+      return;
+    }
+    if (pathname === "/api/v1/account/profile" && method === "PATCH") {
+      const body = await readJsonBody(req);
+      session.profile.fullName = String(body.fullName ?? session.profile.fullName);
+      session.profile.email = typeof body.email === "string" ? body.email : null;
+      sendJson(res, 200, session.profile);
+      return;
+    }
+    if (pathname === "/api/v1/account/addresses" && method === "GET") {
+      sendJson(res, 200, session.addresses);
+      return;
+    }
+    if (pathname === "/api/v1/account/addresses" && method === "POST") {
+      const body = await readJsonBody(req);
+      const created = {
+        id: crypto.randomUUID(),
+        label: typeof body.label === "string" ? body.label : null,
+        receiverName: String(body.receiverName ?? ""),
+        receiverPhone: String(body.receiverPhone ?? ""),
+        provinceCode: String(body.provinceCode ?? "01"),
+        provinceName: body.provinceCode === "79" ? "Thành phố Hồ Chí Minh" : "Thành phố Hà Nội",
+        wardCode: String(body.wardCode ?? "00001"),
+        wardName: body.wardCode === "26734" ? "Phường Bến Nghé" : "Phường Láng Hạ",
+        wardNameText: null,
+        addressLine: String(body.addressLine ?? ""),
+        isDefault: Boolean(body.isDefault),
+        isLocationActive: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      session.addresses.push(created);
+      sendJson(res, 201, created);
+      return;
+    }
+    if (pathname.startsWith("/api/v1/account/addresses/") && method === "DELETE") {
+      const id = pathname.slice("/api/v1/account/addresses/".length);
+      session.addresses = session.addresses.filter((a) => a.id !== id);
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+    if (pathname === "/api/v1/account/orders" && method === "GET") {
+      const list = Array.from(orders.values()).map((o) => ({
+        orderCode: o.orderCode,
+        status: o.status,
+        statusLabel: o.statusLabel,
+        paymentMethod: o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        totalVnd: o.totalVnd,
+        itemCount: o.lines.length,
+        canCancel: o.canCancel,
+        placedAt: o.placedAt,
+        paymentDueAt: o.paymentInstructions?.dueAt ?? null
+      }));
+      sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return;
+    }
+  }
+
+  sendJson(res, 404, { code: "not_found", status: 404 });
+});
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`mock-store-api listening on http://127.0.0.1:${port}`);
+});

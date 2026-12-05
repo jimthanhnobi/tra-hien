@@ -3,7 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "test": "node --import tsx --test tests/*.test.tsx",
+    "test": "node --import tsx --test tests/*.test.tsx && playwright test",
+    "test:unit": "node --import tsx --test tests/*.test.tsx",
+    "test:browser": "playwright test",
     "dev": "next dev",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
@@ -11,13 +13,21 @@
   },
   "dependencies": {
     "@teapremium/api-client": "workspace:*",
+    "lucide-react": "1.73.0",
     "next": "16.4.6",
+    "openapi-fetch": "0.17.0",
+    "qrcode": "1.5.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "sharp": "0.35.5",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "26.6.6",
+    "@types/qrcode": "1.5.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",

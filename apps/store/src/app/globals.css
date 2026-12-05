@@ -1,1 +1,102 @@
 @import "tailwindcss";
+
+:root {
+  --store-bg: #faf7f2;
+  --store-surface: #ffffff;
+  --store-surface-muted: #f3ede4;
+  --store-border: #dfd6c8;
+  --store-ink: #1c1917;
+  --store-muted: #57534e;
+  --store-accent: #7c2d12;
+  --store-accent-hover: #62220d;
+  --store-jade: #14532d;
+}
+
+html {
+  background-color: var(--store-bg);
+  color: var(--store-ink);
+}
+
+body {
+  background-color: var(--store-bg);
+  color: var(--store-ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+.font-serif-store {
+  font-family: Georgia, Cambria, "Times New Roman", Times, serif;
+}
+
+.prose-store {
+  color: var(--store-ink);
+  line-height: 1.75;
+}
+
+.prose-store h2 {
+  font-size: 1.375rem;
+  font-weight: 700;
+  margin-top: 1.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.prose-store h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.prose-store p {
+  margin-bottom: 1rem;
+}
+
+.prose-store ul,
+.prose-store ol {
+  margin-bottom: 1rem;
+  padding-left: 1.5rem;
+}
+
+.prose-store ul {
+  list-style-type: disc;
+}
+
+.prose-store ol {
+  list-style-type: decimal;
+}
+
+.prose-store a {
+  color: var(--store-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.prose-store table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+
+.prose-store th,
+.prose-store td {
+  border: 1px solid var(--store-border);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.prose-store blockquote {
+  border-left: 3px solid var(--store-accent);
+  padding-left: 1rem;
+  color: var(--store-muted);
+  margin: 1rem 0;
+}
+
+.prose-store img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
