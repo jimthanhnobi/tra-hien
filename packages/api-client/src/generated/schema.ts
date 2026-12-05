@@ -14167,6 +14167,169 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/checkout/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PlaceStoreOrderRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreOrderCreatedView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/checkout/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StoreCheckoutQuoteRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreCheckoutQuoteView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/collections/{slug}": {
         parameters: {
             query?: never;
@@ -17252,6 +17415,31 @@ export interface components {
             /** @enum {string} */
             status: "voided";
         };
+        PlaceStoreOrderRequest: {
+            acceptTerms: boolean;
+            contact: {
+                email?: null | string;
+                name: string;
+                phone: string;
+            };
+            customerNote?: null | string;
+            discountCode?: null | string;
+            /** Format: int64 */
+            expectedTotalVnd: number;
+            marketingConsent: boolean;
+            /** @enum {string} */
+            paymentMethod: "cod" | "bank_transfer";
+            referralCode?: null | string;
+            saveAddress?: boolean;
+            shipping: {
+                addressLine: string;
+                provinceCode: string;
+                receiverName: string;
+                receiverPhone: string;
+                wardCode: string;
+            };
+            website?: null | string;
+        };
         ProblemDetails: {
             detail?: null | string;
             instance?: null | string;
@@ -18064,6 +18252,54 @@ export interface components {
             name: string;
             slug: string;
         };
+        StoreCheckoutQuoteLineView: {
+            image: null | components["schemas"]["StoreImage"];
+            isAvailable: boolean;
+            isUniquePiece: boolean;
+            /** Format: int64 */
+            lineTotalVnd: number;
+            /** Format: int64 */
+            listPriceVnd: number;
+            /** @enum {string} */
+            priceSource: "list" | "sale";
+            productName: string;
+            productSlug: string;
+            /** Format: int32 */
+            quantity: number;
+            sku: string;
+            /** @enum {null|string} */
+            unavailableReason: "variant_not_sellable" | "out_of_stock" | null;
+            /** Format: int64 */
+            unitPriceVnd: number;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+        };
+        StoreCheckoutQuoteRequest: {
+            discountCode?: null | string;
+            provinceCode: string;
+            referralCode?: null | string;
+        };
+        StoreCheckoutQuoteView: {
+            discountLabel: null | string;
+            /** Format: int64 */
+            discountVnd: number;
+            hasUnavailableItems: boolean;
+            lines: components["schemas"]["StoreCheckoutQuoteLineView"][];
+            /** Format: int64 */
+            merchandiseVnd: number;
+            /** Format: int64 */
+            shippingFeeVnd: number;
+            /** Format: int64 */
+            totalVnd: number;
+            warnings: components["schemas"]["StoreCheckoutWarningView"][];
+        };
+        StoreCheckoutWarningView: {
+            code: string;
+            message: string;
+            /** Format: uuid */
+            variantId: null | string;
+        };
         StoreContentPage: {
             contentHtml: string;
             kind: string;
@@ -18137,6 +18373,27 @@ export interface components {
         StoreNavigation: {
             categories: components["schemas"]["StoreCategoryNode"][];
             collections: components["schemas"]["StoreReference"][];
+        };
+        StoreOrderCreatedView: {
+            orderCode: string;
+            paymentInstructions: null | components["schemas"]["StorePaymentInstructionsView"];
+            /** @enum {string} */
+            paymentMethod: "cod" | "bank_transfer";
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "shipping" | "delivered" | "delivery_failed" | "cancelled";
+            /** Format: int64 */
+            totalVnd: number;
+        };
+        StorePaymentInstructionsView: {
+            accountName: string;
+            accountNumber: string;
+            /** Format: int64 */
+            amountVnd: number;
+            bankName: string;
+            /** Format: date-time */
+            dueAt: string;
+            transferContent: string;
+            vietQrPayload: string;
         };
         StorePrice: {
             /** Format: int64 */

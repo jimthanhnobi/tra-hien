@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using TeaPremium.Api.Iam;
 
@@ -29,10 +31,24 @@ public static class StoreSecurity
     public const string AnonymousScheme = "StoreAnonymous";
     public const string CsrfCookieName = "__Host-tp_store_csrf";
     public const string CsrfHeaderName = "X-CSRF-TOKEN";
+    public const string CheckoutRateLimitPolicy = "store-checkout";
 
     public static IServiceCollection AddStoreSecurity(this IServiceCollection services)
     {
         services.AddSingleton<IStoreAntiforgery, StoreAntiforgery>();
+        services.Configure<RateLimiterOptions>(options =>
+        {
+            // 02-architecture.md §6: checkout place order rate limit 10/min/IP.
+            options.AddPolicy(CheckoutRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+        });
         return services;
     }
 

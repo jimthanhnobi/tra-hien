@@ -14,6 +14,10 @@ public static class PaymentsRegistration
         services.AddScoped<IReturnRefundPort, EfReturnRefundStore>();
         services.AddScoped<ICodSettlementRepository, EfCodSettlementRepository>();
         services.AddScoped<IPaymentQueries, EfPaymentQueries>();
+        services.AddSingleton<IPaymentProvider, ManualBankTransferPaymentProvider>();
+        services.AddSingleton<IPaymentProvider, CodPaymentProvider>();
+        services.AddSingleton<IPaymentProviderResolver, PaymentProviderResolver>();
+        services.AddScoped<IStorePaymentSettingsRead, EfStorePaymentSettingsRead>();
         return services;
     }
 }

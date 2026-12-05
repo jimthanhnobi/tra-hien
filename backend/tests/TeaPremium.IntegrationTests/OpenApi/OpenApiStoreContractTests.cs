@@ -5,25 +5,89 @@ public sealed class OpenApiStoreContractTests
     private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesTwentyThreeOperationsAndPublicSchemas()
+    public async Task StorePublishesTwentyFiveOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(22, store.Length);
+        Assert.Equal(24, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(23, storeOps.Length);
+        Assert.Equal(25, storeOps.Length);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
         Assert.Contains("GET /api/v1/store/cart", storeOps);
         Assert.Contains("DELETE /api/v1/store/cart", storeOps);
         Assert.Contains("PUT /api/v1/store/cart/items/{variantId}", storeOps);
-        foreach (var path in store.Where(p => p.Name is not ("/api/v1/store/cart" or "/api/v1/store/cart/items/{variantId}")))
+        Assert.Contains("POST /api/v1/store/checkout/quote", storeOps);
+        Assert.Contains("POST /api/v1/store/checkout/orders", storeOps);
+        foreach (var path in store.Where(p => p.Name is not (
+            "/api/v1/store/cart"
+            or "/api/v1/store/cart/items/{variantId}"
+            or "/api/v1/store/checkout/quote"
+            or "/api/v1/store/checkout/orders")))
             Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name);
+
+        // P3-02: Store Checkout quote & place order contracts (anti-oracle, idempotency, strict enums, no stock/cost leaks).
+        var quotePost = paths.GetProperty("/api/v1/store/checkout/quote").GetProperty("post");
+        Assert.Equal("#/components/schemas/StoreCheckoutQuoteRequest", quotePost.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/StoreCheckoutQuoteView", quotePost.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(quotePost.GetProperty("responses").TryGetProperty("400", out _));
+        Assert.True(quotePost.GetProperty("responses").TryGetProperty("422", out _));
+
+        var quoteReqSchema = schemas.GetProperty("StoreCheckoutQuoteRequest");
+        Assert.False(quoteReqSchema.GetProperty("additionalProperties").GetBoolean());
+        var quoteReqProps = quoteReqSchema.GetProperty("properties");
+        Assert.True(quoteReqProps.TryGetProperty("provinceCode", out _));
+        Assert.True(quoteReqProps.TryGetProperty("discountCode", out _));
+        Assert.True(quoteReqProps.TryGetProperty("referralCode", out _));
+        Assert.False(quoteReqProps.TryGetProperty("phone", out _));
+
+        var quoteLineProps = schemas.GetProperty("StoreCheckoutQuoteLineView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(quoteLineProps.GetProperty("priceSource"), "list", "sale");
+        foreach (var forbidden in new[] { "onHand", "reserved", "available", "avgCostVnd", "lowStockThreshold", "costVnd", "tokenHash", "phone", "email" })
+        {
+            Assert.False(quoteLineProps.TryGetProperty(forbidden, out _));
+            Assert.False(schemas.GetProperty("StoreCheckoutQuoteView").GetProperty("properties").TryGetProperty(forbidden, out _));
+        }
+
+        var placeOrderPost = paths.GetProperty("/api/v1/store/checkout/orders").GetProperty("post");
+        Assert.Equal("#/components/schemas/PlaceStoreOrderRequest", placeOrderPost.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var placeOrderResponses = placeOrderPost.GetProperty("responses");
+        Assert.False(placeOrderResponses.TryGetProperty("200", out _));
+        Assert.Equal("#/components/schemas/StoreOrderCreatedView", placeOrderResponses.GetProperty("201")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        foreach (var status in new[] { "400", "403", "409", "415", "422", "429" })
+            Assert.True(placeOrderResponses.TryGetProperty(status, out _));
+        var placeOrderHeaders = placeOrderPost.GetProperty("parameters").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("Idempotency-Key", placeOrderHeaders);
+        Assert.Contains("Idempotency-Mode", placeOrderHeaders);
+
+        var placeOrderReqSchema = schemas.GetProperty("PlaceStoreOrderRequest");
+        Assert.False(placeOrderReqSchema.GetProperty("additionalProperties").GetBoolean());
+        var placeOrderReqProps = placeOrderReqSchema.GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(placeOrderReqProps.GetProperty("paymentMethod"), "cod", "bank_transfer");
+        Assert.True(placeOrderReqProps.TryGetProperty("discountCode", out _));
+        Assert.True(placeOrderReqProps.TryGetProperty("referralCode", out _));
+        Assert.True(placeOrderReqProps.TryGetProperty("marketingConsent", out _));
+        Assert.True(placeOrderReqProps.TryGetProperty("website", out _));
+        Assert.Equal("integer", placeOrderReqProps.GetProperty("expectedTotalVnd").GetProperty("type").GetString());
+
+        var createdViewProps = schemas.GetProperty("StoreOrderCreatedView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(createdViewProps.GetProperty("paymentMethod"), "cod", "bank_transfer");
+        OpenApiContractFixture.AssertOpenApiEnum(createdViewProps.GetProperty("status"),
+            "pending", "confirmed", "shipping", "delivered", "delivery_failed", "cancelled");
+        Assert.True(createdViewProps.TryGetProperty("paymentInstructions", out _));
+        var instProps = schemas.GetProperty("StorePaymentInstructionsView").GetProperty("properties");
+        foreach (var field in new[] { "bankName", "accountNumber", "accountName", "amountVnd", "transferContent", "vietQrPayload", "dueAt" })
+            Assert.True(instProps.TryGetProperty(field, out _));
 
         // P3-01: Store CSRF and Cart contract assertions (no raw stock, cost, or internal token fields).
         var storeCsrfGet = paths.GetProperty("/api/v1/store/auth/csrf").GetProperty("get");

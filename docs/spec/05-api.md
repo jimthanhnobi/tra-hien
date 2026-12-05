@@ -71,8 +71,8 @@ Giữ `search_text` chuẩn và AND token literal đã bỏ dấu theo BR-CAT-10
 | GET | `store/cart` | Giỏ đã tính lại (BR-CRT-03) |
 | PUT | `store/cart/items/{variantId}` | Body `{quantity}`; 0 = xóa |
 | DELETE | `store/cart` | Xóa giỏ |
-| POST | `store/checkout/quote` | Body `{discountCode?, provinceCode}` → `{lines, merchandiseVnd, discountVnd, discountLabel, shippingFeeVnd, totalVnd, warnings[]}` |
-| POST | `store/checkout/orders` **[idem]** | Body: `{contact:{name, phone, email?}, shipping:{receiverName, receiverPhone, provinceCode, wardCode, addressLine}, saveAddress?, customerNote?, paymentMethod, discountCode?, acceptTerms, marketingConsent, expectedTotalVnd, website /*honeypot, phải rỗng*/}` → 201 `{orderCode, status, totalVnd, paymentMethod, paymentInstructions?: {bankName, accountNumber, accountName, amountVnd, transferContent, vietQrPayload, dueAt}}` |
+| POST | `store/checkout/quote` | Body `{discountCode?, referralCode?, provinceCode}` → `{lines, merchandiseVnd, discountVnd, discountLabel, shippingFeeVnd, totalVnd, warnings[]}` (owner-approved P3-02 `G10`: gửi cả `discountCode` và `referralCode` → `400 validation_failed`; gửi `referralCode` → `422 referral_not_available`; không nhận `phone` để chống oracle) |
+| POST | `store/checkout/orders` **[idem]** | Body: `{contact:{name, phone, email?}, shipping:{receiverName, receiverPhone, provinceCode, wardCode, addressLine}, saveAddress?, customerNote?, paymentMethod, discountCode?, referralCode?, acceptTerms, marketingConsent, expectedTotalVnd, website /*honeypot, phải rỗng*/}` → 201 `{orderCode, status, totalVnd, paymentMethod, paymentInstructions?: {bankName, accountNumber, accountName, amountVnd, transferContent, vietQrPayload, dueAt}}` |
 | POST | `store/orders/lookup` | Body `{code, phone}` → đơn đã che (BR-IAM-05) |
 | POST | `store/orders/lookup/cancel` | Body `{code, phone, reason?}` — chỉ khi `pending` |
 

@@ -121,7 +121,7 @@ P0 Nền móng ─▶ P1 Catalog + Kho ─▶ P2 CRM + Đơn nội bộ (dùng t
 | ID | Task | Size | Phụ thuộc |
 |---|---|---|---|
 | P3-01 | Giỏ hàng (BR-CRT-01..04) + job nền DataRetentionJob (BR-CRM-12) đọc retention.* cho các bảng hiện có (không kích hoạt xóa dữ liệu thật cho tới khi chính sách lưu giữ nghiệp vụ, pháp lý và vận hành được phê duyệt) | M | P2 |
-| P3-02 | Checkout quote + đặt đơn web (BR-CRT-05..09), VietQR (02 §5.7), mã giới thiệu để sẵn (validate trả `referral_not_available` đến P5) | L | P3-01 |
+| P3-02 | Checkout quote + đặt đơn web (BR-CRT-05..09), VietQR (02 §5.7), mã giới thiệu để sẵn (validate trả `referral_not_available` đến P5), consent tại checkout (`G06`, owner-approved: khi `marketingConsent = true` ghi thật vào `crm.consents` với `channel='zalo_personal'`, `purpose='marketing_new_products'`, `status='granted'`, `source='checkout'`, `evidence=orderCode`, audit che `evidence`; `false` không thu hồi consent cũ; UI `account/consents` & đa kênh ở `P5-06`, gate pháp lý ở `G24`) | L | P3-01 |
 | P3-03 | Job tự hủy đơn quá hạn + gia hạn (BR-ORD-05/06), tự xác nhận khi đủ tiền (BR-PAY-03) | S | P3-02 |
 | P3-04 | Tra cứu đơn + khách hủy đơn pending (BR-IAM-05) | S | P3-02 |
 | P3-05 | Tài khoản khách: đăng ký/đăng nhập SĐT, Google, quên mật khẩu qua email, sổ địa chỉ, lịch sử đơn, mở khóa lịch sử (BR-IAM-03..06) | L | P3-02 |
