@@ -14745,6 +14745,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/orders/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StoreOrderLookupRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreOrderLookupView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/orders/lookup/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StoreOrderLookupCancelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreOrderLookupView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/pages/{slug}": {
         parameters: {
             query?: never;
@@ -18491,6 +18650,93 @@ export interface components {
             paymentMethod: "cod" | "bank_transfer";
             /** @enum {string} */
             status: "pending" | "confirmed" | "shipping" | "delivered" | "delivery_failed" | "cancelled";
+            /** Format: int64 */
+            totalVnd: number;
+        };
+        StoreOrderLookupCancelRequest: {
+            code: string;
+            phone: string;
+            reason?: null | string;
+        };
+        StoreOrderLookupLineView: {
+            /** Format: int64 */
+            lineTotalVnd: number;
+            productName: string;
+            /** Format: int32 */
+            quantity: number;
+            sku: string;
+            /** Format: int64 */
+            unitPriceVnd: number;
+            variantName: null | string;
+        };
+        StoreOrderLookupRequest: {
+            code: string;
+            phone: string;
+        };
+        StoreOrderLookupShipmentView: {
+            carrierName: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deliveredAt: null | string;
+            /** Format: date-time */
+            failedAt: null | string;
+            /** Format: date-time */
+            pickedUpAt: null | string;
+            /** @enum {string} */
+            purpose: "order" | "replacement";
+            /** Format: date-time */
+            returnedAt: null | string;
+            /** @enum {string} */
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            trackingCode: null | string;
+        };
+        StoreOrderLookupShippingView: {
+            provinceName: string;
+            receiverNameMasked: string;
+            receiverPhoneMasked: string;
+            wardName: string;
+        };
+        StoreOrderLookupView: {
+            canCancel: boolean;
+            /** Format: date-time */
+            cancelledAt: null | string;
+            /** Format: date-time */
+            confirmedAt: null | string;
+            contactNameMasked: string;
+            contactPhoneMasked: string;
+            /** Format: date-time */
+            deliveredAt: null | string;
+            /** Format: int64 */
+            discountVnd: number;
+            /** Format: date-time */
+            failedAt: null | string;
+            lines: components["schemas"]["StoreOrderLookupLineView"][];
+            orderCode: string;
+            /** Format: int64 */
+            paidVnd: number;
+            /** Format: date-time */
+            paymentDueAt: null | string;
+            paymentInstructions: null | components["schemas"]["StorePaymentInstructionsView"];
+            /** @enum {string} */
+            paymentMethod: "cod" | "bank_transfer";
+            /** @enum {string} */
+            paymentStatus: "unpaid" | "partially_paid" | "paid" | "partially_refunded" | "refunded";
+            /** Format: date-time */
+            placedAt: string;
+            /** Format: int64 */
+            remainingVnd: number;
+            shipments: components["schemas"]["StoreOrderLookupShipmentView"][];
+            /** Format: date-time */
+            shippedAt: null | string;
+            shipping: components["schemas"]["StoreOrderLookupShippingView"];
+            /** Format: int64 */
+            shippingFeeVnd: number;
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "shipping" | "delivered" | "delivery_failed" | "cancelled";
+            statusLabel: string;
+            /** Format: int64 */
+            subtotalVnd: number;
             /** Format: int64 */
             totalVnd: number;
         };

@@ -5,8 +5,10 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using TeaPremium.Api.Iam;
+using TeaPremium.Application.Orders;
 
 namespace TeaPremium.Api.Store;
 
@@ -36,6 +38,7 @@ public static class StoreSecurity
     public static IServiceCollection AddStoreSecurity(this IServiceCollection services)
     {
         services.AddSingleton<IStoreAntiforgery, StoreAntiforgery>();
+        services.TryAddSingleton<IPublicOrderLookupThrottle, InMemoryPublicOrderLookupThrottle>();
         services.Configure<RateLimiterOptions>(options =>
         {
             // 02-architecture.md §6: checkout place order rate limit 10/min/IP.
