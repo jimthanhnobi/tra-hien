@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Results;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Catalog;
@@ -9,16 +10,73 @@ namespace TeaPremium.Infrastructure.Catalog;
 public sealed partial class EfStoreCatalogRead
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private sealed record Filter(Guid Id, string Scope, Guid? OptionId, decimal? Min, decimal? Max);
+    private sealed record Filter(int GroupId, Guid Id, string Scope, Guid? OptionId, decimal? Min, decimal? Max);
     private sealed record CardRow(string Slug, string Name, string? Subtitle, string? ShortDescription,
         Guid VariantId, long EffectivePrice, long BasePrice, int Stock, Guid? CoverId, string? Alt);
+    private sealed record LandingResolution(Filter[] Filters, bool Unsatisfiable);
 
-    public async Task<StoreProductPage?> ProductsAsync(StoreProductQuery query, CancellationToken ct)
+    public async Task<Result<StoreProductPage>> ProductsAsync(StoreProductQuery query, CancellationToken ct)
     {
         var at = clock.UtcNow.UtcDateTime;
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var filters = await ResolveFiltersAsync(query, ct);
-        if (filters is null) return null;
+        LandingPageFilter? landing = null;
+        if (query.Landing is not null)
+        {
+            var raw = await db.Set<LandingPage>().AsNoTracking()
+                .Where(x => x.Slug == query.Landing && x.Status == "published")
+                .Select(x => x.Filter)
+                .SingleOrDefaultAsync(ct);
+            if (raw is null)
+                return Result.Failure<StoreProductPage>(new("not_found", "Không tìm thấy nội dung.", ErrorType.NotFound));
+            landing = JsonSerializer.Deserialize<LandingPageFilter>(raw, Json) ?? new LandingPageFilter();
+        }
+
+        var queryFilters = await ResolveQueryFiltersAsync(query, ct);
+        if (queryFilters is null)
+            return Result.Failure<StoreProductPage>(new("validation_failed", "Bộ lọc danh mục không hợp lệ.", ErrorType.Validation));
+
+        return Result.Success(await ExecuteProductsAsync(query, landing, queryFilters, at, hydrateItems: true, ct));
+    }
+
+    public async Task<StoreProductPage> LandingProductsAsync(LandingPageFilter filter, int page, int pageSize, CancellationToken ct)
+    {
+        var at = clock.UtcNow.UtcDateTime;
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var query = new StoreProductQuery(null, null, null, null, null, null, null, false, null, "newest", page, pageSize, []);
+        return await ExecuteProductsAsync(query, filter, [], at, hydrateItems: true, ct);
+    }
+
+    public async Task<int> CountLandingProductsAsync(LandingPageFilter filter, CancellationToken ct)
+    {
+        var at = clock.UtcNow.UtcDateTime;
+        var existingTransaction = db.Database.CurrentTransaction is not null;
+        await using var snapshot = existingTransaction
+            ? null
+            : await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var query = new StoreProductQuery(null, null, null, null, null, null, null, false, null, "newest", 1, 1, []);
+        var page = await ExecuteProductsAsync(query, filter, [], at, hydrateItems: false, ct);
+        return (int)page.TotalItems;
+    }
+
+    private async Task<StoreProductPage> ExecuteProductsAsync(StoreProductQuery query, LandingPageFilter? landing,
+        Filter[] queryFilters, DateTime at, bool hydrateItems, CancellationToken ct)
+    {
+        var effectiveMin = CombineMin(query.PriceMin, landing?.PriceMin);
+        var effectiveMax = CombineMax(query.PriceMax, landing?.PriceMax);
+        var effectiveInStock = query.InStock || (landing?.InStockOnly ?? false);
+        if (effectiveMin.HasValue && effectiveMax.HasValue && effectiveMin > effectiveMax)
+            return new([], query.Page, query.PageSize, 0, []);
+
+        var allFilters = queryFilters;
+        if (landing is not null)
+        {
+            var startGroup = queryFilters.Length == 0 ? 0 : queryFilters.Max(x => x.GroupId) + 1;
+            var landingFilters = await ResolveLandingFiltersAsync(landing, startGroup, ct);
+            if (landingFilters.Unsatisfiable)
+                return new([], query.Page, query.PageSize, 0, []);
+            if (landingFilters.Filters.Length > 0)
+                allFilters = [.. queryFilters, .. landingFilters.Filters];
+        }
 
         var tokens = Array.Empty<string>();
         if (!string.IsNullOrWhiteSpace(query.Q))
@@ -26,8 +84,13 @@ public sealed partial class EfStoreCatalogRead
             var normalized = await db.Database.SqlQuery<string>($"SELECT public.f_unaccent({query.Q}) AS \"Value\"").SingleAsync(ct);
             tokens = normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();
         }
-        var result = await db.Database.SqlQuery<string>(ProductsSql(query, filters, tokens, at)).ToListAsync(ct);
+        var result = await db.Database.SqlQuery<string>(
+            ProductsSql(query, landing, allFilters, effectiveMin, effectiveMax, effectiveInStock, tokens, at)).ToListAsync(ct);
         using var payload = JsonDocument.Parse(result.Single());
+        var total = payload.RootElement.GetProperty("total").GetInt64();
+        if (!hydrateItems)
+            return new([], query.Page, query.PageSize, total, []);
+
         var rows = payload.RootElement.GetProperty("items").Deserialize<CardRow[]>(Json)!;
         var zeroStockIds = rows.Where(row => row.Stock <= 0).Select(row => row.VariantId).Distinct().ToArray();
         IReadOnlySet<Guid> soldIds = zeroStockIds.Length == 0
@@ -37,11 +100,17 @@ public sealed partial class EfStoreCatalogRead
         var items = rows.Select(row => new StoreProductCard(row.Slug, row.Name, row.Subtitle, row.ShortDescription,
             row.VariantId, Offer(row.BasePrice, row.EffectivePrice), Availability(row.Stock, soldIds.Contains(row.VariantId)), LowStock(row.Stock),
             Image(images, row.CoverId, row.Alt))).ToArray();
-        return new(items, query.Page, query.PageSize, payload.RootElement.GetProperty("total").GetInt64(),
+        return new(items, query.Page, query.PageSize, total,
             payload.RootElement.GetProperty("facets").Deserialize<StoreFacet[]>(Json)!);
     }
 
-    private async Task<Filter[]?> ResolveFiltersAsync(StoreProductQuery query, CancellationToken ct)
+    private static long? CombineMin(long? first, long? second) =>
+        first.HasValue && second.HasValue ? Math.Max(first.Value, second.Value) : first ?? second;
+
+    private static long? CombineMax(long? first, long? second) =>
+        first.HasValue && second.HasValue ? Math.Min(first.Value, second.Value) : first ?? second;
+
+    private async Task<Filter[]?> ResolveQueryFiltersAsync(StoreProductQuery query, CancellationToken ct)
     {
         if (query.Attributes.Length == 0) return [];
         var codes = query.Attributes.Select(x => x.Code).ToArray();
@@ -61,6 +130,7 @@ public sealed partial class EfStoreCatalogRead
                     .Select(o => new { o.Id, o.Code }).ToArray()
             }).AsSingleQuery().ToListAsync(ct);
         var result = new List<Filter>();
+        var groupId = 0;
         foreach (var input in query.Attributes)
         {
             var matches = definitions.Where(x => x.Code == input.Code).ToArray();
@@ -70,29 +140,96 @@ public sealed partial class EfStoreCatalogRead
             {
                 var option = definition.Options.SingleOrDefault(x => x.Code == input.Option);
                 if (definition.DataType == "option" && option is not null)
-                    result.Add(new(definition.Id, definition.Scope, option.Id, null, null));
+                    result.Add(new(groupId, definition.Id, definition.Scope, option.Id, null, null));
                 if (definition.DataType == "number" && input.Min.HasValue && input.Min <= input.Max)
-                    result.Add(new(definition.Id, definition.Scope, null, input.Min, input.Max));
+                    result.Add(new(groupId, definition.Id, definition.Scope, null, input.Min, input.Max));
             }
             // Keep the key even when a particular product type lacks the selected option.
             if (result.Count == before) return null;
+            groupId++;
         }
         return result.ToArray();
     }
 
-    private static FormattableString ProductsSql(StoreProductQuery q, Filter[] filters, string[] tokens, DateTime at)
+    private async Task<LandingResolution> ResolveLandingFiltersAsync(LandingPageFilter landing, int startGroup, CancellationToken ct)
+    {
+        if (landing.Attributes is not { Length: > 0 }) return new([], false);
+        var codes = landing.Attributes.Select(x => x.Code).Distinct(StringComparer.Ordinal).ToArray();
+        var typeIds = landing.ProductTypeIds is { Length: > 0 } ? landing.ProductTypeIds : null;
+        var definitions = await (
+            from definition in db.Set<AttributeDefinition>()
+            where definition.IsActive && definition.IsVisible && definition.IsFilterable
+                && codes.Contains(definition.Code)
+                && (typeIds == null || typeIds.Contains(definition.ProductTypeId))
+            select new
+            {
+                definition.Id,
+                definition.Code,
+                definition.Scope,
+                definition.DataType,
+                definition.Unit,
+                Options = db.Set<AttributeOption>().Where(o => o.AttributeId == definition.Id && o.IsActive)
+                    .Select(o => new { o.Id, o.Code }).ToArray()
+            }).AsSingleQuery().ToListAsync(ct);
+
+        var result = new List<Filter>();
+        var groupId = startGroup;
+        foreach (var input in landing.Attributes)
+        {
+            var matches = definitions.Where(x => x.Code == input.Code).ToArray();
+            if (matches.Length == 0 || matches.Select(x => (x.Scope, x.DataType, x.Unit)).Distinct().Count() != 1)
+                return new([], true);
+            var before = result.Count;
+            if (input.OptionCodes is { Length: > 0 })
+            {
+                var optionSet = new HashSet<string>(input.OptionCodes, StringComparer.Ordinal);
+                foreach (var definition in matches)
+                {
+                    if (definition.DataType != "option") continue;
+                    foreach (var option in definition.Options.Where(o => optionSet.Contains(o.Code)))
+                        result.Add(new(groupId, definition.Id, definition.Scope, option.Id, null, null));
+                }
+            }
+            else if (input.Min.HasValue || input.Max.HasValue)
+            {
+                if (input.Min.HasValue && input.Max.HasValue && input.Min > input.Max) return new([], true);
+                foreach (var definition in matches)
+                {
+                    if (definition.DataType != "number") continue;
+                    result.Add(new(groupId, definition.Id, definition.Scope, null, input.Min, input.Max));
+                }
+            }
+            if (result.Count == before) return new([], true);
+            groupId++;
+        }
+        return new(result.ToArray(), false);
+    }
+
+    private static FormattableString ProductsSql(StoreProductQuery q, LandingPageFilter? landing, Filter[] filters,
+        long? priceMin, long? priceMax, bool inStock, string[] tokens, DateTime at)
     {
         var input = JsonSerializer.Serialize(filters, Json);
-        var codes = q.Attributes.Select(x => x.Code).ToArray();
+        var landingCategoryIds = landing?.CategoryIds ?? [];
+        var landingTypeIds = landing?.ProductTypeIds ?? [];
+        var landingMaterialIds = landing?.MaterialIds ?? [];
+        var landingArtisanIds = landing?.ArtisanIds ?? [];
+        var hasLandingCategories = landingCategoryIds.Length > 0;
+        var hasLandingTypes = landingTypeIds.Length > 0;
+        var hasLandingMaterials = landingMaterialIds.Length > 0;
+        var hasLandingArtisans = landingArtisanIds.Length > 0;
         var offset = ((long)q.Page - 1) * q.PageSize;
-        // BR-CAT-10/11/15, BR-PRC-01/02, BR-INV-02. Bind all user input, including sort and the
+        // BR-CAT-10/11/15, BR-PRC-01/02, BR-INV-02, BR-SEO-40. Bind all user input, including sort and the
         // JSON containing validated attribute IDs. strpos is avoided so trigram LIKE remains usable.
         return $"""
         WITH RECURSIVE args AS (
           SELECT {q.Category}::text category, {q.Collection}::text collection, {q.Type}::text type,
-            {q.Material}::text material, {q.Artisan}::text artisan, {q.PriceMin}::bigint price_min,
-            {q.PriceMax}::bigint price_max, {q.InStock}::boolean in_stock, {at}::timestamptz instant,
-            {q.Sort}::text sort, {codes}::text[] codes
+            {q.Material}::text material, {q.Artisan}::text artisan, {priceMin}::bigint price_min,
+            {priceMax}::bigint price_max, {inStock}::boolean in_stock, {at}::timestamptz instant,
+            {q.Sort}::text sort,
+            {hasLandingCategories}::boolean has_landing_categories, {landingCategoryIds}::uuid[] landing_category_ids,
+            {hasLandingTypes}::boolean has_landing_types, {landingTypeIds}::uuid[] landing_type_ids,
+            {hasLandingMaterials}::boolean has_landing_materials, {landingMaterialIds}::uuid[] landing_material_ids,
+            {hasLandingArtisans}::boolean has_landing_artisans, {landingArtisanIds}::uuid[] landing_artisan_ids
         ),
         visible AS (
           SELECT id, parent_id, slug, name, 1 depth FROM catalog.categories WHERE parent_id IS NULL AND status='visible'
@@ -110,15 +247,25 @@ public sealed partial class EfStoreCatalogRead
           SELECT v.id FROM visible v,args a WHERE v.slug=a.category
           UNION ALL SELECT v.id FROM visible v JOIN descendants d ON v.parent_id=d.id
         ),
+        landing_categories AS (
+          SELECT v.id FROM visible v,args a WHERE v.id = ANY(a.landing_category_ids)
+          UNION ALL SELECT v.id FROM visible v JOIN landing_categories lc ON v.parent_id=lc.id
+        ),
         tokens AS (
           SELECT replace(replace(replace(token, chr(92), chr(92)||chr(92)), '%', chr(92)||'%'), '_', chr(92)||'_') pattern
           FROM unnest({tokens}::text[]) token
           WHERE token <> ''
         ),
         filters AS (
-          SELECT f.*, d.code FROM jsonb_to_recordset({input}::jsonb)
-            AS f(id uuid, scope text, "optionId" uuid, min numeric, max numeric)
-          JOIN catalog.attribute_definitions d ON d.id=f.id
+          SELECT f."groupId" group_id, f.id, f.scope, f."optionId" option_id, f.min, f.max
+          FROM jsonb_to_recordset({input}::jsonb)
+            AS f("groupId" int, id uuid, scope text, "optionId" uuid, min numeric, max numeric)
+        ),
+        product_groups AS (
+          SELECT DISTINCT group_id FROM filters WHERE scope='product'
+        ),
+        variant_groups AS (
+          SELECT DISTINCT group_id FROM filters WHERE scope='variant'
         ),
         candidates AS (
           SELECT p.id,p.slug,p.name,p.subtitle,p.short_description,p.published_at,p.created_at,
@@ -131,19 +278,26 @@ public sealed partial class EfStoreCatalogRead
           WHERE p.status='active' AND (a.type IS NULL OR a.type=t.code)
             AND (a.material IS NULL OR a.material=m.slug)
             AND (a.artisan IS NULL OR a.artisan=ar.slug)
+            AND (NOT a.has_landing_types OR p.product_type_id = ANY(a.landing_type_ids))
+            AND (NOT a.has_landing_materials OR m.id = ANY(a.landing_material_ids))
+            AND (NOT a.has_landing_artisans OR ar.id = ANY(a.landing_artisan_ids))
             AND (a.category IS NULL OR EXISTS (
               SELECT 1 FROM catalog.product_categories pc JOIN descendants d ON d.id=pc.category_id WHERE pc.product_id=p.id))
+            AND (NOT a.has_landing_categories OR EXISTS (
+              SELECT 1 FROM catalog.product_categories pc JOIN landing_categories lc ON lc.id=pc.category_id WHERE pc.product_id=p.id))
             AND (a.collection IS NULL OR EXISTS (
               SELECT 1 FROM catalog.collection_products cp JOIN catalog.collections c ON c.id=cp.collection_id
               WHERE cp.product_id=p.id AND c.status='visible' AND c.slug=a.collection))
             AND NOT EXISTS (SELECT 1 FROM tokens WHERE p.search_text NOT LIKE '%'||pattern||'%')
             AND NOT EXISTS (
-              SELECT 1 FROM unnest(a.codes) k(code)
-              WHERE EXISTS (SELECT 1 FROM filters f WHERE f.code=k.code AND f.scope='product')
-                AND NOT EXISTS (
-                  SELECT 1 FROM filters f JOIN catalog.product_attribute_values v ON v.attribute_id=f.id
-                  WHERE f.code=k.code AND f.scope='product' AND v.product_id=p.id
-                    AND (v.option_id=f."optionId" OR v.value_number BETWEEN f.min AND f.max)))
+              SELECT 1 FROM product_groups g
+              WHERE NOT EXISTS (
+                SELECT 1 FROM filters f JOIN catalog.product_attribute_values v ON v.attribute_id=f.id
+                WHERE f.group_id=g.group_id AND f.scope='product' AND v.product_id=p.id
+                  AND ((f.option_id IS NOT NULL AND v.option_id=f.option_id)
+                    OR (f.option_id IS NULL AND v.value_number IS NOT NULL
+                      AND (f.min IS NULL OR v.value_number>=f.min)
+                      AND (f.max IS NULL OR v.value_number<=f.max)))))
         ),
         priced AS (
           SELECT v.product_id,v.id,v.position,p.type_id,p.type_code,v.price_vnd base_price,
@@ -161,12 +315,14 @@ public sealed partial class EfStoreCatalogRead
             AND (a.price_max IS NULL OR v.effective_price<=a.price_max)
             AND (NOT a.in_stock OR v.stock>0)
             AND NOT EXISTS (
-              SELECT 1 FROM unnest(a.codes) k(code)
-              WHERE EXISTS (SELECT 1 FROM filters f WHERE f.code=k.code AND f.scope='variant')
-                AND NOT EXISTS (
-                  SELECT 1 FROM filters f JOIN catalog.variant_attribute_values x ON x.attribute_id=f.id
-                  WHERE f.code=k.code AND f.scope='variant' AND x.variant_id=v.id
-                    AND (x.option_id=f."optionId" OR x.value_number BETWEEN f.min AND f.max)))
+              SELECT 1 FROM variant_groups g
+              WHERE NOT EXISTS (
+                SELECT 1 FROM filters f JOIN catalog.variant_attribute_values x ON x.attribute_id=f.id
+                WHERE f.group_id=g.group_id AND f.scope='variant' AND x.variant_id=v.id
+                  AND ((f.option_id IS NOT NULL AND x.option_id=f.option_id)
+                    OR (f.option_id IS NULL AND x.value_number IS NOT NULL
+                      AND (f.min IS NULL OR x.value_number>=f.min)
+                      AND (f.max IS NULL OR x.value_number<=f.max)))))
         ),
         chosen AS (
           SELECT DISTINCT ON (product_id) * FROM matching

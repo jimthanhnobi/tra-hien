@@ -8,6 +8,7 @@ namespace TeaPremium.IntegrationTests;
 internal static class ExpectedMigrationHistory
 {
     internal const string Content = "202612030757_P3_07_Content";
+    internal const string LandingPages = "202612050430_P3_14_LandingPages";
 
     internal static IReadOnlyList<string> Baseline { get; } =
     [
@@ -22,9 +23,10 @@ internal static class ExpectedMigrationHistory
         CrmSalesFinanceFixture.P207Head
     ];
 
-    // Frozen historical milestone through P3-07 Content. Future migrations may only append after this prefix.
+    // Frozen historical milestones through P3-14 Landing Pages. Future migrations may only append after this prefix.
     internal static IReadOnlyList<string> UpToContent { get; } = [.. Baseline, Content];
-    internal static IReadOnlyList<string> FrozenMilestones => UpToContent;
+    internal static IReadOnlyList<string> UpToLandingPages { get; } = [.. UpToContent, LandingPages];
+    internal static IReadOnlyList<string> FrozenMilestones => UpToLandingPages;
 
     private static readonly Lazy<IReadOnlyList<string>> AllDefinedLazy = new(() =>
     {

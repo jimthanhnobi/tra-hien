@@ -23,7 +23,7 @@ const kinds = { about: "Giới thiệu", policy_return: "Đổi trả", policy_s
 function isArticle(item: Article | Page): item is Article { return "article" in item; }
 
 export function DocumentForm({ item, article, authors, categories, select, canPublish, canReadCatalog, newer, loadLatest, acknowledge }: {
-  item?: Article | Page; article: boolean; authors: Schema["NamedContent"][]; categories: Schema["NamedContent"][];
+  item?: Article | Page; article: boolean; authors: Schema["AdminAuthor"][]; categories: Schema["NamedContent"][];
   select: (id: string) => void; canPublish: boolean; canReadCatalog: boolean; newer: boolean;
   loadLatest: () => Promise<void>; acknowledge: (row: Article | Page) => void;
 }) {

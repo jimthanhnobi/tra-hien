@@ -33,7 +33,7 @@
 
 - **BR-SEO-01** URL chữ thường, không dấu, nối bằng `-`, không có ID/ngày; không có dấu `/` cuối (có → 308 về bản không có). Chữ hoa trong path → 308 về chữ thường.
 - **BR-SEO-02** Tham số theo dõi (`utm_*`, `gclid`, `fbclid`, `zarsrc`...) không làm đổi canonical. Tham số lạ không được whitelist → canonical bỏ tham số.
-- **BR-SEO-03** Mọi đổi slug/lưu trữ/hợp nhất trang → 301 theo BR-CAT-08; không bao giờ có chuỗi redirect > 1 bước; CI có test đi qua toàn bộ bảng redirect để chặn chuỗi và vòng.
+- **BR-SEO-03** Mọi đổi slug/lưu trữ/hợp nhất trang (gồm cả `/chu-de/{slug}` và `/tac-gia/{slug}`) → 301 theo BR-CAT-08; không bao giờ có chuỗi redirect > 1 bước; CI có test đi qua toàn bộ bảng redirect để chặn chuỗi và vòng.
 
 ## 2. Ma trận index
 
@@ -139,7 +139,9 @@ Khi `actualWords < 400`, POST /publish thành công trả cảnh báo `content_b
 
 - **BR-SEO-40** `content.landing_pages`: `slug`, `title`, `h1`, `intro_html` (≥ 150 từ), `body_html`, `filter` (JSON: `categoryIds`, `productTypeIds`, `materialIds`, `artisanIds`, `attributes[{code, optionCodes | min, max}]`, `priceMin`, `priceMax`, `inStockOnly`), `focus_keyword`, SEO, `status`.
   Ví dụ: "Ấm tử sa chu nê", "Ấm tử sa dung tích nhỏ 100–200ml", "Ấm tử sa nghệ nhân", "Quà tặng trà cụ cao cấp", "Bộ ấm chén pha trà".
+  P3-14 (owner-approved): cho phép lưu nháp `< 150` từ; khi publish và khi sửa bản `published`, chỉ đếm plain text sau sanitize của `intro_html` (không gộp `body_html`), `< 150` từ chặn với `422 publish_requirements_not_met`.
 - **BR-SEO-41** Trang chủ đề chỉ index khi `published` **và** có ≥ 4 sản phẩm khớp đang hiển thị; ít hơn → tự `noindex` và ra khỏi sitemap, SEO Audit cảnh báo.
+  P3-14 (owner-approved): `< 4` sản phẩm khớp chỉ cảnh báo + `noindex` động (`indexable = false`), không chặn publish và không tự sửa cờ thủ công `robots_noindex`; khi thêm sản phẩm thứ 4 tự chuyển đủ điều kiện index.
 - **BR-SEO-42** Trang danh mục hiện link tới các trang chủ đề liên quan (cùng danh mục/chất liệu) dạng "Tìm theo chủ đề".
 
 ## 6. Liên kết nội bộ

@@ -81,3 +81,27 @@ public sealed class ContentPage
     public DateTime UpdatedAt { get; set; }
     public uint Version { get; set; }
 }
+
+[Audited]
+public sealed class LandingPage
+{
+    public Guid Id { get; set; }
+    public string Slug { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string H1 { get; set; } = "";
+    public string IntroJson { get; set; } = "";
+    public string IntroHtml { get; set; } = "";
+    public string? BodyJson { get; set; }
+    public string? BodyHtml { get; set; }
+    public string Filter { get; set; } = "{}";
+    public Guid? CoverMediaId { get; set; }
+    public string Status { get; set; } = "draft";
+    public DateTime? PublishedAt { get; set; }
+    public string? FocusKeyword { get; set; }
+    public string? SeoTitle { get; set; }
+    public string? SeoDescription { get; set; }
+    public bool RobotsNoindex { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public uint Version { get; set; }
+}

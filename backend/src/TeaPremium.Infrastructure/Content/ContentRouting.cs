@@ -101,8 +101,17 @@ public sealed class ContentRouting(AppDbContext db, ICatalogStore graphStore, IU
             Invalidate(["redirects"]);
     }
 
-    internal void Invalidate(string[] tags) =>
-        outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate(tags.Distinct().ToArray())));
+    internal void Invalidate(IEnumerable<string> tags)
+    {
+        var distinct = tags.Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        foreach (var batch in distinct.Chunk(200))
+            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate(batch)));
+    }
+
+    internal Task<bool> IsLivePublicPathAsync(string path, bool protect, CancellationToken ct) => PublicPath(path, protect, ct);
 
     private void Audit(string source, string action) => db.Add(new AuditLog
     {
@@ -124,21 +133,41 @@ public sealed class ContentRouting(AppDbContext db, ICatalogStore graphStore, IU
         if (!CanonicalPath(path)) return false;
 
         var tokens = path[1..].Split('/');
-        var route = tokens switch
+        string sql;
+        if (tokens is ["danh-muc", _])
         {
-            ["kien-thuc", "chuyen-muc", _] => ("content.article_categories", "true"),
-            ["kien-thuc", _] => ("content.articles", "status = 'published'"),
-            ["trang", _] => ("content.pages", "status = 'published'"),
-            ["san-pham", _] => ("catalog.products", "status = 'active'"),
-            ["danh-muc", _] => ("catalog.categories", "status = 'visible'"),
-            ["bo-suu-tap", _] => ("catalog.collections", "status = 'visible'"),
-            ["chat-lieu", _] => ("catalog.materials", "status = 'published'"),
-            ["nghe-nhan", _] => ("catalog.artisans", "status = 'published'"),
-            _ => (null, null)
-        };
-        if (route.Item1 is null) return false;
-        var sql = $"SELECT 1 AS \"Value\" FROM {route.Item1} WHERE slug = @slug AND {route.Item2}" +
-            (protect ? " FOR SHARE NOWAIT" : "");
+            sql = """
+                SELECT 1 AS "Value" FROM catalog.categories c
+                WHERE c.slug = @slug AND c.status = 'visible'
+                  AND (c.parent_id IS NULL OR EXISTS (
+                    SELECT 1 FROM catalog.categories p
+                    WHERE p.id = c.parent_id AND p.status = 'visible'
+                      AND (p.parent_id IS NULL OR EXISTS (
+                        SELECT 1 FROM catalog.categories gp
+                        WHERE gp.id = p.parent_id AND gp.status = 'visible' AND gp.parent_id IS NULL
+                      ))
+                  ))
+                """ + (protect ? " FOR SHARE NOWAIT" : "");
+        }
+        else
+        {
+            var route = tokens switch
+            {
+                ["kien-thuc", "chuyen-muc", _] => ("content.article_categories", "true"),
+                ["kien-thuc", _] => ("content.articles", "status = 'published'"),
+                ["trang", _] => ("content.pages", "status = 'published'"),
+                ["chu-de", _] => ("content.landing_pages", "status = 'published'"),
+                ["tac-gia", _] => ("content.authors", "status = 'published'"),
+                ["san-pham", _] => ("catalog.products", "status = 'active'"),
+                ["bo-suu-tap", _] => ("catalog.collections", "status = 'visible'"),
+                ["chat-lieu", _] => ("catalog.materials", "status = 'published'"),
+                ["nghe-nhan", _] => ("catalog.artisans", "status = 'published'"),
+                _ => (null, null)
+            };
+            if (route.Item1 is null) return false;
+            sql = $"SELECT 1 AS \"Value\" FROM {route.Item1} WHERE slug = @slug AND {route.Item2}" +
+                (protect ? " FOR SHARE NOWAIT" : "");
+        }
         try
         {
             var rows = await db.Database.SqlQueryRaw<int>(sql, new NpgsqlParameter("slug", tokens[^1])).ToArrayAsync(ct);

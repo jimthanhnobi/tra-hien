@@ -5,14 +5,14 @@ public sealed class OpenApiStoreContractTests
     private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesSixteenReadOperationsAndPublicSchemas()
+    public async Task StorePublishesNineteenReadOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(16, store.Length);
+        Assert.Equal(19, store.Length);
         Assert.All(store, path => Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name));
 
         var settings = paths.GetProperty("/api/v1/store/settings").GetProperty("get");
@@ -27,8 +27,40 @@ public sealed class OpenApiStoreContractTests
         Assert.True(storeWardsPath.TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/api/v1/store/redirects").TryGetProperty("get", out _));
 
-        var parameters = paths.GetProperty("/api/v1/store/products").GetProperty("get")
-            .GetProperty("parameters").EnumerateArray().ToDictionary(x => x.GetProperty("name").GetString()!);
+        // P3-14: 3 new Store read operations (landing-pages list/detail + author profile).
+        Assert.True(paths.GetProperty("/api/v1/store/landing-pages").TryGetProperty("get", out var storeLandingsGet));
+        var landingListParams = storeLandingsGet.GetProperty("parameters").EnumerateArray().Select(x => x.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("category", landingListParams);
+        Assert.Contains("material", landingListParams);
+        Assert.True(paths.GetProperty("/api/v1/store/landing-pages/{slug}").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/api/v1/store/authors/{slug}").TryGetProperty("get", out _));
+
+        var storeLandingProps = schemas.GetProperty("StoreLandingPage").GetProperty("properties")
+            .EnumerateObject().Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("indexable", storeLandingProps);
+        Assert.Contains("robotsNoindex", storeLandingProps);
+        Assert.Contains("matchingProductCount", storeLandingProps);
+        Assert.Contains("belowMinimumProducts", storeLandingProps);
+        Assert.Contains("seo", storeLandingProps);
+        Assert.DoesNotContain("id", storeLandingProps);
+        Assert.DoesNotContain("rowVersion", storeLandingProps);
+        Assert.DoesNotContain("filter", storeLandingProps);
+        Assert.DoesNotContain("introJson", storeLandingProps);
+        Assert.DoesNotContain("bodyJson", storeLandingProps);
+
+        var storeAuthorProps = schemas.GetProperty("StoreAuthorDetail").GetProperty("properties")
+            .EnumerateObject().Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("slug", storeAuthorProps);
+        Assert.Contains("name", storeAuthorProps);
+        Assert.Contains("articles", storeAuthorProps);
+        Assert.DoesNotContain("id", storeAuthorProps);
+        Assert.DoesNotContain("staffId", storeAuthorProps);
+        Assert.DoesNotContain("rowVersion", storeAuthorProps);
+
+        var productsGet = paths.GetProperty("/api/v1/store/products").GetProperty("get");
+        Assert.True(productsGet.GetProperty("responses").TryGetProperty("404", out _));
+        var parameters = productsGet.GetProperty("parameters").EnumerateArray().ToDictionary(x => x.GetProperty("name").GetString()!);
+        Assert.True(parameters.ContainsKey("landing"));
         OpenApiContractFixture.AssertOpenApiEnum(parameters["sort"].GetProperty("schema"), "newest", "price_asc", "price_desc");
         var attributes = parameters["attributes"];
         Assert.Equal("query", attributes.GetProperty("in").GetString());

@@ -130,7 +130,7 @@ P0 Nền móng ─▶ P1 Catalog + Kho ─▶ P2 CRM + Đơn nội bộ (dùng t
 | P3-08 | Store app base: layout, trang chủ (bộ sưu tập, hàng mới), danh mục + bộ lọc, chi tiết sản phẩm (gallery, chọn biến thể, thông số, nghệ nhân/chất liệu, liên quan), tìm kiếm, giỏ, checkout, trang xác nhận + QR, tra đơn, tài khoản, bài viết, trang nghệ nhân/chất liệu, chính sách | L | P3-01..07 |
 | P3-09 | SEO kỹ thuật: URL + 308 chuẩn hóa, ma trận index, phân trang, robots, metadata + OG, JSON-LD (Product/ProductGroup, Breadcrumb, Organization, BlogPosting, ProfilePage), sitemap index + ảnh, cache theo tag, ActivateScheduledPrices và nghiệm thu cache đã làm nóng qua biên lịch giá và tồn 0 ↔ dương/lowStock 3 ↔ 4 (09 §1–4, §6–8; BR-SEO-01..14, 30..33, 50..56, 70..77) | L | P3-08 |
 | P3-13 | Vòng đời trang sản phẩm: hàng độc bản đã bán, lưu trữ bắt buộc 301 (BR-SEO-20..23) | S | P3-09 |
-| P3-14 | Trang chủ đề + tác giả (BR-SEO-40..42, 73/74) + Admin UI | M | P3-07 |
+| P3-14 | Trang chủ đề + tác giả (BR-SEO-40..42, 73/74) + Admin UI (owner-approved G07: P3-14 hoàn tất migration `content.landing_pages`, Admin/Store APIs, dynamic `indexable`, batch invalidation ≤ 200 tags và Admin UI; SSR `/chu-de/{slug}`/`/tac-gia/{slug}`, JSON-LD `BlogPosting`/`ProfilePage`, link `BR-SEO-42` trên trang danh mục và XML sitemap hoàn tất ở P3-08/P3-09) | M | P3-07 |
 | P3-15 | Feed Google Merchant Center + cache và test khớp giá/tình trạng với trang (BR-SEO-80/81) | M | P3-09 |
 | P3-16 | Ảnh SEO (tên file, ALT, kích thước) + ngân sách tốc độ trong CI (Lighthouse CI) + Web Vitals thực tế (BR-SEO-82..88) + mở rộng DataRetentionJob (BR-CRM-12) cho platform.web_vitals_samples theo retention.web_vitals_days | M | P3-08 |
 | P3-17 | SEO Audit + Điểm SEO trong form + log 404 → tạo redirect (BR-SEO-60/61/96) | M | P3-09 |
@@ -154,7 +154,7 @@ P0 Nền móng ─▶ P1 Catalog + Kho ─▶ P2 CRM + Đơn nội bộ (dùng t
 - AC-P3-11: Sản phẩm 2 biến thể render `ProductGroup` có 2 `hasVariant`, giá/`availability` từng variant khớp trang và feed Merchant.
 - AC-P3-12: Ấm độc bản bán xong: trang 200 + `SoldOut` + khối tác phẩm tương tự; giả lập qua 180 ngày → job lưu trữ, URL trả 301 về trang nghệ nhân.
 - AC-P3-13: Lưu trữ sản phẩm đã publish mà không có đích → API tự chọn đích theo BR-SEO-22; sản phẩm chưa từng publish → 404.
-- AC-P3-14: Trang chủ đề chỉ có 3 sản phẩm khớp → `noindex`, không có trong sitemap; thêm sản phẩm thứ 4 → index và vào sitemap.
+- AC-P3-14: Trang chủ đề chỉ có 3 sản phẩm khớp → `noindex`, không có trong sitemap; thêm sản phẩm thứ 4 → index và vào sitemap. (Owner-approved G07: P3-14 chứng minh qua Admin/Store API `indexable` 3→4 sản phẩm, cảnh báo publish và `StorefrontInvalidate`; P3-08/P3-09 hoàn tất kiểm chứng SSR robots meta và XML sitemap.)
 - AC-P3-15: SEO Audit phát hiện: 2 sản phẩm trùng title, 1 ảnh bìa thiếu ALT, 1 chuỗi redirect giả lập, 1 sản phẩm mồ côi.
 - AC-P3-16: Trang không tồn tại trả mã 404 thật; sau 3 lượt truy cập, path xuất hiện trong Admin "Lỗi 404" với hits = 3.
 - AC-P3-09: `SITE_INDEXABLE=false` → robots chặn toàn bộ, sitemap rỗng.

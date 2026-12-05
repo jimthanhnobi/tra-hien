@@ -1,16 +1,39 @@
 using System.Text.Json;
+using AngleSharp.Html.Parser;
 using TeaPremium.Infrastructure.Catalog;
 
 namespace TeaPremium.Infrastructure.Content;
 
 public sealed record ContentPart(string? Html, Guid? ProductId);
 public sealed record RenderedContent(string Html, string Text, int Words, Guid[] Products, string[] Images);
+public sealed record SanitizedHtmlContent(string Html, string Text, int Words, string[] Images, bool HasInvalidImages);
 
 public sealed class ContentRichText(CatalogContentSanitizer renderer)
 {
     private const string CardBoundary = "<!--product-card-->";
     private const string EmptyDocument = """{"type":"doc","content":[]}""";
     private static readonly JsonElement Empty = JsonSerializer.Deserialize<JsonElement>(EmptyDocument);
+
+    public SanitizedHtmlContent SanitizeHtml(string html)
+    {
+        var parser = new HtmlParser();
+        var raw = parser.ParseDocument("<!doctype html><html><body>" + html + "</body></html>");
+        foreach (var node in raw.QuerySelectorAll("script,style,template,noscript")) node.Remove();
+        var rawImages = raw.QuerySelectorAll("img").Select(img => img.GetAttribute("src")).ToArray();
+
+        var clean = renderer.Sanitize(null, html);
+        var sanitized = parser.ParseDocument("<!doctype html><html><body>" + clean.Html + "</body></html>");
+        var keptImages = sanitized.QuerySelectorAll("img").Select(img => img.GetAttribute("src") ?? "").ToArray();
+        var hasInvalidImages = rawImages.Length != keptImages.Length
+            || keptImages.Any(src => string.IsNullOrWhiteSpace(src) || src.Contains('?') || src.Contains('#'));
+        return new(clean.Html, clean.Text, clean.Words, keptImages.Distinct(StringComparer.Ordinal).ToArray(), hasInvalidImages);
+    }
+
+    public (string Text, int Words) PlainText(string html)
+    {
+        var result = renderer.Sanitize(null, html);
+        return (result.Text, result.Words);
+    }
 
     public RenderedContent Render(JsonElement json, bool article)
     {

@@ -74,6 +74,23 @@ internal static class ContentModel
             b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             b.HasIndex(x => x.Kind).HasDatabaseName("ux_pages_kind").IsUnique().HasFilter("kind <> 'custom'");
         });
+        model.Entity<LandingPage>(b =>
+        {
+            b.ToTable("landing_pages", "content", t =>
+            {
+                t.HasCheckConstraint("ck_landing_pages_slug", SlugCheck);
+                t.HasCheckConstraint("ck_landing_pages_status", "status IN ('draft','published','archived')");
+            });
+            Identity(b, "landing_pages");
+            b.Property(x => x.IntroJson).HasColumnType("jsonb");
+            b.Property(x => x.BodyJson).HasColumnType("jsonb");
+            b.Property(x => x.Filter).HasColumnType("jsonb");
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.CoverMediaId);
+            b.Property(x => x.Status).HasDefaultValue("draft");
+            b.Property(x => x.RobotsNoindex).HasDefaultValue(false);
+            b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+        });
     }
 
     private static void Identity<TEntity>(EntityTypeBuilder<TEntity> builder, string table) where TEntity : class

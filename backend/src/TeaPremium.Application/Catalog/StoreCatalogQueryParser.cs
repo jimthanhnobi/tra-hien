@@ -40,11 +40,12 @@ public static partial class StoreCatalogQueryParser
         var collection = Get("collection");
         var material = Get("material");
         var artisan = Get("artisan");
+        var landing = Get("landing");
         var type = Get("type");
         if (!ValidSlugFilter(category) || !ValidSlugFilter(collection) || !ValidSlugFilter(material) || !ValidSlugFilter(artisan)
-            || type is not null && !CatalogRules.ReferenceCode().IsMatch(type)) return null;
+            || !ValidSlugFilter(landing) || type is not null && !CatalogRules.ReferenceCode().IsMatch(type)) return null;
         return new(category, collection, type, material, artisan, min, max,
-            stock == "true", Get("q"), sort, page, size, attributes.ToArray());
+            stock == "true", Get("q"), sort, page, size, attributes.ToArray(), landing);
     }
 
     private static bool ValidSlugFilter(string? value) => value is null || TaxonomyRules.ValidSlug(value);

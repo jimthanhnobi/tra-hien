@@ -68,7 +68,7 @@ public sealed class ContentRemediationTests(PlatformDatabaseFixture fixture) : I
         {
             await app.ExecuteAsync(CatalogInventoryFixture.Seed);
             var author = await Send<NamedContent>(app, HttpMethod.Post, "/authors",
-                new NamedContentRequest("Synthetic Author", "test-author"), HttpStatusCode.Created);
+                new AuthorRequest("Synthetic Author", "test-author"), HttpStatusCode.Created);
             await Send<NamedContent>(app, HttpMethod.Post, $"/authors/{author.Id}/publish", new { author.RowVersion }, HttpStatusCode.OK);
             var draft = await Send<AdminArticle>(app, HttpMethod.Post, "/articles",
                 new ArticleRequest("guarded-image", "Synthetic draft", body, author.Id, Excerpt: new string('a', 50),
@@ -119,7 +119,9 @@ public sealed class ContentRemediationTests(PlatformDatabaseFixture fixture) : I
             (HttpMethod.Post, $"/articles/{key}/submit-review"), (HttpMethod.Post, $"/articles/{key}/publish"),
             (HttpMethod.Post, $"/articles/{key}/archive"),
             (HttpMethod.Post, "/article-categories"), (HttpMethod.Patch, $"/article-categories/{key}"),
-            (HttpMethod.Post, "/authors"), (HttpMethod.Post, $"/authors/{key}/publish"),
+            (HttpMethod.Post, "/authors"), (HttpMethod.Patch, $"/authors/{key}"), (HttpMethod.Post, $"/authors/{key}/publish"),
+            (HttpMethod.Post, "/landing-pages"), (HttpMethod.Patch, $"/landing-pages/{key}"),
+            (HttpMethod.Post, $"/landing-pages/{key}/publish"), (HttpMethod.Post, $"/landing-pages/{key}/archive"),
             (HttpMethod.Post, "/pages"), (HttpMethod.Patch, $"/pages/{key}"),
             (HttpMethod.Post, $"/pages/{key}/publish"), (HttpMethod.Post, "/redirects")
         ];
