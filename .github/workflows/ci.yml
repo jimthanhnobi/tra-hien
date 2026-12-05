@@ -180,11 +180,11 @@ jobs:
             pnpm-store-linux-
       - name: Cache Playwright Chromium
         id: playwright-cache
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') && needs.scope.outputs.run_admin == 'true' }}
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') && (needs.scope.outputs.run_admin == 'true' || needs.scope.outputs.run_store == 'true') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
-          key: playwright-chromium-ubuntu24-${{ hashFiles('apps/admin/package.json', 'pnpm-lock.yaml') }}
+          key: playwright-chromium-ubuntu24-${{ hashFiles('apps/admin/package.json', 'apps/store/package.json', 'pnpm-lock.yaml') }}
       - name: Cache Next.js build outputs
         if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -220,18 +220,22 @@ jobs:
               corepack pnpm --filter @teapremium/store run build
             fi
           fi
-          if [ "$RUN_ADMIN" = "true" ]; then
+          if [ "$RUN_ADMIN" = "true" ] || [ "$RUN_STORE" = "true" ]; then
+            PW_FILTER="@teapremium/admin"
+            if [ "$RUN_ADMIN" != "true" ]; then
+              PW_FILTER="@teapremium/store"
+            fi
             if [ "$PW_CACHE_HIT" = "true" ]; then
-              corepack pnpm --filter @teapremium/admin exec playwright install-deps chromium
+              corepack pnpm --filter "$PW_FILTER" exec playwright install-deps chromium
             else
-              corepack pnpm --filter @teapremium/admin exec playwright install --with-deps chromium
+              corepack pnpm --filter "$PW_FILTER" exec playwright install --with-deps chromium
             fi
           fi
           if [ "$RUN_ADMIN" = "true" ] && [ "$RUN_STORE" = "true" ]; then
             PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm test
           else
             if [ "$RUN_STORE" = "true" ]; then
-              corepack pnpm --filter @teapremium/store run test
+              PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/store run test
             fi
             if [ "$RUN_ADMIN" = "true" ]; then
               PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/admin run test

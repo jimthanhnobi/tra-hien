@@ -1,0 +1,433 @@
+import createClient from "openapi-fetch";
+import type { components, paths } from "@teapremium/api-client";
+
+export type StoreCartView = components["schemas"]["StoreCartView"];
+export type StoreCartItemView = components["schemas"]["StoreCartItemView"];
+export type StoreCheckoutQuoteRequest = components["schemas"]["StoreCheckoutQuoteRequest"];
+export type StoreCheckoutQuoteView = components["schemas"]["StoreCheckoutQuoteView"];
+export type PlaceStoreOrderRequest = components["schemas"]["PlaceStoreOrderRequest"];
+export type StoreOrderCreatedView = components["schemas"]["StoreOrderCreatedView"];
+export type StoreOrderLookupView = components["schemas"]["StoreOrderLookupView"];
+export type StoreProvinceListView = components["schemas"]["StoreProvinceListView"];
+export type StoreWardListView = components["schemas"]["StoreWardListView"];
+export type AccountProfileView = components["schemas"]["AccountProfileView"];
+export type AccountAddressView = components["schemas"]["AccountAddressView"];
+export type AccountOrderSummaryView = components["schemas"]["AccountOrderSummaryView"];
+export type AccountOrderDetailView = components["schemas"]["AccountOrderDetailView"];
+export type AccountCreateAddressRequest = components["schemas"]["AccountCreateAddressRequest"];
+export type AccountPatchAddressRequest = components["schemas"]["AccountPatchAddressRequest"];
+export type CsrfResponse = components["schemas"]["CsrfResponse"];
+
+type Problem = components["schemas"]["ProblemDetails"];
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  validation_failed: "Thông tin chưa hợp lệ. Vui lòng kiểm tra các trường được đánh dấu.",
+  unauthenticated: "Vui lòng đăng nhập để tiếp tục.",
+  forbidden: "Bạn không có quyền thực hiện thao tác này.",
+  csrf_invalid: "Phiên bảo vệ đã hết hạn. Vui lòng thử lại.",
+  not_found: "Không tìm thấy dữ liệu yêu cầu.",
+  invalid_credentials: "Số điện thoại hoặc mật khẩu chưa chính xác.",
+  account_exists: "Số điện thoại này đã được đăng ký tài khoản.",
+  invalid_phone: "Số điện thoại di động Việt Nam không hợp lệ (10 số đầu 03/05/07/08/09 hoặc +84).",
+  out_of_stock: "Một số sản phẩm trong giỏ hiện không đủ tồn kho.",
+  price_changed: "Giá sản phẩm hoặc phí vận chuyển vừa thay đổi. Vui lòng kiểm tra báo giá mới.",
+  cart_has_unavailable_items: "Giỏ hàng có sản phẩm không còn khả dụng. Vui lòng cập nhật giỏ hàng trước khi đặt đơn.",
+  cart_empty: "Giỏ hàng của bạn đang trống.",
+  too_many_pending_orders: "Bạn đang có quá nhiều đơn hàng chờ thanh toán hoặc đặt trong ngày. Vui lòng hoàn tất hoặc liên hệ shop.",
+  payment_method_unavailable: "Phương thức thanh toán này hiện tạm ngưng. Vui lòng chọn phương thức khác.",
+  referral_not_available: "Chương trình mã giới thiệu sẽ sớm được mở. Vui lòng bỏ trống ô mã giới thiệu.",
+  voucher_not_found: "Mã giảm giá không tồn tại.",
+  voucher_disabled: "Mã giảm giá hiện đang tạm ngưng.",
+  voucher_not_started: "Mã giảm giá chưa đến thời gian áp dụng.",
+  voucher_expired: "Mã giảm giá đã hết hạn.",
+  voucher_usage_exhausted: "Mã giảm giá đã hết lượt sử dụng.",
+  voucher_not_for_customer: "Mã giảm giá không áp dụng cho tài khoản này.",
+  voucher_customer_limit: "Bạn đã sử dụng hết lượt của mã giảm giá này.",
+  voucher_min_order: "Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giảm giá.",
+  order_has_payments: "Đơn hàng đã có thanh toán xác nhận, không thể tự hủy. Vui lòng liên hệ shop để được hỗ trợ.",
+  invalid_status_transition: "Trạng thái đơn hàng đã thay đổi, không thể thực hiện thao tác này.",
+  idempotency_key_reused: "Yêu cầu đặt đơn bị trùng mã giao dịch với nội dung khác. Vui lòng kiểm tra lại.",
+  idempotency_reconciliation_required:
+    "Không thể xác nhận trạng thái lần đặt đơn trước. Vui lòng kiểm tra tại trang Tra cứu đơn trước khi đặt lại.",
+  rate_limited: "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."
+};
+
+export class StoreApiError extends Error {
+  readonly fields: Record<string, string[]> = {};
+  readonly data: Record<string, unknown> = {};
+  readonly code: string;
+
+  constructor(readonly status: number, value: unknown) {
+    const body = asRecord(value);
+    const problem: Problem = body;
+    const code = typeof body.code === "string" ? body.code : "";
+    const message =
+      status === 429
+        ? ERROR_MESSAGES.rate_limited
+        : ERROR_MESSAGES[code] ??
+          (typeof problem.detail === "string" && problem.detail.trim().length > 0
+            ? problem.detail
+            : status === 401
+              ? ERROR_MESSAGES.unauthenticated
+              : status === 403
+                ? ERROR_MESSAGES.forbidden
+                : status === 404
+                  ? ERROR_MESSAGES.not_found
+                  : status === 409
+                    ? "Dữ liệu đã thay đổi hoặc có xung đột. Vui lòng kiểm tra lại."
+                    : status === 422
+                      ? "Không thể thực hiện yêu cầu. Vui lòng kiểm tra lại thông tin."
+                      : problem.title ?? "Không thể kết nối máy chủ. Vui lòng thử lại.");
+    super(message);
+    this.name = "StoreApiError";
+    this.code = code;
+    this.data = asRecord(body.data);
+    for (const [key, messages] of Object.entries(asRecord(body.errors))) {
+      if (Array.isArray(messages) && messages.every((x) => typeof x === "string")) {
+        this.fields[key] = messages;
+      }
+    }
+  }
+}
+
+export function isUncertainNetworkError(error: unknown): boolean {
+  if (error instanceof StoreApiError) {
+    return error.status >= 500 || error.status === 0;
+  }
+  return error instanceof TypeError || (error instanceof Error && error.name === "AbortError");
+}
+
+export function extractPriceChangedQuote(error: unknown): StoreCheckoutQuoteView | null {
+  if (!(error instanceof StoreApiError) || error.status !== 409 || error.code !== "price_changed") {
+    return null;
+  }
+  const candidate = error.data.quote;
+  if (!candidate || typeof candidate !== "object") return null;
+  const rec = candidate as Record<string, unknown>;
+  if (typeof rec.totalVnd !== "number" || !Array.isArray(rec.lines)) return null;
+  return candidate as StoreCheckoutQuoteView;
+}
+
+const ALLOWED_PREFIXES = ["/api/v1/store/", "/api/v1/account/"] as const;
+
+export class StoreBrowserApi {
+  private readonly fetcher: typeof fetch;
+  private readonly baseUrl: string;
+  readonly client;
+
+  constructor(
+    fetcher: typeof fetch = (...args) => fetch(...args),
+    baseUrl = ""
+  ) {
+    this.fetcher = fetcher;
+    this.baseUrl = baseUrl;
+    this.client = createClient<paths>({
+      baseUrl: this.baseUrl,
+      credentials: "include",
+      cache: "no-store",
+      fetch: this.fetcher
+    });
+
+    this.client.use({
+      onRequest: async ({ request, schemaPath }) => {
+        if (!ALLOWED_PREFIXES.some((prefix) => schemaPath.startsWith(prefix))) {
+          throw new Error(`Unsupported storefront API path: ${schemaPath}`);
+        }
+        if (!["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase())) {
+          const csrf = await this.fetchFreshCsrf();
+          request.headers.set("X-CSRF-TOKEN", csrf.token);
+        }
+        return request;
+      },
+      onResponse: async ({ response }) => {
+        if (!response.ok) {
+          const body: unknown = await response.clone().json().catch(() => ({}));
+          throw new StoreApiError(response.status, body);
+        }
+      }
+    });
+  }
+
+  async fetchFreshCsrf(): Promise<CsrfResponse> {
+    const response = await this.fetcher(`${this.baseUrl}/api/v1/store/auth/csrf`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => ({}));
+      throw new StoreApiError(response.status, body);
+    }
+    const payload = (await response.json()) as Partial<CsrfResponse>;
+    if (!payload.token || typeof payload.token !== "string") {
+      throw new StoreApiError(500, { detail: "Không nhận được mã bảo mật CSRF hợp lệ." });
+    }
+    return { token: payload.token, actorId: payload.actorId ?? null };
+  }
+
+  async getCart(): Promise<StoreCartView> {
+    const { data } = await this.client.GET("/api/v1/store/cart");
+    return data!;
+  }
+
+  async putCartItem(variantId: string, quantity: number): Promise<StoreCartView> {
+    const { data } = await this.client.PUT("/api/v1/store/cart/items/{variantId}", {
+      params: { path: { variantId } },
+      body: { quantity }
+    });
+    return data!;
+  }
+
+  async clearCart(): Promise<void> {
+    await this.client.DELETE("/api/v1/store/cart");
+  }
+
+  async getProvinces(): Promise<StoreProvinceListView> {
+    const { data } = await this.client.GET("/api/v1/store/provinces");
+    return data!;
+  }
+
+  async getWards(provinceCode: string): Promise<StoreWardListView> {
+    const { data } = await this.client.GET("/api/v1/store/provinces/{code}/wards", {
+      params: { path: { code: provinceCode } }
+    });
+    return data!;
+  }
+
+  async quoteCheckout(body: StoreCheckoutQuoteRequest): Promise<StoreCheckoutQuoteView> {
+    const { data } = await this.client.POST("/api/v1/store/checkout/quote", { body });
+    return data!;
+  }
+
+  async placeOrder(
+    body: PlaceStoreOrderRequest,
+    idempotencyKey: string,
+    mode?: "replay-only"
+  ): Promise<StoreOrderCreatedView> {
+    const { data } = await this.client.POST("/api/v1/store/checkout/orders", {
+      params: {
+        header: {
+          "Idempotency-Key": idempotencyKey,
+          ...(mode ? { "Idempotency-Mode": mode } : {})
+        }
+      },
+      body
+    });
+    return data!;
+  }
+
+  async lookupOrder(code: string, phone: string): Promise<StoreOrderLookupView> {
+    const { data } = await this.client.POST("/api/v1/store/orders/lookup", {
+      body: { code, phone }
+    });
+    return data!;
+  }
+
+  async cancelLookupOrder(code: string, phone: string, reason?: string): Promise<StoreOrderLookupView> {
+    const { data } = await this.client.POST("/api/v1/store/orders/lookup/cancel", {
+      body: { code, phone, reason: reason?.trim() || null }
+    });
+    return data!;
+  }
+
+  async getAccountProfile(): Promise<AccountProfileView> {
+    const { data } = await this.client.GET("/api/v1/account/profile");
+    return data!;
+  }
+
+  async patchAccountProfile(fullName: string, email?: string | null): Promise<AccountProfileView> {
+    const { data } = await this.client.PATCH("/api/v1/account/profile", {
+      body: { fullName, email: email?.trim() || null }
+    });
+    return data!;
+  }
+
+  async sendEmailVerification(): Promise<void> {
+    await this.client.POST("/api/v1/account/profile/send-email-verification");
+  }
+
+  async loginAccount(phone: string, password: string) {
+    const { data } = await this.client.POST("/api/v1/account/auth/login", {
+      body: { phone, password }
+    });
+    return data!;
+  }
+
+  async registerAccount(body: {
+    phone: string;
+    fullName: string;
+    password: string;
+    email?: string | null;
+  }) {
+    const { data } = await this.client.POST("/api/v1/account/auth/register", {
+      body: {
+        phone: body.phone,
+        fullName: body.fullName,
+        password: body.password,
+        email: body.email?.trim() || null
+      }
+    });
+    return data!;
+  }
+
+  async completeGoogleProfile(phone: string, fullName: string) {
+    const { data } = await this.client.POST("/api/v1/account/auth/complete-profile", {
+      body: { phone, fullName }
+    });
+    return data!;
+  }
+
+  async logoutAccount(): Promise<void> {
+    await this.client.POST("/api/v1/account/auth/logout");
+  }
+
+  async forgotPassword(email: string): Promise<void> {
+    await this.client.POST("/api/v1/account/auth/forgot-password", {
+      body: { email }
+    });
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<void> {
+    await this.client.POST("/api/v1/account/auth/reset-password", {
+      body: { token, newPassword }
+    });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.client.POST("/api/v1/account/auth/change-password", {
+      body: { currentPassword, newPassword }
+    });
+  }
+
+  async verifyEmail(token: string) {
+    const { data } = await this.client.POST("/api/v1/account/auth/verify-email", {
+      body: { token }
+    });
+    return data!;
+  }
+
+  async getAccountAddresses(): Promise<AccountAddressView[]> {
+    const { data } = await this.client.GET("/api/v1/account/addresses");
+    return data ?? [];
+  }
+
+  async createAccountAddress(body: AccountCreateAddressRequest): Promise<AccountAddressView> {
+    const { data } = await this.client.POST("/api/v1/account/addresses", { body });
+    return data!;
+  }
+
+  async patchAccountAddress(id: string, body: AccountPatchAddressRequest): Promise<AccountAddressView> {
+    const { data } = await this.client.PATCH("/api/v1/account/addresses/{id}", {
+      params: { path: { id } },
+      body
+    });
+    return data!;
+  }
+
+  async deleteAccountAddress(id: string): Promise<void> {
+    await this.client.DELETE("/api/v1/account/addresses/{id}", {
+      params: { path: { id } }
+    });
+  }
+
+  async getAccountOrders(page = 1, pageSize = 10) {
+    const { data } = await this.client.GET("/api/v1/account/orders", {
+      params: { query: { page, pageSize } }
+    });
+    return data!;
+  }
+
+  async getAccountOrderDetail(code: string): Promise<AccountOrderDetailView> {
+    const { data } = await this.client.GET("/api/v1/account/orders/{code}", {
+      params: { path: { code } }
+    });
+    return data!;
+  }
+
+  async cancelAccountOrder(code: string, reason?: string): Promise<AccountOrderDetailView> {
+    const { data } = await this.client.POST("/api/v1/account/orders/{code}/cancel", {
+      params: { path: { code } },
+      body: { reason: reason?.trim() || null }
+    });
+    return data!;
+  }
+}
+
+export type CheckoutSubmitState =
+  | { phase: "idle" }
+  | { phase: "submitting"; key: string; replayOnly: boolean }
+  | { phase: "uncertain"; key: string; fingerprint: string; error: unknown }
+  | { phase: "reconcile"; key: string; error: unknown };
+
+/**
+ * Idempotent checkout order submitter enforcing Idempotency-Key + replay-only
+ * semantics per 05-api.md §1 & 02-architecture.md §5.3:
+ * - First dispatch uses a fresh UUID Idempotency-Key without Idempotency-Mode.
+ * - On uncertain transport/5xx failure, keeps the same key and forces
+ *   `Idempotency-Mode: replay-only` on retry so a duplicate order is never created.
+ * - On deterministic rejection (e.g. 409 price_changed / 400 / 422), resets key
+ *   so the user can submit an updated request safely.
+ * - On `idempotency_reconciliation_required`, moves to `reconcile` state so the
+ *   user is instructed to check order lookup before placing a new order.
+ */
+export class CheckoutOrderSubmitter {
+  private state: CheckoutSubmitState = { phase: "idle" };
+  private readonly newKey: () => string;
+
+  constructor(
+    private readonly api: Pick<StoreBrowserApi, "placeOrder">,
+    newKey: () => string = () => crypto.randomUUID()
+  ) {
+    this.newKey = newKey;
+  }
+
+  getState(): CheckoutSubmitState {
+    return this.state;
+  }
+
+  reset(): void {
+    this.state = { phase: "idle" };
+  }
+
+  async submit(body: PlaceStoreOrderRequest): Promise<StoreOrderCreatedView> {
+    const fingerprint = JSON.stringify(body);
+    let key: string;
+    let mode: "replay-only" | undefined;
+
+    if (this.state.phase === "uncertain" && this.state.fingerprint === fingerprint) {
+      key = this.state.key;
+      mode = "replay-only";
+    } else if (this.state.phase === "reconcile") {
+      throw new StoreApiError(409, { code: "idempotency_reconciliation_required" });
+    } else {
+      key = this.newKey();
+      mode = undefined;
+    }
+
+    this.state = { phase: "submitting", key, replayOnly: mode === "replay-only" };
+
+    try {
+      const created = await this.api.placeOrder(body, key, mode);
+      this.state = { phase: "idle" };
+      return created;
+    } catch (error) {
+      if (error instanceof StoreApiError && error.code === "idempotency_reconciliation_required") {
+        this.state = { phase: "reconcile", key, error };
+      } else if (mode === "replay-only" || isUncertainNetworkError(error)) {
+        this.state = { phase: "uncertain", key, fingerprint, error };
+      } else {
+        this.state = { phase: "idle" };
+      }
+      throw error;
+    }
+  }
+}
+
+export const storeApi = new StoreBrowserApi();

@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  buildOrderConfirmationSnapshot,
+  orderConfirmationStorageKey,
+  readOrderConfirmationSnapshot,
+  saveOrderConfirmationSnapshot
+} from "../src/lib/order-confirmation";
+import { renderVietQrDataUrl } from "../src/lib/vietqr";
+import {
+  buildBackendProductQuery,
+  buildCatalogHref,
+  encodeAttrFacetValue,
+  hasActiveCatalogFilters,
+  parseCatalogSearchParams
+} from "../src/lib/catalog-query";
+import { assertFoundOrThrow, UpstreamUnavailableError } from "../src/lib/server-api";
+import { CatalogBrowser } from "../src/components/catalog-browser";
+
+test("order confirmation snapshot stores under tp_order_confirm:{orderCode} with zero PII", () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    }
+  };
+
+  // Even if caller passes extra PII properties at runtime, builder allowlist strips them.
+  const createdWithExtra = {
+    orderCode: "TH261205-0009",
+    status: "pending",
+    totalVnd: 3500000,
+    paymentMethod: "bank_transfer",
+    paymentInstructions: {
+      bankName: "Vietcombank",
+      accountNumber: "0123456789",
+      accountName: "TRA HIEN",
+      amountVnd: 3500000,
+      transferContent: "TH261205-0009",
+      vietQrPayload: "00020101021238570010A00000072701270006970436011001234567890208QRIBFTTA5303704540735000005802VN62170813TH261205-00096304ABCD",
+      dueAt: "2026-12-06T15:00:00Z"
+    },
+    customerName: "Nguyễn Văn Bí Mật",
+    phone: "+84912345678",
+    email: "secret@example.com",
+    addressLine: "123 Đường Bảo Mật"
+  } as unknown as Parameters<typeof buildOrderConfirmationSnapshot>[0];
+
+  const snapshot = buildOrderConfirmationSnapshot(
+    createdWithExtra,
+    [
+      {
+        sku: "ATS-CN-0001",
+        productName: "Ấm Văn Lộ Chu Nê",
+        variantName: "180ml",
+        unitPriceVnd: 3500000,
+        quantity: 1
+      }
+    ],
+    "2026-12-05T15:00:00Z"
+  );
+
+  assert.equal(orderConfirmationStorageKey("TH261205-0009"), "tp_order_confirm:TH261205-0009");
+  saveOrderConfirmationSnapshot(snapshot, mockStorage);
+
+  const raw = store.get("tp_order_confirm:TH261205-0009") ?? "";
+  assert.ok(raw.length > 0);
+  assert.doesNotMatch(raw, /Nguyễn Văn Bí Mật|0912345678|84912345678|secret@example\.com|Đường Bảo Mật/);
+
+  const loaded = readOrderConfirmationSnapshot("TH261205-0009", mockStorage);
+  assert.ok(loaded);
+  assert.equal(loaded.orderCode, "TH261205-0009");
+  assert.equal(loaded.totalVnd, 3500000);
+  assert.equal(loaded.items.length, 1);
+  assert.equal(loaded.paymentInstructions?.transferContent, "TH261205-0009");
+});
+
+test("renderVietQrDataUrl generates local PNG data URL via qrcode and rejects empty input", async () => {
+  const dataUrl = await renderVietQrDataUrl("00020101021238570010A00000072701270006970436011001234567890208QRIBFTTA5303704540735000005802VN6304ABCD");
+  assert.match(dataUrl, /^data:image\/png;base64,/);
+  await assert.rejects(() => renderVietQrDataUrl("   "));
+});
+
+test("catalog-query handles category, collection, and numeric attr min-max encoding", () => {
+  assert.equal(encodeAttrFacetValue("180"), "180-180");
+  assert.equal(encodeAttrFacetValue("180.5"), "180.5-180.5");
+  assert.equal(encodeAttrFacetValue("180-180"), "180-180");
+  assert.equal(encodeAttrFacetValue("hoa-mai"), "hoa-mai");
+
+  const state = parseCatalogSearchParams({
+    trang: "2",
+    "danh-muc": "am-tu-sa",
+    "bo-suu-tap": "qua-tang-cao-cap",
+    "chat-lieu": "chu-ne",
+    "gia-tu": "1000000",
+    "con-hang": "1",
+    "sap-xep": "price_asc",
+    "attr.capacity_ml": "180",
+    "attr.filter_type": "hoa-mai"
+  });
+  assert.equal(state.page, 2);
+  assert.equal(state.category, "am-tu-sa");
+  assert.equal(state.collection, "qua-tang-cao-cap");
+  assert.equal(state.material, "chu-ne");
+  assert.equal(state.priceMin, 1000000);
+  assert.equal(state.inStock, true);
+  assert.equal(state.sort, "price_asc");
+  assert.equal(state.attrs.capacity_ml, "180-180");
+  assert.equal(state.attrs.filter_type, "hoa-mai");
+  assert.equal(hasActiveCatalogFilters(state), true);
+
+  const href = buildCatalogHref("/tim-kiem", state);
+  assert.match(href, /danh-muc=am-tu-sa/);
+  assert.match(href, /bo-suu-tap=qua-tang-cao-cap/);
+  assert.match(href, /attr\.capacity_ml=180-180/);
+  assert.match(href, /attr\.filter_type=hoa-mai/);
+
+  const backend = buildBackendProductQuery(state);
+  assert.equal(backend.get("category"), "am-tu-sa");
+  assert.equal(backend.get("collection"), "qua-tang-cao-cap");
+  assert.equal(backend.get("material"), "chu-ne");
+  assert.equal(backend.get("inStock"), "true");
+  assert.equal(backend.get("attr.capacity_ml"), "180-180");
+  assert.equal(backend.get("attr.filter_type"), "hoa-mai");
+  assert.equal(backend.get("page"), "2");
+});
+
+test("CatalogBrowser renders Vietnamese category/collection facets and disambiguated numeric attr ranges", () => {
+  const html = renderToStaticMarkup(
+    <CatalogBrowser
+      basePath="/tim-kiem"
+      filterState={parseCatalogSearchParams({})}
+      productPage={{
+        items: [],
+        page: 1,
+        pageSize: 20,
+        totalItems: 0,
+        facets: [
+          { key: "category", value: "am-tu-sa", label: "Ấm tử sa", productCount: 2, type: null },
+          { key: "collection", value: "qua-tang-cao-cap", label: "Quà tặng cao cấp", productCount: 2, type: null },
+          { key: "attr.capacity_ml", value: "180", label: "180", productCount: 1, type: "am_tu_sa" },
+          { key: "attr.capacity_ml", value: "180", label: "180", productCount: 1, type: "chen_tra" }
+        ]
+      }}
+    />
+  );
+
+  assert.match(html, /Danh mục/);
+  assert.match(html, /Bộ sưu tập/);
+  assert.match(html, /danh-muc=am-tu-sa/);
+  assert.match(html, /bo-suu-tap=qua-tang-cao-cap/);
+  assert.match(html, /loai=am_tu_sa&amp;attr\.capacity_ml=180-180/);
+  assert.match(html, /loai=chen_tra&amp;attr\.capacity_ml=180-180/);
+});
+
+test("assertFoundOrThrow invokes onNotFound only for HTTP 404 and throws UpstreamUnavailableError for 5xx/unreachable", () => {
+  let notFoundCalled = false;
+  assert.throws(
+    () =>
+      assertFoundOrThrow({ status: 404, data: null }, "sản phẩm x", () => {
+        notFoundCalled = true;
+        throw new Error("NEXT_NOT_FOUND");
+      }),
+    /NEXT_NOT_FOUND/
+  );
+  assert.equal(notFoundCalled, true);
+
+  let calledOn503 = false;
+  assert.throws(
+    () =>
+      assertFoundOrThrow({ status: 503, data: null, unreachable: true }, "sản phẩm x", () => {
+        calledOn503 = true;
+        throw new Error("NEXT_NOT_FOUND");
+      }),
+    UpstreamUnavailableError
+  );
+  assert.equal(calledOn503, false);
+
+  let calledOn500 = false;
+  assert.throws(
+    () =>
+      assertFoundOrThrow({ status: 500, data: null }, "danh mục y", () => {
+        calledOn500 = true;
+        throw new Error("NEXT_NOT_FOUND");
+      }),
+    UpstreamUnavailableError
+  );
+  assert.equal(calledOn500, false);
+
+  const ok = assertFoundOrThrow({ status: 200, data: { slug: "ok" } }, "ok", () => {
+    throw new Error("unexpected");
+  });
+  assert.equal(ok.slug, "ok");
+});

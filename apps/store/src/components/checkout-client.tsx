@@ -1,0 +1,808 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+import type { PublicSettings } from "@/lib/server-api";
+import {
+  CheckoutOrderSubmitter,
+  StoreApiError,
+  extractPriceChangedQuote,
+  storeApi,
+  type AccountAddressView,
+  type AccountProfileView,
+  type PlaceStoreOrderRequest,
+  type StoreCartView,
+  type StoreCheckoutQuoteView
+} from "@/lib/browser-api";
+import {
+  buildOrderConfirmationSnapshot,
+  saveOrderConfirmationSnapshot
+} from "@/lib/order-confirmation";
+import { formatVnd, normalizeVnPhone, paymentMethodLabel, toNumber } from "@/lib/format";
+import { useStoreCart } from "@/components/store-cart-context";
+
+type ProvinceOption = { code: string; name: string };
+type WardOption = { code: string; name: string };
+
+export function CheckoutClient({ settings }: { settings: PublicSettings | null }) {
+  const router = useRouter();
+  const { setTotalQuantity } = useStoreCart();
+  const submitterRef = useRef(new CheckoutOrderSubmitter(storeApi));
+
+  const enabledPaymentMethods = useMemo(() => {
+    const raw = settings?.paymentMethodsEnabled ?? ["bank_transfer", "cod"];
+    const valid = raw.filter((m): m is "bank_transfer" | "cod" => m === "bank_transfer" || m === "cod");
+    return valid.length > 0 ? valid : (["bank_transfer", "cod"] as const);
+  }, [settings]);
+
+  const [loading, setLoading] = useState(true);
+  const [cart, setCart] = useState<StoreCartView | null>(null);
+  const [provinces, setProvinces] = useState<ProvinceOption[]>([]);
+  const [wards, setWards] = useState<WardOption[]>([]);
+  const [account, setAccount] = useState<AccountProfileView | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<AccountAddressView[]>([]);
+
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [sameAsContact, setSameAsContact] = useState(true);
+  const [receiverName, setReceiverName] = useState("");
+  const [receiverPhone, setReceiverPhone] = useState("");
+  const [provinceCode, setProvinceCode] = useState("");
+  const [wardCode, setWardCode] = useState("");
+  const [addressLine, setAddressLine] = useState("");
+  const [customerNote, setCustomerNote] = useState("");
+  const [saveAddress, setSaveAddress] = useState(false);
+
+  const [paymentMethod, setPaymentMethod] = useState<"bank_transfer" | "cod">(
+    enabledPaymentMethods[0]
+  );
+  const [discountCode, setDiscountCode] = useState("");
+  const [referralCode, setReferralCode] = useState("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  // BR-CRM-09: marketing consent checkbox MUST default to unchecked.
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [websiteHoneypot, setWebsiteHoneypot] = useState("");
+
+  const [quote, setQuote] = useState<StoreCheckoutQuoteView | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+
+  const [priceChangedNotice, setPriceChangedNotice] = useState<{
+    previousTotalVnd: number;
+    newTotalVnd: number;
+  } | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [reconcileRequired, setReconcileRequired] = useState(false);
+
+  const loadWards = useCallback(async (provCode: string, preselectWard?: string) => {
+    if (!provCode) {
+      setWards([]);
+      setWardCode("");
+      return;
+    }
+    try {
+      const res = await storeApi.getWards(provCode);
+      setWards(res.items);
+      if (preselectWard && res.items.some((w) => w.code === preselectWard)) {
+        setWardCode(preselectWard);
+      } else {
+        setWardCode(res.items[0]?.code ?? "");
+      }
+    } catch {
+      setWards([]);
+      setWardCode("");
+    }
+  }, []);
+
+  const fetchQuote = useCallback(
+    async (provCode: string, voucher?: string, referral?: string) => {
+      if (!provCode) return;
+      setQuoteLoading(true);
+      setQuoteError(null);
+      try {
+        const result = await storeApi.quoteCheckout({
+          provinceCode: provCode,
+          discountCode: voucher?.trim() || null,
+          referralCode: referral?.trim() || null
+        });
+        setQuote(result);
+      } catch (err) {
+        setQuoteError(err instanceof StoreApiError ? err.message : "Không thể tính báo giá đơn hàng.");
+      } finally {
+        setQuoteLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      setLoading(true);
+      try {
+        const [cartData, provinceList] = await Promise.all([
+          storeApi.getCart(),
+          storeApi.getProvinces()
+        ]);
+        if (!active) return;
+        setCart(cartData);
+        setTotalQuantity(toNumber(cartData.totalQuantity));
+        setProvinces(provinceList.items);
+
+        let initialProvince = provinceList.items[0]?.code ?? "";
+        let initialWard: string | undefined;
+
+        try {
+          const [profile, addresses] = await Promise.all([
+            storeApi.getAccountProfile(),
+            storeApi.getAccountAddresses()
+          ]);
+          if (active) {
+            setAccount(profile);
+            setSavedAddresses(addresses);
+            setContactName(profile.fullName);
+            setContactPhone(profile.phoneE164);
+            if (profile.email) setContactEmail(profile.email);
+            const defaultAddr = addresses.find((a) => a.isDefault) ?? addresses[0];
+            if (defaultAddr && defaultAddr.isLocationActive) {
+              initialProvince = defaultAddr.provinceCode;
+              initialWard = defaultAddr.wardCode ?? undefined;
+              setAddressLine(defaultAddr.addressLine);
+              setReceiverName(defaultAddr.receiverName);
+              setReceiverPhone(defaultAddr.receiverPhone);
+              if (
+                defaultAddr.receiverName !== profile.fullName ||
+                defaultAddr.receiverPhone !== profile.phoneE164
+              ) {
+                setSameAsContact(false);
+              }
+            }
+          }
+        } catch {
+          // Guest checkout when unauthenticated (401).
+        }
+
+        if (active && initialProvince) {
+          setProvinceCode(initialProvince);
+          await loadWards(initialProvince, initialWard);
+          if (cartData.items.some((item) => item.isAvailable)) {
+            await fetchQuote(initialProvince);
+          }
+        }
+      } catch (err) {
+        if (active) {
+          setSubmitError(
+            err instanceof StoreApiError ? err.message : "Không thể tải dữ liệu thanh toán."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [fetchQuote, loadWards, setTotalQuantity]);
+
+  async function handleProvinceChange(nextCode: string) {
+    setProvinceCode(nextCode);
+    setPriceChangedNotice(null);
+    await loadWards(nextCode);
+    await fetchQuote(nextCode, discountCode, referralCode);
+  }
+
+  async function handleApplyCodes() {
+    setPriceChangedNotice(null);
+    if (discountCode.trim() && referralCode.trim()) {
+      setQuoteError("Mỗi đơn chỉ áp dụng tối đa 1 mã (mã giảm giá hoặc mã giới thiệu).");
+      return;
+    }
+    await fetchQuote(provinceCode, discountCode, referralCode);
+  }
+
+  async function handleSelectSavedAddress(addr: AccountAddressView) {
+    setReceiverName(addr.receiverName);
+    setReceiverPhone(addr.receiverPhone);
+    setSameAsContact(false);
+    setAddressLine(addr.addressLine);
+    setProvinceCode(addr.provinceCode);
+    await loadWards(addr.provinceCode, addr.wardCode ?? undefined);
+    await fetchQuote(addr.provinceCode, discountCode, referralCode);
+  }
+
+  async function handlePlaceOrder(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitError(null);
+    setReconcileRequired(false);
+
+    if (!quote || quote.hasUnavailableItems || quote.lines.length === 0) {
+      setSubmitError("Giỏ hàng hiện không có sản phẩm hợp lệ để đặt đơn.");
+      return;
+    }
+
+    const normalizedContactPhone = normalizeVnPhone(contactPhone);
+    if (!normalizedContactPhone) {
+      setSubmitError("Số điện thoại liên hệ chưa đúng định dạng di động Việt Nam.");
+      return;
+    }
+
+    const effectiveReceiverName = sameAsContact ? contactName.trim() : receiverName.trim();
+    const effectiveReceiverPhoneRaw = sameAsContact ? contactPhone : receiverPhone;
+    const normalizedReceiverPhone = normalizeVnPhone(effectiveReceiverPhoneRaw);
+
+    if (contactName.trim().length < 2 || effectiveReceiverName.length < 2) {
+      setSubmitError("Vui lòng nhập họ tên đầy đủ (tối thiểu 2 ký tự).");
+      return;
+    }
+    if (!normalizedReceiverPhone) {
+      setSubmitError("Số điện thoại người nhận chưa đúng định dạng di động Việt Nam.");
+      return;
+    }
+    if (!provinceCode || !wardCode || addressLine.trim().length < 5) {
+      setSubmitError("Vui lòng chọn đầy đủ Tỉnh/Thành, Phường/Xã và địa chỉ chi tiết (tối thiểu 5 ký tự).");
+      return;
+    }
+    if (!acceptTerms) {
+      setSubmitError("Vui lòng đồng ý với điều khoản mua hàng trước khi đặt đơn.");
+      return;
+    }
+    if (discountCode.trim() && referralCode.trim()) {
+      setSubmitError("Mỗi đơn chỉ sử dụng tối đa 1 mã giảm giá hoặc mã giới thiệu.");
+      return;
+    }
+
+    const payload: PlaceStoreOrderRequest = {
+      contact: {
+        name: contactName.trim(),
+        phone: normalizedContactPhone,
+        email: contactEmail.trim() || null
+      },
+      shipping: {
+        receiverName: effectiveReceiverName,
+        receiverPhone: normalizedReceiverPhone,
+        provinceCode,
+        wardCode,
+        addressLine: addressLine.trim()
+      },
+      saveAddress: Boolean(account && saveAddress),
+      customerNote: customerNote.trim() || null,
+      paymentMethod,
+      discountCode: discountCode.trim() || null,
+      referralCode: referralCode.trim() || null,
+      acceptTerms,
+      marketingConsent,
+      expectedTotalVnd: quote.totalVnd,
+      website: websiteHoneypot || null
+    };
+
+    const previousTotal = quote.totalVnd;
+    setSubmitting(true);
+    try {
+      const created = await submitterRef.current.submit(payload);
+      const snapshot = buildOrderConfirmationSnapshot(
+        created,
+        quote.lines
+          .filter((l) => l.isAvailable)
+          .map((l) => ({
+            sku: l.sku,
+            productName: l.productName,
+            variantName: l.variantName ?? null,
+            unitPriceVnd: l.unitPriceVnd,
+            quantity: l.quantity
+          }))
+      );
+      saveOrderConfirmationSnapshot(snapshot);
+      setTotalQuantity(0);
+      router.push(`/dat-hang-thanh-cong/${encodeURIComponent(created.orderCode)}`);
+    } catch (error) {
+      const freshQuote = extractPriceChangedQuote(error);
+      if (freshQuote) {
+        setQuote(freshQuote);
+        setPriceChangedNotice({
+          previousTotalVnd: previousTotal,
+          newTotalVnd: freshQuote.totalVnd
+        });
+        setSubmitError(
+          "Giá sản phẩm hoặc phí vận chuyển đã thay đổi. Vui lòng xem lại báo giá mới và bấm đặt hàng lại để xác nhận."
+        );
+      } else if (error instanceof StoreApiError && error.code === "idempotency_reconciliation_required") {
+        setReconcileRequired(true);
+        setSubmitError(error.message);
+      } else {
+        setSubmitError(
+          error instanceof StoreApiError
+            ? error.message
+            : "Kết nối bị gián đoạn khi gửi đơn. Bạn có thể bấm Đặt hàng lại để kiểm tra an toàn không tạo đơn trùng."
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="rounded-xl border border-[#DFD6C8] bg-white p-8 text-center text-sm text-[#57534E]">
+        Đang chuẩn bị thông tin thanh toán...
+      </div>
+    );
+  }
+
+  if (!cart || cart.items.length === 0) {
+    return (
+      <div className="rounded-2xl border border-[#DFD6C8] bg-white p-10 text-center">
+        <p className="text-lg font-semibold text-[#1C1917]">Giỏ hàng của bạn đang trống</p>
+        <p className="mt-2 text-sm text-[#57534E]">
+          Vui lòng thêm sản phẩm vào giỏ trước khi tiến hành thanh toán.
+        </p>
+        <Link
+          href="/"
+          className="mt-5 inline-block rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white"
+        >
+          Về trang chủ
+        </Link>
+      </div>
+    );
+  }
+
+  if (cart.hasUnavailableItems) {
+    return (
+      <div className="rounded-2xl border border-red-300 bg-red-50 p-6 text-sm text-red-900">
+        <p className="font-semibold">Giỏ hàng có sản phẩm không còn khả dụng.</p>
+        <p className="mt-1">Vui lòng quay lại giỏ hàng để xóa các sản phẩm không khả dụng trước khi đặt đơn.</p>
+        <Link
+          href="/gio-hang"
+          className="mt-4 inline-block rounded-lg bg-[#7C2D12] px-4 py-2 font-semibold text-white"
+        >
+          Quay lại giỏ hàng
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handlePlaceOrder} className="grid gap-8 lg:grid-cols-[1fr_380px] lg:items-start" noValidate>
+      {/* Hidden honeypot field per BR-CRT-09 */}
+      <div className="hidden" aria-hidden="true">
+        <label htmlFor="checkout-website">Website</label>
+        <input
+          id="checkout-website"
+          name="website"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          value={websiteHoneypot}
+          onChange={(e) => setWebsiteHoneypot(e.target.value)}
+        />
+      </div>
+
+      <div className="space-y-6">
+        {priceChangedNotice ? (
+          <div
+            role="alert"
+            data-testid="price-changed-banner"
+            className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <p className="flex items-center gap-2 font-bold">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Giá đơn hàng đã được cập nhật
+            </p>
+            <p className="mt-1">
+              Tổng đơn thay đổi từ{" "}
+              <span className="line-through">{formatVnd(priceChangedNotice.previousTotalVnd)}</span>{" "}
+              thành{" "}
+              <strong data-testid="price-changed-new-total">
+                {formatVnd(priceChangedNotice.newTotalVnd)}
+              </strong>
+              . Chưa có đơn hàng nào được tạo — hãy kiểm tra và bấm xác nhận đặt hàng lại.
+            </p>
+          </div>
+        ) : null}
+
+        {submitError ? (
+          <div
+            role="alert"
+            data-testid="checkout-error-banner"
+            className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+          >
+            <p>{submitError}</p>
+            {reconcileRequired ? (
+              <Link href="/tra-cuu-don" className="mt-2 inline-block font-semibold underline">
+                Đi tới trang Tra cứu đơn hàng →
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+
+        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#1C1917]">1. Thông tin người đặt</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="contact-name" className="block text-sm font-medium text-[#1C1917]">
+                Họ và tên *
+              </label>
+              <input
+                id="contact-name"
+                type="text"
+                required
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="contact-phone" className="block text-sm font-medium text-[#1C1917]">
+                Số điện thoại *
+              </label>
+              <input
+                id="contact-phone"
+                type="tel"
+                required
+                placeholder="09xxxxxxxx"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="contact-email" className="block text-sm font-medium text-[#1C1917]">
+                Email nhận xác nhận đơn (tùy chọn)
+              </label>
+              <input
+                id="contact-email"
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#1C1917]">2. Địa chỉ nhận hàng</h2>
+
+          {savedAddresses.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#57534E]">
+                Chọn nhanh từ sổ địa chỉ
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {savedAddresses
+                  .filter((a) => a.isLocationActive)
+                  .map((addr) => (
+                    <button
+                      key={addr.id}
+                      type="button"
+                      onClick={() => handleSelectSavedAddress(addr)}
+                      className="rounded-lg border border-[#DFD6C8] bg-[#FAF7F2] px-3 py-1.5 text-left text-xs hover:border-[#7C2D12]"
+                    >
+                      <span className="font-semibold text-[#1C1917]">
+                        {addr.label || addr.receiverName}
+                      </span>
+                      <span className="block text-[#57534E]">
+                        {addr.addressLine}, {addr.provinceName}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ) : null}
+
+          <label className="flex items-center gap-2 text-sm text-[#1C1917]">
+            <input
+              type="checkbox"
+              checked={sameAsContact}
+              onChange={(e) => setSameAsContact(e.target.checked)}
+              className="h-4 w-4 accent-[#7C2D12]"
+            />
+            Người nhận là người đặt hàng
+          </label>
+
+          {!sameAsContact ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="receiver-name" className="block text-sm font-medium text-[#1C1917]">
+                  Họ tên người nhận *
+                </label>
+                <input
+                  id="receiver-name"
+                  type="text"
+                  required
+                  value={receiverName}
+                  onChange={(e) => setReceiverName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="receiver-phone" className="block text-sm font-medium text-[#1C1917]">
+                  Số điện thoại người nhận *
+                </label>
+                <input
+                  id="receiver-phone"
+                  type="tel"
+                  required
+                  value={receiverPhone}
+                  onChange={(e) => setReceiverPhone(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="shipping-province" className="block text-sm font-medium text-[#1C1917]">
+                Tỉnh / Thành phố *
+              </label>
+              <select
+                id="shipping-province"
+                value={provinceCode}
+                onChange={(e) => handleProvinceChange(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] bg-white px-3 py-2 text-sm"
+              >
+                <option value="">-- Chọn Tỉnh/Thành --</option>
+                {provinces.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="shipping-ward" className="block text-sm font-medium text-[#1C1917]">
+                Phường / Xã *
+              </label>
+              <select
+                id="shipping-ward"
+                value={wardCode}
+                onChange={(e) => setWardCode(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] bg-white px-3 py-2 text-sm"
+              >
+                <option value="">-- Chọn Phường/Xã --</option>
+                {wards.map((w) => (
+                  <option key={w.code} value={w.code}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="shipping-address" className="block text-sm font-medium text-[#1C1917]">
+                Địa chỉ chi tiết (số nhà, đường) *
+              </label>
+              <input
+                id="shipping-address"
+                type="text"
+                required
+                value={addressLine}
+                onChange={(e) => setAddressLine(e.target.value)}
+                placeholder="Ví dụ: 123 Nguyễn Trãi"
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="customer-note" className="block text-sm font-medium text-[#1C1917]">
+                Ghi chú giao hàng (tùy chọn)
+              </label>
+              <textarea
+                id="customer-note"
+                rows={2}
+                maxLength={500}
+                value={customerNote}
+                onChange={(e) => setCustomerNote(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          {account ? (
+            <label className="flex items-center gap-2 text-sm text-[#1C1917]">
+              <input
+                type="checkbox"
+                checked={saveAddress}
+                onChange={(e) => setSaveAddress(e.target.checked)}
+                className="h-4 w-4 accent-[#7C2D12]"
+              />
+              Lưu địa chỉ này vào sổ địa chỉ tài khoản
+            </label>
+          ) : null}
+        </section>
+
+        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#1C1917]">3. Phương thức thanh toán</h2>
+          <div className="space-y-2.5" role="radiogroup" aria-label="Phương thức thanh toán">
+            {enabledPaymentMethods.map((method) => (
+              <label
+                key={method}
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm ${
+                  paymentMethod === method
+                    ? "border-[#7C2D12] bg-[#FAF7F2]"
+                    : "border-[#DFD6C8] bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value={method}
+                  checked={paymentMethod === method}
+                  onChange={() => setPaymentMethod(method)}
+                  className="mt-1 h-4 w-4 accent-[#7C2D12]"
+                />
+                <span>
+                  <span className="block font-semibold text-[#1C1917]">
+                    {paymentMethodLabel(method)}
+                  </span>
+                  <span className="block text-xs text-[#57534E]">
+                    {method === "bank_transfer"
+                      ? "Quét mã VietQR trên trang xác nhận đơn; đơn được tự động xác nhận ngay khi nhận đủ thanh toán."
+                      : "Thanh toán tiền mặt khi nhận hàng và kiểm tra gói trà cụ."}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[#1C1917]">4. Xác nhận &amp; đồng ý</h2>
+          <label className="flex items-start gap-2.5 text-sm text-[#1C1917]">
+            <input
+              id="checkout-accept-terms"
+              type="checkbox"
+              checked={acceptTerms}
+              onChange={(e) => setAcceptTerms(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#7C2D12]"
+            />
+            <span>
+              Tôi đồng ý với{" "}
+              <Link href="/trang/dieu-khoan-su-dung" className="text-[#7C2D12] underline">
+                Điều khoản sử dụng
+              </Link>{" "}
+              và{" "}
+              <Link href="/trang/chinh-sach-doi-tra" className="text-[#7C2D12] underline">
+                Chính sách đổi trả
+              </Link>{" "}
+              của Trà Hiên. *
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 text-sm text-[#57534E]">
+            <input
+              id="checkout-marketing-consent"
+              type="checkbox"
+              checked={marketingConsent}
+              onChange={(e) => setMarketingConsent(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#7C2D12]"
+            />
+            <span>
+              Tôi đồng ý nhận thông tin tác phẩm mới qua Zalo cá nhân từ Trà Hiên (tùy chọn, có thể hủy bất cứ lúc nào).
+            </span>
+          </label>
+        </section>
+      </div>
+
+      <aside className="space-y-4 rounded-2xl border border-[#DFD6C8] bg-white p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-[#1C1917]">Báo giá đơn hàng</h2>
+          <button
+            type="button"
+            onClick={handleApplyCodes}
+            disabled={quoteLoading}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#7C2D12] hover:underline"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Cập nhật
+          </button>
+        </div>
+
+        <div className="space-y-3 border-y border-[#EFE7DB] py-4">
+          <div>
+            <label htmlFor="checkout-discount-code" className="block text-xs font-medium text-[#57534E]">
+              Mã giảm giá (Voucher)
+            </label>
+            <div className="mt-1 flex gap-2">
+              <input
+                id="checkout-discount-code"
+                type="text"
+                value={discountCode}
+                onChange={(e) => setDiscountCode(e.target.value)}
+                placeholder="Nhập mã giảm giá"
+                className="w-full rounded-lg border border-[#DFD6C8] px-3 py-1.5 text-sm"
+              />
+              <button
+                type="button"
+                onClick={handleApplyCodes}
+                className="rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+              >
+                Áp dụng
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="checkout-referral-code" className="block text-xs font-medium text-[#57534E]">
+              Mã giới thiệu (để sẵn, mở ở giai đoạn sau)
+            </label>
+            <input
+              id="checkout-referral-code"
+              type="text"
+              value={referralCode}
+              onChange={(e) => setReferralCode(e.target.value)}
+              placeholder="Không bắt buộc"
+              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-1.5 text-sm"
+            />
+          </div>
+
+          {quoteError ? (
+            <p role="alert" className="text-xs font-medium text-red-800">
+              {quoteError}
+            </p>
+          ) : null}
+        </div>
+
+        {quote ? (
+          <>
+            <ul className="space-y-2 text-sm">
+              {quote.lines.map((line) => (
+                <li key={line.variantId} className="flex justify-between gap-3">
+                  <span className="text-[#1C1917]">
+                    {line.productName}
+                    {line.variantName ? ` (${line.variantName})` : ""} × {line.quantity}
+                  </span>
+                  <span className="shrink-0 font-medium text-[#1C1917]">
+                    {formatVnd(line.lineTotalVnd)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <dl className="space-y-2 border-t border-[#EFE7DB] pt-4 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-[#57534E]">Tiền hàng</dt>
+                <dd className="font-medium text-[#1C1917]">{formatVnd(quote.merchandiseVnd)}</dd>
+              </div>
+              {quote.discountVnd > 0 ? (
+                <div className="flex justify-between text-[#14532D]">
+                  <dt>Giảm giá {quote.discountLabel ? `(${quote.discountLabel})` : ""}</dt>
+                  <dd className="font-medium">−{formatVnd(quote.discountVnd)}</dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between">
+                <dt className="text-[#57534E]">Phí vận chuyển</dt>
+                <dd className="font-medium text-[#1C1917]">
+                  {quote.shippingFeeVnd === 0 ? "Miễn phí" : formatVnd(quote.shippingFeeVnd)}
+                </dd>
+              </div>
+              <div className="flex justify-between border-t border-[#DFD6C8] pt-3 text-base font-bold text-[#7C2D12]">
+                <dt>Tổng thanh toán</dt>
+                <dd data-testid="checkout-total-vnd">{formatVnd(quote.totalVnd)}</dd>
+              </div>
+            </dl>
+          </>
+        ) : (
+          <p className="text-sm text-[#57534E]">
+            {quoteLoading ? "Đang tính báo giá..." : "Chọn Tỉnh/Thành phố để xem phí giao hàng."}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting || quoteLoading || !quote}
+          data-testid="checkout-submit-btn"
+          className="w-full rounded-lg bg-[#7C2D12] px-4 py-3 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+        >
+          {submitting
+            ? "Đang xử lý đơn hàng..."
+            : priceChangedNotice
+              ? "Xác nhận đặt hàng với giá mới"
+              : "Đặt hàng"}
+        </button>
+      </aside>
+    </form>
+  );
+}
