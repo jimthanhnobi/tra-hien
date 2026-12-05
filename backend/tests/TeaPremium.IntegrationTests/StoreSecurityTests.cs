@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Api.Store;
+using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.IntegrationTests;
 
@@ -102,19 +103,43 @@ public sealed class StoreSecurityTests(PlatformDatabaseFixture fixture) : IClass
     public async Task PolicySchemeAndStoreCsrfBindToCustomerCookieAndNeverAcceptAdminCookieOnStoreOrAccount()
     {
         var customerAccountId = Guid.CreateVersion7();
+        var securityStamp = Guid.NewGuid().ToString("N");
 
         await using var app = await P009Harness.CreateAsync(fixture, services =>
         {
-            services.AddAuthentication().AddCookie(StoreSecurity.CustomerScheme, options =>
-            {
-                options.Cookie.Name = "__Host-tp_customer";
-                options.Cookie.Path = "/";
-                options.Cookie.HttpOnly = true;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-                options.Cookie.SameSite = SameSiteMode.Lax;
-            });
-            services.AddSingleton<IStartupFilter>(new CustomerProbeStartupFilter(customerAccountId));
+            services.AddSingleton<IStartupFilter>(new CustomerProbeStartupFilter(customerAccountId, securityStamp));
         });
+
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var customerId = Guid.CreateVersion7();
+            var nowUtc = DateTime.UtcNow;
+            db.Set<Customer>().Add(new Customer
+            {
+                Id = customerId,
+                Code = "KH900099",
+                FullName = "Khach Security Probe",
+                PhoneE164 = "+84909999888",
+                CustomerGroup = "retail",
+                Origin = "web",
+                AcquisitionSource = "direct",
+                ContactStatus = "active",
+                SearchText = "khach security probe kh900099",
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            });
+            db.Set<CustomerAccount>().Add(new CustomerAccount
+            {
+                Id = customerAccountId,
+                CustomerId = customerId,
+                LoginPhone = "+84909999888",
+                Status = "active",
+                SecurityStamp = securityStamp,
+                CreatedAt = nowUtc
+            });
+            await db.SaveChangesAsync();
+        }
 
         await app.LoginAsync();
 
@@ -213,16 +238,14 @@ public sealed class StoreSecurityTests(PlatformDatabaseFixture fixture) : IClass
         Assert.Equal(code, doc.RootElement.GetProperty("code").GetString());
     }
 
-    private sealed class CustomerProbeStartupFilter(Guid customerAccountId) : IStartupFilter
+    private sealed class CustomerProbeStartupFilter(Guid customerAccountId, string securityStamp) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Map("/__test-issue-customer", branch => branch.Run(async ctx =>
             {
-                var identity = new ClaimsIdentity(
-                    [new Claim(ClaimTypes.NameIdentifier, customerAccountId.ToString())],
-                    StoreSecurity.CustomerScheme);
-                await ctx.SignInAsync(StoreSecurity.CustomerScheme, new ClaimsPrincipal(identity));
+                var principal = StoreSecurity.CustomerPrincipal(customerAccountId, securityStamp);
+                await ctx.SignInAsync(StoreSecurity.CustomerScheme, principal);
                 ctx.Response.StatusCode = StatusCodes.Status204NoContent;
             }));
             app.UseWhen(ctx => ctx.Request.Path.Equals("/api/v1/store/__probe", StringComparison.Ordinal), branch =>

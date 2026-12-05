@@ -1,0 +1,197 @@
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+using TeaPremium.Application.Crm;
+using TeaPremium.Application.Orders;
+using TeaPremium.Domain.Crm;
+using TeaPremium.Domain.Orders;
+
+namespace TeaPremium.Api.Account;
+
+internal static class AccountOpenApi
+{
+    private static readonly string[] OrderPaymentMethods = [OrderPaymentMethod.Cod, OrderPaymentMethod.BankTransfer];
+    private static readonly string[] OrderStatuses =
+    [
+        OrderStatus.Pending, OrderStatus.Confirmed, OrderStatus.Shipping,
+        OrderStatus.Delivered, OrderStatus.DeliveryFailed, OrderStatus.Cancelled
+    ];
+    private static readonly string[] OrderPaymentStatuses =
+    [
+        OrderPaymentStatus.Unpaid, OrderPaymentStatus.PartiallyPaid, OrderPaymentStatus.Paid,
+        OrderPaymentStatus.PartiallyRefunded, OrderPaymentStatus.Refunded
+    ];
+    private static readonly string[] LoginProviders = [CustomerAccountRules.ProviderGoogle, CustomerAccountRules.ProviderZalo];
+
+    public static Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken ct)
+    {
+        var schemas = document.Components!.Schemas!;
+
+        foreach (var requestName in new[]
+        {
+            nameof(AccountRegisterRequest),
+            nameof(AccountLoginRequest),
+            nameof(AccountForgotPasswordRequest),
+            nameof(AccountResetPasswordRequest),
+            nameof(AccountChangePasswordRequest),
+            nameof(AccountVerifyEmailRequest),
+            nameof(AccountCompleteProfileRequest),
+            nameof(AccountPatchProfileRequest),
+            nameof(AccountCreateAddressRequest),
+            nameof(AccountPatchAddressRequest),
+            nameof(AccountCancelOrderRequest)
+        })
+        {
+            if (schemas.TryGetValue(requestName, out var raw) && raw is OpenApiSchema schema)
+            {
+                schema.AdditionalPropertiesAllowed = false;
+            }
+        }
+
+        ConfigureRequired(schemas, nameof(AccountRegisterRequest), ["phone", "fullName", "password"], ["phone", "fullName", "password"]);
+        ConfigureRequired(schemas, nameof(AccountLoginRequest), ["phone", "password"], ["phone", "password"]);
+        ConfigureRequired(schemas, nameof(AccountForgotPasswordRequest), ["email"], ["email"]);
+        ConfigureRequired(schemas, nameof(AccountResetPasswordRequest), ["token", "newPassword"], ["token", "newPassword"]);
+        ConfigureRequired(schemas, nameof(AccountChangePasswordRequest), ["currentPassword", "newPassword"], ["currentPassword", "newPassword"]);
+        ConfigureRequired(schemas, nameof(AccountVerifyEmailRequest), ["token"], ["token"]);
+        ConfigureRequired(schemas, nameof(AccountCompleteProfileRequest), ["phone", "fullName"], ["phone", "fullName"]);
+        ConfigureRequired(schemas, nameof(AccountPatchProfileRequest), [], ["fullName"]);
+        ConfigureRequired(
+            schemas,
+            nameof(AccountCreateAddressRequest),
+            ["receiverName", "receiverPhone", "provinceCode", "wardCode", "addressLine"],
+            ["receiverName", "receiverPhone", "provinceCode", "wardCode", "addressLine", "isDefault"]);
+        ConfigureRequired(
+            schemas,
+            nameof(AccountPatchAddressRequest),
+            [],
+            ["receiverName", "receiverPhone", "provinceCode", "wardCode", "addressLine", "isDefault"]);
+        ConfigureRequired(schemas, nameof(AccountCancelOrderRequest), [], []);
+
+        // Account profile enums
+        SetArrayItemEnum(schemas, nameof(AccountProfileView), "linkedProviders", LoginProviders);
+
+        // Account order summary & detail enums + numeric types
+        SetEnum(schemas, nameof(AccountOrderSummaryView), "status", OrderStatuses, nullable: false);
+        SetEnum(schemas, nameof(AccountOrderSummaryView), "paymentMethod", OrderPaymentMethods, nullable: false);
+        SetEnum(schemas, nameof(AccountOrderSummaryView), "paymentStatus", OrderPaymentStatuses, nullable: false);
+        StripStringNumericType(schemas, nameof(AccountOrderSummaryView), "totalVnd", "itemCount");
+
+        SetEnum(schemas, nameof(AccountOrderDetailView), "status", OrderStatuses, nullable: false);
+        SetEnum(schemas, nameof(AccountOrderDetailView), "paymentMethod", OrderPaymentMethods, nullable: false);
+        SetEnum(schemas, nameof(AccountOrderDetailView), "paymentStatus", OrderPaymentStatuses, nullable: false);
+        StripStringNumericType(
+            schemas,
+            nameof(AccountOrderDetailView),
+            "subtotalVnd",
+            "discountVnd",
+            "shippingFeeVnd",
+            "totalVnd",
+            "paidVnd",
+            "remainingVnd");
+
+        StripStringNumericType(
+            schemas,
+            nameof(AccountOrderLineView),
+            "quantity",
+            "unitPriceVnd",
+            "lineTotalVnd");
+
+        SetEnum(schemas, nameof(AccountOrderShipmentView), "purpose", ShipmentPurpose.All, nullable: false);
+        SetEnum(schemas, nameof(AccountOrderShipmentView), "status", ShipmentStatus.All, nullable: false);
+
+        return Task.CompletedTask;
+    }
+
+    private static void ConfigureRequired(
+        IDictionary<string, IOpenApiSchema> schemas,
+        string schemaName,
+        string[] required,
+        string[] nonNullable)
+    {
+        if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema || schema.Properties is null)
+        {
+            return;
+        }
+
+        if (required.Length > 0)
+        {
+            schema.Required = required.ToHashSet(StringComparer.Ordinal);
+        }
+
+        foreach (var field in nonNullable)
+        {
+            if (schema.Properties.TryGetValue(field, out var prop))
+            {
+                var copy = (OpenApiSchema)prop.CreateShallowCopy();
+                copy.Type &= ~JsonSchemaType.Null;
+                schema.Properties[field] = copy;
+            }
+        }
+    }
+
+    private static void StripStringNumericType(
+        IDictionary<string, IOpenApiSchema> schemas,
+        string schemaName,
+        params string[] fields)
+    {
+        if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema || schema.Properties is null)
+        {
+            return;
+        }
+
+        foreach (var field in fields)
+        {
+            if (!schema.Properties.TryGetValue(field, out var prop))
+            {
+                continue;
+            }
+
+            var copy = (OpenApiSchema)prop.CreateShallowCopy();
+            copy.Type &= ~JsonSchemaType.String;
+            copy.Pattern = null;
+            schema.Properties[field] = copy;
+        }
+    }
+
+    private static void SetEnum(
+        IDictionary<string, IOpenApiSchema> schemas,
+        string schemaName,
+        string field,
+        string[] values,
+        bool nullable)
+    {
+        if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema
+            || schema.Properties is null || !schema.Properties.TryGetValue(field, out var prop))
+        {
+            return;
+        }
+
+        var copy = (OpenApiSchema)prop.CreateShallowCopy();
+        copy.Type = nullable ? JsonSchemaType.String | JsonSchemaType.Null : JsonSchemaType.String;
+        copy.Enum = values.Select(v => (JsonNode)JsonValue.Create(v)!).ToList();
+        schema.Properties[field] = copy;
+    }
+
+    private static void SetArrayItemEnum(
+        IDictionary<string, IOpenApiSchema> schemas,
+        string schemaName,
+        string field,
+        string[] values)
+    {
+        if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema
+            || schema.Properties is null || !schema.Properties.TryGetValue(field, out var prop))
+        {
+            return;
+        }
+
+        var copy = (OpenApiSchema)prop.CreateShallowCopy();
+        copy.Type = JsonSchemaType.Array;
+        copy.Items = new OpenApiSchema
+        {
+            Type = JsonSchemaType.String,
+            Enum = values.Select(v => (JsonNode)JsonValue.Create(v)!).ToList()
+        };
+        schema.Properties[field] = copy;
+    }
+}

@@ -53,7 +53,8 @@ public static class CustomerOpenApi
             nameof(MergeCustomersRequest),
             nameof(EraseCustomerRequest),
             nameof(CreateCustomerInterestRequest),
-            nameof(DeleteCustomerInterestRequest)
+            nameof(DeleteCustomerInterestRequest),
+            nameof(VerifyCustomerAccountPhoneRequest)
         })
         {
             if (schemas.TryGetValue(requestName, out var raw) && raw is OpenApiSchema schema)
@@ -131,6 +132,13 @@ public static class CustomerOpenApi
             [],
             [],
             "Optional rowVersion for deleting a manual customer interest. Order-derived interests are immutable (409 order_interest_immutable).");
+
+        ConfigureSchema(
+            schemas,
+            nameof(VerifyCustomerAccountPhoneRequest),
+            ["note"],
+            ["note"],
+            "Idempotently marks a customer account's phone as verified and unlocks historical orders and addresses (BR-IAM-04 b). Note (3..500 chars) is redacted in audit logs; rowVersion is optional.");
 
         // Read view enums
         foreach (var viewName in new[] { nameof(CustomerSummaryView), nameof(CustomerDetailView), nameof(CustomerExportProfileView) })

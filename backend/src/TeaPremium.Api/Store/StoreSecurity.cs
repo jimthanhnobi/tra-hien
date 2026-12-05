@@ -3,12 +3,15 @@ using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using TeaPremium.Api.Iam;
+using TeaPremium.Application.Crm;
 using TeaPremium.Application.Orders;
+using TeaPremium.Application.Time;
 
 namespace TeaPremium.Api.Store;
 
@@ -30,20 +33,64 @@ public static class StoreSecurity
 {
     public const string PathPolicyScheme = "PathPolicy";
     public const string CustomerScheme = "CustomerCookie";
+    public const string CustomerCookieName = "__Host-tp_customer";
+    public const string CustomerPolicy = "CustomerAuthenticated";
+    public const string CustomerStampClaim = "customer_stamp";
+    public const string GoogleOidcCookieName = "__Host-tp_google_oidc";
+    public const string GooglePendingCookieName = "__Host-tp_google_pending";
     public const string AnonymousScheme = "StoreAnonymous";
     public const string CsrfCookieName = "__Host-tp_store_csrf";
     public const string CsrfHeaderName = "X-CSRF-TOKEN";
     public const string CheckoutRateLimitPolicy = "store-checkout";
+    public const string AccountLoginRateLimitPolicy = "account-login";
+    public const string AccountRegisterRateLimitPolicy = "account-register";
+    public const string AccountPasswordResetRateLimitPolicy = "account-password-reset";
 
     public static IServiceCollection AddStoreSecurity(this IServiceCollection services)
     {
         services.AddSingleton<IStoreAntiforgery, StoreAntiforgery>();
         services.TryAddSingleton<IPublicOrderLookupThrottle, InMemoryPublicOrderLookupThrottle>();
+
+        // GAP-P305-03 / 02-architecture.md §6: CustomerCookie (__Host-tp_customer, HttpOnly, Secure, SameSite=Lax, sliding 30d).
+        services.AddAuthentication()
+            .AddCookie(CustomerScheme, options =>
+            {
+                options.Cookie.Name = CustomerCookieName;
+                options.Cookie.Path = "/";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                options.Cookie.SameSite = SameSiteMode.Lax;
+                options.Cookie.IsEssential = true;
+                options.ExpireTimeSpan = TimeSpan.FromDays(30);
+                options.SlidingExpiration = true;
+                options.Events = new CookieAuthenticationEvents
+                {
+                    OnValidatePrincipal = ValidateCustomerPrincipalAsync,
+                    OnRedirectToLogin = ctx =>
+                    {
+                        ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+                        return Problem(ctx.HttpContext, StatusCodes.Status401Unauthorized, "unauthenticated").ExecuteAsync(ctx.HttpContext);
+                    },
+                    OnRedirectToAccessDenied = ctx =>
+                    {
+                        ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+                        return Problem(ctx.HttpContext, StatusCodes.Status403Forbidden, "forbidden").ExecuteAsync(ctx.HttpContext);
+                    }
+                };
+            });
+        services.AddOptions<CookieAuthenticationOptions>(CustomerScheme)
+            .Configure<TimeProvider>((options, time) => options.TimeProvider = time);
+
+        services.AddAuthorizationBuilder()
+            .AddPolicy(CustomerPolicy, policy => policy
+                .AddAuthenticationSchemes(CustomerScheme)
+                .RequireAuthenticatedUser());
+
         services.Configure<RateLimiterOptions>(options =>
         {
             // 02-architecture.md §6: checkout place order rate limit 10/min/IP.
             options.AddPolicy(CheckoutRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                NormalizeRemoteIp(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 10,
@@ -51,8 +98,89 @@ public static class StoreSecurity
                     QueueLimit = 0,
                     AutoReplenishment = true
                 }));
+
+            // 02-architecture.md §6: customer login 10/min/IP.
+            options.AddPolicy(AccountLoginRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                NormalizeRemoteIp(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+
+            // 02-architecture.md §6: customer register 5/hour/IP.
+            options.AddPolicy(AccountRegisterRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                NormalizeRemoteIp(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 5,
+                    Window = TimeSpan.FromHours(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+
+            // Account password reset / email verification token endpoints 10/15min/IP.
+            options.AddPolicy(AccountPasswordResetRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                NormalizeRemoteIp(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(15),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
         });
         return services;
+    }
+
+    public static ClaimsPrincipal CustomerPrincipal(Guid accountId, string securityStamp)
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, accountId.ToString("D")),
+            new(CustomerStampClaim, securityStamp)
+        };
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, CustomerScheme));
+    }
+
+    private static async Task ValidateCustomerPrincipalAsync(CookieValidatePrincipalContext context)
+    {
+        var services = context.HttpContext.RequestServices;
+        var principal = context.Principal;
+        var now = services.GetRequiredService<IClock>().UtcNow;
+
+        if (context.Properties.ExpiresUtc <= now
+            || principal is null
+            || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)
+            || accountId == Guid.Empty
+            || string.IsNullOrWhiteSpace(principal.FindFirstValue(CustomerStampClaim)))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CustomerScheme);
+            return;
+        }
+
+        var stamp = principal.FindFirstValue(CustomerStampClaim)!;
+        var validator = services.GetRequiredService<ICustomerAccountSessionValidator>();
+        var isValid = await validator.IsSessionValidAsync(accountId, stamp, context.HttpContext.RequestAborted);
+        if (!isValid)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CustomerScheme);
+        }
+    }
+
+    private static string NormalizeRemoteIp(HttpContext context)
+    {
+        var ip = context.Connection.RemoteIpAddress;
+        if (ip is null)
+        {
+            return "unknown";
+        }
+
+        return ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4().ToString() : ip.ToString();
     }
 
     public static string SelectAuthenticationScheme(HttpContext context)
@@ -267,6 +395,24 @@ internal sealed class StoreAntiforgery(IDataProtectionProvider dataProtectionPro
         {
             return false;
         }
+    }
+}
+
+public sealed class StoreTransportMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        if (context.Request.Path.StartsWithSegments("/api/v1/account"))
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+        }
+
+        await next(context);
     }
 }
 

@@ -65,6 +65,8 @@ export class ApiError extends Error {
       customer_erased: "Hồ sơ khách hàng đã được xóa dữ liệu, không thể chỉnh sửa.",
       customer_merged: "Hồ sơ khách hàng đã được gộp vào hồ sơ khác, không thể chỉnh sửa.",
       account_exists: "Khách hàng đã có tài khoản web, không thể đổi hoặc xóa số điện thoại qua thao tác này.",
+      customer_has_no_account: "Khách hàng này chưa có tài khoản web để xác minh SĐT.",
+      account_not_active: "Tài khoản web của khách hàng không ở trạng thái hoạt động.",
       invalid_phone: "Số điện thoại di động Việt Nam không hợp lệ (10 số đầu 03/05/07/08/09 hoặc +84).",
       contact_required: "Khách hàng phải có ít nhất số điện thoại hoặc tên Zalo.",
       invalid_address_location: "Tỉnh/Thành phố hoặc Phường/Xã không hợp lệ hoặc đã ngừng hoạt động.",

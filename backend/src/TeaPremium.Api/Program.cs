@@ -30,6 +30,7 @@ using TeaPremium.Api.Reports;
 using TeaPremium.Infrastructure.Reports;
 using TeaPremium.Infrastructure.Notifications;
 using TeaPremium.Api.Store;
+using TeaPremium.Api.Account;
 using TeaPremium.Application.Retention;
 using TeaPremium.Infrastructure.Carts;
 
@@ -59,6 +60,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(StoreCartOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreCheckoutOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreOrderLookupOpenApi.TransformAsync);
+    options.AddDocumentTransformer(AccountOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
 // Framework scopes include RequestPath. Keep them out of stdout and log only safe fields explicitly.
@@ -163,6 +165,7 @@ if (builder.Configuration.GetSection("Iam:TrustedProxies").Get<string[]>() is { 
     app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("CI")) app.UseHsts();
 app.UseMiddleware<AdminTransportMiddleware>();
+app.UseMiddleware<StoreTransportMiddleware>();
 if (app.Environment.IsProduction())
     app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1"), branch =>
         branch.Use(async (context, next) =>
@@ -184,6 +187,7 @@ app.UseRateLimiter();
 app.UseMiddleware<IdempotencyRequestBufferingMiddleware>();
 app.MapStaffIam();
 app.MapStoreSecurity();
+app.MapCustomerAccount();
 app.MapStoreCart();
 app.MapStoreCheckout();
 app.MapStoreOrderLookup();

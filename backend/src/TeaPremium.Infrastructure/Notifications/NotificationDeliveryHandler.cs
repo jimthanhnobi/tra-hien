@@ -32,6 +32,7 @@ public sealed partial class NotificationDeliveryHandler(
             throw new NotificationDeliveryException("invalid_notification_payload");
 
         var customer = delivery.CustomerOrder;
+        var accountDelivery = delivery.CustomerAccount;
         if (customer is not null
             && (messageId != NotificationContracts.CustomerOrderDeliveryId(delivery.RefId, delivery.Template)
                 || !options.CanSendCustomerEmail(customer.OccurredAt, clock.UtcNow)))
@@ -46,9 +47,11 @@ public sealed partial class NotificationDeliveryHandler(
             return;
         }
 
-        var recipient = customer is null
-            ? await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken)
-            : await ResolveCustomerEmailAsync(delivery, cancellationToken);
+        var recipient = customer is not null
+            ? await ResolveCustomerEmailAsync(delivery, cancellationToken)
+            : accountDelivery is not null
+                ? await ResolveCustomerAccountEmailAsync(delivery, accountDelivery, cancellationToken)
+                : await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken);
         if (recipient is null)
         {
             LogSkippedRecipientDisabled(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
@@ -58,7 +61,11 @@ public sealed partial class NotificationDeliveryHandler(
         var channel = channels.SingleOrDefault(x => string.Equals(x.Code, delivery.Channel, StringComparison.Ordinal))
             ?? throw new NotificationDeliveryException("notification_channel_unavailable");
 
-        var rendered = customer is null ? null : await RenderCustomerEmailAsync(delivery, customer, cancellationToken);
+        var rendered = customer is not null
+            ? await RenderCustomerEmailAsync(delivery, customer, cancellationToken)
+            : accountDelivery is not null
+                ? NotificationTemplates.RenderCustomerAccountEmail(delivery.Template, accountDelivery.ProtectedToken, options.StoreBaseUrl)
+                : null;
         var (alreadySent, logId) = await BeginDeliveryLogAsync(delivery, cancellationToken);
         if (alreadySent)
         {
@@ -68,10 +75,12 @@ public sealed partial class NotificationDeliveryHandler(
 
         try
         {
-            if (customer is not null)
+            if (customer is not null || accountDelivery is not null)
             {
                 // Perform the final read after the independent log transaction, immediately before SMTP.
-                recipient = await ResolveCustomerEmailAsync(delivery, cancellationToken);
+                recipient = customer is not null
+                    ? await ResolveCustomerEmailAsync(delivery, cancellationToken)
+                    : await ResolveCustomerAccountEmailAsync(delivery, accountDelivery!, cancellationToken);
                 if (recipient is null)
                 {
                     await MarkFailedAsync(logId, "customer_delivery_suppressed");
@@ -123,6 +132,28 @@ public sealed partial class NotificationDeliveryHandler(
             orders = orders.Where(order => order.PaymentStatus == OrderPaymentStatus.Paid);
 
         var email = await orders.Select(order => order.ContactEmail).SingleOrDefaultAsync(ct);
+        return EmailSecurity.IsValidEmailAddress(email)
+            && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
+            ? email
+            : null;
+    }
+
+    // GAP-P305-01: resolve live account email from crm.customer_accounts + crm.customers without CustomerEmailEnabledFromUtc gate.
+    private async Task<string?> ResolveCustomerAccountEmailAsync(
+        NotificationDeliveryPayload delivery,
+        CustomerAccountDelivery accountDelivery,
+        CancellationToken ct)
+    {
+        var email = await (
+            from account in db.Set<CustomerAccount>().AsNoTracking()
+            join customer in db.Set<Customer>().AsNoTracking() on account.CustomerId equals customer.Id
+            where account.Id == accountDelivery.AccountId
+                && account.Status == "active"
+                && customer.ContactStatus != "erased"
+                && customer.MergedIntoCustomerId == null
+            select account.Email)
+            .SingleOrDefaultAsync(ct);
+
         return EmailSecurity.IsValidEmailAddress(email)
             && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
             ? email

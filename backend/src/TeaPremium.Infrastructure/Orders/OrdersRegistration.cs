@@ -34,6 +34,7 @@ public static class OrdersRegistration
         services.AddSingleton<IOrderCodeGenerator, RandomOrderCodeGenerator>();
         services.AddScoped<IOrderRepository, EfOrderRepository>();
         services.AddScoped<IPublicOrderLookupRead, EfPublicOrderLookupRead>();
+        services.AddScoped<IAccountOrderQueries, EfAccountOrderQueries>();
         services.AddScoped<IStoreCheckoutAntiAbusePort, EfStoreCheckoutAntiAbusePort>();
         services.AddScoped<IAdminOrderQueries, EfAdminOrderQueries>();
         services.AddScoped<IAdminOrderAuditQueries, EfAdminOrderAuditQueries>();

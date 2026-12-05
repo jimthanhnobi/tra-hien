@@ -27,6 +27,7 @@ public sealed class NotificationOptions
     public int SmtpSendTimeoutSeconds { get; set; } = 15;
 
     public string AdminBaseUrl { get; set; } = "";
+    public string StoreBaseUrl { get; set; } = "";
 
     // Null keeps customer delivery disabled. A deployment sets and retains its UTC cutover.
     public DateTimeOffset? CustomerEmailEnabledFromUtc { get; set; }
@@ -106,6 +107,10 @@ public sealed class NotificationOptions
             configuration["Notifications:AdminBaseUrl"],
             configuration["ADMIN_BASE_URL"],
             options.AdminBaseUrl);
+        options.StoreBaseUrl = FirstNonEmpty(
+            configuration["Notifications:StoreBaseUrl"],
+            configuration["STORE_BASE_URL"],
+            options.StoreBaseUrl);
 
         return options;
     }
@@ -207,6 +212,18 @@ public sealed class NotificationOptions
                 throw new InvalidOperationException("Invalid AdminBaseUrl notification configuration.");
             if (!allowLocalInsecure && !string.Equals(adminUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Non-local AdminBaseUrl must use HTTPS.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(StoreBaseUrl))
+        {
+            if (!Uri.TryCreate(StoreBaseUrl.Trim(), UriKind.Absolute, out var storeUri)
+                || !string.IsNullOrEmpty(storeUri.UserInfo)
+                || !string.IsNullOrEmpty(storeUri.Query)
+                || !string.IsNullOrEmpty(storeUri.Fragment)
+                || storeUri.Scheme is not ("http" or "https"))
+                throw new InvalidOperationException("Invalid StoreBaseUrl notification configuration.");
+            if (!allowLocalInsecure && !string.Equals(storeUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Non-local StoreBaseUrl must use HTTPS.");
         }
     }
 

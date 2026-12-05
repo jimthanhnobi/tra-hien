@@ -65,6 +65,8 @@ async function setupCrmFixture(
     roles?: string[];
     geoNotReady?: boolean;
     hasWebAccount?: boolean;
+    accountPhoneVerified?: boolean;
+    accountHistoryUnlocked?: boolean;
   } = {}
 ) {
   const perms = options.permissions ?? ownerPerms;
@@ -186,9 +188,9 @@ async function setupCrmFixture(
       accountSummary: {
         hasAccount: options.hasWebAccount ?? false,
         status: options.hasWebAccount ? "active" : null,
-        phoneVerifiedAt: options.hasWebAccount ? stamp : null,
+        phoneVerifiedAt: options.hasWebAccount && (options.accountPhoneVerified ?? true) ? stamp : null,
         emailVerifiedAt: null,
-        historyUnlockedAt: null,
+        historyUnlockedAt: options.hasWebAccount && (options.accountHistoryUnlocked ?? false) ? stamp : null,
         lastLoginAt: options.hasWebAccount ? stamp : null
       }
     },
@@ -762,6 +764,33 @@ async function setupCrmFixture(
         existing.rowVersion = `cust-v${++versionSeq}`;
         return respond({ ...existing, addresses: addressesByCustomer[id] ?? [] });
       }
+    }
+
+    // Verify account phone & unlock history (P3-05 / BR-IAM-04 b)
+    const verifyPhoneMatch = /^customers\/([^/]+)\/verify-account-phone$/.exec(path);
+    if (verifyPhoneMatch && method === "POST") {
+      if (!canWrite) return respond({ code: "forbidden" }, 403);
+      const existing = details[verifyPhoneMatch[1]];
+      if (!existing) return respond({ code: "not_found" }, 404);
+      if (body?.rowVersion && body.rowVersion !== existing.rowVersion) {
+        return respond({ code: "concurrency_conflict" }, 409);
+      }
+      const note = String(body?.note ?? "").trim();
+      if (note.length < 3 || note.length > 500) {
+        return respond({ code: "validation_failed", errors: { note: ["invalid_verify_note"] } }, 400);
+      }
+      if (!existing.accountSummary.hasAccount) {
+        return respond({ code: "customer_has_no_account" }, 422);
+      }
+      if (existing.accountSummary.status !== "active") {
+        return respond({ code: "account_not_active" }, 409);
+      }
+      const verifiedAt = "2026-12-05T10:30:00Z";
+      existing.accountSummary.phoneVerifiedAt = existing.accountSummary.phoneVerifiedAt ?? verifiedAt;
+      existing.accountSummary.historyUnlockedAt = existing.accountSummary.historyUnlockedAt ?? verifiedAt;
+      existing.rowVersion = `cust-v${++versionSeq}`;
+      existing.updatedAt = verifiedAt;
+      return respond(existing);
     }
 
     // Correct identity
@@ -1375,4 +1404,69 @@ test("P2-14-B09 province/ward dropdown edge cases: empty lists, 500 retry, 422 r
   await page.getByRole("button", { name: "Cập nhật địa chỉ" }).click();
   await expect(page.getByText("Đã cập nhật địa chỉ giao hàng.")).toBeVisible();
   await expect(page.getByText("Trần Thị Lan (Đã cập nhật)")).toBeVisible();
+});
+
+test("P3-05-B01 customer web accountSummary & Admin verify-account-phone flow with reload persistence and read-only guard", async ({ page }) => {
+  const fx = await setupCrmFixture(page, {
+    permissions: ownerPerms,
+    roles: ["owner"],
+    hasWebAccount: true,
+    accountPhoneVerified: false,
+    accountHistoryUnlocked: false
+  });
+
+  await page.goto(`/customers/${custA}`);
+  await expect(page.getByRole("heading", { name: "Nguyễn Minh Quân" })).toBeVisible();
+
+  const verifySection = page.getByRole("region", { name: "Tài khoản web & mở lịch sử đơn cũ" });
+  await expect(verifySection).toBeVisible();
+  await expect(verifySection.getByText("Chưa xác minh SĐT")).toBeVisible();
+  await expect(verifySection.getByText("Chưa mở khóa")).toBeVisible();
+  await expect(verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" })).toBeVisible();
+
+  // Client-side validation rejects note shorter than 3 chars without calling API.
+  await verifySection.getByLabel("Ghi chú xác minh SĐT *").fill("ab");
+  await verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" }).click();
+  await expect(verifySection.getByText("Ghi chú xác minh SĐT cần từ 3 đến 500 ký tự.")).toBeVisible();
+  expect(fx.calls.filter(c => c.path.endsWith("/verify-account-phone"))).toEqual([]);
+
+  // Submit valid verification note -> sends POST verify-account-phone with CSRF + { note, rowVersion }.
+  await verifySection.getByLabel("Ghi chú xác minh SĐT *").fill("Đã gọi xác minh chủ SĐT qua Zalo cá nhân");
+  await verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" }).click();
+
+  await expect(page.getByText("Đã xác minh SĐT tài khoản và mở lịch sử đơn hàng cũ.")).toBeVisible();
+  await expect(verifySection.getByText("Đã xác minh SĐT", { exact: true })).toBeVisible();
+  await expect(verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" })).toHaveCount(0);
+
+  const verifyCall = fx.calls.find(c => c.method === "POST" && c.path === `customers/${custA}/verify-account-phone`);
+  expect(verifyCall).toBeTruthy();
+  expect(verifyCall?.status).toBe(200);
+  expect(verifyCall?.body).toEqual({
+    note: "Đã gọi xác minh chủ SĐT qua Zalo cá nhân",
+    rowVersion: "cust-v1"
+  });
+
+  // Reload page: verified & unlocked status persists and form stays hidden.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Nguyễn Minh Quân" })).toBeVisible();
+  await expect(verifySection.getByText("Đã xác minh SĐT", { exact: true })).toBeVisible();
+  await expect(verifySection.getByText("Chưa mở khóa")).toHaveCount(0);
+  await expect(verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" })).toHaveCount(0);
+
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations).toEqual([]);
+
+  // Read-only user sees unverified account status but NEVER sees the verify button (0 write calls).
+  const readOnlyFx = await setupCrmFixture(page, {
+    permissions: readOnlyPerms,
+    roles: ["sales"],
+    hasWebAccount: true,
+    accountPhoneVerified: false,
+    accountHistoryUnlocked: false
+  });
+  await page.goto(`/customers/${custA}`);
+  await expect(verifySection).toBeVisible();
+  await expect(verifySection.getByText("Chưa xác minh SĐT")).toBeVisible();
+  await expect(verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" })).toHaveCount(0);
+  expect(readOnlyFx.calls.filter(c => c.method !== "GET")).toEqual([]);
 });

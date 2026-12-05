@@ -720,7 +720,6 @@ public sealed class StaffIamTests(StaffIamHostFixture fixture) : IClassFixture<S
                         services.AddSingleton<TimeProvider>(time);
                         services.AddSingleton<IClock>(time);
                         services.AddSingleton<ILoggerProvider>(logs);
-                        services.AddAuthentication().AddCookie("CustomerCookie");
                         if (trustedProxy) services.AddSingleton<IStartupFilter, TrustedProxyTransport>();
                         services.AddSingleton<IStartupFilter, PermissionProbes>();
                     });
@@ -858,7 +857,6 @@ public sealed class StaffIamHostFixture : IAsyncLifetime
                     services.AddSingleton<TimeProvider>(clock);
                     services.AddSingleton<IClock>(clock);
                     services.AddSingleton<ILoggerProvider>(new DelegatingLogs(slot));
-                    services.AddAuthentication().AddCookie("CustomerCookie");
                     if (trustedProxy) services.AddSingleton<IStartupFilter, StaffIamTests.TrustedProxyTransport>();
                     else services.AddSingleton<IStartupFilter>(new SyntheticIpTransport(slot));
                     services.AddSingleton<IStartupFilter, StaffIamTests.PermissionProbes>();
