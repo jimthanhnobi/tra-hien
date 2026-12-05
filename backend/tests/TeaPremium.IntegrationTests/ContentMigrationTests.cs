@@ -17,7 +17,7 @@ public sealed class ContentMigrationTests(CatalogInventoryFixture fixture) : ICl
         var backup = DatabaseProvisioning.Login(owner, "tp_readonly");
         await using var db = CatalogInventoryFixture.Context(owner);
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Equal(ExpectedMigrationHistory.Latest, db.Database.GetMigrations());
+        Assert.Equal(ExpectedMigrationHistory.UpToContent, db.Database.GetMigrations().Take(ExpectedMigrationHistory.UpToContent.Count).ToArray());
         Assert.Equal(ExpectedMigrationHistory.Baseline, await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(["redirects"], await ContentTablesAsync(owner));
         var baselineGrantsAndOwners = await BaselineGrantsAndOwnersAsync(owner);
@@ -26,7 +26,7 @@ public sealed class ContentMigrationTests(CatalogInventoryFixture fixture) : ICl
             "INSERT INTO content.redirects(source_path,target_path) VALUES ('/fixture-old','/kien-thuc')");
         var latestTables = AddedTables.Append("redirects").Order(StringComparer.Ordinal).ToArray();
         await migrator.MigrateAsync(ExpectedMigrationHistory.Content);
-        Assert.Equal(ExpectedMigrationHistory.Latest, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(ExpectedMigrationHistory.UpToContent, await db.Database.GetAppliedMigrationsAsync());
         Assert.Equal(latestTables, await ContentTablesAsync(owner));
         Assert.Equal(baselineGrantsAndOwners, await BaselineGrantsAndOwnersAsync(owner));
 
@@ -44,7 +44,7 @@ INSERT INTO content.article_categories(id,slug,name)
 VALUES ('00000000-0000-0000-0000-000000000305','fixture-category','Fixture');
 """);
         await CatalogInventoryFixture.ExecuteAsync(owner, sql);
-        Assert.Equal(ExpectedMigrationHistory.Latest, await db.Database.GetAppliedMigrationsAsync());
+        Assert.Equal(ExpectedMigrationHistory.UpToContent, await db.Database.GetAppliedMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Equal(latestTables, await ContentTablesAsync(owner));
         Assert.Equal(baselineGrantsAndOwners, await BaselineGrantsAndOwnersAsync(owner));

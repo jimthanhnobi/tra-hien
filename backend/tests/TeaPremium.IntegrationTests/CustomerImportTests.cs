@@ -181,11 +181,7 @@ public sealed class CustomerImportTests(PlatformDatabaseFixture fixture) : IClas
     public async Task BrCrm03BrCrm07BrCrm14ApplyImportSetsLegacyOriginAllocatesKhCodesBuildsSearchTextCreatesTagsAndNoteInteractionWithoutUpdatingLastContactedAt()
     {
         var fixedNow = new DateTimeOffset(2026, 11, 25, 8, 30, 0, TimeSpan.Zero);
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(new FixedClock(fixedNow));
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: new FixedClock(fixedNow)));
         await h.LoginAsync();
 
         var existingTag = (await (await h.MutateAsync(HttpMethod.Post, TagsRoot, new { name = "Ấm Tử Sa", color = "#334455" }))
@@ -818,10 +814,7 @@ public sealed class CustomerImportTests(PlatformDatabaseFixture fixture) : IClas
     public async Task ImportAuditAndLogsRedactAllCustomerTagAndInteractionContentWithZeroRawPiiLeak()
     {
         var capturedLogs = new ConcurrentQueue<string>();
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.AddLogging(logging => logging.AddProvider(new CapturingLoggerProvider(capturedLogs)));
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(LoggerProvider: new CapturingLoggerProvider(capturedLogs)));
         await h.LoginAsync();
 
         const string secretFullName = "Nguyễn Hoàng Bảo Mật";

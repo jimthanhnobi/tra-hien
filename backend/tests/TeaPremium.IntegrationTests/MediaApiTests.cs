@@ -274,12 +274,12 @@ public sealed class MediaApiTests(PlatformDatabaseFixture fixture) : IClassFixtu
         public static async Task<Harness> CreateAsync(PlatformDatabaseFixture fixture, bool login = true)
         {
             var storage = new FakeMediaStorage(); var clock = new MutableClock(); var logs = new Logs();
-            var app = await P009Harness.CreateAsync(fixture, services =>
+            var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions
             {
-                services.RemoveAll<IMediaStorage>(); services.AddSingleton<IMediaStorage>(storage);
-                services.RemoveAll<IClock>(); services.AddSingleton<IClock>(clock);
-                services.AddSingleton<ILoggerProvider>(logs);
-                services.RemoveAll<MediaStorageOptions>(); services.AddSingleton(new MediaStorageOptions { FfmpegPath = MediaContentTests.Ffmpeg, FfprobePath = MediaContentTests.Ffprobe });
+                MediaStorage = storage,
+                Clock = clock,
+                LoggerProvider = logs,
+                MediaOptions = new MediaStorageOptions { FfmpegPath = MediaContentTests.Ffmpeg, FfprobePath = MediaContentTests.Ffprobe }
             });
             if (login) await app.LoginAsync();
             return new(app, storage, clock, logs);

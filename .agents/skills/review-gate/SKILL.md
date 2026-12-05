@@ -35,8 +35,11 @@ Shared by Codex (`$review-gate`) and Antigravity (name the skill or its path). F
 - **Tests & Governance:** would tests fail without the change? Negative, boundary, permission, and PG17 concurrency cases; 0 skipped; no weakened assertions; for governance/tooling/docs changes, verify semantic cross-document consistency, script signature parity, Markdown/TOML validity, and workflow walkthroughs.
 - **Tier B:** same full inventory and independent Blind-First flow, checklist scoped to touched areas, report may be briefer without omitting required evidence.
 
-### 4. Independently run required verification
-- Execute or verify exact required commands per scope (see `docs/TOOLING.md`): check `RESULT=PASS`, expected `coverage` (`FULL_BACKEND`, `FULL_ALL`, `FRONTEND`, `DOCS`), exact `manifest_sha256`, and `exit_code=0`.
+### 4. Independently verify evidence (`DEC-CHORE-01 = A2`)
+- Run `./scripts/verify-evidence-audit.ps1 -Manifest <manifest> -VerifyLog <g3-verify.log>` read-only first (verifies live manifest, candidate tree, `dockerfile-sha256`, zero `lock-override=TEST_ONLY`, strict scope-to-coverage sufficiency matching `scripts/ci-fastpath.py`: `full -> FULL_ALL`, `backend -> FULL_BACKEND|FULL_ALL`, `frontend -> FRONTEND|FULL_ALL`, `docs -> DOCS|FULL_BACKEND|FULL_ALL`, plus 3 passing TRX files when backend tests are included):
+  - **Exit `0` (`EVIDENCE_AUDIT=PASS`):** record the audited G3 run strictly as `AUDITED_G3_LOG` (never `VERIFIED`), then **run at least one independent Targeted Probe** (`VERIFIED`) exercising the highest-risk surface of the candidate (for example a targeted `./scripts/verify-linux.ps1 -Filter "..."` or host verification check). GitHub Actions Linux CI on the PR provides the second independent clean-room full execution.
+  - **Exit `3` (`EVIDENCE_AUDIT=ESCALATE` — candidate modifies governance, verifier, harness, CI, Dockerfiles, Playwright config, or build/dependency contracts listed in `docs/TOOLING.md` §4.3) or exit `1` (evidence mismatch or insufficient coverage):** **mandatory escalation** to a full local `./scripts/verify-linux.ps1 -Mode full -Manifest <manifest> -LockWaitSeconds 300` run (`VERIFIED`).
+- Always verify `RESULT=PASS`, expected `coverage` (`FULL_BACKEND`, `FULL_ALL`, `FRONTEND`, `DOCS`), exact `manifest_sha256`, and `exit_code=0`.
 - Reject `RESULT=FOCUSED_PASS` (`-Filter`) as a substitute for full candidate verification, and reject `-Mode docs` outside `README.md` / `docs/**/*.md`.
 - Respect host PG lock rules (exits `5`/`6`/`7`, `-LockWaitSeconds`, ban on `TRA_HIEN_TEST_LOCK_PATH`, never kill another agent's container, no infinite retry). Distinguish local `FULL_ALL` from GitHub Actions CI and `Docker regression builds` (`NOT_RUN`).
 

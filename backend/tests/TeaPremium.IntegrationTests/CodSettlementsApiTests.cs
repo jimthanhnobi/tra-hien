@@ -110,11 +110,7 @@ public sealed class CodSettlementsApiTests(PlatformDatabaseFixture fixture) : IC
     public async Task AcP207BrPay05SettleThreeDeliveredCodOrdersWithFeeUpdatesPaymentsOrdersAuditAndBlocksVoid()
     {
         var clock = new AdjustableClock(new(2026, 11, 27, 2, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -276,11 +272,7 @@ public sealed class CodSettlementsApiTests(PlatformDatabaseFixture fixture) : IC
     public async Task BrPay05BoundaryFeesPartialBankDepositAndMultipleCodPaymentsOnSameOrder()
     {
         var clock = new AdjustableClock(new(2026, 11, 27, 2, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -398,11 +390,7 @@ VALUES ('{secondCodPaymentId}','{dMulti.Order.Id}','cod','manual',400000,'awaiti
         HttpStatusCode expectedStatus)
     {
         var clock = new AdjustableClock(new(2026, 11, 27, 2, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -486,11 +474,7 @@ SELECT SUM(amount_vnd)::bigint FROM sales.payments WHERE order_id = '{boundary.O
     public async Task BrPay05ValidationCarrierMismatchTimestampConsistencyAndAtomicRollback()
     {
         var clock = new AdjustableClock(new(2026, 11, 27, 2, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -793,11 +777,7 @@ VALUES ('{Guid.CreateVersion7()}','{dGhn1.Order.Id}','replacement','{retReqId}',
     public async Task BrPay05AuthorizationCsrfIdempotencyReplayAndZeroPiiInIdempotencyAndAudit()
     {
         var clock = new AdjustableClock(new(2026, 11, 27, 2, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
 
         // 1. Plain HTTP -> 400 https_required; unauthenticated -> 401 unauthenticated.
         using (var httpClient = app.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -961,11 +941,7 @@ VALUES ('{Guid.CreateVersion7()}','{dGhn1.Order.Id}','replacement','{retReqId}',
     public async Task BrPay05ConcurrentOverlappingOppositeOrderSettlementsAndVoidRaceZeroDeadlocks()
     {
         var clock = new AdjustableClock(new(2026, 11, 27, 2, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(

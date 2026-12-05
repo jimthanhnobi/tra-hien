@@ -1,13 +1,22 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404
+FROM mcr.microsoft.com/dotnet/sdk:10.0.403
 
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
 COPY global.json ./
+COPY backend/TeaPremium.sln backend/Directory.Build.props backend/Directory.Packages.props ./backend/
+COPY backend/src/TeaPremium.Domain/TeaPremium.Domain.csproj backend/src/TeaPremium.Domain/packages.lock.json ./backend/src/TeaPremium.Domain/
+COPY backend/src/TeaPremium.Application/TeaPremium.Application.csproj backend/src/TeaPremium.Application/packages.lock.json ./backend/src/TeaPremium.Application/
+COPY backend/src/TeaPremium.Infrastructure/TeaPremium.Infrastructure.csproj backend/src/TeaPremium.Infrastructure/packages.lock.json ./backend/src/TeaPremium.Infrastructure/
+COPY backend/src/TeaPremium.Api/TeaPremium.Api.csproj backend/src/TeaPremium.Api/packages.lock.json ./backend/src/TeaPremium.Api/
+COPY backend/tests/TeaPremium.UnitTests/TeaPremium.UnitTests.csproj backend/tests/TeaPremium.UnitTests/packages.lock.json ./backend/tests/TeaPremium.UnitTests/
+COPY backend/tests/TeaPremium.ArchitectureTests/TeaPremium.ArchitectureTests.csproj backend/tests/TeaPremium.ArchitectureTests/packages.lock.json ./backend/tests/TeaPremium.ArchitectureTests/
+COPY backend/tests/TeaPremium.IntegrationTests/TeaPremium.IntegrationTests.csproj backend/tests/TeaPremium.IntegrationTests/packages.lock.json ./backend/tests/TeaPremium.IntegrationTests/
+RUN dotnet restore backend/TeaPremium.sln --locked-mode
+
 COPY backend/ ./backend/
 COPY infra/postgres/preflight.sql ./infra/postgres/preflight.sql
-RUN dotnet restore backend/TeaPremium.sln --locked-mode \
-    && dotnet build backend/TeaPremium.sln --no-restore -warnaserror
+RUN dotnet build backend/TeaPremium.sln --no-restore -warnaserror
 
 ENV ASPNETCORE_ENVIRONMENT=Development \
     ASPNETCORE_HTTP_PORTS=8080 \

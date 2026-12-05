@@ -115,7 +115,7 @@ public sealed class SalePriceConcurrencyTests(PlatformDatabaseFixture fixture) :
     }
 
     private Task<ProductHarness> CreateHarness(ParentGate gate) =>
-        ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        ProductHarness.Create(fixture, new TestAppScopeOptions(DbInterceptors: [gate]));
 
     private static async Task<(HttpResponseMessage First, HttpResponseMessage Second)> Race(ProductHarness h, ParentGate gate,
         Func<Task<HttpResponseMessage>> first, Func<Task<HttpResponseMessage>> second)

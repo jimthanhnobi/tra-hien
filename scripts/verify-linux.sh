@@ -5,12 +5,12 @@
 #            build -warnaserror, format whitespace, all backend tests on PostgreSQL 17 Testcontainers,
 #            zero-skip check, idempotent migration SQL, check:api.
 #   api      = regenerate OpenAPI + TypeScript client from the real API; outputs copied to /out/api-client.
-#   frontend = CI job "Frontend verification": frozen install, lint, typecheck, tests, builds.
+#   frontend = CI job "Frontend verification": frozen install, lint, typecheck, builds, tests.
 #   full     = backend + frontend.
 #   docs     = fail-closed local docs-only candidate validation against read-only /src snapshot (no Docker socket, no PG).
 # Env: TEST_FILTER = dotnet test --filter expression for focused runs (backend/full only; never valid with -Manifest).
-# The worktree is never mounted: /src is a read-only, filtered snapshot made by verify-linux.ps1
-# (tracked + untracked-not-ignored files only).
+# The worktree is never mounted: /src (and optional /src.tar) is a read-only, filtered snapshot made by
+# verify-linux.ps1 (tracked + untracked-not-ignored files only).
 set -euo pipefail
 exec 2>&1
 
@@ -18,9 +18,11 @@ MODE="${1:-backend}"
 RAW_TEST_FILTER="${TEST_FILTER:-}"
 TEST_FILTER="$(printf '%s' "$RAW_TEST_FILTER" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 SRC=/src
+SRC_TAR=/src.tar
 WORK=/work
 OUT=/out
 PNPM_STORE="${PNPM_STORE:-/cache/pnpm-store}"
+WORKSPACE_INSTALLED=0
 case "$MODE" in
   backend|api|frontend|full|docs) ;;
   *) echo "Usage: verify-linux.sh backend|api|frontend|full|docs"; exit 2 ;;
@@ -94,12 +96,20 @@ PY
 }
 
 backend() {
-  step "CI scope classifier regression"
-  python3 scripts/test-ci-fastpath.py
-  step "Locked restore, build -warnaserror, format whitespace"
-  dotnet restore backend/TeaPremium.sln --locked-mode
-  dotnet build backend/TeaPremium.sln --no-restore -warnaserror
-  dotnet format whitespace backend/TeaPremium.sln --verify-no-changes --no-restore
+  if [ -z "$TEST_FILTER" ]; then
+    step "CI scope classifier regression"
+    python3 scripts/test-ci-fastpath.py
+    step "Locked restore, build -warnaserror, format whitespace"
+    dotnet restore backend/TeaPremium.sln --locked-mode
+    dotnet build backend/TeaPremium.sln --no-restore -warnaserror
+    dotnet format whitespace backend/TeaPremium.sln --verify-no-changes --no-restore
+  else
+    step "Locked restore and build -warnaserror (focused run)"
+    dotnet restore backend/TeaPremium.sln --locked-mode
+    dotnet build backend/TeaPremium.sln --no-restore -warnaserror
+    echo "FOCUSED RUN: classifier regression and dotnet format whitespace NOT RUN."
+  fi
+  dotnet build-server shutdown >/dev/null 2>&1 || true
   step "Backend tests on PostgreSQL 17 Testcontainers${TEST_FILTER:+ (filter: $TEST_FILTER)}"
   for exe in ffmpeg ffprobe docker; do
     command -v "$exe" >/dev/null || { echo "FAIL: required executable '$exe' is missing in the tools image"; exit 1; }
@@ -115,15 +125,20 @@ backend() {
   if [ -z "$TEST_FILTER" ]; then
     step "Reject skipped or empty test runs"
     pwsh -NoProfile -File scripts/check-test-results.ps1 -Directory "$results"
+    step "Idempotent migration SQL without a database"
+    pwsh -NoProfile -File scripts/migrations.ps1
+    cp artifacts/migrations.sql "$OUT/"
+    step "API contract matches the committed client"
+    if [ "$MODE" = "full" ]; then
+      pnpm_install
+      WORKSPACE_INSTALLED=1
+    else
+      pnpm_install --filter '@teapremium/api-client...'
+    fi
+    corepack pnpm check:api
   else
-    echo "FOCUSED RUN: zero-skip check NOT RUN; run the full suite before READY_FOR_LOCAL_G4."
+    echo "FOCUSED RUN: zero-skip check, migrations.ps1, and check:api NOT RUN; run the full suite before READY_FOR_LOCAL_G4."
   fi
-  step "Idempotent migration SQL without a database"
-  pwsh -NoProfile -File scripts/migrations.ps1
-  cp artifacts/migrations.sql "$OUT/"
-  step "API contract matches the committed client"
-  pnpm_install --filter '@teapremium/api-client...'
-  corepack pnpm check:api
 }
 
 api() {
@@ -132,7 +147,6 @@ api() {
   step "Generate OpenAPI and TypeScript client from the real API"
   pnpm_install --filter '@teapremium/api-client...'
   corepack pnpm generate:api
-  corepack pnpm check:api
   mkdir -p "$OUT/api-client"
   cp packages/api-client/openapi.json "$OUT/api-client/openapi.json"
   cp packages/api-client/src/generated/schema.ts "$OUT/api-client/schema.ts"
@@ -146,16 +160,34 @@ api() {
 }
 
 frontend() {
-  step "Frozen workspace install"
-  pnpm_install
-  step "Lint and typecheck"
-  corepack pnpm lint
-  corepack pnpm typecheck
-  step "Playwright Chromium and frontend tests"
-  corepack pnpm --filter @teapremium/admin exec playwright install --with-deps chromium
-  corepack pnpm test
+  if [ "$WORKSPACE_INSTALLED" -ne 1 ]; then
+    step "Frozen workspace install"
+    pnpm_install
+    WORKSPACE_INSTALLED=1
+  else
+    step "Frozen workspace install (reused from full mode)"
+  fi
+  step "Lint and typecheck (parallel)"
+  corepack pnpm lint &
+  local pid_lint=$!
+  corepack pnpm typecheck &
+  local pid_typecheck=$!
+  local rc_lint=0 rc_typecheck=0
+  wait "$pid_lint" || rc_lint=$?
+  wait "$pid_typecheck" || rc_typecheck=$?
+  if [ "$rc_lint" -ne 0 ] || [ "$rc_typecheck" -ne 0 ]; then
+    echo "FAIL: lint (rc=$rc_lint) / typecheck (rc=$rc_typecheck)"
+    exit 1
+  fi
   step "Production builds"
   corepack pnpm build
+  step "Playwright Chromium and frontend tests"
+  if ! find "${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}" -maxdepth 4 -type f \( -name 'chrome-headless-shell' -o -name 'chrome' \) 2>/dev/null | grep -q .; then
+    corepack pnpm --filter @teapremium/admin exec playwright install chromium
+  else
+    echo "Playwright Chromium binary found in cache (${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}); skipping download."
+  fi
+  PW_USE_NEXT_START=1 PW_WORKERS="${PW_WORKERS:-4}" corepack pnpm test
 }
 
 docs() {
@@ -179,17 +211,21 @@ if [ "$MODE" = "docs" ]; then
 else
   step "Snapshot read-only source into $WORK (mode=$MODE)"
   mkdir -p "$WORK" "$OUT"
-  # /src is already a filtered host snapshot (no git-ignored files); keep the excludes as defense in depth.
-  tar -C "$SRC" \
-    --exclude=.git \
-    --exclude=artifacts \
-    --exclude=node_modules \
-    --exclude='backend/src/*/bin' \
-    --exclude='backend/src/*/obj' \
-    --exclude='backend/tests/*/bin' \
-    --exclude='backend/tests/*/obj' \
-    --exclude='apps/*/.next' \
-    -cf - . | tar -C "$WORK" -xf -
+  if [ -f "$SRC_TAR" ]; then
+    tar -C "$WORK" -xf "$SRC_TAR"
+  else
+    # /src is already a filtered host snapshot (no git-ignored files); keep the excludes as defense in depth.
+    tar -C "$SRC" \
+      --exclude=.git \
+      --exclude=artifacts \
+      --exclude=node_modules \
+      --exclude='backend/src/*/bin' \
+      --exclude='backend/src/*/obj' \
+      --exclude='backend/tests/*/bin' \
+      --exclude='backend/tests/*/obj' \
+      --exclude='apps/*/.next' \
+      -cf - . | tar -C "$WORK" -xf -
+  fi
   cd "$WORK"
   check_no_secrets_in_dir "."
 

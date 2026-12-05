@@ -19,11 +19,9 @@ public sealed class ProductMediaSecurityTests(PlatformDatabaseFixture fixture) :
     public async Task CompletedP102PublicAssetMediaOwnershipOrderCoverPatchAndDeleteUseExistingAssets()
     {
         var storage = new FakeMediaStorage();
-        await using var h = await ProductHarness.Create(fixture, services =>
-        {
-            services.RemoveAll<IMediaStorage>(); services.AddSingleton<IMediaStorage>(storage);
-            services.RemoveAll<MediaStorageOptions>(); services.AddSingleton(new MediaStorageOptions { PublicBaseUrl = "https://public.fake.invalid", FfmpegPath = MediaContentTests.Ffmpeg, FfprobePath = MediaContentTests.Ffprobe });
-        });
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(
+            MediaStorage: storage,
+            MediaOptions: new MediaStorageOptions { PublicBaseUrl = "https://public.fake.invalid", FfmpegPath = MediaContentTests.Ffmpeg, FfprobePath = MediaContentTests.Ffprobe }));
         var p = await h.Create(); var other = await h.Create("Other product"); var bytes = MediaContentTests.Bytes("png");
         using var intentResponse = await h.App.MutateAsync(HttpMethod.Post, "/api/v1/admin/media/upload-intents", new { fileName = "fixture.png", mimeType = "image/png", byteSize = bytes.Length, purpose = "catalog", slugHint = "fixture-product" });
         Assert.Equal(HttpStatusCode.OK, intentResponse.StatusCode); var intent = (await intentResponse.Content.ReadFromJsonAsync<UploadIntent>())!;

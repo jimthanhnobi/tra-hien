@@ -106,7 +106,7 @@ Owner explicitly authorizes publishing this task in this session. Pass all 4 pub
 
 ## 5. Kiểm chứng trên Windows
 
-Windows Application Control chặn công cụ sinh OpenAPI (`0x800711C7`), nên kiểm chứng tương đương CI chạy qua Docker bằng `scripts/verify-linux.ps1` (chi tiết đầy đủ cờ, `coverage`, mã lỗi `0–7` và khóa PG xem [TOOLING.md](TOOLING.md)):
+Windows Application Control chặn `dotnet test`, `dotnet ef` và bộ sinh OpenAPI (`0x800711C7`), nên các bước này và kiểm chứng tương đương CI chạy qua Docker bằng `scripts/verify-linux.ps1` (chi tiết đầy đủ cờ, `coverage`, mã lỗi `0–7` và khóa PG xem [TOOLING.md](TOOLING.md)). Trong vòng lặp G3, ưu tiên **Host-First** cho biên dịch/kiểm tra tĩnh nhanh (`dotnet build -warnaserror`, `dotnet format whitespace`, `py scripts/test-ci-fastpath.py`, `./scripts/test-agent-tooling.ps1`, `pnpm lint/typecheck/build`), sau đó chạy `-Filter` khi cần test PG17 mục tiêu và chốt bằng đúng 1 lần `-Mode full -Manifest`. Xem thêm bộ lệnh mẫu tại [.agents/plugins/tra-hien-gates/README.md](../.agents/plugins/tra-hien-gates/README.md):
 
 ```powershell
 # Trong lúc code: chạy test tập trung (trả RESULT=FOCUSED_PASS, KHÔNG thay full verification)
@@ -138,6 +138,12 @@ Các lệnh manifest và base-integration thường dùng:
 ./scripts/candidate-manifest.ps1 -Verify artifacts/<slug>/candidate.manifest -RequireBase origin/main -PublishMode initial
 ./scripts/candidate-manifest.ps1 -Verify artifacts/<slug>/candidate.manifest -Both -RequireBase origin/main -PublishMode initial
 ./scripts/candidate-manifest.ps1 -Verify artifacts/<slug>/candidate.manifest -Both -RequireBase origin/main -PublishMode republish -PublishedHead origin/<branch>
+
+# Sinh thẻ phát động Blind-First G4 5 dòng (độc lập mô hình, tự chạy verify-evidence-audit.ps1)
+./scripts/prepare-g4-handoff.ps1 -Task <slug> -Tier A -Manifest artifacts/<slug>/candidate.manifest -VerifyLog artifacts/verify-linux/<stamp>-full/verify.log
+
+# G4 chạy kiểm toán bằng chứng G3 fail-closed (exit 0=PASS, 3=ESCALATE -> chạy lại full local)
+./scripts/verify-evidence-audit.ps1 -Manifest artifacts/<slug>/candidate.manifest -VerifyLog artifacts/verify-linux/<stamp>-full/verify.log
 
 # Base integration không dùng git stash (nhánh chưa publish)
 ./scripts/task-integrate.ps1 -Task <slug> -Action start|finish|drop|show -Onto origin/main

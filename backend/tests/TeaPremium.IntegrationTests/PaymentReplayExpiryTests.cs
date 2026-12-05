@@ -27,14 +27,7 @@ public sealed class PaymentReplayExpiryTests(PlatformDatabaseFixture fixture) : 
         var key = Guid.NewGuid();
         using var lost = new CancellationTokenSource();
         var fault = new LosePaymentResponse(key, lost);
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(fault));
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock, DbInterceptors: [fault]));
         await app.LoginAsync();
         var (customer, _, variant, _) = await SeedProductVariantAndCustomerAsync(app, false, 10, 500_000, "replaycash");
         var order = await CreateAdminOrderAsync(app, customer, variant, overrideShippingFeeVnd: 0);

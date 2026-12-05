@@ -24,8 +24,7 @@ public sealed partial class ReturnsApiTests
         using var responseLost = new CancellationTokenSource();
         var interceptor = new ReturnCommitFault(key, loseResponseAfterCommit ? responseLost : null);
         var clock = new TestClock();
-        await using var app = await OpenAsync(clock, services =>
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(interceptor)));
+        await using var app = await OpenAsync(clock, interceptor);
         var (_, _, order, _) = await DeliveredAsync(app, clock, "returnatomic");
         var evidence = Guid.CreateVersion7();
         await app.ExecuteAsync($"""

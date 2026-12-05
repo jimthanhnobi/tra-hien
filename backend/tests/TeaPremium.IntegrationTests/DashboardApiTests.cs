@@ -86,11 +86,7 @@ public sealed class DashboardApiTests(PlatformDatabaseFixture fixture) : IClassF
     [Fact]
     public async Task RoleBasedNullGatingMetricsAndVietnamMonthRevenueRulesMatchSpec()
     {
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(new FixedClock(FixedNowUtc));
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = new FixedClock(FixedNowUtc) });
 
         await app.LoginAsync();
         var salesEmail = await CreateStaffAsync(app, "sales");
@@ -314,11 +310,7 @@ public sealed class DashboardApiTests(PlatformDatabaseFixture fixture) : IClassF
     [Fact]
     public async Task CrossMonthCommercialRefundProducesNegativeNetRevenueWithoutClamping()
     {
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(new FixedClock(FixedNowUtc));
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = new FixedClock(FixedNowUtc) });
 
         await app.LoginAsync();
         await using (var conn = new NpgsqlConnection(app.OwnerConnection))

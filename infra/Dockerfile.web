@@ -9,11 +9,11 @@ COPY apps/admin/package.json ./apps/admin/
 COPY packages/api-client/package.json ./packages/api-client/
 RUN corepack pnpm install --frozen-lockfile
 
-COPY apps/ ./apps/
-COPY packages/ ./packages/
 ARG APP
-RUN test "$APP" = store -o "$APP" = admin \
-    && corepack pnpm --dir apps/$APP run build
+RUN test "$APP" = store -o "$APP" = admin
+COPY packages/ ./packages/
+COPY apps/$APP/ ./apps/$APP/
+RUN corepack pnpm --dir apps/$APP run build
 ENV APP=$APP
 
 CMD ["sh", "-c", "corepack pnpm --dir apps/$APP exec next dev --hostname 0.0.0.0 --port $PORT"]

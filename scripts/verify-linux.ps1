@@ -127,6 +127,7 @@ $requiresPgLock = ($Mode -in 'backend', 'full')
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $out = Join-Path $root "artifacts/verify-linux/$stamp-$Mode"
 $snapshot = Join-Path $root "artifacts/verify-linux/.snapshots/$stamp-$Mode"
+$snapshotTar = Join-Path $root "artifacts/verify-linux/.snapshots/$stamp-$Mode.tar"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $log = Join-Path $out 'verify.log'
 
@@ -157,6 +158,9 @@ function Release-HeavyPgLock {
 function Cleanup-Snapshot {
     if (Test-Path -LiteralPath $snapshot) {
         Remove-Item -LiteralPath $snapshot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $snapshotTar) {
+        Remove-Item -LiteralPath $snapshotTar -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -931,6 +935,15 @@ try {
     Write-Log "verify-linux mode=$Mode filter='$effectiveFilter' manifest_sha256=$($script:manifestField) worktree=$root branch=$branch head=$head uncommitted+untracked=$dirty"
     Write-Log "image=$Image id=$imageId dockerfile-sha256=$fingerprint snapshot-files=$copied source=$snapshotSource (git-ignored files excluded) docker-socket=$(if ($requiresPgLock) { 'mounted' } else { 'not mounted' }) pg-lock=$(if ($requiresPgLock) { $script:lockScopeHash } else { 'not required' })"
 
+    if ($Mode -ne 'docs') {
+        $tarParent = Split-Path -Parent $snapshotTar
+        if ($tarParent) { [IO.Directory]::CreateDirectory($tarParent) | Out-Null }
+        & tar -cf $snapshotTar -C $snapshot .
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $snapshotTar -PathType Leaf)) {
+            Stop-Run 'failed to archive verified snapshot into tar' 1
+        }
+    }
+
     # 4. Run.
     $dockerArgs = @('run', '--rm')
     if ($requiresPgLock) {
@@ -949,7 +962,10 @@ try {
         '-v', "$($out -replace '\\', '/'):/out"
     )
     if ($Mode -ne 'docs') {
-        $dockerArgs += @('-v', 'tra-hien-tools-cache:/cache')
+        $dockerArgs += @(
+            '-v', "$($snapshotTar -replace '\\', '/'):/src.tar:ro",
+            '-v', 'tra-hien-tools-cache:/cache'
+        )
     }
     $dockerArgs += @(
         '-e', "TEST_FILTER=$effectiveFilter",

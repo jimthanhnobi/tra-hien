@@ -17,7 +17,7 @@ public sealed partial class InventoryApiTests
     public async Task ConcurrentReceiptPostingAndAllocationAreSerialized()
     {
         var gate = new ParentGate();
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(o => o.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(DbInterceptors: [gate]));
         var a = Assert.Single((await h.Create()).Variants);
         var b = Assert.Single((await h.Create("Second lock parent")).Variants);
         var drafts = await Task.WhenAll(NewReceipt(h, new ReceiptLineInput(a.Id, 10, 100), new ReceiptLineInput(b.Id, 1, 5)),
@@ -91,7 +91,7 @@ CREATE CONSTRAINT TRIGGER test_receipt_commit AFTER INSERT ON platform.outbox_me
     public async Task ReceiptCancellationAfterFlushDiscardsPostedReceiptAndReplayRecord()
     {
         var stop = new CancelReceiptCommit();
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(o => o.AddInterceptors(stop)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(DbInterceptors: [stop]));
         var v = Assert.Single((await h.Create()).Variants);
         var receipt = await NewReceipt(h, new ReceiptLineInput(v.Id, 2, 25));
         var before = await Fingerprint(h);

@@ -2,9 +2,15 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0.403 AS build
 WORKDIR /src
 COPY global.json ./
 COPY .config/dotnet-tools.json ./.config/dotnet-tools.json
+COPY backend/Directory.Build.props backend/Directory.Packages.props ./backend/
+COPY backend/src/TeaPremium.Domain/TeaPremium.Domain.csproj backend/src/TeaPremium.Domain/packages.lock.json ./backend/src/TeaPremium.Domain/
+COPY backend/src/TeaPremium.Application/TeaPremium.Application.csproj backend/src/TeaPremium.Application/packages.lock.json ./backend/src/TeaPremium.Application/
+COPY backend/src/TeaPremium.Infrastructure/TeaPremium.Infrastructure.csproj backend/src/TeaPremium.Infrastructure/packages.lock.json ./backend/src/TeaPremium.Infrastructure/
+COPY backend/src/TeaPremium.Api/TeaPremium.Api.csproj backend/src/TeaPremium.Api/packages.lock.json ./backend/src/TeaPremium.Api/
+RUN dotnet restore backend/src/TeaPremium.Api --locked-mode
+
 COPY backend/ ./backend/
 COPY infra/postgres/preflight.sql ./infra/postgres/preflight.sql
-RUN dotnet restore backend/src/TeaPremium.Api --locked-mode
 
 FROM build AS api-build
 RUN dotnet publish backend/src/TeaPremium.Api --no-restore -c Release -o /out/api

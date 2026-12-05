@@ -577,7 +577,19 @@ public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : I
         await AssertProblemAsync(overLimit, HttpStatusCode.Conflict, "return_quantity_exceeded");
     }
 
-    private async Task<P009Harness> OpenAsync(TestClock clock, Action<IServiceCollection>? configure = null)
+    private async Task<P009Harness> OpenAsync(TestClock clock, Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
+    {
+        var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions
+        {
+            Clock = clock,
+            MediaStorage = new FakeMediaStorage(),
+            DbInterceptors = interceptor is null ? null : [interceptor]
+        });
+        await app.LoginAsync();
+        return app;
+    }
+
+    private async Task<P009Harness> OpenAsync(TestClock clock, Action<IServiceCollection> configure)
     {
         var app = await P009Harness.CreateAsync(fixture, services =>
         {
@@ -585,7 +597,7 @@ public sealed partial class ReturnsApiTests(PlatformDatabaseFixture fixture) : I
             services.AddSingleton<IClock>(clock);
             services.RemoveAll<IMediaStorage>();
             services.AddSingleton<IMediaStorage, FakeMediaStorage>();
-            configure?.Invoke(services);
+            configure(services);
         });
         await app.LoginAsync();
         return app;

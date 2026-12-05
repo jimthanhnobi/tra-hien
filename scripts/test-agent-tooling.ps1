@@ -63,7 +63,7 @@ function Invoke-TmpGit { & git -c user.name=selftest -c 'user.email=selftest@exa
 function Invoke-GitAt([string]$Dir) { & git -c user.name=selftest -c 'user.email=selftest@example.invalid' -C $Dir @args 2>&1 | Out-Null }
 
 function Copy-ToolingScripts([string]$TargetRepo) {
-    foreach ($name in 'verify-linux.ps1', 'verify-linux.sh', 'candidate-manifest.ps1', 'task-integrate.ps1', 'ci-fastpath.py') {
+    foreach ($name in 'verify-linux.ps1', 'verify-linux.sh', 'candidate-manifest.ps1', 'task-integrate.ps1', 'ci-fastpath.py', 'verify-evidence-audit.ps1', 'prepare-g4-handoff.ps1') {
         Write-Text (Join-Path $TargetRepo "scripts/$name") ([IO.File]::ReadAllText((Join-Path $repoRoot "scripts/$name")))
     }
     Write-Text (Join-Path $TargetRepo 'infra/Dockerfile.tools') ([IO.File]::ReadAllText((Join-Path $repoRoot 'infra/Dockerfile.tools')))
@@ -107,6 +107,7 @@ $topoRepo = "$tmp-topo"
 $lockRepo = "$tmp-lock"
 $lockWt1 = "$tmp-lock-wt1"
 $lockWt2 = "$tmp-lock-wt2"
+$auditRepo = "$tmp-audit"
 $bgProcs = @()
 $createdJunctions = @()
 
@@ -1044,6 +1045,182 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     $leftA = @(& git -C $tmp for-each-ref --format='%(refname)' refs/task-integration/task-a).Count
     $leftB = "$(& git -C $tmp rev-parse --verify --quiet refs/task-integration/task-b)".Trim()
     Assert ($r.Rc -eq 0 -and $leftA -eq 0 -and $leftB -eq $refB) 'integrate: drop removes only A recovery ref (compare-and-delete)'
+    # =====================================================================
+    # 7. Wave B/C: snapshot.tar mount+cleanup, verify-evidence-audit & prepare-g4-handoff
+    # =====================================================================
+    Copy-ToolingScripts $auditRepo
+    Write-Text (Join-Path $auditRepo '.gitignore') ".env`nartifacts/`n"
+    Write-Text (Join-Path $auditRepo 'README.md') "# Audit Repo`n"
+    Write-Text (Join-Path $auditRepo 'backend/App.cs') "class A {}`n"
+    Invoke-GitAt $auditRepo init -q
+    Invoke-GitAt $auditRepo add -A
+    Invoke-GitAt $auditRepo commit -q -m base
+    $auditBase = "$(& git -C $auditRepo rev-parse HEAD)".Trim()
+
+    # Normal code change -> snapshot.tar mounted alongside /src:ro and cleaned up afterwards
+    Write-Text (Join-Path $auditRepo 'backend/App.cs') "class B {}`n"
+    $auditManifest = 'artifacts/t1/candidate.manifest'
+    $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $auditManifest) -Root $auditRepo
+    Assert ($r.Rc -eq 0) 'audit: manifest written for normal code change'
+    $auditManifestSha = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $auditRepo $auditManifest)).Hash.ToLowerInvariant()
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'full', '-Manifest', $auditManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Calls -match ':/src\.tar:ro' -and $r.Calls -match ':/src:ro') 'snapshot.tar: non-docs mode mounts /src.tar:ro alongside /src:ro'
+    $leftoverTars = @(Get-ChildItem -LiteralPath (Join-Path $auditRepo 'artifacts/verify-linux/.snapshots') -Filter '*.tar' -ErrorAction SilentlyContinue)
+    Assert ($leftoverTars.Count -eq 0) 'snapshot.tar: cleaned up after container finishes'
+
+    $auditLogMatch = [regex]::Match($r.Output, 'log=([^\r\n]+)')
+    $auditLogPath = $auditLogMatch.Groups[1].Value.Trim()
+    $auditTrxDir = Join-Path (Split-Path -Parent $auditLogPath) 'test-results'
+    $passTrx = '<?xml version="1.0" encoding="utf-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><ResultSummary outcome="Completed"><Counters total="10" executed="10" passed="10" failed="0" /></ResultSummary></TestRun>'
+    foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path $auditTrxDir $n) $passTrx }
+
+    # Remove TEST_ONLY lock override line from synthetic log for genuine PASS check, keep a copy to test lock-override rejection
+    $rawAuditLog = [IO.File]::ReadAllText($auditLogPath)
+    $cleanLogPath = Join-Path (Split-Path -Parent $auditLogPath) 'verify-clean.log'
+    Write-Text $cleanLogPath ($rawAuditLog -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
+
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $auditLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL' -and $r.Output -match 'lock-override=TEST_ONLY') 'audit: rejects verify.log containing lock-override=TEST_ONLY'
+
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $cleanLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match "EVIDENCE_AUDIT=PASS manifest_sha256=$auditManifestSha" -and $r.Output -match 'trx_passed=30') 'audit: PASS on valid manifest + FULL_ALL log + 3 passing TRX'
+
+    # prepare-g4-handoff.ps1 on PASS -> 5-line card with absolute path, exact sha256, zero model names
+    $cardPath = Join-Path $auditRepo 'artifacts/t1/g4-launch.md'
+    $r = Invoke-Tool 'prepare-g4-handoff.ps1' @('-Task', 't1', '-Tier', 'A', '-Manifest', $auditManifest, '-VerifyLog', $cleanLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'G4_LAUNCH_CARD=OK status=PASS' -and (Test-Path -LiteralPath $cardPath)) 'handoff: generates PASS g4-launch.md'
+    $cardText = [IO.File]::ReadAllText($cardPath)
+    Assert ($cardText -match [regex]::Escape($auditManifestSha) -and $cardText -notmatch '(?i)\b(Claude|Gemini|GPT|Opus|Sonnet|Carbon)\b') 'handoff: launch card contains exact sha256 and zero hardcoded model names'
+    Assert ($cardText -match '\$review-gate' -and $cardText -notmatch '\$Task|\$canonicalRoot|\$branch|\$baseSha' -and $cardText -match 'tree=[0-9a-f]{40}' -and -not $cardText.Contains("`t")) 'handoff: launch card expands all variables cleanly with zero unexpanded placeholders or tab escapes'
+
+    # Skipped test in TRX -> FAIL
+    $skipTrx = '<?xml version="1.0" encoding="utf-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><ResultSummary outcome="Completed"><Counters total="10" executed="9" passed="9" failed="0" /></ResultSummary></TestRun>'
+    Write-Text (Join-Path $auditTrxDir 'unit.trx') $skipTrx
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $cleanLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL' -and $r.Output -match 'TRX failure/skip') 'audit: rejects skipped test in TRX'
+    Write-Text (Join-Path $auditTrxDir 'unit.trx') $passTrx
+
+    # FOCUSED_PASS log -> FAIL
+    $focusedLogPath = Join-Path (Split-Path -Parent $auditLogPath) 'verify-focused.log'
+    Write-Text $focusedLogPath (([IO.File]::ReadAllText($cleanLogPath)) -replace 'RESULT=PASS mode=full coverage=FULL_ALL', 'RESULT=FOCUSED_PASS mode=full coverage=FOCUSED_ALL')
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $focusedLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL') 'audit: rejects FOCUSED_PASS log'
+
+    # Tampered worktree -> FAIL (and prepare-g4-handoff refuses to generate)
+    Write-Text (Join-Path $auditRepo 'backend/App.cs') "class Tampered {}`n"
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $cleanLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL') 'audit: rejects tampered worktree'
+    $r = Invoke-Tool 'prepare-g4-handoff.ps1' @('-Task', 't1-bad', '-Tier', 'A', '-Manifest', $auditManifest, '-VerifyLog', $cleanLogPath) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $auditRepo 'artifacts/t1-bad/g4-launch.md'))) 'handoff: fails closed when audit fails'
+    Write-Text (Join-Path $auditRepo 'backend/App.cs') "class B {}`n"
+
+    # Escalation trigger (infra/Dockerfile.tools modified) -> exit 3 ESCALATE
+    Write-Text (Join-Path $auditRepo 'infra/Dockerfile.tools') (([IO.File]::ReadAllText((Join-Path $auditRepo 'infra/Dockerfile.tools'))) + "# escalate-test`n")
+    $escManifest = 'artifacts/t2/candidate.manifest'
+    $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $escManifest) -Root $auditRepo
+    Assert ($r.Rc -eq 0) 'audit escalate: manifest written with Dockerfile.tools change'
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'full', '-Manifest', $escManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+    $escLogPath = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+    $escTrxDir = Join-Path (Split-Path -Parent $escLogPath) 'test-results'
+    foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path $escTrxDir $n) $passTrx }
+    $escCleanLog = Join-Path (Split-Path -Parent $escLogPath) 'verify-clean.log'
+    Write-Text $escCleanLog (([IO.File]::ReadAllText($escLogPath)) -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $escManifest, '-VerifyLog', $escCleanLog) -Root $auditRepo
+    Assert ($r.Rc -eq 3 -and $r.Output -match 'EVIDENCE_AUDIT=ESCALATE' -and $r.Output -match 'infra/Dockerfile\.tools') 'audit: exits 3 ESCALATE when infra/Dockerfile.tools is modified'
+    $r = Invoke-Tool 'prepare-g4-handoff.ps1' @('-Task', 't2', '-Tier', 'A', '-Manifest', $escManifest, '-VerifyLog', $escCleanLog) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'G4_LAUNCH_CARD=OK status=ESCALATE') 'handoff: generates ESCALATE launch card when audit exits 3'
+
+    # =====================================================================
+    # 7B. G4 R1 Remediation Tests: Scope-vs-Coverage, Expanded Escalation, Publish Checkpoints
+    # =====================================================================
+    # Reset $auditRepo working tree cleanly to $auditBase for scope matrix tests
+    Invoke-GitAt $auditRepo checkout -q -- .
+    Invoke-GitAt $auditRepo clean -q -fd -e artifacts
+
+    # (a1) Frontend-only change (apps/admin/src/page.tsx): backend-only log MUST FAIL, frontend log (0 TRX) MUST PASS
+    Write-Text (Join-Path $auditRepo 'apps/admin/src/page.tsx') "export default function Page() { return null; }`n"
+    $feManifest = 'artifacts/fe/candidate.manifest'
+    $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $feManifest) -Root $auditRepo
+    Assert ($r.Rc -eq 0) 'audit scope(frontend): manifest written for apps/admin/src/page.tsx'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'backend', '-Manifest', $feManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+    $feBadLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+    foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path (Split-Path -Parent $feBadLog) "test-results/$n") $passTrx }
+    $feBadClean = Join-Path (Split-Path -Parent $feBadLog) 'verify-clean.log'
+    Write-Text $feBadClean (([IO.File]::ReadAllText($feBadLog)) -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $feManifest, '-VerifyLog', $feBadClean) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL' -and $r.Output -match 'insufficient coverage') 'audit scope(frontend): rejects FULL_BACKEND log for apps/admin change'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'frontend', '-Manifest', $feManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+    $feOkLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $feManifest, '-VerifyLog', $feOkLog) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'EVIDENCE_AUDIT=PASS' -and $r.Output -match 'scope=frontend coverage=FRONTEND') 'audit scope(frontend): accepts FRONTEND log without backend TRX files'
+    $r = Invoke-Tool 'prepare-g4-handoff.ps1' @('-Task', 'fe1', '-Tier', 'B', '-Manifest', $feManifest, '-VerifyLog', $feOkLog) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'G4_LAUNCH_CARD=OK status=PASS') 'handoff scope(frontend): generates launch card cleanly for FRONTEND coverage'
+    Remove-Item -LiteralPath (Join-Path $auditRepo 'apps') -Recurse -Force
+
+    # (a2) Docs-only change (docs/guide.md): DOCS log (0 TRX) MUST PASS + handoff OK
+    Write-Text (Join-Path $auditRepo 'docs/guide.md') "# Guide`n"
+    $docOnlyManifest = 'artifacts/doc1/candidate.manifest'
+    $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $docOnlyManifest) -Root $auditRepo
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'docs', '-Manifest', $docOnlyManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools'); FAKE_RUN_DOCS_PYTHON = '1' } -Root $auditRepo
+    $docOkLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $docOnlyManifest, '-VerifyLog', $docOkLog) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'EVIDENCE_AUDIT=PASS' -and $r.Output -match 'scope=docs coverage=DOCS') 'audit scope(docs): accepts DOCS log without backend TRX files'
+    $r = Invoke-Tool 'prepare-g4-handoff.ps1' @('-Task', 'doc1', '-Tier', 'B', '-Manifest', $docOnlyManifest, '-VerifyLog', $docOkLog) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'G4_LAUNCH_CARD=OK status=PASS') 'handoff scope(docs): generates launch card cleanly for DOCS coverage'
+    Remove-Item -LiteralPath (Join-Path $auditRepo 'docs') -Recurse -Force
+
+    # (a3) Pure backend change (backend/src/App.cs): FULL_BACKEND passes; mixed backend+frontend (scope=full) rejects FULL_BACKEND and FRONTEND, accepts FULL_ALL
+    Write-Text (Join-Path $auditRepo 'backend/src/App.cs') "class S {}`n"
+    $beManifest = 'artifacts/be1/candidate.manifest'
+    $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $beManifest) -Root $auditRepo
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'backend', '-Manifest', $beManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+    $beOkLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+    foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path (Split-Path -Parent $beOkLog) "test-results/$n") $passTrx }
+    $beOkClean = Join-Path (Split-Path -Parent $beOkLog) 'verify-clean.log'
+    Write-Text $beOkClean (([IO.File]::ReadAllText($beOkLog)) -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $beManifest, '-VerifyLog', $beOkClean) -Root $auditRepo
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'EVIDENCE_AUDIT=PASS' -and $r.Output -match 'scope=backend coverage=FULL_BACKEND') 'audit scope(backend): accepts FULL_BACKEND for backend/src/*.cs'
+
+    Write-Text (Join-Path $auditRepo 'apps/admin/src/page.tsx') "export default function P() { return null; }`n"
+    $mixManifest = 'artifacts/mix1/candidate.manifest'
+    $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $mixManifest) -Root $auditRepo
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'frontend', '-Manifest', $mixManifest) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+    $mixFeLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+    $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $mixManifest, '-VerifyLog', $mixFeLog) -Root $auditRepo
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL' -and $r.Output -match 'insufficient coverage') 'audit scope(full): rejects FRONTEND log on mixed backend+frontend candidate'
+    Remove-Item -LiteralPath (Join-Path $auditRepo 'apps') -Recurse -Force
+    Remove-Item -LiteralPath (Join-Path $auditRepo 'backend/src') -Recurse -Force
+
+    # (b) Expanded Escalation triggers: P009Harness.cs, SharedPostgresServer.cs, AGENTS.md, .agents/...
+    foreach ($escCase in @(
+        @{ Name = 'P009Harness.cs'; Path = 'backend/tests/TeaPremium.IntegrationTests/P009Harness.cs'; Mode = 'backend' },
+        @{ Name = 'SharedPostgresServer.cs'; Path = 'backend/tests/TeaPremium.IntegrationTests/SharedPostgresServer.cs'; Mode = 'backend' },
+        @{ Name = 'AGENTS.md'; Path = 'AGENTS.md'; Mode = 'full' },
+        @{ Name = '.agents plugin'; Path = '.agents/plugins/tra-hien-gates/README.md'; Mode = 'full' }
+    )) {
+        Invoke-GitAt $auditRepo checkout -q -- .
+        Invoke-GitAt $auditRepo clean -q -fd -e artifacts
+        Write-Text (Join-Path $auditRepo $escCase.Path) "// trigger $($escCase.Name)`n"
+        $mRel = "artifacts/esc-$($escCase.Name -replace '[^a-zA-Z0-9]', '')/candidate.manifest"
+        $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $mRel) -Root $auditRepo
+        $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', $escCase.Mode, '-Manifest', $mRel) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+        $eLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+        foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path (Split-Path -Parent $eLog) "test-results/$n") $passTrx }
+        $eClean = Join-Path (Split-Path -Parent $eLog) 'verify-clean.log'
+        Write-Text $eClean (([IO.File]::ReadAllText($eLog)) -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
+        $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $mRel, '-VerifyLog', $eClean) -Root $auditRepo
+        Assert ($r.Rc -eq 3 -and $r.Output -match 'EVIDENCE_AUDIT=ESCALATE' -and $r.Output -match [regex]::Escape($escCase.Path)) "audit escalate: exits 3 ESCALATE when $($escCase.Name) is modified"
+    }
+
+    # (c) Static contract check on real .agents/plugins/tra-hien-gates/commands/publish-checkpoints.md
+    $pubCmdPath = Join-Path $repoRoot '.agents/plugins/tra-hien-gates/commands/publish-checkpoints.md'
+    Assert (Test-Path -LiteralPath $pubCmdPath -PathType Leaf) 'plugin: publish-checkpoints.md exists'
+    $pubCmdText = [IO.File]::ReadAllText($pubCmdPath, [Text.UTF8Encoding]::new($false))
+    Assert ($pubCmdText -notmatch '(?<!\w)-Head\b') 'plugin publish-checkpoints.md: contains no nonexistent -Head flag'
+    Assert ($pubCmdText -match '-RequireBase\s+origin/main' -and $pubCmdText -match '-PublishMode\s+initial' -and $pubCmdText -match '-Both' -and $pubCmdText -match 'git write-tree' -and $pubCmdText -match 'HEAD\^\{tree\}') 'plugin publish-checkpoints.md: matches publish-pr SKILL.md Checkpoints A-C signatures'
+
     foreach ($w in $wtA, $wtB, $wtN) { & git -C $tmp worktree remove --force $w 2>&1 | Out-Null }
     foreach ($w in $lockWt1, $lockWt2) { & git -C $lockRepo worktree remove --force $w 2>&1 | Out-Null }
 } finally {
@@ -1058,7 +1235,7 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     foreach ($j in $createdJunctions) {
         if (Test-Path -LiteralPath $j) { cmd /c rmdir "`"$j`"" 2>&1 | Out-Null }
     }
-    foreach ($w in "$tmp-wtA", "$tmp-wtB", "$tmp-wtN", $lockWt1, $lockWt2, $docsRepo, $f01Repo, $f01Outside, $f02Repo, $f03Repo, $topoRepo, $lockRepo) {
+    foreach ($w in "$tmp-wtA", "$tmp-wtB", "$tmp-wtN", $lockWt1, $lockWt2, $docsRepo, $f01Repo, $f01Outside, $f02Repo, $f03Repo, $topoRepo, $lockRepo, $auditRepo) {
         Remove-Item -LiteralPath $w -Recurse -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

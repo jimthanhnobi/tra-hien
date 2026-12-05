@@ -32,7 +32,7 @@ public sealed partial class ProductImportTests(PlatformDatabaseFixture fixture) 
     public async Task AcceptanceCreatesDraftGroupsAndReportsRowsWithoutDryRunSideEffects(bool xlsx)
     {
         var storage = new FakeMediaStorage { Fail = true };
-        await using var h = await ProductHarness.Create(fixture, services => services.AddSingleton<IMediaStorage>(storage));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(MediaStorage: storage));
         await using var db = h.App.OwnerContext();
         Assert.False(db.Database.HasPendingModelChanges());
         Assert.Equal("170000", (await Scalar(h, "SELECT (current_setting('server_version_num')::int / 10000 * 10000)::text")));

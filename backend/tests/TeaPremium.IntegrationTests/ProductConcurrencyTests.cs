@@ -15,7 +15,7 @@ public sealed class ProductConcurrencyTests(PlatformDatabaseFixture fixture) : I
     public async Task ReciprocalRelatedProductWritesDoNotDeadlockOnForeignKeyKeyShare()
     {
         var barrier = new ParentBarrier();
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(barrier)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(DbInterceptors: [barrier]));
         var a = await h.Create("Related A"); var b = await h.Create("Related B"); barrier.Enabled = true;
         var results = await Task.WhenAll(
             h.App.MutateAsync(HttpMethod.Patch, ProductApiTests.Root + "/" + a.Id, new { a.RowVersion, relatedProductIds = new[] { b.Id } }),
@@ -29,7 +29,7 @@ public sealed class ProductConcurrencyTests(PlatformDatabaseFixture fixture) : I
     public async Task RealProductAndPublishedMaterialHttpWritesRespectBothLockOrders(bool productFirst)
     {
         var gate = new CommandGate("pg_advisory_xact_lock(8104, 100)", !productFirst);
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions { DbInterceptors = [gate] });
         var p = await ProductPublicationTests.Ready(h, await h.Create(), 150); p = await h.Change(p, "/publish", new { });
         await h.App.ExecuteAsync($"UPDATE catalog.materials SET status='published',first_published_at=now() WHERE id='{h.Material}'; INSERT INTO content.redirects(source_path,target_path) VALUES ('/trang/inbound','/san-pham/{p.Slug}')");
         var material = (await h.App.Client.GetFromJsonAsync<CatalogView>("/api/v1/admin/materials/" + h.Material))!;
@@ -56,7 +56,7 @@ public sealed class ProductConcurrencyTests(PlatformDatabaseFixture fixture) : I
     public async Task ParentLockPreventsPublishRacingWithNullPriceInBothOrders(bool publishFirst)
     {
         var gate = new CommandGate("FROM catalog.products WHERE id=", true, reader: true);
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions { DbInterceptors = [gate] });
         var p = await ProductPublicationTests.Ready(h, await h.Create(), 150); var v = p.Variants[0];
         Task<HttpResponseMessage> Publish() => h.App.MutateAsync(HttpMethod.Post, ProductApiTests.Root + "/" + p.Id + "/publish", new { p.RowVersion });
         Task<HttpResponseMessage> RemovePrice() => h.App.MutateAsync(HttpMethod.Patch, ProductApiTests.Root + "/" + p.Id + "/variants/" + v.Id, new { v.RowVersion, priceVnd = (long?)null });
@@ -76,7 +76,7 @@ public sealed class ProductConcurrencyTests(PlatformDatabaseFixture fixture) : I
     public async Task ReferenceMetadataAndRealValueWriterRespectTheP103Contract(bool writerFirst, string scope)
     {
         var gate = new CommandGate(writerFirst ? "catalog.materials IN SHARE MODE" : "catalog.materials IN SHARE ROW EXCLUSIVE MODE", true);
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions { DbInterceptors = [gate] });
         var p = await h.Create(); var attributeId = scope == "product" ? h.ProductAttribute : h.VariantAttribute;
         var attrPath = $"/api/v1/admin/product-types/{h.Type}/attributes/{attributeId}";
         var attr = (await h.App.Client.GetFromJsonAsync<AttributeView>(attrPath))!;

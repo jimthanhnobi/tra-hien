@@ -439,7 +439,11 @@ public sealed class DatabaseRoleTemplateFixture : IAsyncLifetime
     }
 }
 
-public sealed class DatabaseRolesObjectDelegationTests(DatabaseRoleTemplateFixture fixture) : IClassFixture<DatabaseRoleTemplateFixture>
+[CollectionDefinition("DatabaseRoleTemplate")]
+public sealed class DatabaseRoleTemplateFixtureGroup : ICollectionFixture<DatabaseRoleTemplateFixture>;
+
+[Collection("DatabaseRoleTemplate")]
+public sealed class DatabaseRolesObjectDelegationTests(DatabaseRoleTemplateFixture fixture)
 {
     public static IEnumerable<object[]> ObjectDelegationCases()
     {
@@ -495,7 +499,8 @@ WHERE c.oid='{relation}'::regclass AND a.grantee='{role}'::regrole AND a.privile
     }
 }
 
-public sealed class DatabaseRolesDatabaseDriftTests(DatabaseRoleTemplateFixture fixture) : IClassFixture<DatabaseRoleTemplateFixture>
+[Collection("DatabaseRoleTemplate")]
+public sealed class DatabaseRolesDatabaseDriftTests(DatabaseRoleTemplateFixture fixture)
 {
     [Theory]
     [InlineData("ALTER DATABASE teapremium_test OWNER TO postgres; GRANT CONNECT ON DATABASE teapremium_test TO tp_owner", "Unexpected database owner")]

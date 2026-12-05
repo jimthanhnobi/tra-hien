@@ -20,7 +20,7 @@ public sealed class ProductG4ConcurrencyTests(PlatformDatabaseFixture fixture) :
     public async Task FinalAxisInvariantIsValidatedUnderTheParentLockBeforeCommit(string scenario)
     {
         var gate = new ParentLocks();
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions { DbInterceptors = [gate] });
         var p = await ProductPublicationTests.Ready(h, await h.Create(), 150);
         p = await h.Change(p, "/variants", new { priceVnd = 2000, status = scenario == "activation" ? "inactive" : "active", attributes = new[] { new ProductValue(h.VariantAttribute, ValueNumber: 245) } });
         if (scenario is "activation" or "creation") p = await h.Change(p, "/publish", new { });

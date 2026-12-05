@@ -140,8 +140,7 @@ public sealed class ContentRemediationTests(PlatformDatabaseFixture fixture) : I
 
     private async Task<P009Harness> CreateApp()
     {
-        var app = await P009Harness.CreateAsync(fixture, services =>
-            services.AddSingleton(new MediaStorageOptions { PublicBaseUrl = Media }));
+        var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(MediaOptions: new MediaStorageOptions { PublicBaseUrl = Media }));
         await app.LoginAsync();
         return app;
     }

@@ -44,13 +44,7 @@ public sealed class CustomerInterestsAndStatsIntegrationTests(PlatformDatabaseFi
     public async Task BrCrm08BrOrd09OrderDeliveredNormalAndBackfilledSyncStatsInterestsIdempotentlyAndFeedInterestFilters()
     {
         var clock = new ManualTimeClock(new(2026, 11, 20, 6, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
         await clock.SeedLocationsAsync(h);
         await h.LoginAsync();
 
@@ -178,13 +172,7 @@ public sealed class CustomerInterestsAndStatsIntegrationTests(PlatformDatabaseFi
     public async Task BrRet04CommercialRefundsEnqueueOutboxRecomputeWhileOverpaymentIgnoredAndFullRefundPreservesManualInterests()
     {
         var clock = new ManualTimeClock(new(2026, 11, 21, 5, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
         await clock.SeedLocationsAsync(h);
         await h.LoginAsync();
 
@@ -338,13 +326,7 @@ INSERT INTO sales.return_lines(id,return_request_id,order_line_id,quantity,resto
     public async Task BrCrm05BrCrm11DelayedOutboxResolvesMergedTargetAndNeverRecreatesInterestsForErasedCustomer()
     {
         var clock = new ManualTimeClock(new(2026, 11, 22, 6, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
         await clock.SeedLocationsAsync(h);
         await h.LoginAsync();
 
@@ -457,13 +439,7 @@ INSERT INTO sales.return_lines(id,return_request_id,order_line_id,quantity,resto
     {
         // Start at 2026-11-26 18:59:59Z == 2026-11-27 01:59:59 Asia/Ho_Chi_Minh (1s before 02:00 VN).
         var clock = new ManualTimeClock(new(2026, 11, 26, 18, 59, 59, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
         await clock.SeedLocationsAsync(h);
         await h.LoginAsync();
 
@@ -1328,13 +1304,7 @@ UPDATE crm.customers SET merged_into_customer_id='{otherCustomer.Id}', phone_e16
     public async Task RefundOutboxSucceedsOnFirstAttemptDuringMergeOrErase(bool merge)
     {
         var clock = new ManualTimeClock(new(2026, 11, 24, 6, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
         await clock.SeedLocationsAsync(h);
         await h.LoginAsync();
 

@@ -23,6 +23,9 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
   NEXT_TELEMETRY_DISABLED: '1'
   DOCKER_BUILDKIT: '1'
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+  PNPM_STORE_DIR: /home/runner/.local/share/pnpm/store
+  PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
 
 jobs:
   scope:
@@ -31,6 +34,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.classify.outputs.mode }}
+      run_admin: ${{ steps.classify.outputs.run_admin }}
+      run_store: ${{ steps.classify.outputs.run_store }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -59,9 +64,13 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_MODE: ${{ needs.scope.outputs.mode }}
+          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
+          RUN_STORE: ${{ needs.scope.outputs.run_store }}
         run: |
           test "$SCOPE_RESULT" = "success"
           case "$CI_MODE" in docs|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
+          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
       - name: Backend not applicable
         if: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'frontend' }}
         run: echo "Validated scope excludes backend and API contract changes; heavy steps not applicable."
@@ -77,15 +86,17 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.2'
-      - name: Enable pinned pnpm and cache its store
+      - name: Enable pinned pnpm
         if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
         run: corepack enable
-      - if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - name: Cache pnpm store
+        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          node-version: '22.22.2'
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-linux-
       - name: Locked restore and build
         if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
         run: |
@@ -98,6 +109,7 @@ jobs:
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           fi
+          dotnet build-server shutdown || true
           docker info
           dotnet test backend/TeaPremium.sln --no-build --no-restore --logger trx --results-directory "$GITHUB_WORKSPACE/artifacts/test-results"
       - name: Reject skipped or empty test runs
@@ -117,7 +129,7 @@ jobs:
       - name: Verify actual API contract and committed TypeScript output
         if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
         run: |
-          corepack pnpm install --frozen-lockfile --filter @teapremium/api-client...
+          corepack pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR" --filter @teapremium/api-client...
           corepack pnpm check:api
           git diff --exit-code -- packages/api-client
       - name: Upload backend test evidence
@@ -139,9 +151,13 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_MODE: ${{ needs.scope.outputs.mode }}
+          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
+          RUN_STORE: ${{ needs.scope.outputs.run_store }}
         run: |
           test "$SCOPE_RESULT" = "success"
           case "$CI_MODE" in docs|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
+          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
       - name: Frontend not applicable
         if: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'backend' }}
         run: echo "Validated scope excludes frontend inputs; backend-only contract consistency is checked by the required backend job."
@@ -151,23 +167,76 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.2'
-      - if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
-        run: corepack enable
-      - if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22.22.2'
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-      - name: Frozen install, lint, types, frontend tests and builds
+      - name: Enable pinned pnpm
         if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        run: corepack enable
+      - name: Cache pnpm store
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-linux-
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') && needs.scope.outputs.run_admin == 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-chromium-ubuntu24-${{ hashFiles('apps/admin/package.json', 'pnpm-lock.yaml') }}
+      - name: Cache Next.js build outputs
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/admin/.next/cache
+            apps/store/.next/cache
+          key: nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-
+            nextjs-cache-${{ runner.os }}-
+      - name: Frozen install, lint, types, builds and frontend tests
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        env:
+          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
+          RUN_STORE: ${{ needs.scope.outputs.run_store }}
+          PW_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
-          corepack pnpm install --frozen-lockfile
-          corepack pnpm lint
-          corepack pnpm typecheck
-          corepack pnpm --filter @teapremium/admin exec playwright install --with-deps chromium
-          corepack pnpm test
-          corepack pnpm build
+          corepack pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+          if [ "$RUN_ADMIN" = "true" ] && [ "$RUN_STORE" = "true" ]; then
+            corepack pnpm lint
+            corepack pnpm typecheck
+            corepack pnpm build
+          else
+            if [ "$RUN_ADMIN" = "true" ]; then
+              corepack pnpm --filter @teapremium/admin run lint
+              corepack pnpm --filter @teapremium/admin run typecheck
+              corepack pnpm --filter @teapremium/admin run build
+            fi
+            if [ "$RUN_STORE" = "true" ]; then
+              corepack pnpm --filter @teapremium/store run lint
+              corepack pnpm --filter @teapremium/store run typecheck
+              corepack pnpm --filter @teapremium/store run build
+            fi
+          fi
+          if [ "$RUN_ADMIN" = "true" ]; then
+            if [ "$PW_CACHE_HIT" = "true" ]; then
+              corepack pnpm --filter @teapremium/admin exec playwright install-deps chromium
+            else
+              corepack pnpm --filter @teapremium/admin exec playwright install --with-deps chromium
+            fi
+          fi
+          if [ "$RUN_ADMIN" = "true" ] && [ "$RUN_STORE" = "true" ]; then
+            PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm test
+          else
+            if [ "$RUN_STORE" = "true" ]; then
+              corepack pnpm --filter @teapremium/store run test
+            fi
+            if [ "$RUN_ADMIN" = "true" ]; then
+              PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/admin run test
+            fi
+          fi
 
   docker:
     name: Docker regression builds
@@ -180,20 +249,52 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_MODE: ${{ needs.scope.outputs.mode }}
+          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
+          RUN_STORE: ${{ needs.scope.outputs.run_store }}
         run: |
           test "$SCOPE_RESULT" = "success"
           case "$CI_MODE" in docs|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
+          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
       - name: Documentation-only status
         if: ${{ needs.scope.outputs.mode == 'docs' }}
         run: echo "Documentation validated by the CI scope job; heavy steps skipped."
       - if: ${{ needs.scope.outputs.mode != 'docs' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - if: ${{ needs.scope.outputs.mode != 'docs' }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build API with the real dockerignore context
         if: ${{ needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full' }}
-        run: docker build -f infra/Dockerfile.api -t tra-hien-api:ci .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/Dockerfile.api
+          push: false
+          load: false
+          tags: tra-hien-api:ci
+          cache-from: type=gha,scope=ci-api
+          cache-to: type=gha,mode=max,scope=ci-api
       - name: Build store
-        if: ${{ needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full' }}
-        run: docker build -f infra/Dockerfile.web --build-arg APP=store -t tra-hien-store:ci .
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') && needs.scope.outputs.run_store == 'true' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/Dockerfile.web
+          build-args: APP=store
+          push: false
+          load: false
+          tags: tra-hien-store:ci
+          cache-from: type=gha,scope=ci-store
+          cache-to: type=gha,mode=max,scope=ci-store
       - name: Build admin
-        if: ${{ needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full' }}
-        run: docker build -f infra/Dockerfile.web --build-arg APP=admin -t tra-hien-admin:ci .
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') && needs.scope.outputs.run_admin == 'true' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/Dockerfile.web
+          build-args: APP=admin
+          push: false
+          load: false
+          tags: tra-hien-admin:ci
+          cache-from: type=gha,scope=ci-admin
+          cache-to: type=gha,mode=max,scope=ci-admin

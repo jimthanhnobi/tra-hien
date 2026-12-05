@@ -227,6 +227,24 @@ def classify_scope(changes: list[tuple[str, str]]) -> str:
     return "full"
 
 
+def classify_frontend_targets(changes: list[tuple[str, str]], mode: str) -> tuple[bool, bool]:
+    """Return (run_admin, run_store) fail-closed from classified scope and changes."""
+    if mode == "full":
+        return (True, True)
+    if mode in {"docs", "backend"}:
+        return (False, False)
+    if mode != "frontend":
+        return (True, True)
+    code = [path for _, path in changes if not is_docs_only([path])]
+    if not code:
+        return (True, True)
+    run_admin = any(path.startswith("apps/admin/") for path in code)
+    run_store = any(path.startswith("apps/store/") for path in code)
+    if not run_admin and not run_store:
+        return (True, True)
+    return (run_admin, run_store)
+
+
 def validate_docs(paths: list[str], root: Path) -> None:
     root = root.resolve()
     errors: list[str] = []
@@ -696,11 +714,14 @@ def main() -> int:
             mode = classify_scope(changes)
         if mode == "docs":
             validate_changed_docs(changes, Path.cwd())
+        run_admin, run_store = classify_frontend_targets(changes, mode)
         # Only emit scope after all validation passes.
         with open(args.github_output, "a", encoding="utf-8") as output:
             output.write(f"mode={mode}\n")
             output.write(f"docs_only={'true' if mode == 'docs' else 'false'}\n")
-        print(f"CI scope: {mode} ({len(changes)} changed paths)")
+            output.write(f"run_admin={'true' if run_admin else 'false'}\n")
+            output.write(f"run_store={'true' if run_store else 'false'}\n")
+        print(f"CI scope: {mode} (run_admin={run_admin}, run_store={run_store}, {len(changes)} changed paths)")
         return 0
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         print(f"CI scope error (required checks must fail): {exc}", file=sys.stderr)

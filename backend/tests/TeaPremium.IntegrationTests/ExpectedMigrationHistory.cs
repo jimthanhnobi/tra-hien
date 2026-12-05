@@ -1,3 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using TeaPremium.Infrastructure.Persistence;
+
 namespace TeaPremium.IntegrationTests;
 
 internal static class ExpectedMigrationHistory
@@ -17,7 +22,30 @@ internal static class ExpectedMigrationHistory
         CrmSalesFinanceFixture.P207Head
     ];
 
-    internal static IReadOnlyList<string> Latest { get; } = [.. Baseline, Content];
+    // Frozen historical milestone through P3-07 Content. Future migrations may only append after this prefix.
+    internal static IReadOnlyList<string> UpToContent { get; } = [.. Baseline, Content];
+    internal static IReadOnlyList<string> FrozenMilestones => UpToContent;
+
+    private static readonly Lazy<IReadOnlyList<string>> AllDefinedLazy = new(() =>
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=design_only;Username=fixture")
+            .Options;
+        using var db = new AppDbContext(options);
+        var defined = db.GetService<IMigrationsAssembly>().Migrations.Keys.Order(StringComparer.Ordinal).ToArray();
+        AssertDefinedPrefix(defined);
+        return defined;
+    });
+
+    internal static IReadOnlyList<string> Latest => AllDefinedLazy.Value;
+
+    internal static void AssertDefinedPrefix(IReadOnlyList<string> defined)
+    {
+        Assert.True(defined.Count >= FrozenMilestones.Count,
+            $"Defined migrations ({defined.Count}) cannot shrink below frozen milestones ({FrozenMilestones.Count}).");
+        for (var i = 0; i < FrozenMilestones.Count; i++)
+            Assert.Equal(FrozenMilestones[i], defined[i]);
+    }
 
     internal const string HistorySql =
         "SELECT string_agg(\"MigrationId\", ',' ORDER BY \"MigrationId\") FROM public.\"__EFMigrationsHistory\"";

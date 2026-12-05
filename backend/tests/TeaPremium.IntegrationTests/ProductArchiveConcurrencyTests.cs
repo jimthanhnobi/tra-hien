@@ -30,7 +30,7 @@ public sealed class ProductArchiveConcurrencyTests(PlatformDatabaseFixture fixtu
     public async Task DestinationStateIsProtectedBeforeTheGraphAndUntilArchiveCommit(string kind, bool archiveFirst, bool slugChange)
     {
         var gate = new ArchiveGate { ArchiveFirst = archiveFirst };
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions { DbInterceptors = [gate] });
         Guid destination;
         if (kind == "product")
         {
@@ -107,7 +107,7 @@ public sealed class ProductArchiveConcurrencyTests(PlatformDatabaseFixture fixtu
     public async Task ChangedDiscoveryReturnsConflictWithoutLockingANewAggregateAfterTheGraph(bool beforeProtection)
     {
         var gate = new ArchiveGate { BeforeGraph = !beforeProtection, BeforeProtection = beforeProtection };
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions { DbInterceptors = [gate] });
         var target = await ProductFinalBlockerTests.Destination(h, "category", "visible");
         var other = await ProductFinalBlockerTests.Destination(h, "category", "visible", "other");
         var p = await ProductFinalBlockerTests.Published(h);

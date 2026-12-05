@@ -201,8 +201,7 @@ CREATE CONSTRAINT TRIGGER test_reject_alert_commit AFTER INSERT ON platform.outb
     public async Task P110ConsumerIsIdempotentSkipsStaleAlertsAndLogsWithoutPiiOrCosts()
     {
         var logs = new AlertLogCollector();
-        await using var h = await ProductHarness.Create(fixture, services =>
-            services.AddSingleton<ILoggerProvider>(logs));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(LoggerProvider: logs));
 
         var artisanId = Guid.CreateVersion7();
         await h.App.ExecuteAsync($"INSERT INTO catalog.artisans(id,slug,name,status,first_published_at) VALUES ('{artisanId}','chu-ban-p110','Chu Bân','published',now())");
@@ -296,13 +295,7 @@ CREATE CONSTRAINT TRIGGER test_reject_alert_commit AFTER INSERT ON platform.outb
     public async Task P110MalformedPayloadAndHandlerFailureBackoffToDeadAtTenAttemptsAndUpdateDeadCount()
     {
         var clock = new ManualTimeClock(new(2026, 11, 22, 18, 0, 0, TimeSpan.Zero));
-        await using var h = await ProductHarness.Create(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
         await h.App.ExecuteAsync("DELETE FROM platform.outbox_messages");
 
         // Malformed payload drives exponential backoff min(2^attempts, 360) minutes up to 10 attempts -> dead.
@@ -365,13 +358,7 @@ VALUES ('{{Guid.CreateVersion7()}}','StorefrontInvalidate','{"Tags":["catalog"]}
     {
         // Start at 2026-11-23 01:29:59 +07:00 = 2026-11-22 18:29:59Z (1 second before VN 01:30).
         var clock = new ManualTimeClock(new(2026, 11, 22, 18, 29, 59, TimeSpan.Zero));
-        await using var h = await ProductHarness.Create(fixture, services =>
-        {
-            services.RemoveAll<TimeProvider>();
-            services.RemoveAll<IClock>();
-            services.AddSingleton<TimeProvider>(clock);
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(Clock: clock, TimeProvider: clock));
 
         var matched = Assert.Single((await h.Create("Matched variant")).Variants);
         var emptyNoRow = Assert.Single((await h.Create("Empty without stock row")).Variants);

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -6,15 +7,27 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using TeaPremium.Application.Media;
+using TeaPremium.Application.Time;
 using TeaPremium.Infrastructure.Media;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.IntegrationTests;
+
+public sealed record TestAppScopeOptions(
+    IClock? Clock = null,
+    TimeProvider? TimeProvider = null,
+    ILoggerProvider? LoggerProvider = null,
+    IMediaStorage? MediaStorage = null,
+    MediaStorageOptions? MediaOptions = null,
+    IReadOnlyList<IInterceptor>? DbInterceptors = null,
+    IDictionary<string, string?>? ConfigOverrides = null);
 
 internal sealed class TestAppScope
 {
@@ -26,8 +39,14 @@ internal sealed class TestAppScope
     public FakeMediaStorage FakeMedia { get; } = new();
     public ConcurrentDictionary<string, string?> Values { get; }
     public IConfigurationRoot Configuration { get; }
+    public IClock? ClockOverride { get; }
+    public TimeProvider? TimeProviderOverride { get; }
+    public ILoggerProvider? LoggerProviderOverride { get; }
+    public IMediaStorage? MediaStorageOverride { get; }
+    public MediaStorageOptions? MediaOptionsOverride { get; }
+    public IReadOnlyList<IInterceptor>? DbInterceptors { get; }
 
-    public TestAppScope(string runtimeConnection, IDictionary<string, string?> initialConfig)
+    public TestAppScope(string runtimeConnection, IDictionary<string, string?> initialConfig, TestAppScopeOptions? options = null)
     {
         RuntimeConnection = runtimeConnection;
         var seq = Interlocked.Increment(ref _ipSequence) - 1;
@@ -35,9 +54,20 @@ internal sealed class TestAppScope
         var high = seq / 254;
         SyntheticIp = new IPAddress([10, (byte)((high >> 8) & 0xFF), (byte)(high & 0xFF), (byte)last]);
         Values = new ConcurrentDictionary<string, string?>(initialConfig, StringComparer.OrdinalIgnoreCase);
+        if (options?.ConfigOverrides is not null)
+        {
+            foreach (var (key, value) in options.ConfigOverrides)
+                Values[key] = value;
+        }
         Configuration = new ConfigurationBuilder()
             .Add(new DictionaryConfigurationSource(Values))
             .Build();
+        ClockOverride = options?.Clock;
+        TimeProviderOverride = options?.TimeProvider;
+        LoggerProviderOverride = options?.LoggerProvider;
+        MediaStorageOverride = options?.MediaStorage;
+        MediaOptionsOverride = options?.MediaOptions;
+        DbInterceptors = options?.DbInterceptors;
     }
 }
 
@@ -90,6 +120,8 @@ internal sealed class SharedTestAppHost
     internal static readonly AsyncLocal<TestAppScope?> CurrentScope = new();
 
     private readonly ConcurrentDictionary<string, TestAppScope> _scopes = new(StringComparer.Ordinal);
+    private readonly DelegatingCommandInterceptor _commandInterceptor = new();
+    private readonly DelegatingTransactionInterceptor _transactionInterceptor = new();
 
     public WebApplicationFactory<Program> Factory { get; }
 
@@ -107,28 +139,41 @@ internal sealed class SharedTestAppHost
                 });
                 configuration.Add(new AsyncLocalScopeConfigurationSource());
             });
+            builder.ConfigureLogging(logging =>
+            {
+                logging.AddProvider(new AsyncLocalLoggerProvider());
+            });
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IHostedService>();
                 services.Configure<PasswordHasherOptions>(o => o.IterationCount = 1_000);
+                services.RemoveAll<IClock>();
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider, AsyncLocalTimeProvider>();
+                services.AddSingleton<IClock, AsyncLocalClock>();
                 services.AddSingleton<IStartupFilter>(new ScopeMiddlewareFilter(_scopes));
                 services.AddDbContext<AppDbContext>(options =>
                 {
                     var connectionString = CurrentScope.Value?.RuntimeConnection ?? keyringRuntimeConnection;
                     options.UseNpgsql(connectionString);
                     options.UseModel(SharedPostgresServer.SharedModel);
+                    options.AddInterceptors(_commandInterceptor, _transactionInterceptor);
                 });
                 services.RemoveAll<MediaStorageOptions>();
                 services.RemoveAll<IMediaStorage>();
                 services.RemoveAll<IMediaContentValidator>();
                 services.AddScoped(provider =>
                 {
+                    if (CurrentScope.Value?.MediaOptionsOverride is { } overrideOptions)
+                        return overrideOptions;
                     var options = new MediaStorageOptions();
                     provider.GetRequiredService<IConfiguration>().GetSection("MediaStorage").Bind(options);
                     return options;
                 });
                 services.AddScoped<IMediaStorage>(provider =>
                 {
+                    if (CurrentScope.Value?.MediaStorageOverride is { } overrideStorage)
+                        return overrideStorage;
                     var options = provider.GetRequiredService<MediaStorageOptions>();
                     if (options.Provider == "Fake")
                         return CurrentScope.Value?.FakeMedia ?? provider.GetRequiredService<FakeMediaStorage>();
@@ -153,6 +198,255 @@ internal sealed class SharedTestAppHost
     }
 
     public void Unregister(string id) => _scopes.TryRemove(id, out _);
+
+    private sealed class AsyncLocalClock : IClock
+    {
+        public DateTimeOffset UtcNow =>
+            CurrentScope.Value?.ClockOverride?.UtcNow
+            ?? CurrentScope.Value?.TimeProviderOverride?.GetUtcNow()
+            ?? DateTimeOffset.UtcNow;
+    }
+
+    private sealed class AsyncLocalTimeProvider : TimeProvider
+    {
+        private static TimeProvider Active => CurrentScope.Value?.TimeProviderOverride ?? System;
+        public override DateTimeOffset GetUtcNow() => CurrentScope.Value?.ClockOverride?.UtcNow ?? Active.GetUtcNow();
+        public override TimeZoneInfo LocalTimeZone => Active.LocalTimeZone;
+        public override long GetTimestamp() => Active.GetTimestamp();
+        public override long TimestampFrequency => Active.TimestampFrequency;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            Active.CreateTimer(callback, state, dueTime, period);
+    }
+
+    private sealed class AsyncLocalLoggerProvider : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new AsyncLocalLogger(categoryName);
+        public void Dispose() { }
+
+        private sealed class AsyncLocalLogger(string categoryName) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull =>
+                CurrentScope.Value?.LoggerProviderOverride?.CreateLogger(categoryName).BeginScope(state);
+
+            public bool IsEnabled(LogLevel logLevel) =>
+                CurrentScope.Value?.LoggerProviderOverride?.CreateLogger(categoryName).IsEnabled(logLevel) ?? false;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                CurrentScope.Value?.LoggerProviderOverride?.CreateLogger(categoryName).Log(logLevel, eventId, state, exception, formatter);
+        }
+    }
+
+    private sealed class DelegatingCommandInterceptor : DbCommandInterceptor
+    {
+        private static IReadOnlyList<IInterceptor>? Active => CurrentScope.Value?.DbInterceptors;
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = interceptor.ReaderExecuting(command, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = await interceptor.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override DbDataReader ReaderExecuted(DbCommand command, CommandExecutedEventData eventData, DbDataReader result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = interceptor.ReaderExecuted(command, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = await interceptor.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = interceptor.NonQueryExecuting(command, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = await interceptor.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override int NonQueryExecuted(DbCommand command, CommandExecutedEventData eventData, int result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = interceptor.NonQueryExecuted(command, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = await interceptor.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = interceptor.ScalarExecuting(command, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = await interceptor.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override object? ScalarExecuted(DbCommand command, CommandExecutedEventData eventData, object? result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = interceptor.ScalarExecuted(command, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) result = await interceptor.ScalarExecutedAsync(command, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override void CommandFailed(DbCommand command, CommandErrorEventData eventData)
+        {
+            if (Active is not { Count: > 0 } list) return;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) interceptor.CommandFailed(command, eventData);
+        }
+
+        public override async Task CommandFailedAsync(DbCommand command, CommandErrorEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return;
+            foreach (var item in list)
+                if (item is IDbCommandInterceptor interceptor) await interceptor.CommandFailedAsync(command, eventData, cancellationToken);
+        }
+    }
+
+    private sealed class DelegatingTransactionInterceptor : DbTransactionInterceptor
+    {
+        private static IReadOnlyList<IInterceptor>? Active => CurrentScope.Value?.DbInterceptors;
+
+        public override InterceptionResult<DbTransaction> TransactionStarting(DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = interceptor.TransactionStarting(connection, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = await interceptor.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override DbTransaction TransactionStarted(DbConnection connection, TransactionEndEventData eventData, DbTransaction result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = interceptor.TransactionStarted(connection, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = await interceptor.TransactionStartedAsync(connection, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override InterceptionResult TransactionCommitting(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = interceptor.TransactionCommitting(transaction, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = await interceptor.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData)
+        {
+            if (Active is not { Count: > 0 } list) return;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) interceptor.TransactionCommitted(transaction, eventData);
+        }
+
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) await interceptor.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+        }
+
+        public override InterceptionResult TransactionRollingBack(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = interceptor.TransactionRollingBack(transaction, eventData, result);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult> TransactionRollingBackAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return result;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) result = await interceptor.TransactionRollingBackAsync(transaction, eventData, result, cancellationToken);
+            return result;
+        }
+
+        public override void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData)
+        {
+            if (Active is not { Count: > 0 } list) return;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) interceptor.TransactionRolledBack(transaction, eventData);
+        }
+
+        public override async Task TransactionRolledBackAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Active is not { Count: > 0 } list) return;
+            foreach (var item in list)
+                if (item is IDbTransactionInterceptor interceptor) await interceptor.TransactionRolledBackAsync(transaction, eventData, cancellationToken);
+        }
+    }
 
     private sealed class ScopeMiddlewareFilter(ConcurrentDictionary<string, TestAppScope> scopes) : IStartupFilter
     {
@@ -182,10 +476,26 @@ internal sealed class SharedTestAppHost
 
 internal sealed class ScopedTestServiceProvider(IServiceProvider inner, TestAppScope scope) : IServiceProvider
 {
+    private readonly Lazy<IConfiguration> _boundConfiguration = new(() =>
+        new ConfigurationBuilder()
+            .AddConfiguration(inner.GetRequiredService<IConfiguration>())
+            .Add(new DictionaryConfigurationSource(scope.Values))
+            .Build(),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private readonly IClock _boundClock = new BoundScopeClock(scope);
+    private readonly TimeProvider _boundTimeProvider = new BoundScopeTimeProvider(scope);
+
     public object? GetService(Type serviceType)
     {
         if (serviceType == typeof(IServiceScopeFactory))
-            return new ScopedTestServiceScopeFactory(inner.GetRequiredService<IServiceScopeFactory>(), scope);
+            return new ScopedTestServiceScopeFactory(inner.GetRequiredService<IServiceScopeFactory>(), scope, this);
+        if (serviceType == typeof(IConfiguration))
+            return _boundConfiguration.Value;
+        if (serviceType == typeof(IClock))
+            return _boundClock;
+        if (serviceType == typeof(TimeProvider))
+            return _boundTimeProvider;
 
         var previous = SharedTestAppHost.CurrentScope.Value;
         SharedTestAppHost.CurrentScope.Value = scope;
@@ -193,20 +503,39 @@ internal sealed class ScopedTestServiceProvider(IServiceProvider inner, TestAppS
         finally { SharedTestAppHost.CurrentScope.Value = previous; }
     }
 
-    private sealed class ScopedTestServiceScopeFactory(IServiceScopeFactory innerFactory, TestAppScope scope) : IServiceScopeFactory
+    private sealed class BoundScopeClock(TestAppScope scope) : IClock
+    {
+        public DateTimeOffset UtcNow =>
+            scope.ClockOverride?.UtcNow
+            ?? scope.TimeProviderOverride?.GetUtcNow()
+            ?? DateTimeOffset.UtcNow;
+    }
+
+    private sealed class BoundScopeTimeProvider(TestAppScope scope) : TimeProvider
+    {
+        private TimeProvider Active => scope.TimeProviderOverride ?? System;
+        public override DateTimeOffset GetUtcNow() => scope.ClockOverride?.UtcNow ?? Active.GetUtcNow();
+        public override TimeZoneInfo LocalTimeZone => Active.LocalTimeZone;
+        public override long GetTimestamp() => Active.GetTimestamp();
+        public override long TimestampFrequency => Active.TimestampFrequency;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            Active.CreateTimer(callback, state, dueTime, period);
+    }
+
+    private sealed class ScopedTestServiceScopeFactory(IServiceScopeFactory innerFactory, TestAppScope scope, ScopedTestServiceProvider rootProvider) : IServiceScopeFactory
     {
         public IServiceScope CreateScope()
         {
             var previous = SharedTestAppHost.CurrentScope.Value;
             SharedTestAppHost.CurrentScope.Value = scope;
             var innerScope = innerFactory.CreateScope();
-            return new ScopedTestServiceScope(innerScope, scope, previous);
+            return new ScopedTestServiceScope(innerScope, scope, rootProvider, previous);
         }
     }
 
-    private sealed class ScopedTestServiceScope(IServiceScope innerScope, TestAppScope scope, TestAppScope? previous) : IServiceScope, IAsyncDisposable
+    private sealed class ScopedTestServiceScope(IServiceScope innerScope, TestAppScope scope, ScopedTestServiceProvider rootProvider, TestAppScope? previous) : IServiceScope, IAsyncDisposable
     {
-        public IServiceProvider ServiceProvider { get; } = new BoundServiceProvider(innerScope.ServiceProvider, scope);
+        public IServiceProvider ServiceProvider { get; } = new BoundServiceProvider(innerScope.ServiceProvider, scope, rootProvider);
 
         public void Dispose()
         {
@@ -230,10 +559,13 @@ internal sealed class ScopedTestServiceProvider(IServiceProvider inner, TestAppS
         }
     }
 
-    private sealed class BoundServiceProvider(IServiceProvider inner, TestAppScope scope) : IServiceProvider
+    private sealed class BoundServiceProvider(IServiceProvider inner, TestAppScope scope, ScopedTestServiceProvider rootProvider) : IServiceProvider
     {
         public object? GetService(Type serviceType)
         {
+            if (serviceType == typeof(IConfiguration)) return rootProvider._boundConfiguration.Value;
+            if (serviceType == typeof(IClock)) return rootProvider._boundClock;
+            if (serviceType == typeof(TimeProvider)) return rootProvider._boundTimeProvider;
             SharedTestAppHost.CurrentScope.Value = scope;
             return inner.GetService(serviceType);
         }

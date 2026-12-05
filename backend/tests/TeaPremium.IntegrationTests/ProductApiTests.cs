@@ -77,9 +77,21 @@ internal sealed class ProductHarness : IAsyncDisposable
     public Guid Type { get; } = Guid.CreateVersion7(); public Guid OtherType { get; } = Guid.CreateVersion7();
     public Guid Category { get; } = Guid.CreateVersion7(); public Guid Material { get; } = Guid.CreateVersion7();
     public Guid ProductAttribute { get; } = Guid.CreateVersion7(); public Guid VariantAttribute { get; } = Guid.CreateVersion7(); public Guid BooleanAttribute { get; } = Guid.CreateVersion7();
-    public static async Task<ProductHarness> Create(PlatformDatabaseFixture fixture, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null)
+    public static Task<ProductHarness> Create(PlatformDatabaseFixture fixture, TestAppScopeOptions scopeOptions) =>
+        CreateCore(fixture, scopeOptions, null);
+
+    public static Task<ProductHarness> Create(PlatformDatabaseFixture fixture, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null) =>
+        CreateCore(fixture, null, services);
+
+    private static async Task<ProductHarness> CreateCore(
+        PlatformDatabaseFixture fixture,
+        TestAppScopeOptions? scopeOptions,
+        Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services)
     {
-        var h = new ProductHarness { App = await P009Harness.CreateAsync(fixture, services) }; await h.App.LoginAsync();
+        var app = scopeOptions is not null
+            ? await P009Harness.CreateAsync(fixture, scopeOptions)
+            : await P009Harness.CreateAsync(fixture, services);
+        var h = new ProductHarness { App = app }; await h.App.LoginAsync();
         await h.App.ExecuteAsync($"""
 INSERT INTO catalog.product_types(id,code,name,sku_prefix) VALUES ('{h.Type}','p105_teapot','Ấm tử sa','AM'),('{h.OtherType}','p105_cup','Chén','CH');
 INSERT INTO catalog.materials(id,slug,name,kind,sku_code) VALUES ('{h.Material}','p105-clay','Tử nê','clay','TN');

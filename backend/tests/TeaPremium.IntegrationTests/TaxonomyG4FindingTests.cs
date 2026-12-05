@@ -18,7 +18,7 @@ public sealed class TaxonomyG4FindingTests(PlatformDatabaseFixture fixture) : IC
     public async Task RedirectLockIsReleasedAfterRollbackAndRetryPreservesTheOtherPrefixCommit()
     {
         var gate = new RedirectSnapshotGate();
-        await using var app = await P009Harness.CreateAsync(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(DbInterceptors: [gate]));
         await app.LoginAsync();
         var material = await PublishAsync(app, "materials", await CreateAsync(app, "materials", new { name = "Material", slug = "a", kind = "clay" }));
         var artisan = await PublishAsync(app, "artisans", await CreateAsync(app, "artisans", new { name = "Artisan", slug = "x" }));
@@ -70,7 +70,7 @@ SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND locktype='advisory' AND
     public async Task RedirectGraphSnapshotSerializesCrossPrefixReclamationInEitherOrderAndSamePrefix(bool artisanFirst, bool samePrefix)
     {
         var gate = new RedirectSnapshotGate();
-        await using var app = await P009Harness.CreateAsync(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(DbInterceptors: [gate]));
         await app.LoginAsync();
         var material = await CreateAsync(app, "materials", new { name = "Material", slug = "a", kind = "clay" });
         material = await PublishAsync(app, "materials", material);
