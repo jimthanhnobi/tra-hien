@@ -108,7 +108,8 @@ export function parseCatalogSearchParams(
 
 export function hasActiveCatalogFilters(state: CatalogFilterState): boolean {
   return Boolean(
-    state.category ||
+    state.q ||
+      state.category ||
       state.collection ||
       state.material ||
       state.artisan ||

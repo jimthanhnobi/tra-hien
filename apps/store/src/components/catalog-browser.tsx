@@ -168,6 +168,23 @@ export function CatalogBrowser({
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const currentPage = filterState.page;
   const activeFilters = hasActiveCatalogFilters(filterState);
+  const hasFacetOrSortFilters = Boolean(
+    filterState.category ||
+      filterState.collection ||
+      filterState.material ||
+      filterState.artisan ||
+      filterState.type ||
+      filterState.priceMin !== undefined ||
+      filterState.priceMax !== undefined ||
+      filterState.inStock ||
+      filterState.sort !== "newest" ||
+      Object.keys(filterState.attrs).length > 0
+  );
+  const showClearFiltersLink = basePath === "/tim-kiem" ? hasFacetOrSortFilters : activeFilters;
+  const clearFiltersHref =
+    basePath === "/tim-kiem" && filterState.q
+      ? buildCatalogHref(basePath, { q: filterState.q })
+      : basePath;
 
   const facetGroups = groupFacets(
     (productPage?.facets ?? []).filter((f) => {
@@ -209,9 +226,9 @@ export function CatalogBrowser({
           <div className="rounded-xl border border-[#DFD6C8] bg-white p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#1C1917]">Bộ lọc</h2>
-              {activeFilters ? (
+              {showClearFiltersLink ? (
                 <Link
-                  href={filterState.q ? buildCatalogHref(basePath, { q: filterState.q }) : basePath}
+                  href={clearFiltersHref}
                   className="text-xs font-medium text-[#7C2D12] hover:underline"
                 >
                   Xóa lọc

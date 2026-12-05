@@ -98,6 +98,8 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
                 foreach (var batch in ids.Distinct().Order().Chunk(200))
                     outbox.Enqueue(RebuildProductSearchText.Message, JsonSerializer.Serialize(new RebuildProductSearchText(batch)));
             }
+            if (TaxonomyRules.IsPublic(entry.Status) || TaxonomyRules.IsPublic(oldStatus))
+                EnqueueTaxonomyInvalidation(command.Kind, entry.Slug, create ? null : oldSlug);
             await store.FlushAsync(ct);
             return Result.Success(await ViewAsync(entry, command.Kind, ct));
         }
@@ -128,6 +130,7 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
             entry.Status = "published"; entry.FirstPublishedAt ??= clock.UtcNow.UtcDateTime; entry.UpdatedAt = clock.UtcNow.UtcDateTime;
             await RoutingAsync(command.Kind, null, entry, ct);
             await store.PersistAsync(command.Kind, entry, false, ct);
+            EnqueueTaxonomyInvalidation(command.Kind, entry.Slug, null);
             await store.FlushAsync(ct);
             var words = content.Sanitize(null, command.Kind == CatalogKind.Material ? entry.DescriptionHtml : entry.BioHtml).Words;
             ContentWarning[] warnings = words >= 400 ? [] : [new("content_below_recommended_words", command.Kind == CatalogKind.Material ? "descriptionHtml" : "bioHtml", words, 400)];
@@ -175,7 +178,10 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         {
             await store.ReplaceProductsAsync(entry.Id, command.Items, ct);
             entry.UpdatedAt = clock.UtcNow.UtcDateTime;
-            await store.PersistAsync(CatalogKind.Collection, entry, false, ct); await store.FlushAsync(ct);
+            await store.PersistAsync(CatalogKind.Collection, entry, false, ct);
+            if (TaxonomyRules.IsPublic(entry.Status))
+                EnqueueTaxonomyInvalidation(CatalogKind.Collection, entry.Slug, null);
+            await store.FlushAsync(ct);
             return Result.Success(new CollectionProductList(entry.Id, CatalogVersions.Encode(entry.Version), command.Items.OrderBy(i => i.SortOrder).ThenBy(i => i.ProductId).ToArray()));
         }
         catch (CatalogPersistenceException exception) { return Result.Failure<CollectionProductList>(exception.Error); }
@@ -240,6 +246,26 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         if (fields.TryGetProperty("bodyHtml", out _) && !fields.TryGetProperty("bodyJson", out _)) entry.BodyJson = null;
         return true;
     }
+    private void EnqueueTaxonomyInvalidation(CatalogKind kind, string slug, string? oldSlug)
+    {
+        var prefix = kind switch
+        {
+            CatalogKind.Category => "category:",
+            CatalogKind.Collection => "collection:",
+            CatalogKind.Material => "material:",
+            CatalogKind.Artisan => "artisan:",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        List<string> tags = [prefix + slug, "catalog", "sitemap"];
+        if (!string.IsNullOrWhiteSpace(oldSlug) && oldSlug != slug)
+            tags.Add(prefix + oldSlug);
+        if (kind is CatalogKind.Category or CatalogKind.Collection)
+            tags.Add("navigation");
+        var distinct = tags.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        foreach (var batch in distinct.Chunk(200))
+            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate(batch)));
+    }
+
     [GeneratedRegex("\\A[A-Z]{2,3}\\z", RegexOptions.CultureInvariant)] private static partial Regex SkuPattern();
 }
 

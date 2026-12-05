@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { getStoreProducts } from "@/lib/server-api";
+import { getPublicSettings, getStoreProducts } from "@/lib/server-api";
+import { buildNoIndexMetadata } from "@/lib/seo/metadata";
 import {
   buildBackendProductQuery,
   parseCatalogSearchParams,
@@ -10,10 +11,10 @@ import { CatalogBrowser } from "@/components/catalog-browser";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Tìm kiếm sản phẩm",
-  robots: { index: false, follow: true }
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getPublicSettings();
+  return buildNoIndexMetadata("Tìm kiếm sản phẩm", true, settings);
+}
 
 export default async function SearchPage({
   searchParams
@@ -22,7 +23,7 @@ export default async function SearchPage({
 }) {
   const raw = await searchParams;
   const filterState = parseCatalogSearchParams(raw);
-  const productsRes = await getStoreProducts(buildBackendProductQuery(filterState));
+  const productsRes = await getStoreProducts(buildBackendProductQuery(filterState), { noStore: true });
 
   return (
     <div className="space-y-8">

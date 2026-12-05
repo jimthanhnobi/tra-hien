@@ -84,7 +84,8 @@ public sealed record PublicArticleCategory(string Name, string Slug);
 public sealed record StoreArticleSummary(string Slug, string Title, string? Excerpt, DateTime PublishedAt,
     PublicByline Author, PublicArticleCategory? Category);
 public sealed record StoreArticle(StoreArticleSummary Article, ContentPart[] Parts, string? CoverUrl, string? CoverAlt,
-    string? SeoTitle, string? SeoDescription, string? CanonicalUrl, bool RobotsNoindex, string? OgUrl, DateTime UpdatedAt);
+    string? SeoTitle, string? SeoDescription, string? CanonicalUrl, bool RobotsNoindex, string? OgUrl, DateTime UpdatedAt,
+    bool Indexable, StoreEmbeddedProductCard[] EmbeddedProducts);
 public sealed record StoreContentPage(string Slug, string Title, string Kind, string ContentHtml, string? SeoTitle,
     string? SeoDescription, DateTime UpdatedAt);
 public sealed record StoreAuthorDetail(string Slug, string Name, string? JobTitle, string? BioHtml, StoreImage? Avatar,

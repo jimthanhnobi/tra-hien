@@ -1,0 +1,109 @@
+import type { PublicSettings } from "@/lib/server-api";
+
+export const DEFAULT_SITE_URL = "https://shop.trahien.vn";
+export const DEFAULT_BRAND_NAME = "Trà Hiên";
+
+const CANONICAL_SEGMENT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const NON_REDIRECT_PREFIXES = [
+  "/_next",
+  "/api",
+  "/og",
+  "/gio-hang",
+  "/thanh-toan",
+  "/tai-khoan",
+  "/tra-cuu-don",
+  "/tim-kiem",
+  "/dat-hang-thanh-cong",
+  "/r"
+] as const;
+
+export function resolveSiteUrl(): string {
+  const raw = process.env.SITE_URL?.trim();
+  if (!raw) return DEFAULT_SITE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return DEFAULT_SITE_URL;
+    }
+    return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_SITE_URL;
+  }
+}
+
+/**
+ * Fail-closed site indexability gate (BR-SEO-12, AC-P3-09):
+ * - Explicit SITE_INDEXABLE=false always wins (even if backend says true).
+ * - Explicit SITE_INDEXABLE=true requires backend not explicitly false.
+ * - Unset SITE_INDEXABLE defers to backend's fail-closed PublicSettings.seo.siteIndexable
+ *   (false whenever unset or API unreachable).
+ */
+export function isSiteIndexable(settings?: PublicSettings | null): boolean {
+  const raw = process.env.SITE_INDEXABLE?.trim().toLowerCase();
+  if (raw === "false" || raw === "0") return false;
+  if (raw === "true" || raw === "1") {
+    return settings?.seo?.siteIndexable !== false;
+  }
+  return settings?.seo?.siteIndexable === true;
+}
+
+export function resolveBrandName(settings?: PublicSettings | null): string {
+  const seoBrand = settings?.seo?.brandName?.trim();
+  if (seoBrand) return seoBrand;
+  const siteName = settings?.site?.name?.trim();
+  if (siteName) return siteName;
+  return DEFAULT_BRAND_NAME;
+}
+
+/**
+ * BR-SEO-01: lowercase path, collapse duplicate slashes, strip trailing slash (except root "/").
+ */
+export function normalizeCanonicalPath(pathname: string): string {
+  if (!pathname || pathname === "/") return "/";
+  let normalized = pathname.replace(/\/{2,}/g, "/");
+  if (normalized.length > 1 && normalized.endsWith("/")) {
+    normalized = normalized.replace(/\/+$/, "") || "/";
+  }
+  return normalized.toLowerCase();
+}
+
+export function shouldSkipProxyNormalization(pathname: string): boolean {
+  if (
+    pathname.startsWith("/_next/") ||
+    pathname.startsWith("/api/") ||
+    pathname === "/api" ||
+    pathname === "/og" ||
+    pathname === "/robots.txt" ||
+    pathname === "/favicon.ico" ||
+    pathname === "/sitemap.xml" ||
+    /^\/sitemap-[a-z]+\.xml$/.test(pathname) ||
+    pathname.startsWith("/r/") ||
+    pathname.startsWith("/dat-hang-thanh-cong/")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isCanonicalPublicLookupPath(pathname: string): boolean {
+  if (!pathname || pathname === "/" || pathname.length > 240 || !pathname.startsWith("/")) {
+    return false;
+  }
+  for (const prefix of NON_REDIRECT_PREFIXES) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return false;
+    }
+  }
+  const segments = pathname.slice(1).split("/");
+  return segments.length > 0 && segments.every((seg) => CANONICAL_SEGMENT_RE.test(seg));
+}
+
+export function isSafeInternalRedirectPath(targetPath: string | null | undefined): targetPath is string {
+  if (!targetPath || !targetPath.startsWith("/") || targetPath.startsWith("//")) {
+    return false;
+  }
+  if (targetPath.includes("\\") || /[\u0000-\u001f\u007f]/.test(targetPath)) {
+    return false;
+  }
+  return true;
+}

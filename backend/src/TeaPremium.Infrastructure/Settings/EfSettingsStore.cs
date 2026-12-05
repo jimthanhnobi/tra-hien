@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using TeaPremium.Application.Settings;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Settings;
 
-public sealed class EfSettingsStore(AppDbContext db) : ISettingsStore
+public sealed class EfSettingsStore(AppDbContext db, IConfiguration configuration) : ISettingsStore
 {
+    public bool IsSiteIndexable => string.Equals(configuration["SITE_INDEXABLE"], "true", StringComparison.OrdinalIgnoreCase);
+
     public async Task<IReadOnlyDictionary<string, string>> ReadKeysAsync(string[] keys, CancellationToken ct)
         => await db.Settings.AsNoTracking().Where(x => keys.Contains(x.Key))
             .ToDictionaryAsync(x => x.Key, x => x.Value, StringComparer.Ordinal, ct);

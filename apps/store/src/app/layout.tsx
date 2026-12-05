@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import "./globals.css";
 import { getPublicSettings, getStoreNavigation } from "@/lib/server-api";
+import { resolveSiteUrl } from "@/lib/seo/config";
 import { StoreCartProvider } from "@/components/store-cart-context";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -9,6 +10,7 @@ import { SiteFooter } from "@/components/site-footer";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(resolveSiteUrl()),
   title: {
     default: "Trà Hiên — Trà cụ thủ công tuyển chọn",
     template: "%s | Trà Hiên"

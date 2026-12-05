@@ -35,8 +35,18 @@ internal static class StoreCatalogOpenApi
         });
 
         var schemas = document.Components!.Schemas!;
-        foreach (var name in new[] { nameof(StoreProductCard), nameof(StoreVariant) })
+        foreach (var name in new[] { nameof(StoreProductCard), nameof(StoreVariant), nameof(StoreEmbeddedProductCard) })
             schemas[name].Properties!["availability"] = Strings("in_stock", "out_of_stock", "sold");
+
+        if (document.Paths.TryGetValue("/api/v1/store/sitemap-data", out var sitemapPath)
+            && sitemapPath.Operations is not null
+            && sitemapPath.Operations.TryGetValue(HttpMethod.Get, out var sitemapGet)
+            && sitemapGet.Parameters is not null)
+        {
+            var typeParam = (OpenApiParameter)sitemapGet.Parameters.Single(parameter => parameter.Name == "type");
+            typeParam.Required = true;
+            typeParam.Schema = Strings(StoreSitemapTypes.All);
+        }
 
         return Task.CompletedTask;
     }

@@ -7,8 +7,12 @@ import {
   getStoreProductDetail,
   getStoreProducts
 } from "@/lib/server-api";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd, buildProductJsonLd } from "@/lib/seo/jsonld";
 import { formatAttributeValue } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 import { ProductDetailClient } from "@/components/product-detail-client";
 import { RichHtml } from "@/components/rich-html";
@@ -21,14 +25,33 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const res = await getStoreProductDetail(slug);
-  if (!res.data) return { title: "Sản phẩm không tồn tại" };
+  const [res, settings] = await Promise.all([
+    getStoreProductDetail(slug),
+    getPublicSettings()
+  ]);
+  if (!res.data) return { title: "Sản phẩm không tồn tại", robots: { index: false, follow: false } };
   const product = res.data;
-  return {
-    title: product.seo.title || product.name,
-    description: product.seo.description || product.shortDescription || undefined,
-    robots: !product.seo.indexable ? { index: false, follow: true } : undefined
-  };
+  const brand = resolveBrandName(settings);
+  const representative = product.variants[0];
+  return buildStoreMetadata({
+    title: buildProductTitle(product, brand),
+    description:
+      product.seo.description ||
+      product.shortDescription ||
+      stripHtmlToText(product.descriptionHtml),
+    canonicalPath: `/san-pham/${product.slug}`,
+    explicitCanonical: product.seo.canonicalUrl,
+    entityIndexable: product.seo.indexable,
+    keepSelfCanonicalWhenNoindex: true,
+    ogType: "product",
+    ogImageUrl: product.seo.ogImage?.url ?? null,
+    ogImageWidth: product.seo.ogImage?.width ?? null,
+    ogImageHeight: product.seo.ogImage?.height ?? null,
+    ogSubtitle: product.subtitle || product.shortDescription,
+    ogBadge: product.material?.name || product.type?.name || brand,
+    ogPriceVnd: representative?.price.effectivePriceVnd ?? null,
+    settings
+  });
 }
 
 export default async function ProductDetailPage({
@@ -63,19 +86,31 @@ export default async function ProductDetailPage({
     similarWorks = (similarRes.data?.items ?? []).filter((item) => item.slug !== product.slug);
   }
 
-  const primaryCategory = product.categories[0];
+  const siteUrl = resolveSiteUrl();
+  const breadcrumbCategories =
+    product.categoryBreadcrumb?.length > 0
+      ? product.categoryBreadcrumb
+      : product.categories[0]
+        ? [product.categories[0]]
+        : [];
+  const breadcrumbItems = [
+    { label: "Trang chủ", href: "/" },
+    ...breadcrumbCategories.map((cat) => ({ label: cat.name, href: `/danh-muc/${cat.slug}` })),
+    { label: product.name }
+  ];
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
+    { name: "Trang chủ", path: "/" },
+    ...breadcrumbCategories.map((cat) => ({ name: cat.name, path: `/danh-muc/${cat.slug}` })),
+    { name: product.name, path: `/san-pham/${product.slug}` }
+  ]);
+  const productJsonLd = buildProductJsonLd(siteUrl, product, settings);
 
   return (
     <div className="space-y-10">
-      <Breadcrumbs
-        items={[
-          { label: "Trang chủ", href: "/" },
-          ...(primaryCategory
-            ? [{ label: primaryCategory.name, href: `/danh-muc/${primaryCategory.slug}` }]
-            : []),
-          { label: product.name }
-        ]}
-      />
+      <meta property="og:type" content="product" />
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
+      <JsonLdScript id="jsonld-product" data={productJsonLd} />
+      <Breadcrumbs items={breadcrumbItems} />
 
       <ProductDetailClient
         product={product}
@@ -185,6 +220,23 @@ export default async function ProductDetailPage({
                     className="rounded-full border border-[#DFD6C8] bg-[#FAF7F2] px-3 py-1 text-xs font-medium text-[#1C1917] hover:border-[#7C2D12] hover:text-[#7C2D12]"
                   >
                     {cat.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {product.collections && product.collections.length > 0 ? (
+            <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6">
+              <h2 className="text-base font-bold text-[#1C1917]">Bộ sưu tập</h2>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {product.collections.map((col) => (
+                  <Link
+                    key={col.slug}
+                    href={`/bo-suu-tap/${col.slug}`}
+                    className="rounded-full border border-[#DFD6C8] bg-[#FAF7F2] px-3 py-1 text-xs font-medium text-[#1C1917] hover:border-[#7C2D12] hover:text-[#7C2D12]"
+                  >
+                    {col.name}
                   </Link>
                 ))}
               </div>

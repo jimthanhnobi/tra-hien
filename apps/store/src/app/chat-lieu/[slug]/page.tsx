@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   assertFoundOrThrow,
+  getPublicSettings,
   getStoreLandingPages,
   getStoreMaterial,
   getStoreProducts
@@ -12,9 +13,13 @@ import {
   parseCatalogSearchParams,
   type RawSearchParams
 } from "@/lib/catalog-query";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -29,14 +34,32 @@ export async function generateMetadata({
   const { slug } = await params;
   const raw = await searchParams;
   const filterState = parseCatalogSearchParams(raw);
-  const res = await getStoreMaterial(slug);
-  if (!res.data) return { title: "Chất liệu không tồn tại" };
-  const noindex = hasActiveCatalogFilters(filterState) || !res.data.seo.indexable;
-  return {
-    title: res.data.seo.title || res.data.name,
-    description: res.data.seo.description || res.data.summary || undefined,
-    robots: noindex ? { index: false, follow: true } : undefined
-  };
+  const [res, settings] = await Promise.all([
+    getStoreMaterial(slug),
+    getPublicSettings()
+  ]);
+  if (!res.data) return { title: "Chất liệu không tồn tại", robots: { index: false, follow: false } };
+  const brand = resolveBrandName(settings);
+  const title =
+    res.data.seo.title?.trim() ||
+    appendBrandIfFits(`${res.data.name}: đặc điểm, cách chọn và tác phẩm`, brand, 60);
+  return buildStoreMetadata({
+    title,
+    description:
+      res.data.seo.description ||
+      res.data.summary ||
+      stripHtmlToText(res.data.descriptionHtml),
+    canonicalPath: `/chat-lieu/${slug}`,
+    page: filterState.page,
+    hasActiveFilters: hasActiveCatalogFilters(filterState),
+    entityIndexable: res.data.seo.indexable,
+    ogType: "website",
+    ogImageUrl: res.data.image?.url ?? null,
+    ogImageWidth: res.data.image?.width ?? null,
+    ogImageHeight: res.data.image?.height ?? null,
+    ogBadge: "Chất liệu",
+    settings
+  });
 }
 
 export default async function MaterialDetailPage({
@@ -57,10 +80,23 @@ export default async function MaterialDetailPage({
   ]);
 
   const material = assertFoundOrThrow(materialRes, `chất liệu ${slug}`, notFound);
+  const productPage = productsRes.data;
+  const totalItems = toNumber(productPage?.totalItems);
+  const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (filterState.page > totalPages) {
+    notFound();
+  }
   const relatedLandings = (landingsRes.data?.items ?? []).filter((lp) => lp.indexable);
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
+    { name: "Trang chủ", path: "/" },
+    { name: "Chất liệu", path: "/chat-lieu" },
+    { name: material.name, path: `/chat-lieu/${slug}` }
+  ]);
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <div>
         <Breadcrumbs
           items={[

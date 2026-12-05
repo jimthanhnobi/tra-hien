@@ -1,21 +1,42 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assertFoundOrThrow, getStoreArticles } from "@/lib/server-api";
+import { assertFoundOrThrow, getPublicSettings, getStoreArticles } from "@/lib/server-api";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { JsonLdScript } from "@/components/json-ld";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const res = await getStoreArticles({ category: slug, page: 1, pageSize: 1 });
+  const raw = await searchParams;
+  const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
+  const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
+  const [res, settings] = await Promise.all([
+    getStoreArticles({ category: slug, page: 1, pageSize: 1 }),
+    getPublicSettings()
+  ]);
+  const brand = resolveBrandName(settings);
   const name = res.data?.items[0]?.category?.name ?? slug;
-  return { title: `Chuyên mục ${name}` };
+  return buildStoreMetadata({
+    title: appendBrandIfFits(`Chuyên mục ${name}`, brand, 60),
+    description: `Bài viết thuộc chuyên mục ${name} tại ${brand}.`,
+    canonicalPath: `/kien-thuc/chuyen-muc/${slug}`,
+    page,
+    ogType: "website",
+    ogBadge: "Kiến thức trà",
+    settings
+  });
 }
 
 export default async function ArticleCategoryPage({
@@ -36,13 +57,19 @@ export default async function ArticleCategoryPage({
   const items = list.items;
   const totalItems = toNumber(list.totalItems);
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  if (page > totalPages && totalItems > 0) {
+  if (page > totalPages) {
     notFound();
   }
   const categoryName = items[0]?.category?.name ?? slug;
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
+    { name: "Trang chủ", path: "/" },
+    { name: "Kiến thức trà", path: "/kien-thuc" },
+    { name: categoryName, path: `/kien-thuc/chuyen-muc/${slug}` }
+  ]);
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <div>
         <Breadcrumbs
           items={[

@@ -2,22 +2,23 @@ namespace TeaPremium.IntegrationTests.OpenApi;
 
 public sealed class OpenApiStoreContractTests
 {
-    private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesTwentySevenOperationsAndPublicSchemas()
+    public async Task StorePublishesTwentyEightOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(26, store.Length);
+        Assert.Equal(27, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(27, storeOps.Length);
+        Assert.Equal(28, storeOps.Length);
+        Assert.Contains("GET /api/v1/store/sitemap-data", storeOps);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
         Assert.Contains("GET /api/v1/store/cart", storeOps);
         Assert.Contains("DELETE /api/v1/store/cart", storeOps);
@@ -243,8 +244,29 @@ public sealed class OpenApiStoreContractTests
         Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
         Assert.Equal("string", schema.GetProperty("patternProperties").GetProperty(@"^attr\.[a-z0-9_]{2,40}$").GetProperty("type").GetString());
 
-        foreach (var name in new[] { "StoreProductCard", "StoreVariant" })
+        foreach (var name in new[] { "StoreProductCard", "StoreVariant", "StoreEmbeddedProductCard" })
             OpenApiContractFixture.AssertOpenApiEnum(schemas.GetProperty(name).GetProperty("properties").GetProperty("availability"), "in_stock", "out_of_stock", "sold");
+
+        // P3-09: Sitemap data + additive Store DTO schemas (strict public fields only).
+        var sitemapGet = paths.GetProperty("/api/v1/store/sitemap-data").GetProperty("get");
+        var sitemapTypeParam = Assert.Single(sitemapGet.GetProperty("parameters").EnumerateArray(), p => p.GetProperty("name").GetString() == "type");
+        OpenApiContractFixture.AssertOpenApiEnum(sitemapTypeParam.GetProperty("schema"),
+            "products", "categories", "collections", "landing", "materials", "artisans", "articles", "authors", "pages");
+        Assert.True(sitemapGet.GetProperty("responses").TryGetProperty("400", out _));
+
+        var productDetailProps = schemas.GetProperty("StoreProductDetail").GetProperty("properties");
+        Assert.True(productDetailProps.TryGetProperty("categoryBreadcrumb", out _));
+        Assert.True(productDetailProps.TryGetProperty("collections", out _));
+        Assert.True(schemas.GetProperty("StoreProductSeo").GetProperty("properties").TryGetProperty("canonicalUrl", out _));
+        Assert.True(schemas.GetProperty("StoreVariant").GetProperty("properties").TryGetProperty("saleEndsAt", out _));
+        Assert.True(schemas.GetProperty("StoreAttributeValue").GetProperty("properties").TryGetProperty("isVariantAxis", out _));
+        Assert.True(schemas.GetProperty("StoreTaxonomyDetail").GetProperty("properties").TryGetProperty("ancestors", out _));
+        var storeArticleProps = schemas.GetProperty("StoreArticle").GetProperty("properties");
+        Assert.True(storeArticleProps.TryGetProperty("indexable", out _));
+        Assert.True(storeArticleProps.TryGetProperty("embeddedProducts", out _));
+        var embeddedProps = schemas.GetProperty("StoreEmbeddedProductCard").GetProperty("properties");
+        foreach (var forbidden in new[] { "avgCostVnd", "onHand", "reserved", "available", "lowStockThreshold", "costVnd" })
+            Assert.False(embeddedProps.TryGetProperty(forbidden, out _));
 
         foreach (var name in new[] { "StoreProvinceListView", "StoreWardListView", "AdministrativeProvinceItem", "AdministrativeWardItem" })
         {

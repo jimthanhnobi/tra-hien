@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Encodings.Web;
 using FluentValidation;
+using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
@@ -15,6 +16,7 @@ public sealed record PutSettings(string Group, string Version, JsonElement Value
 
 public interface ISettingsStore
 {
+    bool IsSiteIndexable { get; }
     Task<IReadOnlyDictionary<string, string>> ReadKeysAsync(string[] keys, CancellationToken ct);
     Task<IReadOnlyDictionary<string, string>> ReadAsync(string group, bool forUpdate, CancellationToken ct);
     void SetValue(string key, string value, Guid actorId, DateTime updatedAt);
@@ -40,9 +42,12 @@ public sealed class PutSettingsValidator : AbstractValidator<PutSettings>
     }
 }
 
-public sealed class SettingsHandlers(ISettingsStore store, IClock clock) :
+public sealed class SettingsHandlers(ISettingsStore store, IClock clock, IOutboxWriter outbox) :
     IQueryHandler<GetSettings, SettingsGroup>, ICommandHandler<PutSettings, SettingsGroup>
 {
+    private static readonly HashSet<string> StorefrontGroups = new(StringComparer.Ordinal)
+        { "site", "shipping", "payment", "seo", "returns" };
+
     public async Task<Result<SettingsGroup>> Handle(GetSettings query, CancellationToken cancellationToken)
         => Result.Success(View(query.Group, await store.ReadAsync(query.Group, false, cancellationToken)));
 
@@ -53,12 +58,19 @@ public sealed class SettingsHandlers(ISettingsStore store, IClock clock) :
         if (View(command.Group, current).Version != command.Version)
             return Result.Failure<SettingsGroup>(new("concurrency_conflict", "Cấu hình đã thay đổi; tải lại trước khi lưu.", ErrorType.Conflict));
         var next = new Dictionary<string, string>(current, StringComparer.Ordinal);
+        var changed = false;
         foreach (var item in command.Values.EnumerateObject())
         {
             var value = SettingsJson.Canonical(item.Value);
             if (current.TryGetValue(item.Name, out var previous) && SettingsJson.Canonical(previous) == value) continue;
             store.SetValue(item.Name, value, command.ActorId, clock.UtcNow.UtcDateTime);
             next[item.Name] = value;
+            changed = true;
+        }
+        if (changed && StorefrontGroups.Contains(command.Group))
+        {
+            outbox.Enqueue(StorefrontInvalidate.Message,
+                JsonSerializer.Serialize(new StorefrontInvalidate(["settings", "catalog", "sitemap"])));
         }
         return Result.Success(View(command.Group, next));
     }

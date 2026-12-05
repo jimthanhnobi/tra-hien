@@ -18,6 +18,12 @@ public static class StoreCatalogEndpoints
             return Find(await read.ProductAsync(slug, ct), http);
         }).Produces<StoreProductDetail>().ProducesProblem(404);
         store.MapGet("/navigation", (IStoreCatalogRead read, CancellationToken ct) => read.NavigationAsync(ct));
+        store.MapGet("/sitemap-data", async (string? type, HttpContext http, IStoreSitemapRead read, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var result = await read.ReadAsync(type, ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        }).Produces<StoreSitemapEntry[]>().ProducesProblem(400);
         MapTaxonomy(store, "categories", StoreTaxonomy.Category, false);
         MapTaxonomy(store, "collections", StoreTaxonomy.Collection, false);
         MapTaxonomy(store, "materials", StoreTaxonomy.Material, true);

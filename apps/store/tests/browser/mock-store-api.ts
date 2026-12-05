@@ -260,6 +260,15 @@ orders.set("TH261205-0001", {
 
 let orderCounter = 10;
 
+// Dedicated mutable state for P3-09 SEO/cache Playwright proofs (non-interfering with existing fixtures)
+const seoState = {
+  siteIndexable: true,
+  cacheProductPriceVnd: 2500000,
+  topicFourProducts: false,
+  dynamicRedirects: {} as Record<string, string>,
+  redirectLookups: {} as Record<string, number>
+};
+
 function parseCookies(header: string | undefined): Record<string, string> {
   const result: Record<string, string> = {};
   if (!header) return result;
@@ -398,6 +407,32 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Test-only control endpoint for P3-09 cache/SEO state transitions (never exists in real API)
+  if (pathname === "/__test/seo-control" && method === "POST") {
+    const body = await readJsonBody(req);
+    if (typeof body.siteIndexable === "boolean") seoState.siteIndexable = body.siteIndexable;
+    if (typeof body.cacheProductPriceVnd === "number") seoState.cacheProductPriceVnd = body.cacheProductPriceVnd;
+    if (typeof body.topicFourProducts === "boolean") seoState.topicFourProducts = body.topicFourProducts;
+    if (body.resetRedirectLookups === true) seoState.redirectLookups = {};
+    if (body.setDynamicRedirect && typeof body.setDynamicRedirect === "object") {
+      const { source, target } = body.setDynamicRedirect as { source?: unknown; target?: unknown };
+      if (typeof source === "string") {
+        if (typeof target === "string") {
+          seoState.dynamicRedirects[source] = target;
+        } else {
+          delete seoState.dynamicRedirects[source];
+        }
+      }
+    }
+    sendJson(res, 200, { ...seoState });
+    return;
+  }
+
+  if (pathname === "/__test/redirect-stats" && method === "GET") {
+    sendJson(res, 200, { lookups: { ...seoState.redirectLookups } });
+    return;
+  }
+
   // CSRF check for all unsafe requests
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
     const csrf = req.headers["x-csrf-token"];
@@ -428,12 +463,94 @@ const server = http.createServer(async (req, res) => {
         facebookUrl: "https://facebook.com/trahien",
         logoAssetId: null,
         faviconAssetId: null,
-        defaultOgAssetId: null
+        defaultOgAssetId: null,
+        logoUrl: `${imgBase}/logo.svg`,
+        defaultOgUrl: null
       },
       paymentMethodsEnabled: ["bank_transfer", "cod"],
       shippingFlatFeeVnd: 35000,
-      shippingFreeThresholdVnd: 2000000
+      shippingFreeThresholdVnd: 2000000,
+      seo: {
+        brandName: "Trà Hiên",
+        ga4MeasurementId: null,
+        handlingDays: { min: 0, max: 1 },
+        transitDays: { min: 1, max: 5 },
+        soldUniqueKeepDays: 180,
+        siteIndexable: seoState.siteIndexable
+      },
+      returnsWindowDays: 7
     });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/redirects" && method === "GET") {
+    const reqPath = url.searchParams.get("path") ?? "";
+    seoState.redirectLookups[reqPath] = (seoState.redirectLookups[reqPath] ?? 0) + 1;
+    if (seoState.dynamicRedirects[reqPath]) {
+      sendJson(res, 200, { targetPath: seoState.dynamicRedirects[reqPath] });
+      return;
+    }
+    if (reqPath === "/san-pham/am-cu-da-doi-slug") {
+      sendJson(res, 200, { targetPath: "/san-pham/am-van-lo-chu-ne" });
+      return;
+    }
+    sendJson(res, 404, { code: "not_found", status: 404 });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/sitemap-data" && method === "GET") {
+    const type = url.searchParams.get("type");
+    const validTypes = [
+      "products",
+      "categories",
+      "collections",
+      "landing",
+      "materials",
+      "artisans",
+      "articles",
+      "authors",
+      "pages"
+    ];
+    if (!type || !validTypes.includes(type)) {
+      sendJson(res, 400, { code: "validation_failed", status: 400 });
+      return;
+    }
+    if (!seoState.siteIndexable) {
+      sendJson(res, 200, []);
+      return;
+    }
+    const lastMod = "2026-12-05T08:00:00Z";
+    const map: Record<string, Array<{ path: string; lastModified: string; images: Array<{ url: string; title: string | null }> }>> = {
+      products: [
+        {
+          path: "/san-pham/am-van-lo-chu-ne",
+          lastModified: lastMod,
+          images: [
+            { url: `${imgBase}/teapot-1.svg`, title: "Ấm Văn Lộ Chu Nê 180ml" },
+            { url: `${imgBase}/teapot-2.svg`, title: "Ấm Văn Lộ Chu Nê 245ml" }
+          ]
+        },
+        {
+          path: "/san-pham/am-doc-ban-chu-ban",
+          lastModified: lastMod,
+          images: [{ url: `${imgBase}/teapot-3.svg`, title: "Ấm Tây Thi Độc Bản Chu Bân" }]
+        }
+      ],
+      categories: [{ path: "/danh-muc/am-tu-sa", lastModified: lastMod, images: [] }],
+      collections: [{ path: "/bo-suu-tap/qua-tang-cao-cap", lastModified: lastMod, images: [] }],
+      landing: [
+        { path: "/chu-de/am-tu-sa-chu-ne", lastModified: lastMod, images: [] },
+        ...(seoState.topicFourProducts
+          ? [{ path: "/chu-de/am-tu-sa-it-sp", lastModified: lastMod, images: [] }]
+          : [])
+      ],
+      materials: [{ path: "/chat-lieu/chu-ne", lastModified: lastMod, images: [] }],
+      artisans: [{ path: "/nghe-nhan/chu-ban", lastModified: lastMod, images: [] }],
+      articles: [{ path: "/kien-thuc/cach-khai-am-tu-sa", lastModified: lastMod, images: [] }],
+      authors: [{ path: "/tac-gia/minh-tra", lastModified: lastMod, images: [] }],
+      pages: [{ path: "/trang/chinh-sach-doi-tra", lastModified: lastMod, images: [] }]
+    };
+    sendJson(res, 200, map[type] ?? []);
     return;
   }
 
@@ -460,6 +577,8 @@ const server = http.createServer(async (req, res) => {
     const inStock = url.searchParams.get("inStock") === "true";
     const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
     const sort = url.searchParams.get("sort") ?? "newest";
+    const page = Math.max(1, Number(url.searchParams.get("page") ?? "1") || 1);
+    const pageSize = Math.max(1, Number(url.searchParams.get("pageSize") ?? "20") || 20);
     const capParam = url.searchParams.get("attr.capacity_ml");
 
     let capMin: number | null = null;
@@ -500,8 +619,18 @@ const server = http.createServer(async (req, res) => {
       filtered.sort((a, b) => b.price.effectivePriceVnd - a.price.effectivePriceVnd);
     }
 
+    const isUnfilteredAmTuSa =
+      category === "am-tu-sa" && !collection && !type && !material && !artisan && !landing && !inStock && !q && capMin === null;
+    const totalItems = isUnfilteredAmTuSa ? 25 : filtered.length;
+    const pageItems =
+      isUnfilteredAmTuSa && page === 2
+        ? filtered.slice(0, 1)
+        : page > Math.max(1, Math.ceil(totalItems / pageSize))
+          ? []
+          : filtered;
+
     sendJson(res, 200, {
-      items: filtered.map((p) => ({
+      items: pageItems.map((p) => ({
         slug: p.slug,
         name: p.name,
         subtitle: p.subtitle,
@@ -524,9 +653,9 @@ const server = http.createServer(async (req, res) => {
         { key: "attr.capacity_ml", value: "180", label: "180", productCount: 1, type: "am_tu_sa" },
         { key: "attr.capacity_ml", value: "180", label: "180", productCount: 1, type: "chen_tra" }
       ],
-      page: 1,
-      pageSize: 20,
-      totalItems: filtered.length
+      page,
+      pageSize,
+      totalItems
     });
     return;
   }
@@ -544,8 +673,13 @@ const server = http.createServer(async (req, res) => {
       material: { name: "Chu Nê", slug: "chu-ne" },
       artisan: { name: "Chu Bân", slug: "chu-ban" },
       categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      categoryBreadcrumb: [
+        { name: "Trà cụ", slug: "tra-cu" },
+        { name: "Ấm tử sa", slug: "am-tu-sa" }
+      ],
+      collections: [{ name: "Quà tặng cao cấp", slug: "qua-tang-cao-cap" }],
       attributes: [
-        { code: "filter_type", name: "Kiểu lọc", optionCode: "hoa-mai", optionLabel: "Lọc hoa mai 9 lỗ", text: null, number: null, unit: null, boolean: null, dimensions: null }
+        { code: "filter_type", name: "Kiểu lọc", optionCode: "hoa-mai", optionLabel: "Lọc hoa mai 9 lỗ", text: null, number: null, unit: null, boolean: null, dimensions: null, isVariantAxis: false }
       ],
       images: [
         { isCover: true, variantId: "11111111-1111-4111-8111-111111111101", image: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê 180ml", width: 800, height: 600 } },
@@ -557,22 +691,61 @@ const server = http.createServer(async (req, res) => {
           sku: "ATS-CN-0001-180ML",
           name: "180ml",
           price: { effectivePriceVnd: 3500000, originalPriceVnd: 3800000 },
+          saleEndsAt: "2026-12-31T16:59:59Z",
           availability: "in_stock",
           lowStock: true,
-          attributes: [{ code: "capacity", name: "Dung tích", optionCode: null, optionLabel: null, text: null, number: 180, unit: "ml", boolean: null, dimensions: null }]
+          attributes: [{ code: "capacity_ml", name: "Dung tích", optionCode: null, optionLabel: null, text: null, number: 180, unit: "ml", boolean: null, dimensions: null, isVariantAxis: true }]
         },
         {
           id: "11111111-1111-4111-8111-111111111102",
           sku: "ATS-CN-0001-245ML",
           name: "245ml",
           price: { effectivePriceVnd: 4200000, originalPriceVnd: null },
+          saleEndsAt: null,
           availability: "in_stock",
           lowStock: false,
-          attributes: [{ code: "capacity", name: "Dung tích", optionCode: null, optionLabel: null, text: null, number: 245, unit: "ml", boolean: null, dimensions: null }]
+          attributes: [{ code: "capacity_ml", name: "Dung tích", optionCode: null, optionLabel: null, text: null, number: 245, unit: "ml", boolean: null, dimensions: null, isVariantAxis: true }]
         }
       ],
       relatedProducts: [{ name: "Chén Khải Tử Nê 120ml", slug: "chen-tra-tu-ne" }],
-      seo: { title: "Ấm Văn Lộ Chu Nê", description: "Ấm tử sa chu nê thủ công", indexable: true, manualNoindex: false, thinDescription: false, descriptionWordCount: 180, ogImage: null }
+      seo: { title: "Ấm Văn Lộ Chu Nê", description: "Ấm tử sa chu nê thủ công", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 180, ogImage: null, canonicalUrl: null }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/am-cache-revalidate-test") {
+    sendJson(res, 200, {
+      slug: "am-cache-revalidate-test",
+      name: "Ấm Kiểm Chứng Cache",
+      subtitle: "Sản phẩm kiểm thử tag revalidate",
+      shortDescription: "Kiểm chứng cập nhật giá sau khi gọi /api/revalidate.",
+      descriptionHtml: "<p>Sản phẩm dùng để kiểm chứng cache theo tag và revalidateTag tại P3-09.</p>",
+      careHtml: null,
+      originNote: null,
+      type: { name: "Ấm tử sa", slug: "am-tu-sa" },
+      material: { name: "Chu Nê", slug: "chu-ne" },
+      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      categoryBreadcrumb: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      collections: [],
+      attributes: [],
+      images: [
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } }
+      ],
+      variants: [
+        {
+          id: "11111111-1111-4111-8111-111111111199",
+          sku: "ATS-CACHE-01",
+          name: "180ml",
+          price: { effectivePriceVnd: seoState.cacheProductPriceVnd, originalPriceVnd: 3000000 },
+          saleEndsAt: "2026-12-31T16:59:59Z",
+          availability: "in_stock",
+          lowStock: false,
+          attributes: []
+        }
+      ],
+      relatedProducts: [],
+      seo: { title: "Ấm Kiểm Chứng Cache", description: "Kiểm chứng cache theo tag", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 180, ogImage: null, canonicalUrl: null }
     });
     return;
   }
@@ -590,6 +763,11 @@ const server = http.createServer(async (req, res) => {
       material: { name: "Chu Nê", slug: "chu-ne" },
       artisan: { name: "Chu Bân", slug: "chu-ban" },
       categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      categoryBreadcrumb: [
+        { name: "Trà cụ", slug: "tra-cu" },
+        { name: "Ấm tử sa", slug: "am-tu-sa" }
+      ],
+      collections: [],
       attributes: [],
       images: [
         { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 800, height: 600 } }
@@ -600,13 +778,14 @@ const server = http.createServer(async (req, res) => {
           sku: "ATS-CN-0002",
           name: "160ml Độc bản",
           price: { effectivePriceVnd: 8500000, originalPriceVnd: null },
+          saleEndsAt: null,
           availability: "sold",
           lowStock: false,
           attributes: []
         }
       ],
       relatedProducts: [],
-      seo: { title: "Ấm Tây Thi Độc Bản", description: "Tác phẩm độc bản", indexable: true, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null }
+      seo: { title: "Ấm Tây Thi Độc Bản", description: "Tác phẩm độc bản", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null, canonicalUrl: null }
     });
     return;
   }
@@ -630,7 +809,8 @@ const server = http.createServer(async (req, res) => {
       bodyHtml: "<h2>Hướng dẫn chọn ấm tử sa</h2><p>Chọn dung tích theo số người thưởng trà và chất đất theo dòng trà yêu thích.</p>",
       image: null,
       kind: null,
-      seo: { title: "Ấm tử sa", description: "Ấm tử sa nguyên khoáng", indexable: true }
+      ancestors: [{ name: "Trà cụ", slug: "tra-cu" }],
+      seo: { title: "Ấm tử sa", description: "Ấm tử sa nguyên khoáng", indexable: seoState.siteIndexable }
     });
     return;
   }
@@ -644,7 +824,8 @@ const server = http.createServer(async (req, res) => {
       bodyHtml: null,
       image: null,
       kind: null,
-      seo: { title: "Quà tặng cao cấp", description: "Bộ quà tặng trà cụ", indexable: true }
+      ancestors: [],
+      seo: { title: "Quà tặng cao cấp", description: "Bộ quà tặng trà cụ", indexable: seoState.siteIndexable }
     });
     return;
   }
@@ -666,7 +847,8 @@ const server = http.createServer(async (req, res) => {
       bodyHtml: null,
       image: { url: `${imgBase}/teapot-1.svg`, alt: "Chất đất Chu Nê", width: 640, height: 480 },
       kind: "clay",
-      seo: { title: "Chu Nê", description: "Tìm hiểu chất đất Chu Nê", indexable: true }
+      ancestors: [],
+      seo: { title: "Chu Nê", description: "Tìm hiểu chất đất Chu Nê", indexable: seoState.siteIndexable }
     });
     return;
   }
@@ -687,12 +869,14 @@ const server = http.createServer(async (req, res) => {
       bodyHtml: null,
       image: { url: `${imgBase}/teapot-3.svg`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 },
       kind: null,
-      seo: { title: "Nghệ nhân Chu Bân", description: "Hồ sơ nghệ nhân Chu Bân", indexable: true }
+      ancestors: [],
+      seo: { title: "Nghệ nhân Chu Bân", description: "Hồ sơ nghệ nhân Chu Bân", indexable: seoState.siteIndexable }
     });
     return;
   }
 
   if (pathname === "/api/v1/store/landing-pages") {
+    const fourReady = seoState.topicFourProducts;
     sendJson(res, 200, {
       items: [
         {
@@ -700,15 +884,25 @@ const server = http.createServer(async (req, res) => {
           title: "Ấm tử sa chu nê",
           h1: "Ấm tử sa chu nê nguyên khoáng",
           cover: null,
-          indexable: true,
+          indexable: seoState.siteIndexable,
           robotsNoindex: false,
           matchingProductCount: 4,
           belowMinimumProducts: false
+        },
+        {
+          slug: "am-tu-sa-it-sp",
+          title: "Ấm tử sa sưu tầm",
+          h1: "Ấm tử sa sưu tầm giới hạn",
+          cover: null,
+          indexable: seoState.siteIndexable && fourReady,
+          robotsNoindex: false,
+          matchingProductCount: fourReady ? 4 : 3,
+          belowMinimumProducts: !fourReady
         }
       ],
       page: 1,
       pageSize: 12,
-      totalItems: 1
+      totalItems: 2
     });
     return;
   }
@@ -721,12 +915,31 @@ const server = http.createServer(async (req, res) => {
       introHtml: "<p>Tuyển tập các mẫu ấm tử sa chu nê phù hợp pha trà ô long và thiết quan âm.</p>",
       bodyHtml: "<p>Lưu ý chọn dung tích 150–200ml cho bàn trà 2–4 người.</p>",
       cover: null,
-      indexable: true,
+      indexable: seoState.siteIndexable,
       robotsNoindex: false,
       matchingProductCount: 4,
       belowMinimumProducts: false,
       updatedAt: "2026-12-01T00:00:00Z",
-      seo: { title: "Ấm tử sa chu nê", description: "Tuyển tập ấm chu nê", indexable: true }
+      seo: { title: "Ấm tử sa chu nê", description: "Tuyển tập ấm chu nê", indexable: seoState.siteIndexable }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/landing-pages/am-tu-sa-it-sp") {
+    const fourReady = seoState.topicFourProducts;
+    sendJson(res, 200, {
+      slug: "am-tu-sa-it-sp",
+      title: "Ấm tử sa sưu tầm",
+      h1: "Ấm tử sa sưu tầm giới hạn",
+      introHtml: "<p>Tuyển tập các mẫu ấm tử sa sưu tầm hiếm có tại Trà Hiên.</p>",
+      bodyHtml: null,
+      cover: null,
+      indexable: seoState.siteIndexable && fourReady,
+      robotsNoindex: false,
+      matchingProductCount: fourReady ? 4 : 3,
+      belowMinimumProducts: !fourReady,
+      updatedAt: "2026-12-01T00:00:00Z",
+      seo: { title: "Ấm tử sa sưu tầm", description: "Tuyển tập ấm sưu tầm", indexable: seoState.siteIndexable && fourReady }
     });
     return;
   }
@@ -767,9 +980,24 @@ const server = http.createServer(async (req, res) => {
       seoTitle: "Cách khai ấm tử sa đúng chuẩn",
       seoDescription: "Hướng dẫn khai ấm tử sa nguyên khoáng.",
       robotsNoindex: false,
+      indexable: seoState.siteIndexable,
       updatedAt: "2026-12-02T08:00:00Z",
       parts: [
-        { html: "<p>Trước khi pha trà lần đầu, bạn nên tráng ấm bằng nước sôi sạch để loại bỏ bụi khoáng còn sót lại từ lò nung.</p>", productId: null }
+        { html: "<p>Trước khi pha trà lần đầu, bạn nên tráng ấm bằng nước sôi sạch để loại bỏ bụi khoáng còn sót lại từ lò nung.</p>", productId: null },
+        { html: null, productId: "22222222-2222-4222-8222-222222222201" },
+        { html: null, productId: "22222222-2222-4222-8222-222222222299" }
+      ],
+      embeddedProducts: [
+        {
+          productId: "22222222-2222-4222-8222-222222222201",
+          slug: "am-van-lo-chu-ne",
+          name: "Ấm Văn Lộ Chu Nê",
+          subtitle: "Chế tác thủ công bởi nghệ nhân Chu Bân",
+          price: { effectivePriceVnd: 3500000, originalPriceVnd: 3800000 },
+          availability: "in_stock",
+          lowStock: true,
+          cover: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê", width: 640, height: 480 }
+        }
       ]
     });
     return;

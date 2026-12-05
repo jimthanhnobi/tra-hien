@@ -103,9 +103,21 @@ public sealed partial class EfStoreCatalogRead
         };
         var entry = new CatalogEntry { Name = row.Name, Summary = row.Summary, SeoTitle = row.Title, SeoDescription = row.Description };
         var seo = CatalogSeo.Resolve(entry, seoKind, content.Sanitize(null, row.Html).Text, await catalog.BrandAsync(ct));
+        StoreReference[] ancestors = [];
+        if (kind == StoreTaxonomy.Category)
+        {
+            var visible = await VisibleCategories
+                .Select(c => new CategoryChainNode(c.Id, c.ParentId, c.Slug, c.Name))
+                .ToArrayAsync(ct);
+            var byId = visible.ToDictionary(c => c.Id);
+            var current = visible.SingleOrDefault(c => c.Slug == slug);
+            ancestors = BuildCategoryChain(byId, current?.Id, includeSelf: false);
+        }
         return new(row.Slug, row.Name, row.Summary, row.Html, row.Body, row.Kind, Image(assets, row.Media),
-            new(seo.Title, seo.Description, SiteIndexable && !row.Noindex));
+            new(seo.Title, seo.Description, SiteIndexable && !row.Noindex), ancestors);
     }
+
+    private sealed record CategoryChainNode(Guid Id, Guid? ParentId, string Slug, string Name);
 
     public async Task<StoreNavigation> NavigationAsync(CancellationToken ct)
     {

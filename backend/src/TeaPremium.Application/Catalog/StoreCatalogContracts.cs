@@ -24,23 +24,50 @@ public sealed record StoreProductCard(string Slug, string Name, string? Subtitle
 public sealed record StoreFacet(string Key, string Value, string Label, long ProductCount, string? Type = null);
 public sealed record StoreProductPage(StoreProductCard[] Items, int Page, int PageSize, long TotalItems, StoreFacet[] Facets);
 public sealed record StoreAttributeValue(string Code, string Name, string? Unit, string? Text, decimal? Number,
-    string? OptionCode, string? OptionLabel, bool? Boolean, StoreDimensions? Dimensions);
+    string? OptionCode, string? OptionLabel, bool? Boolean, StoreDimensions? Dimensions, bool IsVariantAxis = false);
 public sealed record StoreDimensions(decimal? D, decimal? H, decimal? Mouth, decimal? L, decimal? W);
 public sealed record StoreVariant(Guid Id, string Sku, string? Name, StorePrice Price, string Availability,
-    bool LowStock, StoreAttributeValue[] Attributes);
+    bool LowStock, StoreAttributeValue[] Attributes, DateTime? SaleEndsAt = null);
 public sealed record StoreProductImage(StoreImage Image, Guid? VariantId, bool IsCover);
 public sealed record StoreSeo(string? Title, string? Description, bool Indexable);
 public sealed record StoreProductSeo(string? Title, string? Description, bool Indexable, bool ManualNoindex,
-    bool ThinDescription, int DescriptionWordCount, StoreImage? OgImage);
+    bool ThinDescription, int DescriptionWordCount, StoreImage? OgImage, string? CanonicalUrl = null);
 public sealed record StoreProductDetail(string Slug, string Name, string? Subtitle, string? ShortDescription,
     string? DescriptionHtml, string? CareHtml, string? OriginNote, StoreReference Type, StoreReference? Material,
     StoreReference? Artisan, StoreReference[] Categories, StoreVariant[] Variants, StoreAttributeValue[] Attributes,
-    StoreProductImage[] Images, StoreProductSeo Seo, StoreReference[] RelatedProducts);
+    StoreProductImage[] Images, StoreProductSeo Seo, StoreReference[] RelatedProducts,
+    StoreReference[] CategoryBreadcrumb, StoreReference[] Collections);
 public sealed record StoreTaxonomySummary(string Slug, string Name, string? Summary, StoreImage? Image);
 public sealed record StoreTaxonomyDetail(string Slug, string Name, string? Summary, string? DescriptionHtml,
-    string? BodyHtml, string? Kind, StoreImage? Image, StoreSeo Seo);
+    string? BodyHtml, string? Kind, StoreImage? Image, StoreSeo Seo, StoreReference[] Ancestors);
 public sealed record StoreCategoryNode(string Slug, string Name, StoreCategoryNode[] Children);
 public sealed record StoreNavigation(StoreCategoryNode[] Categories, StoreReference[] Collections);
+
+public sealed record StoreEmbeddedProductCard(Guid ProductId, string Slug, string Name, string? Subtitle,
+    StorePrice Price, string Availability, bool LowStock, StoreImage? Cover);
+
+public sealed record StoreSitemapImage(string Url, string? Title);
+public sealed record StoreSitemapEntry(string Path, DateTime LastModified, StoreSitemapImage[] Images);
+
+public static class StoreSitemapTypes
+{
+    public const string Products = "products";
+    public const string Categories = "categories";
+    public const string Collections = "collections";
+    public const string Landing = "landing";
+    public const string Materials = "materials";
+    public const string Artisans = "artisans";
+    public const string Articles = "articles";
+    public const string Authors = "authors";
+    public const string Pages = "pages";
+
+    public static readonly string[] All =
+    [
+        Products, Categories, Collections, Landing, Materials, Artisans, Articles, Authors, Pages
+    ];
+
+    public static bool IsValid(string? type) => type is not null && All.Contains(type, StringComparer.Ordinal);
+}
 
 public enum StoreTaxonomy { Category, Collection, Material, Artisan }
 
@@ -50,8 +77,14 @@ public interface IStoreCatalogRead
     Task<StoreProductPage> LandingProductsAsync(LandingPageFilter filter, int page, int pageSize, CancellationToken ct);
     Task<int> CountLandingProductsAsync(LandingPageFilter filter, CancellationToken ct);
     Task<Dictionary<Guid, StoreImage>> ImagesByIdAsync(IEnumerable<Guid?> ids, CancellationToken ct);
+    Task<StoreEmbeddedProductCard[]> EmbeddedProductsAsync(Guid[] productIds, CancellationToken ct);
     Task<StoreProductDetail?> ProductAsync(string slug, CancellationToken ct);
     Task<StoreTaxonomySummary[]> TaxonomyListAsync(StoreTaxonomy kind, CancellationToken ct);
     Task<StoreTaxonomyDetail?> TaxonomyAsync(StoreTaxonomy kind, string slug, CancellationToken ct);
     Task<StoreNavigation> NavigationAsync(CancellationToken ct);
+}
+
+public interface IStoreSitemapRead
+{
+    Task<Result<StoreSitemapEntry[]>> ReadAsync(string? type, CancellationToken ct);
 }
