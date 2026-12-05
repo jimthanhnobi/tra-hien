@@ -1773,7 +1773,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ContentListOfNamedContent"];
+                        "application/json": components["schemas"]["ContentListOfAdminAuthor"];
                     };
                 };
                 /** @description Bad Request */
@@ -1824,7 +1824,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["NamedContentRequest"];
+                    "application/json": components["schemas"]["AuthorRequest"];
                 };
             };
             responses: {
@@ -1834,7 +1834,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["NamedContent"];
+                        "application/json": components["schemas"]["AdminAuthor"];
                     };
                 };
                 /** @description Bad Request */
@@ -1923,7 +1923,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["NamedContent"];
+                        "application/json": components["schemas"]["AdminAuthor"];
                     };
                 };
                 /** @description Bad Request */
@@ -1969,7 +1969,86 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AuthorPatch"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminAuthor"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/v1/admin/authors/{id}/publish": {
@@ -2002,7 +2081,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["NamedContent"];
+                        "application/json": components["schemas"]["AdminAuthor"];
                     };
                 };
                 /** @description Bad Request */
@@ -5344,6 +5423,575 @@ export interface paths {
                 };
                 /** @description Unsupported Media Type */
                 415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/landing-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContentListOfLandingPageSummary"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LandingPageRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLandingPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/landing-pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLandingPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LandingPagePatch"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLandingPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/landing-pages/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LandingPageArchiveRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLandingPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/landing-pages/{id}/preview-products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreProductPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/landing-pages/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ContentVersionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLandingPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -13224,6 +13872,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/authors/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreAuthorDetail"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/categories/{slug}": {
         parameters: {
             query?: never;
@@ -13295,6 +14019,155 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["StoreTaxonomyDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/landing-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    category?: string;
+                    material?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContentListOfStoreLandingPageSummary"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store/landing-pages/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreLandingPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
                 /** @description Not Found */
@@ -13520,6 +14393,7 @@ export interface paths {
                     category?: string;
                     collection?: string;
                     inStock?: string;
+                    landing?: string;
                     material?: string;
                     page?: string;
                     pageSize?: string;
@@ -13547,6 +14421,15 @@ export interface paths {
                 };
                 /** @description Bad Request */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -13856,6 +14739,20 @@ export interface components {
             seoDescription: null | string;
             seoTitle: null | string;
         };
+        AdminAuthor: {
+            /** Format: uuid */
+            avatarMediaId?: null | string;
+            bioHtml?: null | string;
+            /** Format: uuid */
+            id: string;
+            jobTitle?: null | string;
+            name: string;
+            rowVersion: string;
+            slug: string;
+            /** Format: uuid */
+            staffId?: null | string;
+            status: string;
+        };
         AdminContentPage: {
             contentHtml: string;
             contentJson: components["schemas"]["JsonElement"];
@@ -13873,6 +14770,26 @@ export interface components {
             code: string;
             name: string;
             provinceCode: string;
+        };
+        AdminLandingPage: {
+            belowMinimumProducts: boolean;
+            bodyHtml: null | string;
+            bodyJson: null | components["schemas"]["JsonElement"];
+            /** Format: uuid */
+            coverMediaId: null | string;
+            filter: components["schemas"]["LandingPageFilter"];
+            focusKeyword: null | string;
+            indexable: boolean;
+            introHtml: string;
+            introJson: components["schemas"]["JsonElement"];
+            /** Format: int32 */
+            introWordCount: number | string;
+            landingPage: components["schemas"]["LandingPageSummary"];
+            /** Format: int32 */
+            matchingProductCount: number | string;
+            seoDescription: null | string;
+            seoTitle: null | string;
+            warnings: components["schemas"]["LandingPageWarning"][];
         };
         AdminOrderAuditChange: {
             after: null | string;
@@ -14384,6 +15301,27 @@ export interface components {
             sortOrder: number | string;
             unit: null | string;
         };
+        AuthorPatch: {
+            /** Format: uuid */
+            avatarMediaId?: null | string;
+            bioHtml?: null | string;
+            jobTitle?: null | string;
+            name?: null | string;
+            rowVersion: string;
+            slug?: null | string;
+            /** Format: uuid */
+            staffId?: null | string;
+        };
+        AuthorRequest: {
+            /** Format: uuid */
+            avatarMediaId?: null | string;
+            bioHtml?: null | string;
+            jobTitle?: null | string;
+            name?: null | string;
+            slug?: null | string;
+            /** Format: uuid */
+            staffId?: null | string;
+        };
         AuthResponse: {
             passwordChangeRequired: boolean;
             totpRequired: boolean;
@@ -14728,6 +15666,15 @@ export interface components {
             note?: null | string;
             rowVersion: string;
         };
+        ContentListOfAdminAuthor: {
+            items: components["schemas"]["AdminAuthor"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            totalItems: number | string;
+        };
         ContentListOfArticleSummary: {
             items: components["schemas"]["ArticleSummary"][];
             /** Format: int32 */
@@ -14739,6 +15686,15 @@ export interface components {
         };
         ContentListOfContentPageSummary: {
             items: components["schemas"]["ContentPageSummary"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            totalItems: number | string;
+        };
+        ContentListOfLandingPageSummary: {
+            items: components["schemas"]["LandingPageSummary"][];
             /** Format: int32 */
             page: number | string;
             /** Format: int32 */
@@ -14766,6 +15722,15 @@ export interface components {
         };
         ContentListOfStoreArticleSummary: {
             items: components["schemas"]["StoreArticleSummary"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            totalItems: number | string;
+        };
+        ContentListOfStoreLandingPageSummary: {
+            items: components["schemas"]["StoreLandingPageSummary"][];
             /** Format: int32 */
             page: number | string;
             /** Format: int32 */
@@ -15697,6 +16662,120 @@ export interface components {
             variantName: null | string;
         };
         JsonElement: unknown;
+        LandingPageArchiveRequest: {
+            redirectTo?: null | string;
+            rowVersion: string;
+        };
+        LandingPageAttributeFilter: {
+            code: string;
+            /** Format: double */
+            max?: null | number | string;
+            /** Format: double */
+            min?: null | number | string;
+            optionCodes?: null | string[];
+        };
+        LandingPageFilter: {
+            artisanIds?: null | string[];
+            attributes?: null | components["schemas"]["LandingPageAttributeFilter"][];
+            categoryIds?: null | string[];
+            /** @default false */
+            inStockOnly: boolean;
+            materialIds?: null | string[];
+            /** Format: int64 */
+            priceMax?: null | number | string;
+            /** Format: int64 */
+            priceMin?: null | number | string;
+            productTypeIds?: null | string[];
+        };
+        LandingPagePatch: {
+            bodyJson?: unknown;
+            /** Format: uuid */
+            coverMediaId?: null | string;
+            filter?: {
+                artisanIds?: null | string[];
+                attributes?: null | {
+                    code: string;
+                    /** Format: double */
+                    max?: null | number | string;
+                    /** Format: double */
+                    min?: null | number | string;
+                    optionCodes?: null | string[];
+                }[];
+                categoryIds?: null | string[];
+                /** @default false */
+                inStockOnly: boolean;
+                materialIds?: null | string[];
+                /** Format: int64 */
+                priceMax?: null | number | string;
+                /** Format: int64 */
+                priceMin?: null | number | string;
+                productTypeIds?: null | string[];
+            };
+            focusKeyword?: null | string;
+            h1?: null | string;
+            introJson?: unknown;
+            robotsNoindex?: null | boolean;
+            rowVersion: string;
+            seoDescription?: null | string;
+            seoTitle?: null | string;
+            slug?: null | string;
+            title?: null | string;
+        };
+        LandingPageRequest: {
+            bodyJson?: unknown;
+            /** Format: uuid */
+            coverMediaId?: null | string;
+            filter: {
+                artisanIds?: null | string[];
+                attributes?: null | {
+                    code: string;
+                    /** Format: double */
+                    max?: null | number | string;
+                    /** Format: double */
+                    min?: null | number | string;
+                    optionCodes?: null | string[];
+                }[];
+                categoryIds?: null | string[];
+                /** @default false */
+                inStockOnly: boolean;
+                materialIds?: null | string[];
+                /** Format: int64 */
+                priceMax?: null | number | string;
+                /** Format: int64 */
+                priceMin?: null | number | string;
+                productTypeIds?: null | string[];
+            };
+            focusKeyword?: null | string;
+            h1: null | string;
+            introJson: unknown;
+            /** @default false */
+            robotsNoindex: boolean;
+            seoDescription?: null | string;
+            seoTitle?: null | string;
+            slug: null | string;
+            title: null | string;
+        };
+        LandingPageSummary: {
+            h1: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            publishedAt: null | string;
+            robotsNoindex: boolean;
+            rowVersion: string;
+            slug: string;
+            status: string;
+            title: string;
+        };
+        LandingPageWarning: {
+            /** Format: int32 */
+            actualCount: number | string;
+            code: string;
+            field: string;
+            message: string;
+            /** Format: int32 */
+            minimumCount: number | string;
+        };
         LoginRequest: {
             email: string;
             password: string;
@@ -16754,6 +17833,16 @@ export interface components {
             text: null | string;
             unit: null | string;
         };
+        StoreAuthorDetail: {
+            articles: components["schemas"]["ContentListOfStoreArticleSummary"];
+            avatar: null | components["schemas"]["StoreImage"];
+            bioHtml: null | string;
+            jobTitle: null | string;
+            name: string;
+            slug: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         StoreCategoryNode: {
             children: components["schemas"]["StoreCategoryNode"][];
             name: string;
@@ -16796,6 +17885,38 @@ export interface components {
             url: string;
             /** Format: int32 */
             width: null | number | string;
+        };
+        StoreLandingPage: {
+            belowMinimumProducts: boolean;
+            bodyHtml: null | string;
+            cover: null | components["schemas"]["StoreImage"];
+            h1: string;
+            indexable: boolean;
+            introHtml: string;
+            /** Format: int32 */
+            matchingProductCount: number | string;
+            robotsNoindex: boolean;
+            seo: components["schemas"]["StoreLandingPageSeo"];
+            slug: string;
+            title: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        StoreLandingPageSeo: {
+            description: string;
+            indexable: boolean;
+            title: string;
+        };
+        StoreLandingPageSummary: {
+            belowMinimumProducts: boolean;
+            cover: null | components["schemas"]["StoreImage"];
+            h1: string;
+            indexable: boolean;
+            /** Format: int32 */
+            matchingProductCount: number | string;
+            robotsNoindex: boolean;
+            slug: string;
+            title: string;
         };
         StoreNavigation: {
             categories: components["schemas"]["StoreCategoryNode"][];

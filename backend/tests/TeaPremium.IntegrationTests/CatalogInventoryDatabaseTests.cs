@@ -79,6 +79,7 @@ INSERT INTO platform.administrative_data_imports(id,dataset_version,release_orde
             .Select(table => $"{table.Schema}.{table.Name}")
             .Concat(["inventory.reservations", "pricing.voucher_redemptions", "pricing.vouchers"])
             .Concat(ContentMigrationTests.AddedTables.Select(table => $"content.{table}"))
+            .Append("content.landing_pages")
             .Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expectedTables, await InventoryTablesAsync(connection));
         Assert.Equal(0, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE tablename IN ('product_reviews','review_media')"));

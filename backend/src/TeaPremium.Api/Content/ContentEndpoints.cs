@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Api.Orders;
+using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Results;
 using TeaPremium.Infrastructure.Content;
 
@@ -13,6 +14,7 @@ public static class ContentEndpoints
 {
     private const string Write = "content.write";
     private const string Publish = "content.publish";
+    private const string StaffManage = "staff.manage";
     private const string Admin = "/api/v1/admin";
     private const string Store = "/api/v1/store";
 
@@ -50,14 +52,32 @@ public static class ContentEndpoints
             Reply(await writer.SaveCategory(id, body, ct), http), ct)).WithStrictJsonRequest<NamedContentRequest>(), Write);
 
         var authors = admin.MapGroup("/authors");
-        Read<ContentList<NamedContent>>(authors.MapGet("", async (ContentReader reader, HttpContext http, CancellationToken ct,
-            int page = 1, int pageSize = 20) => Reply(await reader.Authors(page, pageSize, ct), http))).RequireAuthorization(Write);
-        Read<NamedContent>(authors.MapGet("/{id:guid}", async (Guid id, ContentReader reader, HttpContext http, CancellationToken ct) =>
-            Reply(await reader.Author(id, ct), http))).RequireAuthorization(Write);
-        Mutation<NamedContent>(authors.MapPost("", (ContentWriter writer, HttpContext http, CancellationToken ct) => WithBody<NamedContentRequest>(http, async body =>
-            Created(await writer.CreateAuthor(body, ct), http, "/authors", x => x.Id), ct)).WithStrictJsonRequest<NamedContentRequest>(), Write, 201);
-        Mutation<NamedContent>(authors.MapPost("/{id:guid}/publish", (Guid id, ContentWriter writer, HttpContext http, CancellationToken ct) => WithBody<ContentVersionRequest>(http, async body =>
-            Reply(await writer.PublishAuthor(id, body.RowVersion, ct), http), ct)).WithStrictJsonRequest<ContentVersionRequest>(), Publish);
+        Read<ContentList<AdminAuthor>>(authors.MapGet("", async (ContentReader reader, IAuthorizationService auth, HttpContext http, CancellationToken ct,
+            int page = 1, int pageSize = 20) => Reply(await reader.Authors(page, pageSize, (await auth.AuthorizeAsync(http.User, StaffManage)).Succeeded, ct), http))).RequireAuthorization(Write);
+        Read<AdminAuthor>(authors.MapGet("/{id:guid}", async (Guid id, ContentReader reader, IAuthorizationService auth, HttpContext http, CancellationToken ct) =>
+            Reply(await reader.Author(id, (await auth.AuthorizeAsync(http.User, StaffManage)).Succeeded, ct), http))).RequireAuthorization(Write);
+        Mutation<AdminAuthor>(authors.MapPost("", (ContentWriter writer, IAuthorizationService auth, HttpContext http, CancellationToken ct) => WithBody<JsonElement>(http, async body =>
+            Created(await writer.SaveAuthor(null, body, false, (await auth.AuthorizeAsync(http.User, StaffManage)).Succeeded, ct), http, "/authors", x => x.Id), ct)).WithStrictJsonRequest<AuthorRequest>(), Write, 201);
+        Mutation<AdminAuthor>(authors.MapPatch("/{id:guid}", (Guid id, ContentWriter writer, IAuthorizationService auth, HttpContext http, CancellationToken ct) => WithBody<JsonElement>(http, async body =>
+            Reply(await writer.SaveAuthor(id, body, (await auth.AuthorizeAsync(http.User, Publish)).Succeeded, (await auth.AuthorizeAsync(http.User, StaffManage)).Succeeded, ct), http), ct)).WithStrictJsonRequest<AuthorPatch>(), Write);
+        Mutation<AdminAuthor>(authors.MapPost("/{id:guid}/publish", (Guid id, ContentWriter writer, IAuthorizationService auth, HttpContext http, CancellationToken ct) => WithBody<ContentVersionRequest>(http, async body =>
+            Reply(await writer.PublishAuthor(id, body.RowVersion, (await auth.AuthorizeAsync(http.User, StaffManage)).Succeeded, ct), http), ct)).WithStrictJsonRequest<ContentVersionRequest>(), Publish);
+
+        var landingPages = admin.MapGroup("/landing-pages");
+        Read<ContentList<LandingPageSummary>>(landingPages.MapGet("", async (ContentReader reader, HttpContext http, CancellationToken ct,
+            int page = 1, int pageSize = 20) => Reply(await reader.LandingPages(page, pageSize, ct), http))).RequireAuthorization(Write);
+        Read<AdminLandingPage>(landingPages.MapGet("/{id:guid}", async (Guid id, ContentReader reader, HttpContext http, CancellationToken ct) =>
+            Reply(await reader.LandingPage(id, ct), http))).RequireAuthorization(Write);
+        Read<StoreProductPage>(landingPages.MapGet("/{id:guid}/preview-products", async (Guid id, ContentReader reader, HttpContext http, CancellationToken ct,
+            int page = 1, int pageSize = 20) => Reply(await reader.PreviewLandingProducts(id, page, pageSize, ct), http))).RequireAuthorization(Write);
+        Mutation<AdminLandingPage>(landingPages.MapPost("", (ContentWriter writer, HttpContext http, CancellationToken ct) => WithBody<JsonElement>(http, async body =>
+            Created(await writer.SaveLandingPage(null, body, false, ct), http, "/landing-pages", x => x.LandingPage.Id), ct)).WithStrictJsonRequest<LandingPageRequest>(), Write, 201);
+        Mutation<AdminLandingPage>(landingPages.MapPatch("/{id:guid}", (Guid id, ContentWriter writer, IAuthorizationService auth, HttpContext http, CancellationToken ct) => WithBody<JsonElement>(http, async body =>
+            Reply(await writer.SaveLandingPage(id, body, (await auth.AuthorizeAsync(http.User, Publish)).Succeeded, ct), http), ct)).WithStrictJsonRequest<LandingPagePatch>(), Write);
+        Mutation<AdminLandingPage>(landingPages.MapPost("/{id:guid}/publish", (Guid id, ContentWriter writer, HttpContext http, CancellationToken ct) => WithBody<ContentVersionRequest>(http, async body =>
+            Reply(await writer.PublishLandingPage(id, body.RowVersion, ct), http), ct)).WithStrictJsonRequest<ContentVersionRequest>(), Publish);
+        Mutation<AdminLandingPage>(landingPages.MapPost("/{id:guid}/archive", (Guid id, ContentWriter writer, HttpContext http, CancellationToken ct) => WithBody<LandingPageArchiveRequest>(http, async body =>
+            Reply(await writer.ArchiveLandingPage(id, body, ct), http), ct)).WithStrictJsonRequest<LandingPageArchiveRequest>(), Publish);
 
         var pages = admin.MapGroup("/pages");
         Read<ContentList<ContentPageSummary>>(pages.MapGet("", async (ContentReader reader, HttpContext http, CancellationToken ct,
@@ -92,6 +112,23 @@ public static class ContentEndpoints
             Reply(await reader.PublicArticle(slug, ct), http)));
         Read<StoreContentPage>(store.MapGet("/pages/{slug}", async (string slug, ContentReader reader, HttpContext http, CancellationToken ct) =>
             Reply(await reader.PublicPage(slug, ct), http)));
+        Read<ContentList<StoreLandingPageSummary>>(store.MapGet("/landing-pages", async (ContentReader reader, HttpContext http, CancellationToken ct,
+            string? category = null, string? material = null, int page = 1, int pageSize = 20) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Reply(await reader.PublicLandingPages(category, material, page, pageSize, ct), http);
+        }));
+        Read<StoreLandingPage>(store.MapGet("/landing-pages/{slug}", async (string slug, ContentReader reader, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Reply(await reader.PublicLandingPage(slug, ct), http);
+        }));
+        Read<StoreAuthorDetail>(store.MapGet("/authors/{slug}", async (string slug, ContentReader reader, HttpContext http, CancellationToken ct,
+            int page = 1, int pageSize = 20) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Reply(await reader.PublicAuthor(slug, page, pageSize, ct), http);
+        }));
         Read<RedirectLocation>(store.MapGet("/redirects", async (string path, ContentRouting routing, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";

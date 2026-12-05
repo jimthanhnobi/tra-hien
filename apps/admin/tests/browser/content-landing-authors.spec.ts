@@ -1,0 +1,168 @@
+import { expect, test } from "@playwright/test";
+
+const landingId = "00000000-0000-7000-8000-000000000141";
+const authorId = "00000000-0000-7000-8000-000000000142";
+const staffId = "00000000-0000-7000-8000-000000000143";
+const categoryId = "00000000-0000-7000-8000-000000000144";
+const pageOf = (items: unknown[]) => ({ items, page: 1, pageSize: 20, totalItems: items.length });
+
+test("Landing page form previews <4 warning, publishes without toggling robotsNoindex, archives and handles 409", async ({ page }) => {
+  const summary = {
+    id: landingId, slug: "am-chu-ne", title: "Ấm chu nê", h1: "Ấm tử sa chu nê",
+    status: "draft", publishedAt: null as string | null, robotsNoindex: false, rowVersion: "1"
+  };
+  let introJson: unknown = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: Array(150).fill("trà").join(" ") }] }] };
+  let filter: Record<string, unknown> = { categoryIds: [categoryId], inStockOnly: true };
+  let forceConflict = false;
+  const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
+
+  await page.route("**/api/v1/admin/**", async route => {
+    const path = new URL(route.request().url()).pathname.slice("/api/v1/admin/".length);
+    const method = route.request().method();
+    if (path === "auth/me") return route.fulfill({ json: { passwordChangeRequired: false, totpRequired: false, user: {
+      id: staffId, email: "owner@example.invalid", displayName: "Chủ shop", isActive: true,
+      mustChangePassword: false, totpEnabled: true, roles: ["owner"],
+      permissions: ["content.write", "content.publish", "catalog.read"], rowVersion: "1"
+    } } });
+    if (path === "auth/csrf") return route.fulfill({ json: { token: "csrf-14" } });
+    if (path === "articles") return route.fulfill({ json: pageOf([]) });
+    if (path === "categories") return route.fulfill({ json: pageOf([{ id: categoryId, name: "Ấm trà", slug: "am-tra" }]) });
+    if (path === "product-types" || path === "materials" || path === "artisans") return route.fulfill({ json: pageOf([]) });
+    if (path === "landing-pages") return route.fulfill({ json: pageOf([summary]) });
+    if (path === `landing-pages/${landingId}/preview-products`) {
+      return route.fulfill({ json: {
+        items: [{ slug: "sp-1", name: "Ấm 1", representativeVariantId: staffId, price: { effectivePriceVnd: 1000000 }, availability: "in_stock", lowStock: false }],
+        page: 1, pageSize: 20, totalItems: 3, facets: []
+      } });
+    }
+    const detail = () => ({
+      landingPage: summary, introJson, introHtml: "<p>trà</p>", introWordCount: 150,
+      bodyJson: null, bodyHtml: null, filter, coverMediaId: null, focusKeyword: null,
+      seoTitle: null, seoDescription: null, matchingProductCount: 3, indexable: false, belowMinimumProducts: true,
+      warnings: [{ code: "landing_below_minimum_products", field: "filter", message: "Trang chủ đề có ít hơn 4 sản phẩm khớp", actualCount: 3, minimumCount: 4 }]
+    });
+    if (path === `landing-pages/${landingId}` && method === "GET") return route.fulfill({ json: detail() });
+    if (method !== "GET") {
+      expect(route.request().headers()["x-csrf-token"]).toBe("csrf-14");
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      writes.push({ method, path, body });
+      if (forceConflict) return route.fulfill({ status: 409, json: { code: "concurrency_conflict", detail: "Dữ liệu đã thay đổi." } });
+      summary.rowVersion = String(Number(summary.rowVersion) + 1);
+      if (method === "PATCH") {
+        introJson = body.introJson;
+        filter = body.filter as Record<string, unknown>;
+        summary.robotsNoindex = Boolean(body.robotsNoindex);
+      }
+      if (path.endsWith("/publish")) {
+        summary.status = "published";
+        summary.publishedAt = "2026-12-05T00:00:00Z";
+      }
+      if (path.endsWith("/archive")) summary.status = "archived";
+      return route.fulfill({ json: detail() });
+    }
+    throw new Error("Unexpected route " + path);
+  });
+
+  await page.goto("/content");
+  await page.getByRole("button", { name: "Trang chủ đề", exact: true }).click();
+  await page.getByRole("button", { name: "Ấm chu nê", exact: true }).click();
+  await expect(page.getByLabel("Đếm từ giới thiệu")).toContainText("150 / 150 từ tối thiểu");
+  await page.getByRole("button", { name: "Xem trước sản phẩm khớp" }).click();
+  await expect(page.getByRole("region", { name: "Xem trước sản phẩm khớp" })).toContainText("Dưới 4 sản phẩm khớp");
+
+  await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã xuất bản" })).toBeVisible();
+  await expect(page.getByLabel("Ẩn khỏi chỉ mục (thủ công)")).not.toBeChecked();
+
+  // Trigger 409 conflict on save -> EditorialWarning appears and disables save.
+  forceConflict = true;
+  await page.getByLabel("Tiêu đề", { exact: true }).fill("Ấm chu nê xung đột");
+  await page.getByRole("button", { name: "Lưu trang chủ đề" }).click();
+  await expect(page.getByText(/Nội dung đã thay đổi trên máy chủ/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lưu trang chủ đề" })).toBeDisabled();
+  forceConflict = false;
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Nạp và xem bản mới" }).click();
+  await expect(page.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Ấm chu nê");
+
+  await page.getByLabel("Đích chuyển hướng 301 (tùy chọn)").fill("/danh-muc/am-tra");
+  await page.getByRole("button", { name: "Lưu trữ", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã lưu trữ" })).toBeVisible();
+  expect(writes.at(-1)?.body.redirectTo).toBe("/danh-muc/am-tra");
+});
+
+test("Content editor without staff.manage never calls /admin/staff and omits staffId on author PATCH", async ({ page }) => {
+  const author = { id: authorId, name: "Biên tập viên", slug: "bien-tap-vien", jobTitle: "Tác giả", bioHtml: "<p>Bio</p>", avatarMediaId: null, staffId: null, status: "draft", rowVersion: "1" };
+  let patchBody: Record<string, unknown> | undefined;
+
+  await page.route("**/api/v1/admin/**", async route => {
+    const path = new URL(route.request().url()).pathname.slice("/api/v1/admin/".length);
+    const method = route.request().method();
+    if (path === "staff") throw new Error("Must not call /admin/staff without staff.manage");
+    if (path === "auth/me") return route.fulfill({ json: { passwordChangeRequired: false, totpRequired: false, user: {
+      id: staffId, email: "editor@example.invalid", displayName: "Biên tập", isActive: true,
+      mustChangePassword: false, totpEnabled: true, roles: ["content"],
+      permissions: ["content.write"], rowVersion: "1"
+    } } });
+    if (path === "auth/csrf") return route.fulfill({ json: { token: "csrf-ed" } });
+    if (path === "articles") return route.fulfill({ json: pageOf([]) });
+    if (path === "authors") return route.fulfill({ json: pageOf([author]) });
+    if (path === `authors/${authorId}` && method === "GET") return route.fulfill({ json: author });
+    if (path === `authors/${authorId}` && method === "PATCH") {
+      patchBody = route.request().postDataJSON() as Record<string, unknown>;
+      author.name = String(patchBody.name);
+      author.rowVersion = "2";
+      return route.fulfill({ json: author });
+    }
+    throw new Error("Unexpected route " + path);
+  });
+
+  await page.goto("/content");
+  await page.getByRole("button", { name: "Tác giả", exact: true }).click();
+  await page.getByRole("button", { name: "Biên tập viên", exact: true }).click();
+  await expect(page.getByLabel("Tài khoản nhân viên liên kết")).toHaveCount(0);
+  await page.getByLabel("Tên", { exact: true }).fill("Biên tập viên mới");
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect.poll(() => patchBody).toBeDefined();
+  expect(Object.prototype.hasOwnProperty.call(patchBody, "staffId")).toBe(false);
+});
+
+test("Owner with staff.manage sees staff selector, gets 409 author_staff_already_linked and can publish author", async ({ page }) => {
+  const author = { id: authorId, name: "Nghệ nhân X", slug: "nghe-nhan-x", jobTitle: null, bioHtml: null, avatarMediaId: null, staffId: null, status: "draft", rowVersion: "1" };
+
+  await page.route("**/api/v1/admin/**", async route => {
+    const path = new URL(route.request().url()).pathname.slice("/api/v1/admin/".length);
+    const method = route.request().method();
+    if (path === "auth/me") return route.fulfill({ json: { passwordChangeRequired: false, totpRequired: false, user: {
+      id: staffId, email: "owner@example.invalid", displayName: "Chủ shop", isActive: true,
+      mustChangePassword: false, totpEnabled: true, roles: ["owner"],
+      permissions: ["content.write", "content.publish", "staff.manage"], rowVersion: "1"
+    } } });
+    if (path === "auth/csrf") return route.fulfill({ json: { token: "csrf-own" } });
+    if (path === "articles") return route.fulfill({ json: pageOf([]) });
+    if (path === "authors") return route.fulfill({ json: pageOf([author]) });
+    if (path === "staff") return route.fulfill({ json: pageOf([{ id: staffId, email: "owner@example.invalid", displayName: "Chủ shop", isActive: true, mustChangePassword: false, totpEnabled: true, roles: ["owner"], permissions: [], rowVersion: "1" }]) });
+    if (path === `authors/${authorId}` && method === "GET") return route.fulfill({ json: author });
+    if (path === `authors/${authorId}` && method === "PATCH") {
+      return route.fulfill({ status: 409, json: { code: "author_staff_already_linked", detail: "Nhân viên đã được liên kết với tác giả khác." } });
+    }
+    if (path === `authors/${authorId}/publish` && method === "POST") {
+      author.status = "published";
+      author.rowVersion = "2";
+      return route.fulfill({ json: author });
+    }
+    throw new Error("Unexpected route " + path);
+  });
+
+  await page.goto("/content");
+  await page.getByRole("button", { name: "Tác giả", exact: true }).click();
+  await page.getByRole("button", { name: "Nghệ nhân X", exact: true }).click();
+  await page.getByLabel("Tài khoản nhân viên liên kết").selectOption(staffId);
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(page.getByText(/Nhân viên đã được liên kết với tác giả khác/)).toBeVisible();
+  await page.getByLabel("Tài khoản nhân viên liên kết").selectOption("");
+  await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.getByRole("button", { name: "Nghệ nhân X", exact: true }).click();
+  await page.getByRole("button", { name: "Xuất bản tác giả" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã xuất bản" })).toBeVisible();
+});

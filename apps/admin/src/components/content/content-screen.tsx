@@ -6,14 +6,23 @@ import type { components } from "@teapremium/api-client";
 import { type AdminApi } from "../../lib/api";
 import { useAdmin } from "../providers";
 import { FormError, Pending } from "../ui";
+import { AuthorPanel } from "./author-form";
 import { DocumentForm } from "./document-form";
+import { LandingPagePanel } from "./landing-page-form";
 import { field, required, states } from "./content-utils";
 import { EditorialSession, EditorialWarning, useEditorialReload, versionConflict } from "./editorial-session";
 
 type Schema = components["schemas"];
-type Section = "articles" | "pages" | "authors" | "article-categories" | "redirects";
+type Section = "articles" | "pages" | "landing-pages" | "authors" | "article-categories" | "redirects";
 type Named = Schema["NamedContent"];
-const sections: Record<Section, string> = { articles: "Bài viết", pages: "Trang tĩnh", authors: "Tác giả", "article-categories": "Chuyên mục", redirects: "Chuyển hướng" };
+const sections: Record<Section, string> = {
+  articles: "Bài viết",
+  pages: "Trang tĩnh",
+  "landing-pages": "Trang chủ đề",
+  authors: "Tác giả",
+  "article-categories": "Chuyên mục",
+  redirects: "Chuyển hướng"
+};
 const size = 20;
 
 export function ContentScreen({ permissions }: { permissions: readonly string[] }) {
@@ -23,11 +32,18 @@ export function ContentScreen({ permissions }: { permissions: readonly string[] 
     <nav className="catalog-actions" aria-label="Quản lý nội dung">{Object.entries(sections).map(([key, label]) =>
       <button type="button" key={key} className={"button " + (section === key ? "" : "secondary")} aria-pressed={section === key}
         onClick={() => setSection(key as Section)}>{label}</button>)}</nav>
-    <ContentSection key={section} section={section} canPublish={permissions.includes("content.publish")} canReadCatalog={permissions.includes("catalog.read")} />
+    <ContentSection
+      key={section}
+      section={section}
+      canPublish={permissions.includes("content.publish")}
+      canReadCatalog={permissions.includes("catalog.read")}
+      canManageStaff={permissions.includes("staff.manage")} />
   </div>;
 }
 
-function ContentSection({ section, canPublish, canReadCatalog }: { section: Section; canPublish: boolean; canReadCatalog: boolean }) {
+function ContentSection({ section, canPublish, canReadCatalog, canManageStaff }: {
+  section: Section; canPublish: boolean; canReadCatalog: boolean; canManageStaff: boolean;
+}) {
   const { api } = useAdmin();
   const cache = useQueryClient();
   const [page, setPage] = useState(1);
@@ -55,29 +71,46 @@ function ContentSection({ section, canPublish, canReadCatalog }: { section: Sect
           onClick={() => setPage(page + 1)}>Trang sau</button></div></>}
     {id && <section key={id} className="catalog-card" aria-label="Biên tập nội dung">
       <button type="button" className="button secondary" onClick={() => onCurrentSelection()}>Đóng</button>
-      {section === "articles" || section === "pages" ? <DocumentPanel section={section} id={id} select={onCurrentSelection} canPublish={canPublish} canReadCatalog={canReadCatalog} />
-        : section === "authors" || section === "article-categories" ? <NamedPanel section={section} id={id} canPublish={canPublish}
-          refresh={async () => { onCurrentSelection(); await refresh(); }} /> : null}
+      {section === "articles" || section === "pages"
+        ? <DocumentPanel section={section} id={id} select={onCurrentSelection} canPublish={canPublish} canReadCatalog={canReadCatalog} />
+        : section === "landing-pages"
+          ? <LandingPagePanel id={id} select={onCurrentSelection} canPublish={canPublish} canReadCatalog={canReadCatalog} />
+          : section === "authors"
+            ? <AuthorPanel id={id} select={onCurrentSelection} canPublish={canPublish} canManageStaff={canManageStaff} canReadCatalog={canReadCatalog} />
+            : section === "article-categories"
+              ? <CategoryPanel id={id} refresh={async () => { onCurrentSelection(); await refresh(); }} />
+              : null}
     </section>}
   </section>;
 }
 
-async function names(api: AdminApi, resource: "authors" | "article-categories", signal: AbortSignal) {
-  const result: Named[] = [];
+async function listAuthors(api: AdminApi, signal: AbortSignal) {
+  const result: Schema["AdminAuthor"][] = [];
   for (let page = 1; page <= 100; page++) {
-    const batch = required((await api.client.GET(`/api/v1/admin/${resource}`, { params: { query: { page, pageSize: 100 } }, signal })).data);
+    const batch = required((await api.client.GET("/api/v1/admin/authors", { params: { query: { page, pageSize: 100 } }, signal })).data);
     result.push(...batch.items);
     if (result.length >= Number(batch.totalItems) || !batch.items.length) break;
   }
   return result;
 }
+
+async function listCategories(api: AdminApi, signal: AbortSignal) {
+  const result: Named[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const batch = required((await api.client.GET("/api/v1/admin/article-categories", { params: { query: { page, pageSize: 100 } }, signal })).data);
+    result.push(...batch.items);
+    if (result.length >= Number(batch.totalItems) || !batch.items.length) break;
+  }
+  return result;
+}
+
 function DocumentPanel({ section, id, select, canPublish, canReadCatalog }: {
   section: "articles" | "pages"; id: string; select: (id: string) => void; canPublish: boolean; canReadCatalog: boolean;
 }) {
   const { api } = useAdmin();
   const article = section === "articles";
   const options = useQuery({ queryKey: ["content", "options"], enabled: article, queryFn: async ({ signal }) => {
-    const [authors, categories] = await Promise.all([names(api, "authors", signal), names(api, "article-categories", signal)]);
+    const [authors, categories] = await Promise.all([listAuthors(api, signal), listCategories(api, signal)]);
     return { authors, categories };
   } });
   const query = useQuery({ queryKey: ["content", section, id], enabled: id !== "new", queryFn: async ({ signal }) =>
@@ -96,14 +129,14 @@ function DocumentPanel({ section, id, select, canPublish, canReadCatalog }: {
   </EditorialSession>;
 }
 
-function NamedPanel({ section, id, canPublish, refresh }: { section: "authors" | "article-categories"; id: string; canPublish: boolean; refresh: () => Promise<void> }) {
+function CategoryPanel({ id, refresh }: { id: string; refresh: () => Promise<void> }) {
   const { api } = useAdmin();
-  const query = useQuery({ queryKey: ["content", section, id], enabled: id !== "new",
-    queryFn: async ({ signal }) => required((await api.client.GET(`/api/v1/admin/${section}/{id}`, { params: { path: { id } }, signal })).data) });
+  const query = useQuery({ queryKey: ["content", "article-categories", id], enabled: id !== "new",
+    queryFn: async ({ signal }) => required((await api.client.GET("/api/v1/admin/article-categories/{id}", { params: { path: { id } }, signal })).data) });
   if (query.isError && !query.data) return <FormError error={query.error} />;
   if (id !== "new" && !query.data) return <Pending />;
   return <EditorialSession latest={query.data} version={row => row.rowVersion}>
-    {(opened, newer, acknowledge) => <NamedForm row={opened} section={section} id={id} canPublish={canPublish}
+    {(opened, newer, acknowledge) => <CategoryForm row={opened} id={id}
       refresh={refresh} newer={newer} loadLatest={async () => {
         const result = await query.refetch({ throwOnError: true });
         if (result.data) acknowledge(result.data);
@@ -111,37 +144,33 @@ function NamedPanel({ section, id, canPublish, refresh }: { section: "authors" |
   </EditorialSession>;
 }
 
-function NamedForm({ row, section, id, canPublish, refresh, newer, loadLatest }: {
-  row?: Named; section: "authors" | "article-categories"; id: string; canPublish: boolean; refresh: () => Promise<void>;
+function CategoryForm({ row, id, refresh, newer, loadLatest }: {
+  row?: Named; id: string; refresh: () => Promise<void>;
   newer: boolean; loadLatest: () => Promise<void>;
 }) {
   const { api } = useAdmin();
   const [dirty, markDirty] = useState(false);
   const save = useMutation({ mutationFn: async (form: FormData) => {
     const body = { name: field(form, "name"), slug: field(form, "slug"), rowVersion: row?.rowVersion,
-      ...(section === "article-categories" && { description: field(form, "description"), sortOrder: Number(field(form, "sortOrder")) }) };
-    if (id === "new") return required((await api.client.POST(`/api/v1/admin/${section}`, { body })).data);
+      description: field(form, "description"), sortOrder: Number(field(form, "sortOrder")) };
+    if (id === "new") return required((await api.client.POST("/api/v1/admin/article-categories", { body })).data);
     return required((await api.client.PATCH("/api/v1/admin/article-categories/{id}", { params: { path: { id } }, body })).data);
   }, onSuccess: refresh });
-  const publish = useMutation({ mutationFn: async (author: Named) => required((await api.client.POST("/api/v1/admin/authors/{id}/publish",
-    { body: { rowVersion: author.rowVersion }, params: { path: { id } } })).data), onSuccess: refresh });
   const reload = useEditorialReload(loadLatest, dirty);
-  const busy = save.isPending || publish.isPending || reload.pending;
-  const stale = newer || versionConflict(save.error) || versionConflict(publish.error);
+  const busy = save.isPending || reload.pending;
+  const stale = newer || versionConflict(save.error);
   return <><h3>{row?.name ?? "Tạo mới"}</h3>
     {stale && <EditorialWarning reload={reload} busy={busy} />}
-    {section === "authors" && row ? <><p>{row.slug} · {states[row.status ?? "draft"]}</p>
-      {row.status === "draft" && canPublish && <button type="button" className="button" disabled={busy || stale} onClick={() => publish.mutate(row)}>Xuất bản tác giả</button>}</>
-      : <form className="catalog-form" onChange={() => markDirty(true)} onSubmit={e => {
-        e.preventDefault();
-        if (!busy && !stale) save.mutate(new FormData(e.currentTarget));
-      }}>
-        <label>Tên<input name="name" defaultValue={row?.name} required maxLength={200} /></label>
-        <label>Đường dẫn (slug)<input name="slug" defaultValue={row?.slug} required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label>
-        {section === "article-categories" && <><label>Mô tả<textarea name="description" defaultValue={row?.description ?? ""} /></label>
-          <label>Thứ tự<input name="sortOrder" type="number" defaultValue={row?.sortOrder ?? 0} /></label></>}
-        <button type="submit" className="button" disabled={busy || stale}>Lưu</button></form>}
-    {(save.error || publish.error) && <FormError error={save.error ?? publish.error} />}</>;
+    <form className="catalog-form" onChange={() => markDirty(true)} onSubmit={e => {
+      e.preventDefault();
+      if (!busy && !stale) save.mutate(new FormData(e.currentTarget));
+    }}>
+      <label>Tên<input name="name" defaultValue={row?.name} required maxLength={200} /></label>
+      <label>Đường dẫn (slug)<input name="slug" defaultValue={row?.slug} required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label>
+      <label>Mô tả<textarea name="description" defaultValue={row?.description ?? ""} /></label>
+      <label>Thứ tự<input name="sortOrder" type="number" defaultValue={row?.sortOrder ?? 0} /></label>
+      <button type="submit" className="button" disabled={busy || stale}>Lưu</button></form>
+    {save.error && <FormError error={save.error} />}</>;
 }
 
 function RedirectForm({ refresh }: { refresh: () => Promise<unknown> }) {

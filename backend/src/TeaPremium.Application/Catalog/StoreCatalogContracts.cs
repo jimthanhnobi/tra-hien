@@ -1,9 +1,20 @@
+using System.Text.Json.Serialization;
+using TeaPremium.Application.Results;
+
 namespace TeaPremium.Application.Catalog;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record LandingPageAttributeFilter(string Code, string[]? OptionCodes = null, decimal? Min = null, decimal? Max = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record LandingPageFilter(Guid[]? CategoryIds = null, Guid[]? ProductTypeIds = null, Guid[]? MaterialIds = null,
+    Guid[]? ArtisanIds = null, LandingPageAttributeFilter[]? Attributes = null, long? PriceMin = null, long? PriceMax = null,
+    bool InStockOnly = false);
 
 public sealed record StoreAttributeFilter(string Code, string? Option, decimal? Min, decimal? Max);
 public sealed record StoreProductQuery(string? Category, string? Collection, string? Type, string? Material,
     string? Artisan, long? PriceMin, long? PriceMax, bool InStock, string? Q, string Sort,
-    int Page, int PageSize, StoreAttributeFilter[] Attributes);
+    int Page, int PageSize, StoreAttributeFilter[] Attributes, string? Landing = null);
 
 public sealed record StoreReference(string Slug, string Name);
 public sealed record StoreImage(string Url, string? Alt, int? Width, int? Height);
@@ -35,7 +46,10 @@ public enum StoreTaxonomy { Category, Collection, Material, Artisan }
 
 public interface IStoreCatalogRead
 {
-    Task<StoreProductPage?> ProductsAsync(StoreProductQuery query, CancellationToken ct);
+    Task<Result<StoreProductPage>> ProductsAsync(StoreProductQuery query, CancellationToken ct);
+    Task<StoreProductPage> LandingProductsAsync(LandingPageFilter filter, int page, int pageSize, CancellationToken ct);
+    Task<int> CountLandingProductsAsync(LandingPageFilter filter, CancellationToken ct);
+    Task<Dictionary<Guid, StoreImage>> ImagesByIdAsync(IEnumerable<Guid?> ids, CancellationToken ct);
     Task<StoreProductDetail?> ProductAsync(string slug, CancellationToken ct);
     Task<StoreTaxonomySummary[]> TaxonomyListAsync(StoreTaxonomy kind, CancellationToken ct);
     Task<StoreTaxonomyDetail?> TaxonomyAsync(StoreTaxonomy kind, string slug, CancellationToken ct);

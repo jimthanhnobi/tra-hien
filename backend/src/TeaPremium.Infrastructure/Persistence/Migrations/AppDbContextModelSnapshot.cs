@@ -2625,6 +2625,116 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.LandingPage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BodyHtml")
+                        .HasColumnType("text")
+                        .HasColumnName("body_html");
+
+                    b.Property<string>("BodyJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("body_json");
+
+                    b.Property<Guid?>("CoverMediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_media_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Filter")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filter");
+
+                    b.Property<string>("FocusKeyword")
+                        .HasColumnType("text")
+                        .HasColumnName("focus_keyword");
+
+                    b.Property<string>("H1")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("h1");
+
+                    b.Property<string>("IntroHtml")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("intro_html");
+
+                    b.Property<string>("IntroJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("intro_json");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<bool>("RobotsNoindex")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("robots_noindex");
+
+                    b.Property<string>("SeoDescription")
+                        .HasColumnType("text")
+                        .HasColumnName("seo_description");
+
+                    b.Property<string>("SeoTitle")
+                        .HasColumnType("text")
+                        .HasColumnName("seo_title");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("slug");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("draft")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_landing_pages");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ux_landing_pages_slug");
+
+                    b.ToTable("landing_pages", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_landing_pages_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
+
+                            t.HasCheckConstraint("ck_landing_pages_status", "status IN ('draft','published','archived')");
+                        });
+                });
+
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Material", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5633,6 +5743,13 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_interactions_order");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.LandingPage", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.MediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("CoverMediaId");
                 });
 
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Material", b =>

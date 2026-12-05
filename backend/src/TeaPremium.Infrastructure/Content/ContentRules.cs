@@ -46,8 +46,13 @@ internal static class ContentRules
         catch (DbUpdateConcurrencyException) { return Result.Failure<T>(Stale); }
         catch (DbUpdateException ex) when (Postgres(ex) is { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
-            var field = pg.ConstraintName == "ux_pages_kind" ? "kind" : "slug";
-            return Result.Failure<T>(new(field + "_exists", "Giá trị đã tồn tại.", ErrorType.Conflict,
+            var (code, field) = pg.ConstraintName switch
+            {
+                "ux_pages_kind" => ("kind_exists", "kind"),
+                "ux_authors_staff_id" => ("author_staff_already_linked", "staffId"),
+                _ => ("slug_exists", "slug")
+            };
+            return Result.Failure<T>(new(code, "Giá trị đã tồn tại.", ErrorType.Conflict,
                 new Dictionary<string, string[]> { [field] = ["Giá trị đã tồn tại."] }));
         }
         catch (DbUpdateException ex) when (Postgres(ex)?.SqlState == PostgresErrorCodes.ForeignKeyViolation)

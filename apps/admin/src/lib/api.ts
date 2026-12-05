@@ -28,6 +28,7 @@ export class ApiError extends Error {
       validation_failed: "Thông tin chưa hợp lệ. Vui lòng kiểm tra các trường bên dưới.",
       concurrency_conflict: "Dữ liệu có xung đột phiên bản. Vui lòng tải bản mới trước khi lưu lại.",
       slug_exists: "Đường dẫn đã tồn tại. Hãy chọn đường dẫn khác rồi lưu lại.",
+      author_staff_already_linked: "Nhân viên đã được liên kết với tác giả khác. Hãy chọn tài khoản khác.",
       sku_exists: "SKU này đã tồn tại. Hãy chọn mã khác rồi lưu lại.",
       sku_locked: "Biến thể đã có giao dịch. SKU hiện tại không thể thay đổi.",
       sku_prefix_missing: "Loại sản phẩm chưa có tiền tố SKU. Hãy chọn loại khác hoặc bổ sung tiền tố.",

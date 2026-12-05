@@ -36,6 +36,8 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
         }
     }
 
+    public Task<Dictionary<Guid, StoreImage>> ImagesByIdAsync(IEnumerable<Guid?> ids, CancellationToken ct) => ImagesAsync(ids, ct);
+
     private async Task<Dictionary<Guid, StoreImage>> ImagesAsync(IEnumerable<Guid?> ids, CancellationToken ct)
     {
         var keys = ids.OfType<Guid>().Distinct().ToArray();

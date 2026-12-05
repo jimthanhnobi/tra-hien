@@ -24,7 +24,7 @@
 | 401 | `unauthenticated` |
 | 403 | `forbidden`, `totp_required` |
 | 404 | `not_found` |
-| 409 | `concurrency_conflict`, `idempotency_key_reused`, `idempotency_reconciliation_required`, `invalid_status_transition`, `out_of_stock`, `price_changed`, `customer_phone_exists`, `account_exists`, `unique_piece_violation`, `cart_has_unavailable_items` |
+| 409 | `concurrency_conflict`, `idempotency_key_reused`, `idempotency_reconciliation_required`, `invalid_status_transition`, `out_of_stock`, `price_changed`, `customer_phone_exists`, `account_exists`, `unique_piece_violation`, `cart_has_unavailable_items`, `author_staff_already_linked` |
 | 422 | `publish_requirements_not_met`, `voucher_*`, `referral_*`, `discount_requires_owner`, `price_below_allowed`, `too_many_pending_orders`, `return_window_expired` |
 | 429 | `rate_limited` |
 
@@ -34,7 +34,7 @@
 |---|---|---|
 | GET | `store/settings` | Thông tin website công khai, phương thức thanh toán bật, phí ship, ngưỡng freeship |
 | GET | `store/navigation` | Cây danh mục visible, collections visible |
-| GET | `store/products` | Danh sách. Query: `category`, `collection`, `type`, `material`, `artisan`, `priceMin`, `priceMax`, `attr.<code>=<optionCode\|min-max>`, `inStock=true`, `q`, `sort=newest\|price_asc\|price_desc`, `page`. Trả thêm `facets` (đếm theo filter) |
+| GET | `store/products` | Danh sách. Query: `landing`, `category`, `collection`, `type`, `material`, `artisan`, `priceMin`, `priceMax`, `attr.<code>=<optionCode\|min-max>`, `inStock=true`, `q`, `sort=newest\|price_asc\|price_desc`, `page`. Trả thêm `facets` (đếm theo filter) |
 | GET | `store/products/{slug}` | Chi tiết: thông tin, thuộc tính hiển thị, variants (giá hiệu lực, giá gốc, `availability`: `in_stock`/`out_of_stock`/`sold`, `lowStock` đúng khi 0 < available ≤ 3), ảnh, SEO, sản phẩm liên quan |
 | GET | `store/categories/{slug}`, `store/collections/{slug}` | Thông tin + SEO (sản phẩm lấy qua `store/products`) |
 | GET | `store/materials`, `store/materials/{slug}` | Chất liệu |
@@ -45,8 +45,9 @@
 | GET | `store/provinces`, `store/provinces/{code}/wards` | Địa giới |
 | GET | `store/search?q=` | Gợi ý nhanh: ≤ 8 sản phẩm, ≤ 3 bài viết |
 | GET | `store/sitemap-data?type=` | Dữ liệu cho sitemap (slug, lastmod, ảnh) theo loại (BR-SEO-77) |
+| GET | `store/landing-pages` | Danh sách trang chủ đề `published` (`?category=&material=&page=&pageSize=`, phục vụ BR-SEO-42) |
 | GET | `store/landing-pages/{slug}` | Trang chủ đề + cờ `indexable` (BR-SEO-41); sản phẩm lấy qua `store/products?landing={slug}` |
-| GET | `store/authors/{slug}` | Tác giả + bài viết |
+| GET | `store/authors/{slug}` | Tác giả `published` + bài viết phân trang (`?page=&pageSize=`) |
 | GET | `store/products/{slug}/reviews?page=` | Đánh giá đã duyệt + `aggregate {count, average}` |
 | GET | `store/reviews/request/{token}` · POST `store/reviews` `{token, rating, content, assetIds[]}` | Form đánh giá qua link có token (BR-SEO-90) |
 | GET | `store/feeds/google-merchant` | Dữ liệu feed (app store render thành `/feeds/google-merchant.xml`) |
@@ -60,6 +61,8 @@
 Mỗi key lọc nhận một giá trị. `category`, `collection`, `material`, `artisan` dùng slug, `type` dùng code. Category gồm liên kết trực tiếp và hậu duệ qua nhánh visible, không trả tham chiếu category ẩn. `attr.<code>` nhận option code hoặc khoảng số inclusive theo đơn vị đã lưu, dùng dấu chấm thập phân. Chỉ xét definition active, visible, filterable. Key lặp, sai định dạng hoặc mơ hồ trả `400 validation_failed`. Predicate cấp product áp trên product. Thuộc tính variant, khoảng giá hiệu lực inclusive và `inStock=true` cùng khớp trên một variant đủ điều kiện. Thẻ và sort dùng giá đại diện theo BR-CAT-11, có thứ tự phá hòa ổn định và định danh variant đại diện. Facets đếm product distinct trên tập đã lọc đầy đủ trước phân trang, lấy giá trị variant từ tập variant khớp.
 
 Giữ `search_text` chuẩn và AND token literal đã bỏ dấu theo BR-CAT-10, AC-P1-07. SKU/tên variant inactive có thể khớp product cha công khai. Response không trả variant inactive hoặc trường nội bộ đã khớp.
+
+**Landing & Authors P3-14 (owner-approved).** `GET store/products?landing={slug}` kiểm định dạng slug (sai → `400 validation_failed`); trang chủ đề không tồn tại hoặc chưa `published` (`draft`/`archived`) trả `404 not_found`; trang chủ đề `published` kết hợp `filter` của trang với query catalog bằng phép `AND` trên cùng một variant đủ điều kiện (giao rỗng trả `200` rỗng, `Cache-Control: no-store`). `GET store/landing-pages` và `GET store/landing-pages/{slug}` trả `Cache-Control: no-store` cùng `indexable`, `robotsNoindex`, `matchingProductCount`, `belowMinimumProducts`, `seo` và không lộ `id`, `rowVersion`, `filter`, `introJson`, `bodyJson`. `GET store/authors/{slug}` trả tác giả `published` và bài viết phân trang, tuyệt đối không lộ `staffId`.
 
 ### Giỏ hàng và checkout (cookie `tp_cart`, CSRF)
 | Method | Path | Mô tả |
@@ -250,14 +253,16 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | GET/POST/PATCH | `admin/articles[/{id}]`; POST `.../{id}/submit-review`, `.../publish`, `.../archive`; GET `.../preview` | `content.write` / `content.publish` |
 | GET/POST/PATCH | `admin/article-categories[/{id}]`, `admin/pages[/{id}]` (+ publish) | `content.write` / `content.publish` |
 | GET/POST/DELETE | `admin/redirects[/{sourcePath}]` | `content.write` |
-| GET/POST/PATCH | `admin/landing-pages[/{id}]` + POST `.../publish`, GET `.../{id}/preview-products` | `content.write` / `content.publish` |
-| GET/POST/PATCH | `admin/authors[/{id}]` + publish | `content.write` / `content.publish` |
+| GET/POST/PATCH | `admin/landing-pages[/{id}]` + POST `.../publish`, POST `.../archive`, GET `.../{id}/preview-products` | `content.write` / `content.publish` |
+| GET/POST/PATCH | `admin/authors[/{id}]` + publish | `content.write` / `content.publish` (+ `staff.manage` cho `staffId`) |
 | GET | `admin/reviews?status=` · POST `admin/reviews/{id}/approve` · `.../reject {reason}` | `content.write` |
 | POST | `admin/order-lines/{id}/review-link` → link đánh giá để gửi tay qua Zalo | `orders.write` |
 | GET | `admin/seo/audit?level=error\|warning&type=` · POST `admin/seo/audit/run` | `catalog.read` hoặc `content.write` |
 | GET | `admin/seo/page-check?type=&id=` (Điểm SEO một trang, BR-SEO-61) | như trên |
 | GET | `admin/seo/not-found?resolved=false` · POST `.../{path}/resolve` | `content.write` |
 | GET/PUT | `admin/settings/{group}` (`site`, `shipping`, `payment`, `orders`, `referral`, `notify`, `retention`, `marketing`) | `settings.write` (GET `site`: `content.write`) |
+
+> **Ghi chú §4.7 P3-14 (owner-approved):** `POST admin/landing-pages/{id}/publish` trả `422 publish_requirements_not_met` nếu `intro_html < 150` từ hoặc `filter` rỗng; khi `< 4` sản phẩm khớp vẫn trả `200` kèm `warnings[]` (`landing_below_minimum_products`) và không tự sửa `robots_noindex`. `PATCH` bản `published` của landing/author cần `content.publish`. `POST`/`PATCH admin/authors` kiểm quyền `staff.manage` trước khi truy vấn `staff_id` và trả `409 author_staff_already_linked` khi đụng `ux_authors_staff_id`. Sự kiện `StorefrontInvalidate` trong module Content chia lô tối đa `200` tags mỗi message.
 
 ### 4.8 Tài chính, báo cáo, hệ thống
 | Method | Path | Quyền |

@@ -11,7 +11,7 @@ public static class StoreCatalogEndpoints
         var store = endpoints.MapGroup("/api/v1/store").WithTags("Store catalog").AllowAnonymous();
         store.MapGet("/products", Products)
             .WithDescription("Filter attributes with attr.<code>=<optionCode> or attr.<code>=<min>-<max>. Use one value per key. Variant predicates match the same eligible variant. Facets count distinct products before pagination.")
-            .Produces<StoreProductPage>().ProducesProblem(400);
+            .Produces<StoreProductPage>().ProducesProblem(400).ProducesProblem(404);
         store.MapGet("/products/{slug}", async (string slug, HttpContext http, IStoreCatalogRead read, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -27,16 +27,16 @@ public static class StoreCatalogEndpoints
     // String bindings describe the public query in OpenAPI. The parser also validates repeated keys
     // and collects the dynamically named attr.<code> parameters.
     private static async Task<IResult> Products(HttpContext http, IStoreCatalogRead read,
-        string? category, string? collection, string? type, string? material, string? artisan,
+        string? landing, string? category, string? collection, string? type, string? material, string? artisan,
         string? priceMin, string? priceMax, string? inStock, string? q, string? sort, string? page, string? pageSize, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
         var query = StoreCatalogQueryParser.Parse(http.Request.Query.ToDictionary(
             x => x.Key, x => x.Value.Select(value => value ?? "").ToArray(), StringComparer.OrdinalIgnoreCase));
-        var result = query is null ? null : await read.ProductsAsync(query, ct);
-        return result is null
-            ? new Error("validation_failed", "Bộ lọc danh mục không hợp lệ.", ErrorType.Validation).ToProblem(http)
-            : Results.Ok(result);
+        if (query is null)
+            return new Error("validation_failed", "Bộ lọc danh mục không hợp lệ.", ErrorType.Validation).ToProblem(http);
+        var result = await read.ProductsAsync(query, ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
     }
 
     private static void MapTaxonomy(RouteGroupBuilder store, string path, StoreTaxonomy kind, bool list)

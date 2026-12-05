@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Media;
 using TeaPremium.Application.Results;
@@ -10,12 +11,19 @@ using TeaPremium.Infrastructure.Persistence;
 namespace TeaPremium.Infrastructure.Content;
 
 public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock clock, IAuditContext actor,
-    ContentRichText richText, IPublicImageAssets media, ContentRouting routing)
+    ContentRichText richText, IPublicImageAssets media, ContentRouting routing, IStoreCatalogRead catalogRead,
+    IConfiguration config)
 {
     private const string ArticlePrefix = "/kien-thuc/";
     private const string CategoryPrefix = "/kien-thuc/chuyen-muc/";
     private const string PagePrefix = "/trang/";
+    private const string LandingPrefix = "/chu-de/";
+    private const string AuthorPrefix = "/tac-gia/";
+    private const int MinimumLandingIntroWords = 150;
+    private const int MinimumLandingProducts = 4;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private DateTime Now => clock.UtcNow.UtcDateTime;
+    private bool SiteIndexable => string.Equals(config["SITE_INDEXABLE"], "true", StringComparison.OrdinalIgnoreCase);
 
     public Task<Result<NamedContent>> SaveCategory(Guid? id, JsonElement body, CancellationToken ct) => Write(async token =>
     {
@@ -42,28 +50,325 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
         return Result.Success(ContentViews.Category(row));
     }, ct);
 
-    public Task<Result<NamedContent>> CreateAuthor(NamedContentRequest request, CancellationToken ct) => Write(async token =>
+    public Task<Result<AdminAuthor>> SaveAuthor(Guid? id, JsonElement body, bool canPublish, bool canManageStaff, CancellationToken ct) => Write(async token =>
     {
-        if (!ContentRules.RequiredText(request.Name, 200)) return Fail<NamedContent>("name");
-        if (!ContentRules.Slug(request.Slug)) return Fail<NamedContent>("slug");
-        if (request.Description is not null || request.SortOrder is not null || request.RowVersion is not null)
-            return Fail<NamedContent>("fields");
-        var row = new ContentAuthor { Id = Guid.CreateVersion7(), Name = request.Name!.Trim(), Slug = request.Slug!, CreatedAt = Now, UpdatedAt = Now };
-        db.Add(row);
+        if (body.ValueKind != JsonValueKind.Object) return Fail<AdminAuthor>("fields");
+        // Fail-closed: enforce staff.manage BEFORE probing iam.staff_users or content.authors(staff_id).
+        var touchesStaffId = body.EnumerateObject().Any(p => string.Equals(p.Name, "staffId", StringComparison.OrdinalIgnoreCase));
+        if (touchesStaffId && !canManageStaff) return Result.Failure<AdminAuthor>(ContentRules.Forbidden);
+
+        var row = id is null
+            ? new ContentAuthor { Id = Guid.CreateVersion7(), CreatedAt = Now, UpdatedAt = Now }
+            : await db.Set<ContentAuthor>().FindAsync([id.Value], token);
+        if (row is null) return Result.Failure<AdminAuthor>(ContentRules.Missing);
+        if (row.Status == "published" && !canPublish) return Result.Failure<AdminAuthor>(ContentRules.Forbidden);
+
+        string? name;
+        string? slug;
+        string? jobTitle;
+        string? bioHtml;
+        Guid? avatarMediaId;
+        Guid? staffId;
+        if (id is null)
+        {
+            var created = ContentPatch.Read<AuthorRequest>(body, null);
+            if (created is null) return Fail<AdminAuthor>("fields");
+            name = created.Name;
+            slug = created.Slug;
+            jobTitle = created.JobTitle;
+            bioHtml = created.BioHtml;
+            avatarMediaId = created.AvatarMediaId;
+            staffId = created.StaffId;
+        }
+        else
+        {
+            if (!body.TryGetProperty("rowVersion", out _)) return Fail<AdminAuthor>("rowVersion");
+            var before = new AuthorPatch("", row.Name, row.Slug, row.JobTitle, row.BioHtml, row.AvatarMediaId, row.StaffId);
+            var patched = ContentPatch.Read(body, before);
+            if (patched is null) return Fail<AdminAuthor>("fields");
+            if (ContentRules.CheckVersion(patched.RowVersion, row.Version) is { } versionError)
+                return Result.Failure<AdminAuthor>(versionError);
+            name = patched.Name;
+            slug = patched.Slug;
+            jobTitle = patched.JobTitle;
+            bioHtml = patched.BioHtml;
+            avatarMediaId = patched.AvatarMediaId;
+            staffId = patched.StaffId;
+        }
+
+        if (!ContentRules.RequiredText(name, 200)) return Fail<AdminAuthor>("name");
+        if (!ContentRules.Slug(slug)) return Fail<AdminAuthor>("slug");
+        if (!ContentRules.OptionalText(jobTitle, 200)) return Fail<AdminAuthor>("jobTitle");
+        if (!ContentRules.OptionalText(bioHtml, 50_000)) return Fail<AdminAuthor>("bioHtml");
+        if (avatarMediaId is Guid avatar && (avatar == Guid.Empty || !await media.ExistsAsync(avatar, token)))
+            return Fail<AdminAuthor>("avatarMediaId");
+
+        string? sanitizedBio = null;
+        if (!string.IsNullOrWhiteSpace(bioHtml))
+        {
+            var bio = await SanitizeHtmlAsync(bioHtml, token);
+            if (bio is null) return Fail<AdminAuthor>("bioHtml");
+            sanitizedBio = string.IsNullOrWhiteSpace(bio.Html) ? null : bio.Html;
+        }
+
+        if (touchesStaffId && staffId is Guid sid)
+        {
+            if (sid == Guid.Empty || !await db.Users.AnyAsync(x => x.Id == sid, token))
+                return Fail<AdminAuthor>("staffId");
+            if (await db.Set<ContentAuthor>().AnyAsync(x => x.StaffId == sid && x.Id != row.Id, token))
+                return Result.Failure<AdminAuthor>(new("author_staff_already_linked", "Nhân viên đã được liên kết với tác giả khác.",
+                    ErrorType.Conflict, new Dictionary<string, string[]> { ["staffId"] = ["Nhân viên đã được liên kết với tác giả khác."] }));
+        }
+
+        var previousSlug = row.Slug;
+        row.Name = name!.Trim();
+        row.Slug = slug!;
+        row.JobTitle = ContentRules.Clean(jobTitle);
+        row.BioHtml = sanitizedBio;
+        row.AvatarMediaId = avatarMediaId;
+        if (canManageStaff && touchesStaffId) row.StaffId = staffId;
+        row.UpdatedAt = Now;
+        if (id is null) db.Add(row);
+        else db.Entry(row).Property(x => x.UpdatedAt).IsModified = true;
+
         await db.SaveChangesAsync(token);
-        return Result.Success(ContentViews.Author(row));
+        if (row.Status == "published")
+        {
+            if (previousSlug != row.Slug) await routing.Change(AuthorPrefix + previousSlug, AuthorPrefix + row.Slug, token);
+            await InvalidateAuthorAsync(row.Id, previousSlug, row.Slug, token);
+        }
+        return Result.Success(ContentViews.Author(row, canManageStaff));
     }, ct);
 
-    public Task<Result<NamedContent>> PublishAuthor(Guid id, string version, CancellationToken ct) => Write(async token =>
+    public Task<Result<AdminAuthor>> PublishAuthor(Guid id, string version, bool canManageStaff, CancellationToken ct) => Write(async token =>
     {
         var row = await db.Set<ContentAuthor>().FindAsync([id], token);
-        if (row is null) return Result.Failure<NamedContent>(ContentRules.Missing);
-        if (ContentRules.CheckVersion(version, row.Version) is { } error) return Result.Failure<NamedContent>(error);
-        if (row.Status != "draft") return Result.Failure<NamedContent>(ContentRules.InvalidState);
+        if (row is null) return Result.Failure<AdminAuthor>(ContentRules.Missing);
+        if (ContentRules.CheckVersion(version, row.Version) is { } error) return Result.Failure<AdminAuthor>(error);
+        if (row.Status != "draft") return Result.Failure<AdminAuthor>(ContentRules.InvalidState);
+
+        List<string> missing = [];
+        if (row.AvatarMediaId is Guid avatar && !await media.ExistsAsync(avatar, token)) missing.Add("avatarMediaId");
+        if (!string.IsNullOrWhiteSpace(row.BioHtml))
+        {
+            var bio = await SanitizeHtmlAsync(row.BioHtml, token);
+            if (bio is null) missing.Add("bioHtml");
+            else row.BioHtml = string.IsNullOrWhiteSpace(bio.Html) ? null : bio.Html;
+        }
+        if (missing.Count > 0) return Result.Failure<AdminAuthor>(ContentRules.Publication(missing));
+
         row.Status = "published";
         row.UpdatedAt = Now;
         await db.SaveChangesAsync(token);
-        return Result.Success(ContentViews.Author(row));
+        await routing.Change(null, AuthorPrefix + row.Slug, token);
+        await InvalidateAuthorAsync(row.Id, row.Slug, row.Slug, token);
+        return Result.Success(ContentViews.Author(row, canManageStaff));
+    }, ct);
+
+    public Task<Result<AdminLandingPage>> SaveLandingPage(Guid? id, JsonElement body, bool canPublish, CancellationToken ct) => Write(async token =>
+    {
+        if (body.ValueKind != JsonValueKind.Object) return Fail<AdminLandingPage>("fields");
+        var row = id is null
+            ? new LandingPage { Id = Guid.CreateVersion7(), CreatedAt = Now, UpdatedAt = Now }
+            : await db.Set<LandingPage>().FindAsync([id.Value], token);
+        if (row is null) return Result.Failure<AdminLandingPage>(ContentRules.Missing);
+        if (row.Status == "published" && !canPublish) return Result.Failure<AdminLandingPage>(ContentRules.Forbidden);
+        if (row.Status == "archived") return Result.Failure<AdminLandingPage>(ContentRules.InvalidState);
+
+        LandingPageFilter? previousFilter = id is null ? null : DeserializeFilter(row.Filter);
+        string? slug;
+        string? title;
+        string? h1;
+        JsonElement introJson;
+        JsonElement? bodyJson;
+        LandingPageFilter? filter;
+        Guid? coverMediaId;
+        string? focusKeyword;
+        string? seoTitle;
+        string? seoDescription;
+        bool robotsNoindex;
+
+        if (id is null)
+        {
+            if (!body.TryGetProperty("introJson", out _) || !body.TryGetProperty("filter", out _))
+                return Fail<AdminLandingPage>("fields");
+            var created = ContentPatch.Read<LandingPageRequest>(body, null);
+            if (created is null) return Fail<AdminLandingPage>("fields");
+            slug = created.Slug;
+            title = created.Title;
+            h1 = created.H1;
+            introJson = created.IntroJson;
+            bodyJson = created.BodyJson;
+            filter = created.Filter;
+            coverMediaId = created.CoverMediaId;
+            focusKeyword = created.FocusKeyword;
+            seoTitle = created.SeoTitle;
+            seoDescription = created.SeoDescription;
+            robotsNoindex = created.RobotsNoindex;
+        }
+        else
+        {
+            if (!body.TryGetProperty("rowVersion", out _)) return Fail<AdminLandingPage>("rowVersion");
+            var beforeIntro = JsonSerializer.Deserialize<JsonElement>(row.IntroJson);
+            JsonElement? beforeBody = row.BodyJson is null ? null : JsonSerializer.Deserialize<JsonElement>(row.BodyJson);
+            var before = new LandingPagePatch("", row.Slug, row.Title, row.H1, beforeIntro, beforeBody, previousFilter,
+                row.CoverMediaId, row.FocusKeyword, row.SeoTitle, row.SeoDescription, row.RobotsNoindex);
+            var patched = ContentPatch.Read(body, before);
+            if (patched is null) return Fail<AdminLandingPage>("fields");
+            if (ContentRules.CheckVersion(patched.RowVersion, row.Version) is { } versionError)
+                return Result.Failure<AdminLandingPage>(versionError);
+            slug = patched.Slug;
+            title = patched.Title;
+            h1 = patched.H1;
+            introJson = patched.IntroJson ?? default;
+            bodyJson = patched.BodyJson;
+            filter = patched.Filter;
+            coverMediaId = patched.CoverMediaId;
+            focusKeyword = patched.FocusKeyword;
+            seoTitle = patched.SeoTitle;
+            seoDescription = patched.SeoDescription;
+            robotsNoindex = patched.RobotsNoindex ?? row.RobotsNoindex;
+        }
+
+        if (!ContentRules.Slug(slug)) return Fail<AdminLandingPage>("slug");
+        if (!ContentRules.RequiredText(title, 300)) return Fail<AdminLandingPage>("title");
+        if (!ContentRules.RequiredText(h1, 300)) return Fail<AdminLandingPage>("h1");
+        if (!ContentRules.OptionalText(focusKeyword, 200)) return Fail<AdminLandingPage>("focusKeyword");
+        if (!ContentRules.OptionalText(seoTitle, 300)) return Fail<AdminLandingPage>("seoTitle");
+        if (!ContentRules.OptionalText(seoDescription, 1_000)) return Fail<AdminLandingPage>("seoDescription");
+        if (coverMediaId is Guid cover && (cover == Guid.Empty || !await media.ExistsAsync(cover, token)))
+            return Fail<AdminLandingPage>("coverMediaId");
+        if (introJson.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return Fail<AdminLandingPage>("introJson");
+
+        var renderedIntro = await Render(introJson, false, token);
+        if (renderedIntro is null) return Fail<AdminLandingPage>("introJson");
+
+        RenderedContent? renderedBody = null;
+        var hasBody = bodyJson.HasValue && bodyJson.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+        if (hasBody)
+        {
+            renderedBody = await Render(bodyJson!.Value, false, token);
+            if (renderedBody is null) return Fail<AdminLandingPage>("bodyJson");
+        }
+
+        var normalizedFilter = await ValidateLandingFilterAsync(filter, token);
+        if (normalizedFilter is null) return Fail<AdminLandingPage>("filter");
+
+        var previousSlug = row.Slug;
+        row.Slug = slug!;
+        row.Title = title!.Trim();
+        row.H1 = h1!.Trim();
+        row.IntroJson = RawJson(introJson);
+        row.IntroHtml = renderedIntro.Html;
+        row.BodyJson = hasBody ? RawJson(bodyJson!.Value) : null;
+        row.BodyHtml = hasBody ? renderedBody!.Html : null;
+        row.Filter = JsonSerializer.Serialize(normalizedFilter, Json);
+        row.CoverMediaId = coverMediaId;
+        row.FocusKeyword = ContentRules.Clean(focusKeyword);
+        row.SeoTitle = ContentRules.Clean(seoTitle);
+        row.SeoDescription = ContentRules.Clean(seoDescription);
+        row.RobotsNoindex = robotsNoindex;
+        row.UpdatedAt = Now;
+
+        if (row.Status == "published" && await LandingPublicationErrorAsync(row, renderedIntro.Words, normalizedFilter, token) is { } pubError)
+            return Result.Failure<AdminLandingPage>(pubError);
+
+        if (id is null) db.Add(row);
+        else db.Entry(row).Property(x => x.UpdatedAt).IsModified = true;
+        await db.SaveChangesAsync(token);
+
+        if (row.Status == "published")
+        {
+            if (previousSlug != row.Slug) await routing.Change(LandingPrefix + previousSlug, LandingPrefix + row.Slug, token);
+            await InvalidateLandingAsync(previousSlug, row.Slug, previousFilter, normalizedFilter, token);
+        }
+
+        var count = await catalogRead.CountLandingProductsAsync(normalizedFilter, token);
+        return Result.Success(ContentViews.LandingPage(row, normalizedFilter, renderedIntro.Words, count, SiteIndexable));
+    }, ct);
+
+    public Task<Result<AdminLandingPage>> PublishLandingPage(Guid id, string version, CancellationToken ct) => Write(async token =>
+    {
+        var row = await db.Set<LandingPage>().FindAsync([id], token);
+        if (row is null) return Result.Failure<AdminLandingPage>(ContentRules.Missing);
+        if (ContentRules.CheckVersion(version, row.Version) is { } error) return Result.Failure<AdminLandingPage>(error);
+        if (row.Status is not ("draft" or "archived")) return Result.Failure<AdminLandingPage>(ContentRules.InvalidState);
+
+        var introDoc = JsonSerializer.Deserialize<JsonElement>(row.IntroJson);
+        var renderedIntro = await Render(introDoc, false, token);
+        RenderedContent? renderedBody = null;
+        var hasBody = row.BodyJson is not null;
+        if (hasBody)
+            renderedBody = await Render(JsonSerializer.Deserialize<JsonElement>(row.BodyJson!), false, token);
+
+        var parsedFilter = DeserializeFilter(row.Filter);
+        var validFilter = await ValidateLandingFilterAsync(parsedFilter, token);
+        List<string> missing = [];
+        if (renderedIntro is null) missing.Add("introJson");
+        if (hasBody && renderedBody is null) missing.Add("bodyJson");
+        if (validFilter is null) missing.Add("filter");
+        if (renderedIntro is not null && validFilter is not null)
+        {
+            if (await LandingPublicationErrorAsync(row, renderedIntro.Words, validFilter, token) is { } pubError)
+                missing.AddRange(pubError.ValidationErrors?.Keys ?? []);
+        }
+        else
+        {
+            if (!ContentRules.RequiredText(row.Title, 300)) missing.Add("title");
+            if (!ContentRules.RequiredText(row.H1, 300)) missing.Add("h1");
+            if (!ContentRules.Slug(row.Slug)) missing.Add("slug");
+            if (renderedIntro is not null && renderedIntro.Words < MinimumLandingIntroWords) missing.Add("introJson");
+            if (validFilter is not null && !HasAnyFilterCriterion(validFilter)) missing.Add("filter");
+            if (row.CoverMediaId is Guid cover && !await media.ExistsAsync(cover, token)) missing.Add("coverMediaId");
+        }
+        if (missing.Count > 0) return Result.Failure<AdminLandingPage>(ContentRules.Publication(missing.Distinct(StringComparer.Ordinal)));
+
+        row.IntroHtml = renderedIntro!.Html;
+        if (hasBody) row.BodyHtml = renderedBody!.Html;
+        row.Status = "published";
+        row.PublishedAt ??= Now;
+        row.UpdatedAt = Now;
+        await db.SaveChangesAsync(token);
+        await routing.Change(null, LandingPrefix + row.Slug, token);
+        await InvalidateLandingAsync(row.Slug, row.Slug, null, validFilter!, token);
+
+        var count = await catalogRead.CountLandingProductsAsync(validFilter!, token);
+        return Result.Success(ContentViews.LandingPage(row, validFilter!, renderedIntro.Words, count, SiteIndexable));
+    }, ct);
+
+    public Task<Result<AdminLandingPage>> ArchiveLandingPage(Guid id, LandingPageArchiveRequest request, CancellationToken ct) => Write(async token =>
+    {
+        var row = await db.Set<LandingPage>().FindAsync([id], token);
+        if (row is null) return Result.Failure<AdminLandingPage>(ContentRules.Missing);
+        if (ContentRules.CheckVersion(request.RowVersion, row.Version) is { } error) return Result.Failure<AdminLandingPage>(error);
+        if (row.Status != "published") return Result.Failure<AdminLandingPage>(ContentRules.InvalidState);
+
+        var filter = DeserializeFilter(row.Filter);
+        var sourcePath = LandingPrefix + row.Slug;
+        string destination;
+        if (!string.IsNullOrWhiteSpace(request.RedirectTo))
+        {
+            var candidate = request.RedirectTo.Trim();
+            if (!ContentRouting.CanonicalPath(candidate) || candidate == sourcePath ||
+                !await routing.IsLivePublicPathAsync(candidate, protect: true, token))
+                return Fail<AdminLandingPage>("redirectTo");
+            destination = candidate;
+        }
+        else
+        {
+            destination = await DefaultLandingArchiveTargetAsync(filter, token);
+        }
+
+        row.Status = "archived";
+        row.UpdatedAt = Now;
+        await db.SaveChangesAsync(token);
+        await routing.Change(sourcePath, destination, token);
+        await InvalidateLandingAsync(row.Slug, row.Slug, filter, filter, token);
+
+        var words = richText.PlainText(row.IntroHtml).Words;
+        var count = await catalogRead.CountLandingProductsAsync(filter, token);
+        return Result.Success(ContentViews.LandingPage(row, filter, words, count, SiteIndexable));
     }, ct);
 
     public Task<Result<AdminArticle>> SaveArticle(Guid? id, JsonElement body, bool canPublish, CancellationToken ct) => Write(async token =>
@@ -260,6 +565,195 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
         return fields.Count == 0 ? null : ContentRules.Publication(fields);
     }
 
+    private async Task<Error?> LandingPublicationErrorAsync(LandingPage row, int introWords, LandingPageFilter filter, CancellationToken ct)
+    {
+        List<string> fields = [];
+        if (!ContentRules.RequiredText(row.Title, 300)) fields.Add("title");
+        if (!ContentRules.RequiredText(row.H1, 300)) fields.Add("h1");
+        if (!ContentRules.Slug(row.Slug)) fields.Add("slug");
+        if (introWords < MinimumLandingIntroWords) fields.Add("introJson");
+        if (!HasAnyFilterCriterion(filter)) fields.Add("filter");
+        if (row.CoverMediaId is Guid cover && !await media.ExistsAsync(cover, ct)) fields.Add("coverMediaId");
+        return fields.Count == 0 ? null : ContentRules.Publication(fields);
+    }
+
+    private static bool HasAnyFilterCriterion(LandingPageFilter filter) =>
+        filter.CategoryIds is { Length: > 0 }
+        || filter.ProductTypeIds is { Length: > 0 }
+        || filter.MaterialIds is { Length: > 0 }
+        || filter.ArtisanIds is { Length: > 0 }
+        || filter.Attributes is { Length: > 0 }
+        || filter.PriceMin.HasValue
+        || filter.PriceMax.HasValue
+        || filter.InStockOnly;
+
+    private async Task<LandingPageFilter?> ValidateLandingFilterAsync(LandingPageFilter? filter, CancellationToken ct)
+    {
+        if (filter is null) return null;
+        if (!ValidGuidList(filter.CategoryIds, out var categories)
+            || !ValidGuidList(filter.ProductTypeIds, out var types)
+            || !ValidGuidList(filter.MaterialIds, out var materials)
+            || !ValidGuidList(filter.ArtisanIds, out var artisans))
+            return null;
+
+        if (filter.PriceMin is < 0 or > 10_000_000_000L || filter.PriceMax is < 0 or > 10_000_000_000L
+            || (filter.PriceMin.HasValue && filter.PriceMax.HasValue && filter.PriceMin > filter.PriceMax))
+            return null;
+
+        if (categories.Length > 0 && await db.Set<Category>().CountAsync(x => categories.Contains(x.Id), ct) != categories.Length) return null;
+        if (types.Length > 0 && await db.Set<ProductType>().CountAsync(x => types.Contains(x.Id), ct) != types.Length) return null;
+        if (materials.Length > 0 && await db.Set<Material>().CountAsync(x => materials.Contains(x.Id), ct) != materials.Length) return null;
+        if (artisans.Length > 0 && await db.Set<Artisan>().CountAsync(x => artisans.Contains(x.Id), ct) != artisans.Length) return null;
+
+        var attributes = filter.Attributes ?? [];
+        if (attributes.Length > 20) return null;
+        HashSet<string> seenCodes = new(StringComparer.Ordinal);
+        List<LandingPageAttributeFilter> normalizedAttributes = [];
+        if (attributes.Length > 0)
+        {
+            foreach (var attr in attributes)
+            {
+                if (attr is null || !CatalogRules.ValidReferenceCode(attr.Code) || !seenCodes.Add(attr.Code))
+                    return null;
+                var hasOptions = attr.OptionCodes is { Length: > 0 };
+                var hasRange = attr.Min.HasValue || attr.Max.HasValue;
+                if (hasOptions == hasRange) return null;
+                if (attr.Min.HasValue && attr.Max.HasValue && attr.Min > attr.Max) return null;
+                if (hasOptions)
+                {
+                    if (attr.OptionCodes!.Length > 50) return null;
+                    HashSet<string> seenOptions = new(StringComparer.Ordinal);
+                    foreach (var code in attr.OptionCodes)
+                        if (!CatalogRules.ValidOptionCode(code) || !seenOptions.Add(code))
+                            return null;
+                }
+            }
+
+            var codes = seenCodes.ToArray();
+            var definitions = await (
+                from definition in db.Set<AttributeDefinition>().AsNoTracking()
+                where definition.IsActive && definition.IsVisible && definition.IsFilterable
+                    && codes.Contains(definition.Code)
+                    && (types.Length == 0 || types.Contains(definition.ProductTypeId))
+                select new
+                {
+                    definition.Id,
+                    definition.Code,
+                    definition.Scope,
+                    definition.DataType,
+                    definition.Unit,
+                    Options = db.Set<AttributeOption>().AsNoTracking()
+                        .Where(o => o.AttributeId == definition.Id && o.IsActive)
+                        .Select(o => o.Code).ToArray()
+                }).AsSingleQuery().ToListAsync(ct);
+
+            foreach (var attr in attributes)
+            {
+                var matches = definitions.Where(x => x.Code == attr.Code).ToArray();
+                if (matches.Length == 0 || matches.Select(x => (x.Scope, x.DataType, x.Unit)).Distinct().Count() != 1)
+                    return null;
+                var dataType = matches[0].DataType;
+                if (attr.OptionCodes is { Length: > 0 })
+                {
+                    if (dataType != "option") return null;
+                    var validOptions = matches.SelectMany(x => x.Options).ToHashSet(StringComparer.Ordinal);
+                    if (attr.OptionCodes.Any(code => !validOptions.Contains(code))) return null;
+                    normalizedAttributes.Add(new(attr.Code, attr.OptionCodes, null, null));
+                }
+                else
+                {
+                    if (dataType != "number") return null;
+                    normalizedAttributes.Add(new(attr.Code, null, attr.Min, attr.Max));
+                }
+            }
+        }
+
+        return new LandingPageFilter(
+            categories.Length == 0 ? null : categories,
+            types.Length == 0 ? null : types,
+            materials.Length == 0 ? null : materials,
+            artisans.Length == 0 ? null : artisans,
+            normalizedAttributes.Count == 0 ? null : [.. normalizedAttributes],
+            filter.PriceMin,
+            filter.PriceMax,
+            filter.InStockOnly);
+    }
+
+    private static bool ValidGuidList(Guid[]? values, out Guid[] normalized)
+    {
+        normalized = [];
+        if (values is null || values.Length == 0) return true;
+        if (values.Length > 50) return false;
+        HashSet<Guid> seen = [];
+        foreach (var value in values)
+            if (value == Guid.Empty || !seen.Add(value)) return false;
+        normalized = values;
+        return true;
+    }
+
+    private async Task<string> DefaultLandingArchiveTargetAsync(LandingPageFilter filter, CancellationToken ct)
+    {
+        if (filter.CategoryIds is [var catId])
+        {
+            var visible = db.Set<Category>().AsNoTracking().Where(c => c.Status == "visible");
+            var roots = visible.Where(c => c.ParentId == null).Select(c => c.Id);
+            var children = visible.Where(c => c.ParentId != null && roots.Contains(c.ParentId.Value)).Select(c => c.Id);
+            var category = await visible
+                .Where(c => c.Id == catId && (c.ParentId == null || roots.Contains(c.ParentId.Value) || children.Contains(c.ParentId.Value)))
+                .Select(c => c.Slug).SingleOrDefaultAsync(ct);
+            if (category is not null && await routing.IsLivePublicPathAsync("/danh-muc/" + category, protect: true, ct))
+                return "/danh-muc/" + category;
+        }
+        if (filter.MaterialIds is [var matId])
+        {
+            var material = await db.Set<Material>().AsNoTracking()
+                .Where(m => m.Id == matId && m.Status == "published")
+                .Select(m => m.Slug).SingleOrDefaultAsync(ct);
+            if (material is not null && await routing.IsLivePublicPathAsync("/chat-lieu/" + material, protect: true, ct))
+                return "/chat-lieu/" + material;
+        }
+        return "/";
+    }
+
+    private async Task InvalidateAuthorAsync(Guid authorId, string previousSlug, string currentSlug, CancellationToken ct)
+    {
+        var articleSlugs = await db.Set<Article>().AsNoTracking()
+            .Where(x => x.AuthorId == authorId && x.Status == "published")
+            .Select(x => x.Slug).ToArrayAsync(ct);
+        List<string> tags = ["author:" + previousSlug, "author:" + currentSlug, "authors", "sitemap"];
+        foreach (var slug in articleSlugs) tags.Add("article:" + slug);
+        routing.Invalidate(tags);
+    }
+
+    private async Task InvalidateLandingAsync(string previousSlug, string currentSlug, LandingPageFilter? previousFilter,
+        LandingPageFilter currentFilter, CancellationToken ct)
+    {
+        var categoryIds = (previousFilter?.CategoryIds ?? []).Concat(currentFilter.CategoryIds ?? []).Distinct().ToArray();
+        var materialIds = (previousFilter?.MaterialIds ?? []).Concat(currentFilter.MaterialIds ?? []).Distinct().ToArray();
+        var categorySlugs = categoryIds.Length == 0
+            ? []
+            : await db.Set<Category>().AsNoTracking().Where(x => categoryIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
+        var materialSlugs = materialIds.Length == 0
+            ? []
+            : await db.Set<Material>().AsNoTracking().Where(x => materialIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
+        List<string> tags = ["landing:" + previousSlug, "landing:" + currentSlug, "landing-pages", "sitemap"];
+        foreach (var slug in categorySlugs) tags.Add("category:" + slug);
+        foreach (var slug in materialSlugs) tags.Add("material:" + slug);
+        routing.Invalidate(tags);
+    }
+
+    private async Task<SanitizedHtmlContent?> SanitizeHtmlAsync(string html, CancellationToken ct)
+    {
+        SanitizedHtmlContent sanitized;
+        try { sanitized = richText.SanitizeHtml(html); }
+        catch (ArgumentException) { return null; }
+        if (sanitized.HasInvalidImages) return null;
+        return await media.CanonicalUrlsExistAsync(sanitized.Images, ct) ? sanitized : null;
+    }
+
+    internal static LandingPageFilter DeserializeFilter(string json) =>
+        JsonSerializer.Deserialize<LandingPageFilter>(json, Json) ?? new LandingPageFilter();
+
     private async Task<bool> ReferencesExist(ArticleReference[] links, CancellationToken ct)
     {
         foreach (var group in links.GroupBy(x => x.TargetType))
@@ -296,7 +790,7 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
     {
         List<string> tags = ["article:" + previous, "article:" + current, "articles", "sitemap"];
         foreach (var category in new[] { oldCategory, newCategory }.OfType<Guid>()) tags.Add("article-category:" + category);
-        routing.Invalidate([.. tags]);
+        routing.Invalidate(tags);
     }
 
     private void InvalidatePage(string previous, string current) => routing.Invalidate(["page:" + previous, "page:" + current, "pages", "sitemap"]);
@@ -312,4 +806,9 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
 
     private static string RawJson(JsonElement json) => json.ValueKind == JsonValueKind.Undefined ? """{"type":"doc","content":[{"type":"paragraph"}]}""" : json.GetRawText();
     private static Result<T> Fail<T>(string field) => Result.Failure<T>(ContentRules.Bad(field));
+
+    internal static LandingPageWarning[] WarningsForCount(int count) => count < MinimumLandingProducts
+        ? [new LandingPageWarning("landing_below_minimum_products", "filter",
+            "Trang chủ đề có ít hơn 4 sản phẩm khớp nên sẽ tự đặt noindex và chưa đưa vào sitemap.", count, MinimumLandingProducts)]
+        : [];
 }

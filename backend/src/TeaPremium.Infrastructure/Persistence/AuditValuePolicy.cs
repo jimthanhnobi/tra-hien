@@ -71,7 +71,7 @@ public static class AuditValuePolicy
             }
         }
 
-        if (entityType is "content.articles" or "content.pages" or "content.authors" or "content.article_categories")
+        if (entityType is "content.articles" or "content.pages" or "content.authors" or "content.article_categories" or "content.landing_pages")
         {
             if (field == "status" && value is "draft" or "in_review" or "published" or "archived") return value;
             if (field == "robots_noindex" && value is bool) return value;

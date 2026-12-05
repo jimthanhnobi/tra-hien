@@ -50,12 +50,13 @@
   - Variant `inactive` hoặc giá không hợp lệ không hiện, không bán. Product `active` không có variant đủ điều kiện vẫn trả detail 200 với `variants: []`, không có offer hoặc giá 0 thay thế, và bị loại khỏi danh sách mua sắm. GET không đổi vòng đời.
 - **BR-CAT-06** Không xóa product/variant/category đã từng publish hoặc có giao dịch. Chỉ đổi trạng thái.
 - **BR-CAT-07** Mỗi product tối đa 1 ảnh bìa; đổi bìa trong 1 transaction. Ảnh gắn variant thì hiện khi khách chọn variant đó.
-- **BR-CAT-08** Đổi slug của nội dung **đã từng công khai** (product, category, collection, material, artisan, article, page):
+- **BR-CAT-08** Đổi slug của nội dung **đã từng công khai** (product, category, collection, material, artisan, article, page, landing_page, author):
   1. Tạo redirect `/<prefix>/<slug-cũ>` → `/<prefix>/<slug-mới>`.
   2. Sửa mọi redirect đang trỏ tới đường cũ thành trỏ tới đường mới (không tạo chuỗi).
   3. Nếu đường mới đang là `source_path` của một redirect → xóa redirect đó (đường được dùng lại).
   4. Tất cả trong cùng transaction với việc đổi slug.
-  Prefix: `/san-pham`, `/danh-muc`, `/bo-suu-tap`, `/chat-lieu`, `/nghe-nhan`, `/kien-thuc`, `/trang`.
+  Prefix: `/san-pham`, `/danh-muc`, `/bo-suu-tap`, `/chat-lieu`, `/nghe-nhan`, `/kien-thuc`, `/trang`, `/chu-de`, `/tac-gia`.
+  P3-14 (owner-approved): `content.landing_pages` dùng `published_at IS NOT NULL` bất biến làm mốc đã từng công khai; khi `archive` tạo 301 tới `redirectTo` hợp lệ hoặc fallback danh mục duy nhất → chất liệu duy nhất → `/`, khi xuất bản lại (`archived → published`) xóa redirect chiếm `/chu-de/{slug}`. `content.authors` dùng `status = 'published'`.
   P1-04: categories/collections/materials/artisans lưu `first_published_at` nullable để nhớ vĩnh viễn đã từng public. Set đúng một lần, từ thời gian server, trong transaction đầu tiên chuyển thành `visible` (category/collection) hoặc `published` (material/artisan), gồm tạo mới trực tiếp visible nếu API cho phép. Không reset/ghi đè khi hide/archive/republish/đổi tên/đổi slug. Đổi slug sau hide/archive vẫn áp luật trên. Với dữ liệu trước migration, không coi NULL là bằng chứng chưa từng public nếu lịch sử chưa xác minh; không suy ra quá khứ hoặc tự đặt timestamp từ current status. Xem `03-database.md` §3.10 về assessment/backfill.
 - **BR-CAT-09** Danh mục: tối đa 3 cấp, không vòng; danh mục `hidden` → trang 404 và không hiện menu (sản phẩm vẫn truy cập được qua URL riêng).
 - **BR-CAT-10** `products.search_text = f_unaccent(name ‖ subtitle ‖ mọi SKU ‖ tên variant ‖ tên artisan ‖ tên material ‖ tên product_type)`. Cập nhật khi lưu product/variant; khi đổi tên artisan/material/type → outbox `RebuildProductSearchText(ids)`.
@@ -285,6 +286,9 @@
 - **BR-CNT-04** Sitemap theo BR-SEO-77; `SITE_INDEXABLE=false` → robots `Disallow: /` và sitemap rỗng.
 - **BR-CNT-05** Index/canonical theo ma trận `09-seo.md §2`: trang phân trang **được index, canonical về chính nó** (BR-SEO-10); trang lọc/sắp xếp/tìm kiếm `noindex,follow`.
 - **BR-CNT-06** Redirect: middleware storefront tra `content.redirects` (cache 5 phút) **chỉ khi** trang trả 404; tăng `hit_count` bất đồng bộ.
+- **P3-14 (owner-approved) — Trang chủ đề & Tác giả:**
+  - `content.landing_pages`: cho phép lưu `draft` với `intro_html < 150` từ; khi `publish` (từ `draft` hoặc `archived`) và khi `PATCH` bản `published`, bắt buộc `intro_html` đạt ≥ 150 từ plain text sau sanitize (chỉ đếm `intro_html`, không gộp `body_html`; `< 150` trả `422 publish_requirements_not_met`) và `filter` có ≥ 1 tiêu chí lọc hợp lệ. Khi có `< 4` sản phẩm khớp: không chặn publish, trả `200` kèm cảnh báo `landing_below_minimum_products` và tính động `noindex` (`indexable = false`), không tự sửa cờ thủ công `robots_noindex`.
+  - `content.authors`: `bio_html` được sanitize theo `BR-CNT-02` và kiểm tra mọi `<img src>` thuộc ảnh công khai hoàn tất; `PATCH` bản `published` yêu cầu `content.publish`; gán/đổi/xóa `staff_id` phải kiểm quyền `staff.manage` trước khi truy vấn `iam.staff_users` hoặc `content.authors` và trả `409 author_staff_already_linked` khi vi phạm `ux_authors_staff_id`.
 
 ## 13. FIN — Báo cáo tài chính
 

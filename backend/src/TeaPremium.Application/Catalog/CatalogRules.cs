@@ -44,10 +44,12 @@ public static partial class CatalogRules
     internal const string ReferenceCodePattern = "\\A[a-z0-9_]{2,40}\\z";
     [GeneratedRegex(ReferenceCodePattern, RegexOptions.CultureInvariant)]
     internal static partial Regex ReferenceCode();
+    public static bool ValidReferenceCode(string? value) => !string.IsNullOrEmpty(value) && ReferenceCode().IsMatch(value);
 
     internal const string OptionCodePattern = "\\A[a-z0-9_]{1,60}\\z";
     [GeneratedRegex(OptionCodePattern, RegexOptions.CultureInvariant)]
     internal static partial Regex OptionCode();
+    public static bool ValidOptionCode(string? value) => !string.IsNullOrEmpty(value) && OptionCode().IsMatch(value);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = false };
     // PostgreSQL text cannot represent U+0000. Preserve other Unicode and whitespace as supplied.
