@@ -532,14 +532,17 @@ public sealed class IdempotencyTests(IdempotencyHostFixture hostFixture) : IClas
         validRequest.Headers.Add("X-CSRF-TOKEN", csrf!.Token);
         using var success = await client.SendAsync(validRequest);
         Assert.Equal(HttpStatusCode.Created, success.StatusCode);
-        using var deniedReplay = await Send(client, key, actor: "denied", path: "/__idem/secure", replayOnly: true);
-        Assert.Equal(HttpStatusCode.Forbidden, deniedReplay.StatusCode);
-        using var invalidCsrfReplay = await Send(client, key, path: "/__idem/secure", replayOnly: true);
-        Assert.Equal(HttpStatusCode.Forbidden, invalidCsrfReplay.StatusCode);
-        using var replayRequest = Request(key.ToString("D"), path: "/__idem/secure", replayOnly: true);
-        replayRequest.Headers.Add("X-CSRF-TOKEN", csrf.Token);
-        using var replay = await client.SendAsync(replayRequest);
-        Assert.Equal(await success.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+        foreach (var replayOnly in new[] { false, true })
+        {
+            using var deniedReplay = await Send(client, key, actor: "denied", path: "/__idem/secure", replayOnly: replayOnly);
+            Assert.Equal(HttpStatusCode.Forbidden, deniedReplay.StatusCode);
+            using var invalidCsrfReplay = await Send(client, key, path: "/__idem/secure", replayOnly: replayOnly);
+            Assert.Equal(HttpStatusCode.Forbidden, invalidCsrfReplay.StatusCode);
+            using var replayRequest = Request(key.ToString("D"), path: "/__idem/secure", replayOnly: replayOnly);
+            replayRequest.Headers.Add("X-CSRF-TOKEN", csrf.Token);
+            using var replay = await client.SendAsync(replayRequest);
+            Assert.Equal(await success.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+        }
         Assert.Equal(1, probe.Executions);
     }
 

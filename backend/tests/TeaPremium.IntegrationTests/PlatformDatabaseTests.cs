@@ -18,8 +18,10 @@ namespace TeaPremium.IntegrationTests;
 public sealed class PlatformDatabaseFixture : IAsyncLifetime
 {
     private SharedPostgresServer _server = null!;
+    private readonly object _classDbLock = new();
     private string _database = "";
-    public string ConnectionString { get; private set; } = "";
+    private string _connectionString = "";
+    public string ConnectionString => EnsureClassDatabase();
     public string RuntimeConnection => DatabaseProvisioning.Login(ConnectionString, "tp_app");
     internal string CertificatePath => _server.CertificatePath;
 
@@ -51,8 +53,20 @@ public sealed class PlatformDatabaseFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _server = await SharedPostgresServer.GetAsync();
-        _database = "teapremium_test_cls_" + Guid.NewGuid().ToString("N");
-        ConnectionString = await _server.CloneAsync(SharedPostgresServer.LatestKey, _database);
+    }
+
+    private string EnsureClassDatabase()
+    {
+        if (!string.IsNullOrEmpty(_connectionString))
+            return _connectionString;
+        lock (_classDbLock)
+        {
+            if (!string.IsNullOrEmpty(_connectionString))
+                return _connectionString;
+            _database = "teapremium_test_cls_" + Guid.NewGuid().ToString("N");
+            _connectionString = _server.CloneAsync(SharedPostgresServer.LatestKey, _database).GetAwaiter().GetResult();
+            return _connectionString;
+        }
     }
 
     public async Task DisposeAsync()

@@ -8,7 +8,11 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 $previousConnection = $env:ConnectionStrings__Default
 $previousEncoding = $OutputEncoding
+$previousNodeReuse = $env:MSBUILDDISABLENODEREUSE
+$previousMsbuildServer = $env:DOTNET_CLI_USE_MSBUILD_SERVER
 try {
+    $env:MSBUILDDISABLENODEREUSE = '1'
+    $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     $preflight = Get-Content -Raw -LiteralPath infra/postgres/preflight.sql
     $dockerArgs = if ($Container) { @('exec', '-i', $Container) } else {
@@ -40,6 +44,8 @@ try {
     Write-Output 'Migrations applied using tp_owner. Configure runtime as tp_app.'
 } finally {
     $env:ConnectionStrings__Default = $previousConnection
+    $env:MSBUILDDISABLENODEREUSE = $previousNodeReuse
+    $env:DOTNET_CLI_USE_MSBUILD_SERVER = $previousMsbuildServer
     $OutputEncoding = $previousEncoding
     Pop-Location
 }

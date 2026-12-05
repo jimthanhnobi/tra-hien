@@ -37,7 +37,16 @@ public sealed class P009Harness : IAsyncDisposable
 
     private P009Harness(PlatformDatabaseFixture fixture) => _fixture = fixture;
 
-    public static async Task<P009Harness> CreateAsync(PlatformDatabaseFixture fixture, Action<IServiceCollection>? configureServices = null)
+    public static Task<P009Harness> CreateAsync(PlatformDatabaseFixture fixture, TestAppScopeOptions scopeOptions) =>
+        CreateCoreAsync(fixture, scopeOptions: scopeOptions, configureServices: null);
+
+    public static Task<P009Harness> CreateAsync(PlatformDatabaseFixture fixture, Action<IServiceCollection>? configureServices = null) =>
+        CreateCoreAsync(fixture, scopeOptions: null, configureServices: configureServices);
+
+    private static async Task<P009Harness> CreateCoreAsync(
+        PlatformDatabaseFixture fixture,
+        TestAppScopeOptions? scopeOptions,
+        Action<IServiceCollection>? configureServices)
     {
         var database = "teapremium_test_" + Guid.NewGuid().ToString("N");
         var seeded = await fixture.CreateP009DatabaseAsync(database);
@@ -59,7 +68,7 @@ public sealed class P009Harness : IAsyncDisposable
         if (configureServices is null)
         {
             var sharedHost = await fixture.GetSharedAppHostAsync();
-            var scope = new TestAppScope(runtime, initialConfig);
+            var scope = new TestAppScope(runtime, initialConfig, scopeOptions);
             host = sharedHost.Register(scope);
             config = scope.Configuration;
         }

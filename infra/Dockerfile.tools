@@ -1,7 +1,8 @@
 # Local Linux verification image (developer/agent tooling only; not used by CI or production).
 # Mirrors the CI toolchain: .NET SDK pinned by global.json, Node 22.22.2 with Corepack/pnpm,
 # ffmpeg/ffprobe for media tests, python3 for the CI scope classifier, the Docker CLI used by
-# scripts/dev-migrate.ps1 tests (talks to the host engine through the mounted socket), pwsh and git
+# scripts/dev-migrate.ps1 tests (talks to the host engine through the mounted socket), Chromium
+# runtime libraries for Playwright browser tests (baked once so runs never apt-get), pwsh and git
 # from the SDK image.
 # Build and run it only through scripts/verify-linux.ps1. Never COPY repository files or secrets here.
 FROM node:22.22.2-bookworm-slim AS node
@@ -11,7 +12,13 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
     && apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg python3 docker.io \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg python3 docker.io \
+        libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+        libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 \
+        libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
+        libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+        xvfb fonts-liberation fonts-noto-color-emoji fonts-unifont fontconfig ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && node --version && corepack --version && docker --version && ffprobe -version | head -n 1 \
     && pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
@@ -22,5 +29,7 @@ ENV DOTNET_NOLOGO=true \
     COREPACK_HOME=/cache/corepack \
     NUGET_PACKAGES=/cache/nuget \
     PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright \
-    PNPM_STORE=/cache/pnpm-store
+    PNPM_STORE=/cache/pnpm-store \
+    XDG_CACHE_HOME=/cache/xdg-cache \
+    npm_config_update_notifier=false
 WORKDIR /work

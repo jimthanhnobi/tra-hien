@@ -114,7 +114,7 @@ public sealed class StoreCatalogTests(PlatformDatabaseFixture fixture) : IClassF
     public async Task PublicCatalogFiltersPricesFacetsAndDisclosesOnlyPublicData()
     {
         var clock = new Clock();
-        await using var app = await P009Harness.CreateAsync(fixture, s => s.AddSingleton<IClock>(clock));
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await Seed(app);
         var first = await Page(app, "?category=tea&pageSize=1&sort=price_asc");
         Assert.Equal(2, first.TotalItems);
@@ -188,7 +188,7 @@ public sealed class StoreCatalogTests(PlatformDatabaseFixture fixture) : IClassF
     public async Task SqlPricesAgreeWithPricingCalculatorAtBoundariesWithoutAdminWrites()
     {
         var clock = new Clock();
-        await using var app = await P009Harness.CreateAsync(fixture, s => s.AddSingleton<IClock>(clock));
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await Seed(app);
         var schedule = new[] { new ScheduledPrice(600, Start, Start.AddHours(1)),
             new ScheduledPrice(750, Start.AddHours(1), Start.AddHours(2)) };
@@ -423,7 +423,7 @@ public sealed class StoreCatalogTests(PlatformDatabaseFixture fixture) : IClassF
     public async Task StoreProductsListAndDetailDistinguishSoldFromOutOfStockForUniquePieces()
     {
         var clock = new Clock();
-        await using var app = await P009Harness.CreateAsync(fixture, s => s.AddSingleton<IClock>(clock));
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await Seed(app);
 
         // v245 is unique and currently reserved (on_hand=1, reserved=1, available=0, no sale movement) -> out_of_stock.

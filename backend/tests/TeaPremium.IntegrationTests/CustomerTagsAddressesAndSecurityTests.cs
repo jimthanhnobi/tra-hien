@@ -485,10 +485,7 @@ public sealed class CustomerTagsAddressesAndSecurityTests(PlatformDatabaseFixtur
     public async Task ProblemDetailsAndStructuredLogsNeverEchoSubmittedPhoneEmailNameOrAddress()
     {
         var capturedLogs = new ConcurrentQueue<string>();
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.AddLogging(logging => logging.AddProvider(new CapturingLoggerProvider(capturedLogs)));
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(LoggerProvider: new CapturingLoggerProvider(capturedLogs)));
         await h.LoginAsync();
 
         const string badPhone = "02439998877";

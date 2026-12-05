@@ -246,7 +246,7 @@ public sealed class SalePriceApiTests(PlatformDatabaseFixture fixture) : IClassF
             valid[..^1] + ",\"salePriceVnd\":400}",
             valid.Replace("\"salePriceVnd\":500", "\"salePriceVnd\":1.5", StringComparison.Ordinal),
             valid.Replace("\"salePriceVnd\":500", "\"salePriceVnd\":\"500\"", StringComparison.Ordinal),
-            valid.Replace(eligible.RowVersion, "invalid-token", StringComparison.Ordinal),
+            valid.Replace(JsonSerializer.Serialize(eligible.RowVersion), "\"invalid-token\"", StringComparison.Ordinal),
             "{}",
             "{"
         })

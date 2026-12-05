@@ -86,11 +86,7 @@ public sealed class ShipmentsApiAndLifecycleTests(PlatformDatabaseFixture fixtur
     public async Task AcP203CreateShipmentTransitionsOrderToShippingConsumesStockLocksUnitCostAndEmitsOutbox()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         const long initialAvgCost = 420_000L;
@@ -369,11 +365,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task PatchShipmentPartialUpdateAndClearNullableFieldsWorksAcrossLifecycleAndAuditsRedacted()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
             app, isUniquePiece: false, onHand: 5, priceVnd: 600_000L, suffix: "shp04");
@@ -575,11 +567,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task DeliveredBankTransferPrepaidCodAndZeroVndCodOrdersDoNotCreateCodPayment()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -636,11 +624,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task ConcurrentDeliveredEventsCreateAtMostOneCodPaymentAndOneOrderDeliveredOutboxEvent()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -704,11 +688,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task G16BrShp03FailedDoesNotRestockAndRecalculatesPaymentStatusThenReturnedRestocksOnceWithOrderRefTypeAndWeightedAverage()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         // Start with 4 units @ avg_cost = 400,000.
@@ -836,11 +816,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task ReturnedEventBlocksSecondCallAndConcurrentDuplicateNeverDoubleRestocks()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -916,11 +892,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task BrSeo21UniquePieceShippedBecomesSoldFailedStaysSoldReturnedRestoresInStockAndClearsSoldOutAt()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         var (customerId, productId, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -994,11 +966,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task AfterFailedShipmentOrderCannotCreateSecondShipmentBecauseDeliveryFailedIsTerminal()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         var (customerId, _, variantId, _) = await SeedProductVariantAndCustomerAsync(
@@ -1027,11 +995,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task SecurityAndPermissionsEnforceOwnerAndSalesWriteBlockContentCsrfAndUnauthenticated()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         var fakeOrderId = Guid.CreateVersion7();
         var fakeShipmentId = Guid.CreateVersion7();
 
@@ -1124,11 +1088,7 @@ VALUES ('{Guid.CreateVersion7()}','{seededOrder.Id}','order','manual','GHN','cre
     public async Task LockOrderConcurrencyCreateShipmentAndReturnedDoNotDeadlockWithCatalogOrMultiVariantOrders()
     {
         var clock = new AdjustableClock(new(2026, 11, 26, 6, 0, 0, TimeSpan.Zero));
-        await using var app = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
         var (customerId, productA, variantA, _) = await SeedProductVariantAndCustomerAsync(

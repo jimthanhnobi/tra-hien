@@ -377,8 +377,7 @@ CREATE TRIGGER reject_rebuild_fixture BEFORE INSERT ON platform.outbox_messages 
     [Fact]
     public async Task OpenApiHasTwentyTaxonomyOperationsAndTypedWriteAndWarningContracts()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient(); using var doc = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        using var doc = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = doc.RootElement.GetProperty("paths");
         var count = paths.EnumerateObject().Where(p => Resources.Any(r => p.Name.StartsWith(Root + r, StringComparison.Ordinal)))
             .Sum(p => p.Value.EnumerateObject().Count(x => x.Name is "get" or "post" or "patch" or "put"));
@@ -395,7 +394,7 @@ CREATE TRIGGER reject_rebuild_fixture BEFORE INSERT ON platform.outbox_messages 
         public MutableClock Clock => clock;
         public static async Task<Harness> CreateAsync(PlatformDatabaseFixture fixture, bool login = true)
         {
-            var clock = new MutableClock(); var app = await P009Harness.CreateAsync(fixture, services => { services.RemoveAll<IClock>(); services.AddSingleton<IClock>(clock); });
+            var clock = new MutableClock(); var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
             if (login) await app.LoginAsync(); return new(app, clock);
         }
         private static Dictionary<string, object?> Fields(string resource, object input)

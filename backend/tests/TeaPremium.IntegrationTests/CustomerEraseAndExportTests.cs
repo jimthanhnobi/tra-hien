@@ -611,10 +611,7 @@ INSERT INTO sales.order_lines(id,order_id,variant_id,product_id,sku,product_name
     public async Task Nfr04Nfr12AuditLogsAndProblemDetailsNeverLeakRawPiiConsentEvidenceOrEraseReason()
     {
         var capturedLogs = new ConcurrentQueue<string>();
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.AddLogging(logging => logging.AddProvider(new CapturingLoggerProvider(capturedLogs)));
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(LoggerProvider: new CapturingLoggerProvider(capturedLogs)));
         await h.LoginAsync();
 
         const string secretName = "Nguyễn Bí Mật Riêng Tư";

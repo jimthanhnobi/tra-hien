@@ -154,8 +154,7 @@ INSERT INTO catalog.variants(id,product_id,sku,price_vnd) VALUES ('00000000-0000
     [Fact]
     public async Task CombinedOpenApiAndDiExposeExactlyThirtyTwoCatalogOperationsAndOneRebuildHandler()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient(); using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        using var document = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths").EnumerateObject().Where(p => CatalogResources.Any(resource => p.Name.StartsWith(Root + resource, StringComparison.Ordinal))).ToArray();
         Assert.Equal(17, paths.Length); Assert.Equal(32, paths.Sum(p => p.Value.EnumerateObject().Count(o => o.Name is "get" or "post" or "patch" or "put")));
         Assert.All(paths, path => Assert.False(path.Value.TryGetProperty("delete", out _)));

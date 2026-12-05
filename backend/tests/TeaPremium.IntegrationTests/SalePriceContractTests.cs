@@ -11,10 +11,7 @@ public sealed class SalePriceContractTests
     [Fact]
     public async Task OpenApiDescribesAllThreePricingOperationsAndPreservesMultipartImport()
     {
-        await using var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder => builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient();
-        using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        using var document = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var root = SalePriceApiTests.Route + "/{id}/sale-prices";
         var collection = paths.GetProperty(root);

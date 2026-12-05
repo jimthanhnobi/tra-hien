@@ -1,0 +1,33 @@
+{
+  "name": "tra-hien-gates",
+  "version": "1.0.0",
+  "description": "Model-independent gate helpers and command checklists for Tra Hien V2 (G0, G3, G4, and Publish).",
+  "policy": "model-independent",
+  "commands": [
+    {
+      "name": "g0-preflight",
+      "file": "commands/g0-preflight.md",
+      "description": "Preflight live Git state, base SHA, and isolated task worktree creation."
+    },
+    {
+      "name": "g3-inner-loop",
+      "file": "commands/g3-inner-loop.md",
+      "description": "Host-first fast inner loop, manifest freeze, and single Linux FULL_ALL run."
+    },
+    {
+      "name": "g4-launch-card",
+      "file": "commands/g4-launch-card.md",
+      "description": "Generate model-independent 5-line Blind-First G4 launch card via scripts/prepare-g4-handoff.ps1."
+    },
+    {
+      "name": "g4-rereview",
+      "file": "commands/g4-rereview.md",
+      "description": "Focused G4 re-review after remediation or base integration bound to updated manifest SHA-256."
+    },
+    {
+      "name": "publish-checkpoints",
+      "file": "commands/publish-checkpoints.md",
+      "description": "4-checkpoint publish protocol (pre-stage, post-stage, post-commit, post-push) and CI verification."
+    }
+  ]
+}

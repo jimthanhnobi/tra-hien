@@ -81,12 +81,13 @@ NOT_RUN / NOT_APPLICABLE: <hạng mục + lý do>
 BLOCKERS / RESIDUAL_RISK / NEXT: <blocker, rủi ro còn lại và đúng một bước an toàn kế tiếp>
 ```
 
-**Nhãn bằng chứng chuẩn (bắt buộc nhất quán):**
-- `VERIFIED`: tự chạy lệnh hoặc tự đọc nguồn trực tiếp trong phiên hiện tại.
-- `REPORTED`: do agent khác hoặc Owner báo cáo, chưa tự kiểm chứng lại trong phiên hiện tại.
-- `UNKNOWN`: chưa có bằng chứng xác định.
-- `NOT_RUN`: kiểm tra có áp dụng nhưng chưa chạy (ví dụ GitHub Actions CI hoặc Docker regression builds khi còn ở local).
-- `NOT_APPLICABLE`: không áp dụng cho phạm vi thay đổi.
+- **Nhãn bằng chứng chuẩn (bắt buộc nhất quán):**
+  - `VERIFIED`: tự chạy lệnh hoặc tự đọc nguồn trực tiếp trong phiên hiện tại.
+  - `AUDITED_G3_LOG`: kết quả kiểm chứng G3 đã được G4 kiểm toán fail-closed qua `scripts/verify-evidence-audit.ps1` (khớp cứng `manifest_sha256`, candidate `tree`, `dockerfile-sha256`, không có `lock-override=TEST_ONLY`, 3 tệp TRX đạt 0 skip/0 fail) theo `DEC-CHORE-01 = A2`. Tuyệt đối không gắn nhãn `VERIFIED` cho bộ test không tự chạy lại trong phiên G4.
+  - `REPORTED`: do agent khác hoặc Owner báo cáo, chưa tự kiểm chứng lại trong phiên hiện tại.
+  - `UNKNOWN`: chưa có bằng chứng xác định.
+  - `NOT_RUN`: kiểm tra có áp dụng nhưng chưa chạy (ví dụ GitHub Actions CI hoặc Docker regression builds khi còn ở local).
+  - `NOT_APPLICABLE`: không áp dụng cho phạm vi thay đổi.
 
 Không che giấu các lần chạy thất bại có ý nghĩa và các lần thử lại. Không suy đoán nguyên nhân gốc chắc chắn khi log/diagnostics chưa đủ chứng cứ.
 
@@ -98,7 +99,10 @@ Không che giấu các lần chạy thất bại có ý nghĩa và các lần th
   1. Xác minh danh tính candidate (`candidate-manifest.ps1 -Verify`) và rà soát toàn bộ change set gồm committed, staged, unstaged và **đọc trực tiếp nội dung mọi file untracked**.
   2. Tự đọc yêu cầu, `docs/spec/`, quyết định đã duyệt và mã/tài liệu candidate.
   3. Kiểm tra các bất biến, đường lỗi, biên bảo mật/dữ liệu/transaction.
-  4. Tự chạy kiểm chứng thực tế theo phạm vi bắt buộc.
+  4. Kiểm chứng thực tế theo phạm vi bắt buộc (`DEC-CHORE-01 = A2` áp dụng cho cả Tầng A và Tầng B):
+     - Chạy `scripts/verify-evidence-audit.ps1 -Manifest <manifest> -VerifyLog <g3-verify.log>` ở chế độ chỉ đọc:
+       - Nếu trả `exit 0` (`EVIDENCE_AUDIT=PASS`): ghi nhận bộ G3 log/TRX với nhãn `AUDITED_G3_LOG`, sau đó **bắt buộc tự chạy ít nhất 1 Targeted Probe độc lập** cho vùng rủi ro nhất của candidate (ví dụ `verify-linux.ps1 -Filter ...` hoặc kiểm thử chuyên biệt trên host, gắn nhãn `VERIFIED`). GitHub Actions Linux CI trên PR đóng vai trò lượt thực thi độc lập sạch lần 2.
+       - Nếu trả `exit 3` (`EVIDENCE_AUDIT=ESCALATE` — candidate sửa verifier, harness, `Dockerfile.tools`, `ci.yml`, `playwright.config.*` hoặc công cụ cổng) hoặc `exit 1` (lệch bằng chứng): **bắt buộc leo thang** tự chạy lại full local `verify-linux.ps1 -Mode full -Manifest <manifest>`.
   5. **Sau đó mới** đối chiếu kết luận bàn giao của G3.
 - Verdict (`PASS` / `CONDITIONAL` / `BLOCK`) chỉ có hiệu lực với đúng `manifest sha256` đã kiểm.
 - Test `PASS` không đồng nghĩa `G4 PASS`. `CANDIDATE MATCH` không chứng minh test đã chạy. Không ép tạo finding khi không có lỗi thực tế (ghi rõ không có lỗi cần xử lý trong phạm vi review, không tuyên bố "không còn bug").

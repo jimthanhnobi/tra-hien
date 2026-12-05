@@ -17,7 +17,7 @@ public sealed partial class InventoryApiTests
     public async Task ConcurrentOpeningBatchesInitializeOnceRegardlessOfFileOrder(bool multiple)
     {
         var gate = new ParentGate();
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(DbInterceptors: [gate]));
         var a = Assert.Single((await h.Create()).Variants);
         var b = Assert.Single((await h.Create("Second")).Variants);
         var firstFile = multiple ? Csv((b.Sku, 2, 200), (a.Sku, 1, 100)) : Csv((a.Sku, 1, 100));
@@ -54,7 +54,7 @@ public sealed partial class InventoryApiTests
     public async Task CatalogAndOpeningShareParentVariantLockProtocol(bool catalogFirst, bool skuChange)
     {
         var gate = new ParentGate();
-        await using var h = await ProductHarness.Create(fixture, services => services.AddDbContext<AppDbContext>(options => options.AddInterceptors(gate)));
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(DbInterceptors: [gate]));
         var product = await h.Create();
         var variant = Assert.Single(product.Variants);
         var file = Csv((variant.Sku, 2, 100));

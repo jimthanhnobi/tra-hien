@@ -196,11 +196,7 @@ public sealed class ProductG4FindingTests(PlatformDatabaseFixture fixture) : ICl
         && (type.ValueKind == JsonValueKind.String ? type.GetString() == "null" : type.EnumerateArray().Any(x => x.GetString() == "null"))
         || property.TryGetProperty("oneOf", out var one) && one.EnumerateArray().Any(AllowsNull)
         || property.TryGetProperty("anyOf", out var any) && any.EnumerateArray().Any(AllowsNull);
-    internal static async Task<JsonDocument> OpenApi()
-    {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient(); return JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
-    }
+    internal static Task<JsonDocument> OpenApi() => global::TeaPremium.IntegrationTests.OpenApi.OpenApiContractFixture.GetDocumentAsync();
     internal static async Task Problem(HttpResponseMessage result, HttpStatusCode status, string code)
     { Assert.True(result.StatusCode == status, await result.Content.ReadAsStringAsync()); Assert.Equal("application/problem+json", result.Content.Headers.ContentType?.MediaType); using var body = JsonDocument.Parse(await result.Content.ReadAsStringAsync()); Assert.Equal(code, body.RootElement.GetProperty("code").GetString()); }
     internal static async Task<string> Fingerprint(ProductHarness h)

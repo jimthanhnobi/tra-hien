@@ -133,10 +133,7 @@ public sealed class AdminOrdersPricingSecurityAndBackfillTests(PlatformDatabaseF
     public async Task PriceOverrideBelowAvgCostSalesReceives422ZeroCostLeakageOwnerSucceedsAndUnitCostFiltered()
     {
         var logs = new ConcurrentQueue<string>();
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.AddLogging(lb => lb.AddProvider(new CapturingLoggerProvider(logs)));
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(LoggerProvider: new CapturingLoggerProvider(logs)));
         await SeedAdminLocationsAsync(h);
         await h.LoginAsync();
         var salesEmail = await CreateStaffAsync(h, "sales");

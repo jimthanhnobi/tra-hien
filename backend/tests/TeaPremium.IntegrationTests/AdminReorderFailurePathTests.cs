@@ -77,8 +77,7 @@ public sealed class AdminReorderFailurePathTests(PlatformDatabaseFixture fixture
     }
 
     private Task<P009Harness> CreateHarnessAsync(ReorderCommitFault fault) =>
-        P009Harness.CreateAsync(fixture, services =>
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(fault)));
+        P009Harness.CreateAsync(fixture, new TestAppScopeOptions(DbInterceptors: [fault]));
 
     private static async Task<(AdminOrderCreatedView Order, Guid VariantId)> SeedCancelledOrderAsync(P009Harness h)
     {

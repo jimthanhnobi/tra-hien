@@ -239,9 +239,7 @@ public sealed class CatalogReferenceApiTests(PlatformDatabaseFixture fixture) : 
     [Fact]
     public async Task FR_CAT_01_OpenApiExportsTwelveOperationsPartialPatchAndNoDeletes()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient();
-        using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        using var document = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths").EnumerateObject().Where(x => x.Name.StartsWith(Root, StringComparison.Ordinal)).ToArray();
         Assert.Equal(6, paths.Length); Assert.Equal(12, paths.Sum(x => x.Value.EnumerateObject().Count()));
         Assert.All(paths, x => Assert.False(x.Value.TryGetProperty("delete", out _)));

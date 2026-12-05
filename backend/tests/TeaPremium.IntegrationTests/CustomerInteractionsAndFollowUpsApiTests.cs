@@ -28,11 +28,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task BrCrm06CreateAndListCustomerInteractionsSupportsBackdatingPaginationAndStaffResolution()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
         var salesEmail = await CreateStaffAsync(h, "sales");
         await h.LoginAsync(salesEmail, StaffNewPassword);
@@ -117,11 +113,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task BrCrm06CreateAndPatchInteractionRejectFutureOccurredAtInvalidFollowUpOrderAndStrictJsonViolations()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách Validation", phone = "0905111002" });
@@ -220,11 +212,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task BrCrm07CreateAndPatchInteractionUpdatesLastContactedAtExceptNoteUsingGreatestAndRecompute()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách BR-CRM-07", phone = "0905111003" });
@@ -313,11 +301,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task BrCrm07ConcurrentPostAndPatchWithSeededCampaignMessageMaintainExactLastContactedAtWithoutLostUpdates()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 16, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách Đua LastContacted", phone = "0905111004" });
@@ -533,11 +517,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task PatchInteractionUpdatesPartialFieldsAndCancelsPendingFollowUpWhenSetToNull()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách Hủy Hẹn", phone = "0905111007" });
@@ -583,11 +563,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task CampaignMessageKindIsRejectedOnManualWriteImmutableOnAnyPatchWhileReadableAndCompletable()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách Chiến Dịch", phone = "0905111008" });
@@ -691,11 +667,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task BrCrm06CompleteFollowUpRequiresResultSetsDoneAtHandlesConcurrencyAndBlocksPostCompletionMutation()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách Hoàn Thành Hẹn", phone = "0905111009" });
@@ -799,11 +771,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
         // - endOfTodayUtc = 2026-11-25T17:00:00Z (2026-11-26 00:00 VN)
         // - endOfWeekUtc  = 2026-12-01T17:00:00Z (2026-12-02 00:00 VN)
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 16, 30, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var active = await CreateCustomerAsync(h, new { fullName = "Khách Hoạt Động", phone = "0905111010", customerGroup = "wholesale", isVip = true });
@@ -941,11 +909,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task ErasedAndMergedCustomersRejectInteractionMutationsWith409WhileDoNotContactPreservesStatusAndReadsSucceed()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var erased = await CreateCustomerAsync(h, new { fullName = "Khách Erased", phone = "0905111015" });
@@ -1159,10 +1123,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task AuditLogsRedactInteractionContentAndFollowUpResultWithZeroRawPiiInDatabaseOrLogs()
     {
         var capturedLogs = new ConcurrentQueue<string>();
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.AddLogging(logging => logging.AddProvider(new CapturingLoggerProvider(capturedLogs)));
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(LoggerProvider: new CapturingLoggerProvider(capturedLogs)));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách Kiểm Audit", phone = "0905111022" });
@@ -1249,11 +1210,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task RealTpAppDatabaseRoleExecutesAllInteractionAndFollowUpQueriesAndMutations()
     {
         var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         // P009Harness executes API strictly under runtime tp_app PostgreSQL role
@@ -1305,11 +1262,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
     public async Task G4R0RegressionRejectsRfc2822TimestampsEmitsCleanMissingFieldCodesAndNormalizesSubMicrosecondSchedule()
     {
         var clock = new FixedClock(new DateTimeOffset(new DateTime(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc).AddTicks(1_234_567), TimeSpan.Zero));
-        await using var h = await P009Harness.CreateAsync(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
         await h.LoginAsync();
 
         var customer = await CreateCustomerAsync(h, new { fullName = "Khách R1 Regression", phone = "0905111024" });

@@ -376,10 +376,17 @@ SELECT coalesce(relacl::text, '') FROM pg_class WHERE oid = 'sales.refunds'::reg
 public sealed class PreContentRelationalModelTests
 {
     [Fact]
-    public void FullSchemaDiffFromP207ContainsOnlyApprovedContentStructures()
+    public void AdjacentP207ToContentMigrationDiffContainsOnlyApprovedContentStructures()
     {
         using var db = Context("Host=127.0.0.1;Port=1;Database=design_only;Username=fixture");
-        AssertApprovedContentDelta(db);
+        AssertAdjacentP207ToContentDelta(db);
+    }
+
+    [Fact]
+    public void CurrentDesignTimeModelMatchesLatestMigrationWithZeroDdl()
+    {
+        using var db = Context("Host=127.0.0.1;Port=1;Database=design_only;Username=fixture");
+        AssertZeroPendingDdlAgainstLatestMigration(db);
     }
 
     [Fact]
@@ -390,48 +397,76 @@ public sealed class PreContentRelationalModelTests
             .ReplaceService<IModelCustomizer, DriftedRefundsModel>()
             .Options;
         using var db = new AppDbContext(options);
-        var failure = Assert.ThrowsAny<XunitException>(() => AssertApprovedContentDelta(db));
+        var failure = Assert.ThrowsAny<XunitException>(() => AssertZeroPendingDdlAgainstLatestMigration(db));
         Assert.Contains(nameof(AlterColumnOperation), failure.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(AddCheckConstraintOperation), failure.Message, StringComparison.Ordinal);
     }
 
-    private static void AssertApprovedContentDelta(AppDbContext db)
+    // Check A (frozen adjacent migration pair): permanently anchored to P207 -> Content target models,
+    // so adding future P3–P6 migrations never causes false conflicts here.
+    private static void AssertAdjacentP207ToContentDelta(AppDbContext db)
     {
         var assembly = db.GetService<IMigrationsAssembly>();
         var previous = assembly.CreateMigration(assembly.Migrations[P207Head], db.Database.ProviderName!);
         var content = assembly.CreateMigration(assembly.Migrations[ExpectedMigrationHistory.Content], db.Database.ProviderName!);
-        var historical = db.GetService<IModelRuntimeInitializer>().Initialize(previous.TargetModel, designTime: true);
-        var latest = db.GetService<IDesignTimeModel>().Model;
+        var initializer = db.GetService<IModelRuntimeInitializer>();
+        var historical = initializer.Initialize(previous.TargetModel, designTime: true);
+        var contentModel = initializer.Initialize(content.TargetModel, designTime: true);
 
-        // Compare every relational structure, including types, defaults, indexes and constraint expressions.
-        // The historical P2-07 model predates P2-15's EF mapping of PostgreSQL's sales.shipments.xmin system column;
-        // allow only that exact zero-DDL system-column mapping alongside the approved P3-07 Content structures.
-        var actual = db.GetService<IMigrationsModelDiffer>().GetDifferences(historical.GetRelationalModel(), latest.GetRelationalModel());
+        var actual = db.GetService<IMigrationsModelDiffer>().GetDifferences(historical.GetRelationalModel(), contentModel.GetRelationalModel());
         var approved = content.UpOperations.Where(operation => operation is not SqlOperation).ToArray();
         var tables = ContentMigrationTests.AddedTables;
         Assert.Equal(tables.Order(StringComparer.Ordinal),
             actual.OfType<CreateTableOperation>().Select(table => table.Name).Order(StringComparer.Ordinal));
-        var shipmentXmin = Assert.Single(actual.OfType<AddColumnOperation>());
-        Assert.Equal("sales", shipmentXmin.Schema);
-        Assert.Equal("shipments", shipmentXmin.Table);
-        Assert.Equal("xmin", shipmentXmin.Name);
-        Assert.Equal("xid", shipmentXmin.ColumnType);
         Assert.All(actual, operation => Assert.True(operation switch
         {
             CreateTableOperation table => table.Schema == "content" && tables.Contains(table.Name),
             CreateIndexOperation index => index.Schema == "content" && tables.Contains(index.Table),
-            AddColumnOperation column => ReferenceEquals(column, shipmentXmin),
             _ => false
-        }, $"Unexpected structural delta: {operation.GetType().Name}"));
+        }, $"Unexpected structural delta in P207 -> Content: {operation.GetType().Name}"));
 
-        // Compare the emitted definitions of the approved operations, independently of ordering.
         var sql = db.GetService<IMigrationsSqlGenerator>();
-        Assert.Empty(sql.Generate([shipmentXmin], latest));
-        Assert.Equal(Statements(approved), Statements(actual));
+        Assert.Equal(Statements(sql, approved, contentModel), Statements(sql, actual, contentModel));
+    }
 
-        string[] Statements(IEnumerable<MigrationOperation> operations) =>
-            operations.SelectMany(operation => sql.Generate([operation], latest))
-                .Select(command => command.CommandText).Order(StringComparer.Ordinal).ToArray();
+    // Check B (HEAD integrity): compares latest migration TargetModel against current IDesignTimeModel.
+    // Fails closed if any historical or new column/constraint/table drifts without a migration;
+    // allows only zero-DDL virtual PostgreSQL system columns (e.g. xmin xid).
+    private static void AssertZeroPendingDdlAgainstLatestMigration(AppDbContext db)
+    {
+        var assembly = db.GetService<IMigrationsAssembly>();
+        var defined = assembly.Migrations.Keys.Order(StringComparer.Ordinal).ToArray();
+        ExpectedMigrationHistory.AssertDefinedPrefix(defined);
+        var lastMigration = assembly.CreateMigration(assembly.Migrations[defined[^1]], db.Database.ProviderName!);
+        var lastModel = db.GetService<IModelRuntimeInitializer>().Initialize(lastMigration.TargetModel, designTime: true);
+        var currentModel = db.GetService<IDesignTimeModel>().Model;
+
+        var diff = db.GetService<IMigrationsModelDiffer>().GetDifferences(lastModel.GetRelationalModel(), currentModel.GetRelationalModel());
+        var sql = db.GetService<IMigrationsSqlGenerator>();
+        var nonEmpty = diff.Where(op => sql.Generate([op], currentModel).Count > 0).ToArray();
+        Assert.True(nonEmpty.Length == 0,
+            $"Unexpected pending DDL operations against latest migration {defined[^1]}: {string.Join(", ", nonEmpty.Select(op => op.GetType().Name))}");
+    }
+
+    private static string[] Statements(IMigrationsSqlGenerator sql, IEnumerable<MigrationOperation> operations, Microsoft.EntityFrameworkCore.Metadata.IModel model) =>
+        operations.SelectMany(operation => sql.Generate([operation], model))
+            .Select(command => NormalizeStatement(command.CommandText)).Order(StringComparer.Ordinal).ToArray();
+
+    // EF migration Designer TargetModels sort entity properties alphabetically, whereas Up() preserves CLR declaration order.
+    // Canonicalizing the inner declaration lines of CREATE TABLE compares every column, type, default, PK, FK, and CHECK verbatim.
+    private static string NormalizeStatement(string statement)
+    {
+        var normalized = statement.Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
+        if (!normalized.StartsWith("CREATE TABLE ", StringComparison.Ordinal)) return normalized;
+        var open = normalized.IndexOf("(\n", StringComparison.Ordinal);
+        var close = normalized.LastIndexOf("\n);", StringComparison.Ordinal);
+        if (open < 0 || close <= open) return normalized;
+        var header = normalized[..(open + 2)];
+        var inner = normalized[(open + 2)..close]
+            .Split('\n')
+            .Select(line => line.Trim().TrimEnd(','))
+            .Order(StringComparer.Ordinal);
+        return header + string.Join(",\n", inner) + "\n);";
     }
 
     private sealed class DriftedRefundsModel(ModelCustomizerDependencies dependencies) : ModelCustomizer(dependencies)

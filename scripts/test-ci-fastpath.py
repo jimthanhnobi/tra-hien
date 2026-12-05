@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -272,7 +273,7 @@ class CiScopeTests(unittest.TestCase):
             ], cwd=self.repo, capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, expected, result.stderr)
             self.assertEqual(output.read_text(encoding="utf-8"),
-                             "mode=full\ndocs_only=false\n" if expected == 0 else "")
+                             "mode=full\ndocs_only=false\nrun_admin=true\nrun_store=true\n" if expected == 0 else "")
 
     def test_empty_change_is_full(self):
         self.assertFalse(module.is_docs_only([]))
@@ -731,6 +732,69 @@ class LocalDocsCandidateTests(unittest.TestCase):
         subprocess.run(['git', 'merge', '--no-commit', 'branch-a'], cwd=self.repo, capture_output=True, check=False)
         with self.assertRaisesRegex(ValueError, 'Unresolved merge conflicts'):
             module.validate_local_git_candidate(self.base, self.repo)
+
+
+class FrontendTargetClassificationTests(unittest.TestCase):
+    def test_classify_frontend_targets_fail_closed_matrix(self):
+        cases = [
+            ([('M', 'apps/admin/src/app/page.tsx')], 'frontend', (True, False)),
+            ([('M', 'apps/admin/tests/browser/orders.spec.ts'), ('M', 'docs/guide.md')], 'frontend', (True, False)),
+            ([('M', 'apps/store/src/app/page.tsx')], 'frontend', (False, True)),
+            ([('M', 'apps/store/public/logo.svg'), ('M', 'README.md')], 'frontend', (False, True)),
+            ([('M', 'apps/admin/src/a.tsx'), ('M', 'apps/store/src/b.tsx')], 'frontend', (True, True)),
+            ([('M', 'packages/api-client/src/index.ts')], 'full', (True, True)),
+            ([('M', 'backend/src/TeaPremium.Api/Program.cs')], 'backend', (False, False)),
+            ([('M', 'docs/guide.md')], 'docs', (False, False)),
+            ([], 'full', (True, True)),
+            ([('M', 'docs/guide.md')], 'frontend', (True, True)),
+        ]
+        for changes, mode, expected in cases:
+            with self.subTest(changes=changes, mode=mode):
+                self.assertEqual(module.classify_frontend_targets(changes, mode), expected)
+
+    def test_cli_emits_run_admin_and_run_store_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'repo'
+            repo.mkdir()
+            cmd('init', '-q', cwd=repo)
+            cmd('config', 'user.email', 'test@example.com', cwd=repo)
+            cmd('config', 'user.name', 'Test', cwd=repo)
+            (repo / 'apps/admin/src').mkdir(parents=True)
+            (repo / 'apps/store/src').mkdir(parents=True)
+            (repo / 'apps/admin/src/a.ts').write_text('export const a = 1;\n', encoding='utf-8')
+            (repo / 'apps/store/src/s.ts').write_text('export const s = 1;\n', encoding='utf-8')
+            cmd('add', '-A', cwd=repo)
+            cmd('commit', '-qm', 'base', cwd=repo)
+            base_sha = cmd('rev-parse', 'HEAD', cwd=repo).strip()
+
+            # Admin-only PR
+            (repo / 'apps/admin/src/a.ts').write_text('export const a = 2;\n', encoding='utf-8')
+            cmd('add', '-A', cwd=repo)
+            cmd('commit', '-qm', 'admin edit', cwd=repo)
+            admin_sha = cmd('rev-parse', 'HEAD', cwd=repo).strip()
+            out_admin = Path(tmp) / 'out-admin.txt'
+            script_path = Path(__file__).with_name('ci-fastpath.py')
+            proc = subprocess.run(
+                [sys.executable, str(script_path), '--event', 'pull_request', '--base', base_sha, '--head', admin_sha, '--github-output', str(out_admin)],
+                cwd=repo, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            text = out_admin.read_text(encoding='utf-8')
+            self.assertIn('mode=frontend\n', text)
+            self.assertIn('run_admin=true\n', text)
+            self.assertIn('run_store=false\n', text)
+
+            # workflow_dispatch -> full, run_admin=true, run_store=true
+            out_dispatch = Path(tmp) / 'out-dispatch.txt'
+            proc2 = subprocess.run(
+                [sys.executable, str(script_path), '--event', 'workflow_dispatch', '--head', admin_sha, '--github-output', str(out_dispatch)],
+                cwd=repo, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
+            text2 = out_dispatch.read_text(encoding='utf-8')
+            self.assertIn('mode=full\n', text2)
+            self.assertIn('run_admin=true\n', text2)
+            self.assertIn('run_store=true\n', text2)
 
 
 if __name__ == '__main__':

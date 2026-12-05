@@ -15,10 +15,7 @@ public sealed partial class InventoryApiTests
     [Fact]
     public async Task P109RequestSchemasMatchStrictHttpPayloads()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
-            b.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient();
-        using var json = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        using var json = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = json.RootElement.GetProperty("paths");
         var schemas = json.RootElement.GetProperty("components").GetProperty("schemas");
         var createLine = LineSchema(Receipts, "post", false);
@@ -133,11 +130,7 @@ public sealed partial class InventoryApiTests
     public async Task P109DocumentCodesExpandAndSerializeAcrossVietnamDayBoundary()
     {
         var clock = new DocumentCodeClock(new(2026, 11, 20, 16, 59, 59, TimeSpan.Zero));
-        await using var h = await ProductHarness.Create(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(Clock: clock));
         var first = await NewReceipt(h);
         Assert.Equal("PN-261120-001", first.Document.Code);
         using (var cancel = await h.App.MutateAsync(HttpMethod.Post, Receipts + "/" + first.Document.Id + "/cancel", new { first.Document.RowVersion }))
@@ -179,11 +172,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory.test_rejec
     public async Task P109CodeOverflowLeavesDocumentsAndAuditUnchanged(string suffix)
     {
         var clock = new DocumentCodeClock(new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
-        await using var h = await ProductHarness.Create(fixture, services =>
-        {
-            services.RemoveAll<IClock>();
-            services.AddSingleton<IClock>(clock);
-        });
+        await using var h = await ProductHarness.Create(fixture, new TestAppScopeOptions(Clock: clock));
         await h.App.ExecuteAsync($"INSERT INTO inventory.receipts(id,code,created_by) VALUES (gen_random_uuid(),'PN-261120-{suffix}','{h.App.OwnerId}')");
         var before = await Fingerprint(h);
         using var invalid = await h.App.MutateAsync(HttpMethod.Post, Receipts, new { });

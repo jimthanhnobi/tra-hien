@@ -84,8 +84,7 @@ public sealed class ProductOutboxContractTests(PlatformDatabaseFixture fixture) 
     [Fact]
     public async Task OpenApiKeepsProductAndTaxonomyContractsAndAddsOneMultipartImportOperation()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("CI").UseSetting("ConnectionStrings:Default", ""));
-        using var client = factory.CreateClient(); using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        using var document = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var all = document.RootElement.GetProperty("paths");
         var paths = all.EnumerateObject().Where(p => p.Name.StartsWith(ProductApiTests.Root, StringComparison.Ordinal)).ToArray();
         var existing = paths.Where(p => p.Name != ProductApiTests.Root + "/import").ToArray();

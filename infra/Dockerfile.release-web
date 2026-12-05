@@ -6,11 +6,11 @@ COPY apps/store/package.json ./apps/store/
 COPY apps/admin/package.json ./apps/admin/
 COPY packages/api-client/package.json ./packages/api-client/
 RUN corepack pnpm install --frozen-lockfile
-COPY apps/ ./apps/
-COPY packages/ ./packages/
 ARG APP
-RUN test "$APP" = store -o "$APP" = admin \
-    && corepack pnpm --dir "apps/$APP" run build \
+RUN test "$APP" = store -o "$APP" = admin
+COPY packages/ ./packages/
+COPY apps/$APP/ ./apps/$APP/
+RUN corepack pnpm --dir "apps/$APP" run build \
     && mkdir -p "/out/apps/$APP/.next" \
     && cp -a "apps/$APP/.next/standalone/." /out/ \
     && cp -a "apps/$APP/.next/static" "/out/apps/$APP/.next/static" \
