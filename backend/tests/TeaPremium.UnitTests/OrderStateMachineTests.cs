@@ -282,4 +282,73 @@ public sealed class OrderStateMachineTests
             Assert.DoesNotContain('L', suffix);
         }
     }
+
+    [Fact]
+    public void ExtendPaymentComputesMaxOfOldDueAndNowAndRejectsInvalidInputsOrIneligibleOrders()
+    {
+        var order = NewPendingWebBankOrder(OrderPaymentStatus.Unpaid);
+        order.DrainNewHistory();
+        order.DrainEvents();
+        var initialDue = order.PaymentDueAt!.Value; // Now + 24h
+
+        // 1. When oldDue > now: newDue = oldDue + hours (1h boundary)
+        var t1 = Now.AddHours(2);
+        order.ExtendPayment(StaffId, 1, "Khach hen chuyen khoan", t1);
+        Assert.Equal(initialDue.AddHours(1), order.PaymentDueAt);
+        Assert.Equal(OrderStatus.Pending, order.Status);
+        var h1 = Assert.Single(order.DrainNewHistory());
+        Assert.Equal(OrderStatus.Pending, h1.FromStatus);
+        Assert.Equal(OrderStatus.Pending, h1.ToStatus);
+        Assert.Equal(OrderActorType.Staff, h1.ActorType);
+        Assert.Equal(StaffId, h1.ActorId);
+        Assert.Contains("Khach hen chuyen khoan", h1.Reason);
+        Assert.Empty(order.DrainEvents());
+
+        // 2. When oldDue < now (already overdue before job runs): newDue = now + hours (72h boundary)
+        var t2 = initialDue.AddHours(10);
+        order.ExtendPayment(StaffId, 72, "Khach bao chuyen trong 3 ngay", t2);
+        Assert.Equal(t2.AddHours(72), order.PaymentDueAt);
+        Assert.Single(order.DrainNewHistory());
+
+        // 3. Partially paid web bank_transfer pending order is also eligible (no extension count cap)
+        var partial = NewPendingWebBankOrder(OrderPaymentStatus.PartiallyPaid);
+        var partialDue = partial.PaymentDueAt!.Value;
+        partial.ExtendPayment(StaffId, 12, "Khach da coc 50%, hen chuyen not", Now.AddHours(1));
+        Assert.Equal(partialDue.AddHours(12), partial.PaymentDueAt);
+        partial.ExtendPayment(StaffId, 24, "Gia han lan 2", Now.AddHours(2));
+        Assert.Equal(partialDue.AddHours(36), partial.PaymentDueAt);
+
+        // 4. Validation failures
+        Assert.Equal("invalid_actor", Assert.Throws<DomainException>(() => order.ExtendPayment(Guid.Empty, 24, "Ly do hop le", t2)).Code);
+        Assert.Equal("validation_failed", Assert.Throws<DomainException>(() => order.ExtendPayment(StaffId, 0, "Ly do hop le", t2)).Code);
+        Assert.Equal("validation_failed", Assert.Throws<DomainException>(() => order.ExtendPayment(StaffId, 73, "Ly do hop le", t2)).Code);
+        Assert.Equal("validation_failed", Assert.Throws<DomainException>(() => order.ExtendPayment(StaffId, 24, "ab", t2)).Code);
+        Assert.Equal("validation_failed", Assert.Throws<DomainException>(() => order.ExtendPayment(StaffId, 24, "   ", t2)).Code);
+        Assert.Equal("validation_failed", Assert.Throws<DomainException>(() => order.ExtendPayment(StaffId, 24, new string('x', 501), t2)).Code);
+
+        // 5. Ineligible orders -> invalid_status_transition
+        var cod = NewPendingWebCodOrder();
+        Assert.Equal("invalid_status_transition", Assert.Throws<DomainException>(() => cod.ExtendPayment(StaffId, 24, "Ly do hop le", Now)).Code);
+
+        var adminBank = Order.CreateAdmin(
+            Guid.CreateVersion7(), "TP261123AD01", SalesChannel.Phone, CustomerId, StaffId, OrderPaymentMethod.BankTransfer,
+            SampleContact(), [SampleLine()], 1_000_000L, 0L, 0L, 1_000_000L, null, null, SampleAttribution(), null, null, Now);
+        Assert.Equal("invalid_status_transition", Assert.Throws<DomainException>(() => adminBank.ExtendPayment(StaffId, 24, "Ly do hop le", Now)).Code);
+
+        var paid = NewPendingWebBankOrder(OrderPaymentStatus.Paid);
+        Assert.Equal("invalid_status_transition", Assert.Throws<DomainException>(() => paid.ExtendPayment(StaffId, 24, "Ly do hop le", Now)).Code);
+
+        paid.Confirm(OrderActorType.System, null, Now.AddMinutes(1));
+        Assert.Equal("invalid_status_transition", Assert.Throws<DomainException>(() => paid.ExtendPayment(StaffId, 24, "Ly do hop le", Now.AddMinutes(2))).Code);
+
+        var zeroOrder = Order.PlaceWeb(
+            Guid.CreateVersion7(), "TP261123ZR01", CustomerId, null, OrderPaymentMethod.BankTransfer, Now.AddHours(24),
+            SampleContact(), [SampleLine()], 1_000_000L, 1_000_000L, 0L, 0L, null, null, SampleAttribution(), null, Now);
+        Assert.Equal("invalid_status_transition", Assert.Throws<DomainException>(() => zeroOrder.ExtendPayment(StaffId, 24, "Ly do hop le", Now)).Code);
+
+        var backfilled = Order.CreateBackfilled(
+            Guid.CreateVersion7(), "TP261123BF01", SalesChannel.Phone, CustomerId, StaffId, OrderPaymentMethod.BankTransfer,
+            SampleContact(), [SampleLine()], 1_000_000L, 0L, 0L, 1_000_000L, null, SampleAttribution(), null, null, Now.AddDays(-5), Now);
+        Assert.Equal("invalid_status_transition", Assert.Throws<DomainException>(() => backfilled.ExtendPayment(StaffId, 24, "Ly do hop le", Now)).Code);
+    }
 }

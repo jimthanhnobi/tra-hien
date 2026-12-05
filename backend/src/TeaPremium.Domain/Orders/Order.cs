@@ -677,6 +677,42 @@ public sealed partial class Order
         AppendEvent(OrderEventTypes.OrderCancelled, Status, at, safeReasonCode);
     }
 
+    public void ExtendPayment(
+        Guid staffId,
+        int hours,
+        string reason,
+        DateTimeOffset now)
+    {
+        if (staffId == Guid.Empty)
+            throw new DomainException("invalid_actor", "Thiếu mã nhân viên thực hiện gia hạn thanh toán.");
+        if (hours is < 1 or > 72)
+            throw new DomainException("validation_failed", "Số giờ gia hạn thanh toán phải nằm trong khoảng 1 đến 72 giờ.");
+        var trimmedReason = NormalizeOptional(reason);
+        if (trimmedReason is null || trimmedReason.Length is < 3 or > 500)
+            throw new DomainException("validation_failed", "Lý do gia hạn thanh toán phải có từ 3 đến 500 ký tự.");
+
+        if (Origin != OrderOrigin.Web
+            || IsBackfilled
+            || PaymentMethod != OrderPaymentMethod.BankTransfer
+            || Status != OrderStatus.Pending
+            || TotalVnd <= 0L
+            || PaymentStatus is not (OrderPaymentStatus.Unpaid or OrderPaymentStatus.PartiallyPaid))
+        {
+            throw new DomainException("invalid_status_transition", "Chỉ đơn chuyển khoản web đang chờ thanh toán chưa đủ tiền mới có thể gia hạn.");
+        }
+
+        var baseline = PaymentDueAt is { } existing && existing > now ? existing : now;
+        PaymentDueAt = baseline.AddHours(hours);
+        UpdatedAt = now;
+        AppendHistory(
+            OrderStatus.Pending,
+            OrderStatus.Pending,
+            OrderActorType.Staff,
+            staffId,
+            $"Gia hạn thanh toán +{hours} giờ: {trimmedReason}",
+            now);
+    }
+
     public void MarkShipping(
         Guid staffId,
         DateTimeOffset at,

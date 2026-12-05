@@ -8,6 +8,7 @@ type GetOrderOp = paths["/api/v1/admin/orders/{id}"]["get"];
 type PatchOrderOp = paths["/api/v1/admin/orders/{id}"]["patch"];
 type ConfirmOrderOp = paths["/api/v1/admin/orders/{id}/confirm"]["post"];
 type CancelOrderOp = paths["/api/v1/admin/orders/{id}/cancel"]["post"];
+type ExtendPaymentOp = paths["/api/v1/admin/orders/{id}/extend-payment"]["post"];
 type ReorderOrderOp = paths["/api/v1/admin/orders/{id}/reorder"]["post"];
 type PackingSlipOp = paths["/api/v1/admin/orders/{id}/packing-slip"]["get"];
 type StoreProvincesOp = paths["/api/v1/store/provinces"]["get"];
@@ -17,6 +18,7 @@ type CreateOrderBody = components["schemas"]["CreateAdminOrderRequest"];
 type PatchOrderBody = components["schemas"]["PatchAdminOrderRequest"];
 type ConfirmOrderBody = components["schemas"]["ConfirmAdminOrderRequest"];
 type CancelOrderBody = components["schemas"]["CancelAdminOrderRequest"];
+type ExtendPaymentBody = components["schemas"]["ExtendOrderPaymentRequest"];
 type OrderCreated = components["schemas"]["AdminOrderCreatedView"];
 type OrderListItem = components["schemas"]["AdminOrderListItemView"];
 type OrderDetail = components["schemas"]["AdminOrderDetailView"];
@@ -36,14 +38,17 @@ export type AdminOrdersAndStoreAdminContractAssertions = [
   Assert<paths["/api/v1/admin/orders/search"]["post"]["requestBody"]["content"]["application/json"]["q"] extends string ? true : false>,
   Assert<paths["/api/v1/admin/audit"]["get"]["responses"][200]["content"]["application/json"]["items"][number]["changes"][number]["field"] extends string ? true : false>,
 
-  // Existing Admin Orders routes exist; extend-payment stays in P3-03 (O6a = A)
+  // Admin Orders routes including P3-03 extend-payment (O6a = A)
   Assert<"/api/v1/admin/orders" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}/confirm" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}/cancel" extends keyof paths ? true : false>,
+  Assert<"/api/v1/admin/orders/{id}/extend-payment" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}/reorder" extends keyof paths ? true : false>,
   Assert<"/api/v1/admin/orders/{id}/packing-slip" extends keyof paths ? true : false>,
-  Assert<"/api/v1/admin/orders/{id}/extend-payment" extends keyof paths ? false : true>,
+  Assert<{ rowVersion: string; hours: number; reason: string } extends ExtendPaymentBody ? true : false>,
+  Assert<string extends ExtendPaymentBody["hours"] ? false : true>,
+  Assert<ExtendPaymentOp["responses"][200]["content"]["application/json"] extends OrderDetail ? true : false>,
 
   // GAP-P214-01 = A: 2 public store administrative routes
   Assert<"/api/v1/store/provinces" extends keyof paths ? true : false>,

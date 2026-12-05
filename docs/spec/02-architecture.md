@@ -138,7 +138,7 @@ public sealed class ConfirmOrderHandler(IOrderRepository orders, IUnitOfWork uow
 
 | Job | Chu kỳ | Việc |
 |---|---|---|
-| `ExpireUnpaidOrders` | 5 phút | BR-ORD-07 |
+| `ExpireUnpaidOrders` | 5 phút | BR-ORD-05 (giữ session advisory lock riêng của `PeriodicJob`, lọc lô `<= 100` đơn qua LINQ tuân thủ `JobExecutionGuard`, xử lý từng đơn qua use case / `IUnitOfWork` độc lập) |
 | `ExpireCarts` | Gộp vào `DataRetention` (03:00 VN) | (owner-approved P3-01) gộp dọn giỏ hết hạn vào `DataRetentionJob`, không tạo job xóa ngầm mỗi giờ |
 | `ExpireUploadSessions` | 1 giờ | dọn upload dở |
 | `RecomputeCustomerStats` | 02:00 hằng ngày | đối chiếu chỉ số khách (sự kiện cập nhật realtime, job này sửa lệch) |

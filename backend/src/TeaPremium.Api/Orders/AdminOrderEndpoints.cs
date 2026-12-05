@@ -85,6 +85,11 @@ public sealed record CancelAdminOrderRequest(
     string RowVersion,
     string Reason);
 
+public sealed record ExtendOrderPaymentRequest(
+    string RowVersion,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Hours,
+    string Reason);
+
 public sealed record ReorderAdminOrderRequest(
     string? SalesChannel = null,
     string? PaymentMethod = null,
@@ -340,6 +345,33 @@ public static class AdminOrderEndpoints
         .WithTags("Admin orders")
         .RequireAuthorization(AdminSecurity.Ready, "orders.write")
         .WithJsonRequest<CancelAdminOrderRequest>()
+        .WithMetadata(new RequireCsrfHeader())
+        .Produces<AdminOrderDetailView>(StatusCodes.Status200OK)
+        .WriteErrors()
+        .RequireJsonContentType();
+
+        // 6b. POST /api/v1/admin/orders/{id}/extend-payment (05-api.md:193, BR-ORD-06, P3-03)
+        endpoints.MapPost($"{OrdersRoot}/{{id:guid}}/extend-payment", async (
+            Guid id,
+            HttpContext http,
+            ICommandHandler<ExtendAdminOrderPayment, AdminOrderDetailView> handler,
+            CancellationToken ct) =>
+        {
+            var (body, parseError) = await ReadStrictJsonAsync<ExtendOrderPaymentRequest>(http, MaxBodyBytes, optionalOffsetDateProperty: null, ct);
+            if (parseError is not null) return parseError;
+
+            if (body is null || !CatalogVersions.TryDecode(body.RowVersion, out var expectedVersion))
+                return InvalidRowVersion(http);
+
+            if (body.Reason is null)
+                return InvalidBody(http);
+
+            var result = await handler.Handle(new ExtendAdminOrderPayment(id, expectedVersion, body.Hours, body.Reason, Actor(http)), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .WithTags("Admin orders")
+        .RequireAuthorization(AdminSecurity.Ready, "orders.write")
+        .WithJsonRequest<ExtendOrderPaymentRequest>()
         .WithMetadata(new RequireCsrfHeader())
         .Produces<AdminOrderDetailView>(StatusCodes.Status200OK)
         .WriteErrors()

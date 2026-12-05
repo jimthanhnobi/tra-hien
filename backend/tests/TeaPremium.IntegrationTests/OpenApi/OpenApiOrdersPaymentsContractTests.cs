@@ -63,8 +63,22 @@ public sealed class OpenApiOrdersPaymentsContractTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/orders/{id}/packing-slip", out var packingSlipPath));
         Assert.True(packingSlipPath.TryGetProperty("get", out var packingSlipOp));
         Assert.True(packingSlipOp.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("text/html", out _));
-        // O6a = A: extend-payment stays in P3-03 (07-roadmap.md:125), MUST NOT exist in P2-06.
-        Assert.False(paths.TryGetProperty("/api/v1/admin/orders/{id}/extend-payment", out _));
+        // P3-03 / BR-ORD-06: POST /api/v1/admin/orders/{id}/extend-payment returns AdminOrderDetailView.
+        Assert.True(paths.TryGetProperty("/api/v1/admin/orders/{id}/extend-payment", out var extendPaymentPath));
+        Assert.True(extendPaymentPath.TryGetProperty("post", out var extendPaymentOp));
+        Assert.True(extendPaymentOp.GetProperty("requestBody").GetProperty("required").GetBoolean());
+        Assert.Equal("#/components/schemas/ExtendOrderPaymentRequest",
+            extendPaymentOp.GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/AdminOrderDetailView",
+            extendPaymentOp.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var extendSchema = schemas.GetProperty("ExtendOrderPaymentRequest");
+        Assert.False(extendSchema.GetProperty("additionalProperties").GetBoolean());
+        var extendRequired = extendSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["hours", "reason", "rowVersion"], extendRequired);
+        var extendHours = extendSchema.GetProperty("properties").GetProperty("hours");
+        Assert.Equal("integer", extendHours.GetProperty("type").GetString());
+        Assert.Equal(1, extendHours.GetProperty("minimum").GetInt32());
+        Assert.Equal(72, extendHours.GetProperty("maximum").GetInt32());
         Assert.Contains(createOrderOp.GetProperty("parameters").EnumerateArray(),
             x => x.GetProperty("name").GetString() == "Idempotency-Key"
                 && x.GetProperty("in").GetString() == "header"
@@ -199,8 +213,8 @@ public sealed class OpenApiOrdersPaymentsContractTests
             });
         }
 
-        // P2-06 Admin Orders schemas
-        foreach (var name in new[] { "CreateAdminOrderRequest", "PatchAdminOrderRequest", "ConfirmAdminOrderRequest", "CancelAdminOrderRequest", "ReorderAdminOrderRequest" })
+        // P2-06 / P3-03 Admin Orders schemas
+        foreach (var name in new[] { "CreateAdminOrderRequest", "PatchAdminOrderRequest", "ConfirmAdminOrderRequest", "CancelAdminOrderRequest", "ExtendOrderPaymentRequest", "ReorderAdminOrderRequest" })
             Assert.False(schemas.GetProperty(name).GetProperty("additionalProperties").GetBoolean());
 
         // POST /api/v1/admin/orders has 201 (AdminOrderCreatedView) as sole 2xx response and NO phantom 200

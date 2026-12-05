@@ -107,6 +107,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<RecomputeCustomerStats>());
     builder.Services.AddSingleton<DataRetentionJob>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<DataRetentionJob>());
+    builder.Services.AddSingleton<ExpireUnpaidOrdersJob>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<ExpireUnpaidOrdersJob>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();
