@@ -12,14 +12,17 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
     private static readonly string[] DefaultPayments = ["cod", "bank_transfer"];
     private static readonly string[] CodOnly = ["cod"];
     private static readonly string[] ShopEmails = ["private@example.test"];
-    private static readonly string[] PublicFields = ["paymentMethodsEnabled", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] PublicFields = ["paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
     private static readonly string[] SiteFields =
-        ["address", "defaultOgAssetId", "facebookUrl", "faviconAssetId", "hotline", "logoAssetId", "name", "openingHours", "zaloUrl"];
+        ["address", "defaultOgAssetId", "defaultOgUrl", "facebookUrl", "faviconAssetId", "hotline", "logoAssetId", "logoUrl", "name", "openingHours", "zaloUrl"];
+    private static readonly string[] SeoFields =
+        ["brandName", "ga4MeasurementId", "handlingDays", "siteIndexable", "soldUniqueKeepDays", "transitDays"];
 
     [Fact]
     public async Task AnonymousReadsDefaultsAndSeesAuditedAdminUpdatesThroughExplicitAllowlist()
     {
         await using var h = await P009Harness.CreateAsync(fixture);
+        h.Configuration["MediaStorage:PublicBaseUrl"] = "https://assets.example.test";
         using var anonymous = h.Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new("https://localhost"),
@@ -34,11 +37,29 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
         Assert.Equal(DefaultPayments, defaults.PaymentMethodsEnabled);
         Assert.Equal(30000, defaults.ShippingFlatFeeVnd);
         Assert.Equal(1000000, defaults.ShippingFreeThresholdVnd);
+        Assert.Equal(7, defaults.ReturnsWindowDays);
+        Assert.Equal(180, defaults.Seo.SoldUniqueKeepDays);
+        Assert.Equal(new PublicDaysRange(0, 1), defaults.Seo.HandlingDays);
+        Assert.Equal(new PublicDaysRange(1, 5), defaults.Seo.TransitDays);
         Assert.Null(defaults.Site.Name);
 
         await h.LoginAsync();
         var logo = Guid.NewGuid();
-        await UpdateAsync("site", new Dictionary<string, object?> { ["site.name"] = "Synthetic store", ["site.logo_asset_id"] = logo });
+        var defaultOg = Guid.NewGuid();
+        await h.ExecuteAsync($"""
+            INSERT INTO media.assets(id,storage_key,mime_type,byte_size,purpose) VALUES
+              ('{logo}','branding/logo.png','image/png',100,'branding'),
+              ('{defaultOg}','branding/og.jpg','image/jpeg',200,'branding');
+            """);
+        await UpdateAsync("site", new Dictionary<string, object?> { ["site.name"] = "Synthetic store", ["site.logo_asset_id"] = logo, ["site.default_og_asset_id"] = defaultOg });
+        await UpdateAsync("seo", new Dictionary<string, object?>
+        {
+            ["seo.brand_name"] = "Trà Hiên",
+            ["seo.analytics"] = new { ga4_measurement_id = "G-AB12CD34EF" },
+            ["seo.handling_days"] = new { min = 0, max = 2 },
+            ["seo.transit_days"] = new { min = 1, max = 4 },
+            ["seo.sold_unique_keep_days"] = 180
+        });
         await UpdateAsync("shipping", new Dictionary<string, object?> { ["shipping.flat_fee_vnd"] = 0, ["shipping.free_threshold_vnd"] = null });
         await UpdateAsync("payment", new Dictionary<string, object?>
         {
@@ -60,6 +81,16 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
             site.EnumerateObject().Select(x => x.Name).Order().ToArray());
         Assert.Equal("Synthetic store", site.GetProperty("name").GetString());
         Assert.Equal(logo, site.GetProperty("logoAssetId").GetGuid());
+        Assert.Equal("https://assets.example.test/branding/logo.png", site.GetProperty("logoUrl").GetString());
+        Assert.Equal("https://assets.example.test/branding/og.jpg", site.GetProperty("defaultOgUrl").GetString());
+        var seo = root.GetProperty("seo");
+        Assert.Equal(SeoFields, seo.EnumerateObject().Select(x => x.Name).Order().ToArray());
+        Assert.Equal("Trà Hiên", seo.GetProperty("brandName").GetString());
+        Assert.Equal("G-AB12CD34EF", seo.GetProperty("ga4MeasurementId").GetString());
+        Assert.Equal(2, seo.GetProperty("handlingDays").GetProperty("max").GetInt32());
+        Assert.Equal(4, seo.GetProperty("transitDays").GetProperty("max").GetInt32());
+        Assert.Equal(180, seo.GetProperty("soldUniqueKeepDays").GetInt32());
+        Assert.Equal(7, root.GetProperty("returnsWindowDays").GetInt32());
         Assert.Equal(0, root.GetProperty("shippingFlatFeeVnd").GetInt64());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("shippingFreeThresholdVnd").ValueKind);
         Assert.Equal("cod", Assert.Single(root.GetProperty("paymentMethodsEnabled").EnumerateArray()).GetString());

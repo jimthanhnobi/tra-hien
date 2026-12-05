@@ -1,22 +1,39 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getStoreArtisans } from "@/lib/server-api";
+import { getPublicSettings, getStoreArtisans } from "@/lib/server-api";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { JsonLdScript } from "@/components/json-ld";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Nghệ nhân chế tác",
-  description: "Hồ sơ nghệ nhân chế tác ấm tử sa và trà cụ thủ công tại Trà Hiên."
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getPublicSettings();
+  const brand = resolveBrandName(settings);
+  return buildStoreMetadata({
+    title: appendBrandIfFits("Nghệ nhân chế tác", brand, 60),
+    description: `Hồ sơ nghệ nhân chế tác ấm tử sa và trà cụ thủ công tại ${brand}.`,
+    canonicalPath: "/nghe-nhan",
+    ogType: "website",
+    ogBadge: "Nghệ nhân",
+    settings
+  });
+}
 
 export default async function ArtisansListPage() {
   const res = await getStoreArtisans();
   const artisans = res.data ?? [];
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
+    { name: "Trang chủ", path: "/" },
+    { name: "Nghệ nhân", path: "/nghe-nhan" }
+  ]);
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <div>
         <Breadcrumbs
           items={[

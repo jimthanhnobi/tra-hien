@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assertFoundOrThrow, getStoreArticle } from "@/lib/server-api";
-import { formatDateVn } from "@/lib/format";
+import { assertFoundOrThrow, getPublicSettings, getStoreArticle } from "@/lib/server-api";
+import { resolveSiteUrl } from "@/lib/seo/config";
+import { buildStoreMetadata, trimWordsToLimit } from "@/lib/seo/metadata";
+import { buildBlogPostingJsonLd, buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
+import { availabilityLabel, formatDateVn, formatVnd, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -14,13 +18,26 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const res = await getStoreArticle(slug);
-  if (!res.data) return { title: "Bài viết không tồn tại" };
-  return {
-    title: res.data.seoTitle || res.data.article.title,
-    description: res.data.seoDescription || res.data.article.excerpt || undefined,
-    robots: res.data.robotsNoindex ? { index: false, follow: true } : undefined
-  };
+  const [res, settings] = await Promise.all([
+    getStoreArticle(slug),
+    getPublicSettings()
+  ]);
+  if (!res.data) return { title: "Bài viết không tồn tại", robots: { index: false, follow: false } };
+  const { article } = res.data;
+  return buildStoreMetadata({
+    title: res.data.seoTitle?.trim() || trimWordsToLimit(article.title, 60),
+    description: res.data.seoDescription || article.excerpt,
+    canonicalPath: `/kien-thuc/${slug}`,
+    explicitCanonical: res.data.canonicalUrl,
+    entityIndexable: res.data.indexable && !res.data.robotsNoindex,
+    keepSelfCanonicalWhenNoindex: true,
+    ogType: "article",
+    ogImageUrl: res.data.ogUrl || res.data.coverUrl || null,
+    ogBadge: article.category?.name || "Kiến thức trà",
+    publishedTime: article.publishedAt,
+    modifiedTime: res.data.updatedAt,
+    settings
+  });
 }
 
 export default async function ArticleDetailPage({
@@ -29,12 +46,28 @@ export default async function ArticleDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const res = await getStoreArticle(slug);
+  const [res, settings] = await Promise.all([
+    getStoreArticle(slug),
+    getPublicSettings()
+  ]);
   const data = assertFoundOrThrow(res, `bài viết ${slug}`, notFound);
   const { article } = data;
+  const embeddedById = new Map((data.embeddedProducts ?? []).map((p) => [p.productId, p]));
+  const siteUrl = resolveSiteUrl();
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
+    { name: "Trang chủ", path: "/" },
+    { name: "Kiến thức trà", path: "/kien-thuc" },
+    ...(article.category
+      ? [{ name: article.category.name, path: `/kien-thuc/chuyen-muc/${article.category.slug}` }]
+      : []),
+    { name: article.title, path: `/kien-thuc/${slug}` }
+  ]);
+  const blogPostingJsonLd = buildBlogPostingJsonLd(siteUrl, data, settings);
 
   return (
     <article className="mx-auto max-w-3xl space-y-6">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
+      <JsonLdScript id="jsonld-article" data={blogPostingJsonLd} />
       <Breadcrumbs
         items={[
           { label: "Trang chủ", href: "/" },
@@ -102,21 +135,61 @@ export default async function ArticleDetailPage({
             return <RichHtml key={`html-${idx}`} html={part.html} />;
           }
           if (part.productId) {
-            // Product card enrichment arrives in P3-09; keep an accessible callout slot now.
+            // BR-SEO-52: Render embedded active product card; auto-hide archived/unavailable product nodes.
+            const embedded = embeddedById.get(part.productId);
+            if (!embedded) return null;
             return (
-              <div
+              <aside
                 key={`product-${idx}`}
-                data-product-card-slot={part.productId}
-                className="rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-4 text-sm text-[#57534E]"
+                data-testid={`embedded-product-${embedded.slug}`}
+                className="flex flex-col gap-4 rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-4 sm:flex-row sm:items-center"
               >
-                <p className="font-semibold text-[#1C1917]">Sản phẩm được nhắc trong bài viết</p>
+                {embedded.cover?.url ? (
+                  <Link
+                    href={`/san-pham/${embedded.slug}`}
+                    className="block h-24 w-28 shrink-0 overflow-hidden rounded-lg bg-[#EFE7DB]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={embedded.cover.url}
+                      alt={embedded.cover.alt || embedded.name}
+                      width={toNumber(embedded.cover.width) || 224}
+                      height={toNumber(embedded.cover.height) || 192}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  </Link>
+                ) : null}
+                <div className="flex-1 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]">
+                    Tác phẩm liên quan
+                  </p>
+                  <p className="font-semibold text-[#1C1917]">
+                    <Link href={`/san-pham/${embedded.slug}`} className="hover:text-[#7C2D12]">
+                      {embedded.name}
+                    </Link>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <span className="font-bold text-[#7C2D12]">
+                      {formatVnd(embedded.price.effectivePriceVnd)}
+                    </span>
+                    {embedded.price.originalPriceVnd ? (
+                      <span className="text-xs text-[#57534E] line-through">
+                        {formatVnd(embedded.price.originalPriceVnd)}
+                      </span>
+                    ) : null}
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-[#1C1917]">
+                      {availabilityLabel(embedded.availability)}
+                    </span>
+                  </div>
+                </div>
                 <Link
-                  href="/tim-kiem"
-                  className="mt-1 inline-block font-medium text-[#7C2D12] hover:underline"
+                  href={`/san-pham/${embedded.slug}`}
+                  className="shrink-0 rounded-lg bg-[#7C2D12] px-4 py-2 text-center text-sm font-semibold text-white hover:bg-[#62220D]"
                 >
-                  Khám phá bộ sưu tập trà cụ tại Trà Hiên →
+                  Xem {embedded.name}
                 </Link>
-              </div>
+              </aside>
             );
           }
           return null;

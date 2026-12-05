@@ -1,16 +1,36 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getStoreArticles } from "@/lib/server-api";
+import { getPublicSettings, getStoreArticles } from "@/lib/server-api";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { JsonLdScript } from "@/components/json-ld";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Kiến thức trà & ấm tử sa",
-  description: "Bài viết hướng dẫn chọn ấm tử sa, phân biệt chất đất, khai ấm và thưởng trà."
-};
+export async function generateMetadata({
+  searchParams
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<Metadata> {
+  const raw = await searchParams;
+  const rawPage = typeof raw.trang === "string" ? raw.trang : typeof raw.page === "string" ? raw.page : "1";
+  const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
+  const settings = await getPublicSettings();
+  const brand = resolveBrandName(settings);
+  return buildStoreMetadata({
+    title: appendBrandIfFits("Kiến thức trà & ấm tử sa", brand, 60),
+    description: "Bài viết hướng dẫn chọn ấm tử sa, phân biệt chất đất, khai ấm và thưởng trà.",
+    canonicalPath: "/kien-thuc",
+    page,
+    ogType: "website",
+    ogBadge: "Kiến thức trà",
+    settings
+  });
+}
 
 export default async function ArticlesListPage({
   searchParams
@@ -27,12 +47,17 @@ export default async function ArticlesListPage({
   const items = list?.items ?? [];
   const totalItems = toNumber(list?.totalItems);
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  if (page > totalPages && totalItems > 0) {
+  if (page > totalPages) {
     notFound();
   }
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
+    { name: "Trang chủ", path: "/" },
+    { name: "Kiến thức trà", path: "/kien-thuc" }
+  ]);
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <div>
         <Breadcrumbs
           items={[

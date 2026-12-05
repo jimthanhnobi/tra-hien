@@ -12151,6 +12151,73 @@
         ],
         "type": "object"
       },
+      "PublicDaysRange": {
+        "properties": {
+          "max": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "min": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "type": "object"
+      },
+      "PublicSeoSettings": {
+        "properties": {
+          "brandName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ga4MeasurementId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "handlingDays": {
+            "$ref": "#/components/schemas/PublicDaysRange"
+          },
+          "siteIndexable": {
+            "type": "boolean"
+          },
+          "soldUniqueKeepDays": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "transitDays": {
+            "$ref": "#/components/schemas/PublicDaysRange"
+          }
+        },
+        "required": [
+          "brandName",
+          "ga4MeasurementId",
+          "handlingDays",
+          "transitDays",
+          "soldUniqueKeepDays",
+          "siteIndexable"
+        ],
+        "type": "object"
+      },
       "PublicSettings": {
         "properties": {
           "paymentMethodsEnabled": {
@@ -12158,6 +12225,17 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "returnsWindowDays": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "seo": {
+            "$ref": "#/components/schemas/PublicSeoSettings"
           },
           "shippingFlatFeeVnd": {
             "format": "int64",
@@ -12184,7 +12262,9 @@
           "site",
           "paymentMethodsEnabled",
           "shippingFlatFeeVnd",
-          "shippingFreeThresholdVnd"
+          "shippingFreeThresholdVnd",
+          "seo",
+          "returnsWindowDays"
         ],
         "type": "object"
       },
@@ -12198,6 +12278,12 @@
           },
           "defaultOgAssetId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultOgUrl": {
             "type": [
               "null",
               "string"
@@ -12224,6 +12310,12 @@
           },
           "logoAssetId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "logoUrl": {
             "type": [
               "null",
               "string"
@@ -13777,6 +13869,15 @@
               "string"
             ]
           },
+          "embeddedProducts": {
+            "items": {
+              "$ref": "#/components/schemas/StoreEmbeddedProductCard"
+            },
+            "type": "array"
+          },
+          "indexable": {
+            "type": "boolean"
+          },
           "ogUrl": {
             "type": [
               "null",
@@ -13819,7 +13920,9 @@
           "canonicalUrl",
           "robotsNoindex",
           "ogUrl",
-          "updatedAt"
+          "updatedAt",
+          "indexable",
+          "embeddedProducts"
         ],
         "type": "object"
       },
@@ -13885,6 +13988,10 @@
                 "$ref": "#/components/schemas/StoreDimensions"
               }
             ]
+          },
+          "isVariantAxis": {
+            "default": false,
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -14469,6 +14576,61 @@
           "mouth",
           "l",
           "w"
+        ],
+        "type": "object"
+      },
+      "StoreEmbeddedProductCard": {
+        "properties": {
+          "availability": {
+            "enum": [
+              "in_stock",
+              "out_of_stock",
+              "sold"
+            ],
+            "type": "string"
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StoreImage"
+              }
+            ]
+          },
+          "lowStock": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "$ref": "#/components/schemas/StorePrice"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "slug",
+          "name",
+          "subtitle",
+          "price",
+          "availability",
+          "lowStock",
+          "cover"
         ],
         "type": "object"
       },
@@ -15252,6 +15414,18 @@
             },
             "type": "array"
           },
+          "categoryBreadcrumb": {
+            "items": {
+              "$ref": "#/components/schemas/StoreReference"
+            },
+            "type": "array"
+          },
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/StoreReference"
+            },
+            "type": "array"
+          },
           "descriptionHtml": {
             "type": [
               "null",
@@ -15333,7 +15507,9 @@
           "attributes",
           "images",
           "seo",
-          "relatedProducts"
+          "relatedProducts",
+          "categoryBreadcrumb",
+          "collections"
         ],
         "type": "object"
       },
@@ -15410,6 +15586,12 @@
       },
       "StoreProductSeo": {
         "properties": {
+          "canonicalUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "description": {
             "type": [
               "null",
@@ -15515,8 +15697,55 @@
         ],
         "type": "object"
       },
+      "StoreSitemapEntry": {
+        "properties": {
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/StoreSitemapImage"
+            },
+            "type": "array"
+          },
+          "lastModified": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "lastModified",
+          "images"
+        ],
+        "type": "object"
+      },
+      "StoreSitemapImage": {
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "title"
+        ],
+        "type": "object"
+      },
       "StoreTaxonomyDetail": {
         "properties": {
+          "ancestors": {
+            "items": {
+              "$ref": "#/components/schemas/StoreReference"
+            },
+            "type": "array"
+          },
           "bodyHtml": {
             "type": [
               "null",
@@ -15569,7 +15798,8 @@
           "bodyHtml",
           "kind",
           "image",
-          "seo"
+          "seo",
+          "ancestors"
         ],
         "type": "object"
       },
@@ -15637,6 +15867,13 @@
           },
           "price": {
             "$ref": "#/components/schemas/StorePrice"
+          },
+          "saleEndsAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sku": {
             "type": "string"
@@ -34580,6 +34817,59 @@
         },
         "tags": [
           "Store settings"
+        ]
+      }
+    },
+    "/api/v1/store/sitemap-data": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "products",
+                "categories",
+                "collections",
+                "landing",
+                "materials",
+                "artisans",
+                "articles",
+                "authors",
+                "pages"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StoreSitemapEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          }
+        },
+        "tags": [
+          "Store catalog"
         ]
       }
     }

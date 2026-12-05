@@ -1,6 +1,8 @@
 import type { components } from "@teapremium/api-client";
 
 export type PublicSettings = components["schemas"]["PublicSettings"];
+export type PublicSeoSettings = components["schemas"]["PublicSeoSettings"];
+export type PublicDaysRange = components["schemas"]["PublicDaysRange"];
 export type StoreNavigation = components["schemas"]["StoreNavigation"];
 export type StoreCategoryNode = components["schemas"]["StoreCategoryNode"];
 export type StoreReference = components["schemas"]["StoreReference"];
@@ -13,17 +15,44 @@ export type StoreTaxonomySummary = components["schemas"]["StoreTaxonomySummary"]
 export type StoreTaxonomyDetail = components["schemas"]["StoreTaxonomyDetail"];
 export type StoreArticleSummary = components["schemas"]["StoreArticleSummary"];
 export type StoreArticle = components["schemas"]["StoreArticle"];
+export type StoreEmbeddedProductCard = components["schemas"]["StoreEmbeddedProductCard"];
 export type ContentListOfStoreArticleSummary = components["schemas"]["ContentListOfStoreArticleSummary"];
 export type StoreAuthorDetail = components["schemas"]["StoreAuthorDetail"];
 export type StoreLandingPageSummary = components["schemas"]["StoreLandingPageSummary"];
 export type StoreLandingPage = components["schemas"]["StoreLandingPage"];
 export type ContentListOfStoreLandingPageSummary = components["schemas"]["ContentListOfStoreLandingPageSummary"];
 export type StoreContentPage = components["schemas"]["StoreContentPage"];
+export type StoreSitemapEntry = components["schemas"]["StoreSitemapEntry"];
+export type StoreSitemapImage = components["schemas"]["StoreSitemapImage"];
+export type RedirectLocation = components["schemas"]["RedirectLocation"];
+
+export const SITEMAP_TYPES = [
+  "products",
+  "categories",
+  "collections",
+  "landing",
+  "materials",
+  "artisans",
+  "articles",
+  "authors",
+  "pages"
+] as const;
+
+export type StoreSitemapType = (typeof SITEMAP_TYPES)[number];
+
+export const DEFAULT_STORE_REVALIDATE_SECONDS = 300;
 
 export type ServerFetchResult<T> = {
   status: number;
   data: T | null;
   unreachable?: boolean;
+};
+
+export type ServerFetchOptions = {
+  signal?: AbortSignal;
+  revalidate?: number | false;
+  tags?: string[];
+  cache?: RequestCache;
 };
 
 export class UpstreamUnavailableError extends Error {
@@ -68,7 +97,7 @@ export function resolveApiInternalBaseUrl(): string | null {
 
 export async function serverStoreFetch<T>(
   path: string,
-  options?: { signal?: AbortSignal }
+  options?: ServerFetchOptions
 ): Promise<ServerFetchResult<T>> {
   const baseUrl = resolveApiInternalBaseUrl();
   if (!baseUrl) {
@@ -76,13 +105,29 @@ export async function serverStoreFetch<T>(
   }
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
+  const useNoStore = options?.cache === "no-store" || options?.revalidate === false;
+  const fetchInit: RequestInit & { next?: { revalidate?: number; tags?: string[] } } = {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal: options?.signal
+  };
+
+  if (useNoStore) {
+    fetchInit.cache = "no-store";
+  } else if (options?.tags?.length || typeof options?.revalidate === "number") {
+    fetchInit.next = {
+      revalidate:
+        typeof options?.revalidate === "number"
+          ? options.revalidate
+          : DEFAULT_STORE_REVALIDATE_SECONDS,
+      ...(options?.tags?.length ? { tags: options.tags } : {})
+    };
+  } else {
+    fetchInit.cache = "no-store";
+  }
+
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: options?.signal
-    });
+    const response = await fetch(url, fetchInit);
     if (!response.ok) {
       return { status: response.status, data: null };
     }
@@ -94,57 +139,108 @@ export async function serverStoreFetch<T>(
 }
 
 export async function getPublicSettings(): Promise<PublicSettings | null> {
-  const res = await serverStoreFetch<PublicSettings>("/api/v1/store/settings");
+  const res = await serverStoreFetch<PublicSettings>("/api/v1/store/settings", {
+    revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+    tags: ["settings"]
+  });
   return res.data;
 }
 
 export async function getStoreNavigation(): Promise<StoreNavigation | null> {
-  const res = await serverStoreFetch<StoreNavigation>("/api/v1/store/navigation");
+  const res = await serverStoreFetch<StoreNavigation>("/api/v1/store/navigation", {
+    revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+    tags: ["catalog", "navigation"]
+  });
   return res.data;
 }
 
-export async function getStoreProducts(params: URLSearchParams): Promise<ServerFetchResult<StoreProductPage>> {
+export async function getStoreProducts(
+  params: URLSearchParams,
+  options?: { noStore?: boolean; extraTags?: string[] }
+): Promise<ServerFetchResult<StoreProductPage>> {
   const qs = params.toString();
-  return serverStoreFetch<StoreProductPage>(
-    qs ? `/api/v1/store/products?${qs}` : "/api/v1/store/products"
-  );
+  const path = qs ? `/api/v1/store/products?${qs}` : "/api/v1/store/products";
+  if (options?.noStore) {
+    return serverStoreFetch<StoreProductPage>(path, { cache: "no-store" });
+  }
+  const tags = ["catalog", ...(options?.extraTags ?? [])];
+  const category = params.get("category");
+  const collection = params.get("collection");
+  const material = params.get("material");
+  const artisan = params.get("artisan");
+  const landing = params.get("landing");
+  if (category) tags.push(`category:${category}`);
+  if (collection) tags.push(`collection:${collection}`);
+  if (material) tags.push(`material:${material}`);
+  if (artisan) tags.push(`artisan:${artisan}`);
+  if (landing) tags.push(`landing:${landing}`);
+  return serverStoreFetch<StoreProductPage>(path, {
+    revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+    tags: Array.from(new Set(tags))
+  });
 }
 
 export async function getStoreProductDetail(slug: string): Promise<ServerFetchResult<StoreProductDetail>> {
   return serverStoreFetch<StoreProductDetail>(
-    `/api/v1/store/products/${encodeURIComponent(slug)}`
+    `/api/v1/store/products/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`product:${slug}`, "catalog"]
+    }
   );
 }
 
 export async function getStoreCategory(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
   return serverStoreFetch<StoreTaxonomyDetail>(
-    `/api/v1/store/categories/${encodeURIComponent(slug)}`
+    `/api/v1/store/categories/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`category:${slug}`, "catalog"]
+    }
   );
 }
 
 export async function getStoreCollection(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
   return serverStoreFetch<StoreTaxonomyDetail>(
-    `/api/v1/store/collections/${encodeURIComponent(slug)}`
+    `/api/v1/store/collections/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`collection:${slug}`, "catalog"]
+    }
   );
 }
 
 export async function getStoreMaterials(): Promise<ServerFetchResult<StoreTaxonomySummary[]>> {
-  return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/materials");
+  return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/materials", {
+    revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+    tags: ["catalog"]
+  });
 }
 
 export async function getStoreMaterial(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
   return serverStoreFetch<StoreTaxonomyDetail>(
-    `/api/v1/store/materials/${encodeURIComponent(slug)}`
+    `/api/v1/store/materials/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`material:${slug}`, "catalog"]
+    }
   );
 }
 
 export async function getStoreArtisans(): Promise<ServerFetchResult<StoreTaxonomySummary[]>> {
-  return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/artisans");
+  return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/artisans", {
+    revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+    tags: ["catalog"]
+  });
 }
 
 export async function getStoreArtisan(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
   return serverStoreFetch<StoreTaxonomyDetail>(
-    `/api/v1/store/artisans/${encodeURIComponent(slug)}`
+    `/api/v1/store/artisans/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`artisan:${slug}`, "catalog"]
+    }
   );
 }
 
@@ -161,13 +257,21 @@ export async function getStoreArticles(params?: {
   if (params?.pageSize) search.set("pageSize", String(params.pageSize));
   const qs = search.toString();
   return serverStoreFetch<ContentListOfStoreArticleSummary>(
-    qs ? `/api/v1/store/articles?${qs}` : "/api/v1/store/articles"
+    qs ? `/api/v1/store/articles?${qs}` : "/api/v1/store/articles",
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: ["articles"]
+    }
   );
 }
 
 export async function getStoreArticle(slug: string): Promise<ServerFetchResult<StoreArticle>> {
   return serverStoreFetch<StoreArticle>(
-    `/api/v1/store/articles/${encodeURIComponent(slug)}`
+    `/api/v1/store/articles/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`article:${slug}`, "articles"]
+    }
   );
 }
 
@@ -180,7 +284,11 @@ export async function getStoreAuthor(
   if (page > 1) search.set("page", String(page));
   search.set("pageSize", String(pageSize));
   return serverStoreFetch<StoreAuthorDetail>(
-    `/api/v1/store/authors/${encodeURIComponent(slug)}?${search.toString()}`
+    `/api/v1/store/authors/${encodeURIComponent(slug)}?${search.toString()}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`author:${slug}`, "authors", "articles"]
+    }
   );
 }
 
@@ -196,19 +304,56 @@ export async function getStoreLandingPages(params?: {
   if (params?.page && params.page > 1) search.set("page", String(params.page));
   if (params?.pageSize) search.set("pageSize", String(params.pageSize));
   const qs = search.toString();
+  const tags = ["landing-pages", "catalog"];
+  if (params?.category) tags.push(`category:${params.category}`);
+  if (params?.material) tags.push(`material:${params.material}`);
   return serverStoreFetch<ContentListOfStoreLandingPageSummary>(
-    qs ? `/api/v1/store/landing-pages?${qs}` : "/api/v1/store/landing-pages"
+    qs ? `/api/v1/store/landing-pages?${qs}` : "/api/v1/store/landing-pages",
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags
+    }
   );
 }
 
 export async function getStoreLandingPage(slug: string): Promise<ServerFetchResult<StoreLandingPage>> {
   return serverStoreFetch<StoreLandingPage>(
-    `/api/v1/store/landing-pages/${encodeURIComponent(slug)}`
+    `/api/v1/store/landing-pages/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`landing:${slug}`, "landing-pages", "catalog"]
+    }
   );
 }
 
 export async function getStorePage(slug: string): Promise<ServerFetchResult<StoreContentPage>> {
   return serverStoreFetch<StoreContentPage>(
-    `/api/v1/store/pages/${encodeURIComponent(slug)}`
+    `/api/v1/store/pages/${encodeURIComponent(slug)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`page:${slug}`, "pages"]
+    }
+  );
+}
+
+export async function getStoreSitemapData(
+  type: StoreSitemapType
+): Promise<ServerFetchResult<StoreSitemapEntry[]>> {
+  return serverStoreFetch<StoreSitemapEntry[]>(
+    `/api/v1/store/sitemap-data?type=${encodeURIComponent(type)}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: ["sitemap", "catalog"]
+    }
+  );
+}
+
+export async function lookupStoreRedirect(
+  path: string,
+  signal?: AbortSignal
+): Promise<ServerFetchResult<RedirectLocation>> {
+  return serverStoreFetch<RedirectLocation>(
+    `/api/v1/store/redirects?path=${encodeURIComponent(path)}`,
+    { cache: "no-store", signal }
   );
 }

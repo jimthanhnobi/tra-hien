@@ -83,7 +83,9 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
                 p.RobotsNoindex,
                 p.SeoTitle,
                 p.SeoDescription,
+                p.CanonicalUrl,
                 p.OgMediaId,
+                p.PrimaryCategoryId,
                 Type = new StoreReference(t.Code, t.Name),
                 Material = m == null ? null : new StoreReference(m.Slug, m.Name),
                 Artisan = a == null ? null : new StoreReference(a.Slug, a.Name)
@@ -114,9 +116,15 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
         {
             var price = PricingCalculator.Calculate(true, v.PriceVnd,
                 v.Promotions.Select(s => new ScheduledPrice(s.SalePriceVnd, s.StartsAt, s.EndsAt)), at)!;
+            DateTime? saleEndsAt = price.EffectivePriceVnd < price.BasePriceVnd
+                ? v.Promotions.Where(s => s.SalePriceVnd == price.EffectivePriceVnd)
+                    .OrderBy(s => s.EndsAt)
+                    .Select(s => (DateTime?)s.EndsAt)
+                    .FirstOrDefault()
+                : null;
             var available = stock.GetValueOrDefault(v.Id);
             return new StoreVariant(v.Id, v.Sku, v.Name, Offer(price.BasePriceVnd, price.EffectivePriceVnd),
-                Availability(available, soldIds.Contains(v.Id)), LowStock(available), values[v.Id].ToArray());
+                Availability(available, soldIds.Contains(v.Id)), LowStock(available), values[v.Id].ToArray(), saleEndsAt);
         }).ToArray();
 
         var links = await db.Set<ProductMedia>().Where(x => x.ProductId == row.Id &&
@@ -126,22 +134,156 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
         var assets = await ImagesAsync(links.Select(x => (Guid?)x.AssetId).Append(row.OgMediaId), ct);
         var pictures = links.Where(x => assets.ContainsKey(x.AssetId))
             .Select(x => new StoreProductImage(Image(assets, x.AssetId, x.AltText)!, x.VariantId, x.IsCover)).ToArray();
-        var categories = await (from link in db.Set<ProductCategory>()
-                                join c in VisibleCategories on link.CategoryId equals c.Id
-                                where link.ProductId == row.Id
-                                orderby c.SortOrder, c.Id
-                                select new StoreReference(c.Slug, c.Name)).ToArrayAsync(ct);
-        var related = await (from link in db.Set<ProductRelation>()
-                             join p in db.Set<Product>() on link.RelatedProductId equals p.Id
-                             where link.ProductId == row.Id && p.Status == "active" && EligibleVariants.Any(v => v.ProductId == p.Id)
-                             orderby link.SortOrder, p.Id
-                             select new StoreReference(p.Slug, p.Name)).ToArrayAsync(ct);
+        var visibleCategories = await VisibleCategories
+            .Select(c => new
+            {
+                c.Id,
+                c.ParentId,
+                c.Slug,
+                c.Name,
+                c.SortOrder,
+                IsLinked = db.Set<ProductCategory>().Any(link => link.ProductId == row.Id && link.CategoryId == c.Id)
+            })
+            .ToArrayAsync(ct);
+        var chainById = visibleCategories.ToDictionary(c => c.Id, c => new CategoryChainNode(c.Id, c.ParentId, c.Slug, c.Name));
+        var linkedVisible = visibleCategories
+            .Where(c => c.IsLinked)
+            .OrderBy(c => c.SortOrder).ThenBy(c => c.Id)
+            .ToArray();
+        var categories = linkedVisible.Select(c => new StoreReference(c.Slug, c.Name)).ToArray();
+        var breadcrumbLeafId = row.PrimaryCategoryId is { } primaryId && chainById.ContainsKey(primaryId)
+            ? primaryId
+            : linkedVisible.FirstOrDefault()?.Id;
+        var categoryBreadcrumb = BuildCategoryChain(chainById, breadcrumbLeafId, includeSelf: true);
+
+        var secondaryRefs = await (
+            from link in db.Set<CollectionProduct>().AsNoTracking()
+            join c in db.Set<CollectionRecord>().AsNoTracking().Where(x => x.Status == "visible") on link.CollectionId equals c.Id
+            where link.ProductId == row.Id
+            select new { Kind = "col", c.Slug, c.Name, c.SortOrder, TargetId = c.Id })
+            .Concat(
+                from link in db.Set<ProductRelation>().AsNoTracking()
+                join p in db.Set<Product>().AsNoTracking() on link.RelatedProductId equals p.Id
+                where link.ProductId == row.Id && p.Status == "active" && EligibleVariants.Any(v => v.ProductId == p.Id)
+                select new { Kind = "rel", p.Slug, p.Name, link.SortOrder, TargetId = p.Id })
+            .OrderBy(x => x.Kind).ThenBy(x => x.SortOrder).ThenBy(x => x.TargetId)
+            .ToArrayAsync(ct);
+        var collections = secondaryRefs.Where(x => x.Kind == "col").Select(x => new StoreReference(x.Slug, x.Name)).ToArray();
+        var related = secondaryRefs.Where(x => x.Kind == "rel").Select(x => new StoreReference(x.Slug, x.Name)).ToArray();
 
         var thin = row.DescriptionWordCount < 150;
         var seo = new StoreProductSeo(row.SeoTitle, row.SeoDescription, SiteIndexable && !thin && !row.RobotsNoindex,
-            row.RobotsNoindex, thin, row.DescriptionWordCount, Image(assets, row.OgMediaId));
+            row.RobotsNoindex, thin, row.DescriptionWordCount, Image(assets, row.OgMediaId), row.CanonicalUrl);
         return new(row.Slug, row.Name, row.Subtitle, row.ShortDescription, row.DescriptionHtml, row.CareHtml, row.OriginNote,
-            row.Type, row.Material, row.Artisan, categories, views, values[row.Id].ToArray(), pictures, seo, related);
+            row.Type, row.Material, row.Artisan, categories, views, values[row.Id].ToArray(), pictures, seo, related,
+            categoryBreadcrumb, collections);
+    }
+
+    public async Task<StoreEmbeddedProductCard[]> EmbeddedProductsAsync(Guid[] productIds, CancellationToken ct)
+    {
+        var ids = productIds.Where(x => x != Guid.Empty).Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        var at = clock.UtcNow;
+        var instant = at.UtcDateTime;
+        var existingTransaction = db.Database.CurrentTransaction is not null;
+        await using var snapshot = existingTransaction
+            ? null
+            : await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+
+        var products = await db.Set<Product>().AsNoTracking()
+            .Where(p => ids.Contains(p.Id) && p.Status == "active")
+            .Select(p => new { p.Id, p.Slug, p.Name, p.Subtitle })
+            .ToArrayAsync(ct);
+        if (products.Length == 0) return [];
+        var activeProductIds = products.Select(p => p.Id).ToArray();
+
+        var variants = await EligibleVariants
+            .Where(v => activeProductIds.Contains(v.ProductId))
+            .OrderBy(v => v.Position).ThenBy(v => v.Id)
+            .Select(v => new
+            {
+                v.Id,
+                v.ProductId,
+                v.Position,
+                v.PriceVnd,
+                v.IsUniquePiece,
+                Promotions = db.Set<SalePrice>().Where(s => s.VariantId == v.Id && s.StartsAt <= instant && instant < s.EndsAt)
+                    .Select(s => new { s.SalePriceVnd, s.StartsAt, s.EndsAt }).ToArray()
+            }).AsSingleQuery().ToArrayAsync(ct);
+        if (variants.Length == 0) return [];
+
+        var variantIds = variants.Select(v => v.Id).ToArray();
+        var stock = await inventory.AvailableAsync(variantIds, ct);
+        var zeroUniqueIds = variants.Where(v => v.IsUniquePiece && stock.GetValueOrDefault(v.Id) <= 0).Select(v => v.Id).ToArray();
+        IReadOnlySet<Guid> soldIds = zeroUniqueIds.Length == 0
+            ? new HashSet<Guid>()
+            : await inventory.SoldUniqueVariantIdsAsync(zeroUniqueIds, ct);
+
+        var covers = await db.Set<ProductMedia>().AsNoTracking()
+            .Where(m => activeProductIds.Contains(m.ProductId) && m.IsCover
+                && (m.VariantId == null || variantIds.Contains(m.VariantId.Value)))
+            .Select(m => new { m.ProductId, m.AssetId, m.AltText })
+            .ToArrayAsync(ct);
+        var images = await ImagesAsync(covers.Select(c => (Guid?)c.AssetId), ct);
+        var coverByProduct = covers.GroupBy(c => c.ProductId).ToDictionary(g => g.Key, g => g.First());
+        var variantsByProduct = variants.ToLookup(v => v.ProductId);
+
+        List<StoreEmbeddedProductCard> cards = [];
+        foreach (var product in products.OrderBy(p => Array.IndexOf(ids, p.Id)))
+        {
+            var prodVariants = variantsByProduct[product.Id].ToArray();
+            if (prodVariants.Length == 0) continue;
+            var priced = prodVariants.Select(v =>
+            {
+                var calc = PricingCalculator.Calculate(true, v.PriceVnd,
+                    v.Promotions.Select(s => new ScheduledPrice(s.SalePriceVnd, s.StartsAt, s.EndsAt)), at)!;
+                var avail = stock.GetValueOrDefault(v.Id);
+                return (Variant: v, Calc: calc, Available: avail);
+            })
+            .OrderByDescending(x => x.Available > 0)
+            .ThenBy(x => x.Calc.EffectivePriceVnd)
+            .ThenBy(x => x.Variant.Position)
+            .ThenBy(x => x.Variant.Id)
+            .First();
+
+            var cover = coverByProduct.TryGetValue(product.Id, out var c)
+                ? Image(images, c.AssetId, c.AltText)
+                : null;
+            cards.Add(new StoreEmbeddedProductCard(
+                product.Id,
+                product.Slug,
+                product.Name,
+                product.Subtitle,
+                Offer(priced.Calc.BasePriceVnd, priced.Calc.EffectivePriceVnd),
+                Availability(priced.Available, soldIds.Contains(priced.Variant.Id)),
+                LowStock(priced.Available),
+                cover));
+        }
+
+        return [.. cards];
+    }
+
+    private static StoreReference[] BuildCategoryChain(
+        IReadOnlyDictionary<Guid, CategoryChainNode> visibleById,
+        Guid? startId,
+        bool includeSelf)
+    {
+        if (startId is null || !visibleById.ContainsKey(startId.Value))
+            return [];
+        List<StoreReference> chain = [];
+        HashSet<Guid> visited = [];
+        var cursorId = startId;
+        var isFirst = true;
+        while (cursorId is { } id && visited.Add(id) && visibleById.TryGetValue(id, out var node))
+        {
+            if (!isFirst || includeSelf)
+                chain.Add(new StoreReference(node.Slug, node.Name));
+            isFirst = false;
+            cursorId = node.ParentId;
+            if (visited.Count >= 3) break;
+        }
+        chain.Reverse();
+        return [.. chain];
     }
 
     private async Task<ILookup<Guid, StoreAttributeValue>> DetailAttributesAsync(Guid product, Guid[] variants, CancellationToken ct)
@@ -166,6 +308,7 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
                 definition.Code,
                 definition.Name,
                 definition.Unit,
+                definition.IsVariantAxis,
                 value.ValueText,
                 value.ValueNumber,
                 OptionCode = option == null ? null : option.Code,
@@ -174,7 +317,7 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
                 value.ValueJson
             }).ToArrayAsync(ct);
         return values.ToLookup(v => v.Owner, v => new StoreAttributeValue(v.Code, v.Name, v.Unit, v.ValueText, v.ValueNumber,
-            v.OptionCode, v.OptionLabel, v.ValueBool, Dimensions(v.ValueJson)));
+            v.OptionCode, v.OptionLabel, v.ValueBool, Dimensions(v.ValueJson), v.IsVariantAxis));
     }
 
     private static StoreDimensions? Dimensions(string? json)

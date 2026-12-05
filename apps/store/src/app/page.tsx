@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import {
@@ -8,10 +9,28 @@ import {
   getStoreNavigation,
   getStoreProducts
 } from "@/lib/server-api";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { buildStoreMetadata } from "@/lib/seo/metadata";
+import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn, toNumber } from "@/lib/format";
+import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getPublicSettings();
+  const brand = resolveBrandName(settings);
+  return buildStoreMetadata({
+    title: `${brand} — Ấm tử sa & trà cụ thủ công tuyển chọn`,
+    description: `${brand} chuyên ấm tử sa nguyên khoáng, trà cụ thủ công tuyển chọn minh bạch chất đất và nghệ nhân chế tác.`,
+    canonicalPath: "/",
+    ogType: "website",
+    ogCard: false,
+    ogBadge: brand,
+    settings
+  });
+}
 
 export default async function HomePage() {
   const [settings, navigation, newestRes, materialsRes, artisansRes, articlesRes] =
@@ -24,7 +43,8 @@ export default async function HomePage() {
       getStoreArticles({ page: 1, pageSize: 3 })
     ]);
 
-  const brandName = settings?.site?.name?.trim() || "Trà Hiên";
+  const brandName = resolveBrandName(settings);
+  const siteUrl = resolveSiteUrl();
   const categories = navigation?.categories ?? [];
   const collections = navigation?.collections ?? [];
   const newestProducts = newestRes.data?.items ?? [];
@@ -34,6 +54,8 @@ export default async function HomePage() {
 
   return (
     <div className="space-y-14" data-api-base-path={API_BASE_PATH}>
+      <JsonLdScript id="jsonld-organization" data={buildOrganizationJsonLd(siteUrl, settings)} />
+      <JsonLdScript id="jsonld-website" data={buildWebSiteJsonLd(siteUrl, settings)} />
       <section className="rounded-2xl border border-[#DFD6C8] bg-gradient-to-br from-[#F3EDE4] via-[#FAF7F2] to-white p-8 sm:p-12">
         <div className="max-w-3xl">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C2D12]">

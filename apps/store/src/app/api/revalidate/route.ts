@@ -1,5 +1,6 @@
 import { revalidateTag } from "next/cache";
 import { validateRevalidateTags, verifyRevalidateSecret } from "@/lib/revalidate";
+import { clearRedirectCache } from "@/lib/seo/redirect-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,9 @@ export async function POST(request: Request): Promise<Response> {
 
   for (const tag of validation.tags) {
     revalidateTag(tag, { expire: 0 });
+    if (tag === "redirects") {
+      clearRedirectCache();
+    }
   }
 
   return Response.json(

@@ -136,10 +136,17 @@ public sealed class ContentReader(AppDbContext db, IPublicImageAssets media, ISt
         var article = row.Article;
         var summary = new StoreArticleSummary(article.Slug, article.Title, article.Excerpt, article.PublishedAt!.Value,
             new(row.Author.Name, row.Author.Slug), row.Category is null ? null : new(row.Category.Name, row.Category.Slug));
-        return Result.Success(new StoreArticle(summary, ContentRichText.Parts(article.ContentHtml, article.ContentJson),
+        var parts = ContentRichText.Parts(article.ContentHtml, article.ContentJson);
+        var embeddedIds = parts.Where(p => p.ProductId.HasValue).Select(p => p.ProductId!.Value).Distinct().ToArray();
+        var embeddedProducts = embeddedIds.Length == 0
+            ? []
+            : await catalogRead.EmbeddedProductsAsync(embeddedIds, ct);
+        var indexable = SiteIndexable && !article.RobotsNoindex;
+        return Result.Success(new StoreArticle(summary, parts,
             article.CoverMediaId is Guid cover ? await media.UrlAsync(cover, ct) : null, article.CoverAlt,
             article.SeoTitle, article.SeoDescription, article.CanonicalUrl, article.RobotsNoindex,
-            article.OgMediaId is Guid og ? await media.UrlAsync(og, ct) : null, article.UpdatedAt));
+            article.OgMediaId is Guid og ? await media.UrlAsync(og, ct) : null, article.UpdatedAt,
+            indexable, embeddedProducts));
     }
 
     public async Task<Result<StoreContentPage>> PublicPage(string slug, CancellationToken ct)

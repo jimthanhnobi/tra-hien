@@ -1,0 +1,100 @@
+import {
+  getPublicSettings,
+  getStoreSitemapData,
+  SITEMAP_TYPES,
+  type StoreSitemapEntry,
+  type StoreSitemapType
+} from "@/lib/server-api";
+import { isSiteIndexable, resolveSiteUrl } from "@/lib/seo/config";
+
+const XML_HEADER = '<?xml version="1.0" encoding="UTF-8"?>';
+const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+const IMAGE_NS = "http://www.google.com/schemas/sitemap-image/1.1";
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function renderSitemapIndexXml(siteUrl: string, siteIndexable: boolean): string {
+  const cleanOrigin = siteUrl.replace(/\/+$/, "");
+  if (!siteIndexable) {
+    return `${XML_HEADER}\n<sitemapindex xmlns="${SITEMAP_NS}"></sitemapindex>\n`;
+  }
+  const nodes = SITEMAP_TYPES.map(
+    (type) => `  <sitemap><loc>${escapeXml(`${cleanOrigin}/sitemap-${type}.xml`)}</loc></sitemap>`
+  ).join("\n");
+  return `${XML_HEADER}\n<sitemapindex xmlns="${SITEMAP_NS}">\n${nodes}\n</sitemapindex>\n`;
+}
+
+export function renderChildSitemapXml(
+  siteUrl: string,
+  type: StoreSitemapType,
+  entries: StoreSitemapEntry[],
+  siteIndexable: boolean
+): string {
+  const cleanOrigin = siteUrl.replace(/\/+$/, "");
+  const includeImageNs = type === "products";
+  const openTag = includeImageNs
+    ? `<urlset xmlns="${SITEMAP_NS}" xmlns:image="${IMAGE_NS}">`
+    : `<urlset xmlns="${SITEMAP_NS}">`;
+
+  if (!siteIndexable || entries.length === 0) {
+    return `${XML_HEADER}\n${openTag}</urlset>\n`;
+  }
+
+  const urls = entries
+    .slice(0, 50_000)
+    .map((entry) => {
+      const loc = `${cleanOrigin}${entry.path.startsWith("/") ? entry.path : `/${entry.path}`}`;
+      const lastmod = entry.lastModified
+        ? `<lastmod>${escapeXml(entry.lastModified)}</lastmod>`
+        : "";
+      const images =
+        includeImageNs && entry.images?.length
+          ? entry.images
+              .map((img) => {
+                const title = img.title?.trim()
+                  ? `<image:title>${escapeXml(img.title.trim())}</image:title>`
+                  : "";
+                return `<image:image><image:loc>${escapeXml(img.url)}</image:loc>${title}</image:image>`;
+              })
+              .join("")
+          : "";
+      return `  <url><loc>${escapeXml(loc)}</loc>${lastmod}${images}</url>`;
+    })
+    .join("\n");
+
+  return `${XML_HEADER}\n${openTag}\n${urls}\n</urlset>\n`;
+}
+
+export async function renderSitemapIndexResponse(): Promise<Response> {
+  const settings = await getPublicSettings();
+  const siteIndexable = isSiteIndexable(settings);
+  const xml = renderSitemapIndexXml(resolveSiteUrl(), siteIndexable);
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=3600"
+    }
+  });
+}
+
+export async function renderChildSitemapResponse(type: StoreSitemapType): Promise<Response> {
+  const settings = await getPublicSettings();
+  const siteIndexable = isSiteIndexable(settings);
+  const entries = siteIndexable ? (await getStoreSitemapData(type)).data ?? [] : [];
+  const xml = renderChildSitemapXml(resolveSiteUrl(), type, entries, siteIndexable);
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=3600"
+    }
+  });
+}

@@ -1,9 +1,10 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using TeaPremium.Application.Payments;
 
 namespace TeaPremium.Application.Settings;
 
-public static class SettingsCatalog
+public static partial class SettingsCatalog
 {
     public static readonly IReadOnlyDictionary<string, string> Defaults = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -33,7 +34,7 @@ public static class SettingsCatalog
         ["retention.web_vitals_days"] = "30"
     };
     private static readonly HashSet<string> ApiGroups = new(StringComparer.Ordinal)
-        { "site", "shipping", "payment", "orders", "referral", "notify", "retention", "marketing" };
+        { "site", "shipping", "payment", "orders", "referral", "notify", "retention", "marketing", "seo" };
     private static readonly HashSet<string> SiteStrings = new(StringComparer.Ordinal)
         { "site.name", "site.hotline", "site.zalo_url", "site.facebook_url", "site.address", "site.opening_hours" };
     private static readonly HashSet<string> SiteAssets = new(StringComparer.Ordinal)
@@ -41,7 +42,7 @@ public static class SettingsCatalog
 
     public static bool IsApiGroup(string group) => group is not null && ApiGroups.Contains(group);
     public static bool IsKnown(string key) => Defaults.ContainsKey(key) || SiteStrings.Contains(key) || SiteAssets.Contains(key)
-        || key is "payment.bank" or "notify.telegram_chat_id" or "notify.shop_emails";
+        || key is "payment.bank" or "notify.telegram_chat_id" or "notify.shop_emails" or "seo.brand_name" or "seo.analytics";
 
     public static IEnumerable<string> Validate(string group, JsonElement values)
     {
@@ -84,6 +85,17 @@ public static class SettingsCatalog
         if (key is "seo.handling_days" or "seo.transit_days") return Shape(value, ["min", "max"])
             && Integer(value.GetProperty("min"), 0, int.MaxValue) && Integer(value.GetProperty("max"), 0, int.MaxValue)
             && value.GetProperty("min").GetInt64() <= value.GetProperty("max").GetInt64();
+        if (key == "seo.brand_name")
+            return value.ValueKind == JsonValueKind.Null
+                || (Text(value) && value.GetString()!.Trim().Length <= 100);
+        if (key == "seo.analytics")
+        {
+            if (!Shape(value, ["ga4_measurement_id"])) return false;
+            var id = value.GetProperty("ga4_measurement_id");
+            return id.ValueKind == JsonValueKind.Null
+                || (id.ValueKind == JsonValueKind.String
+                    && (id.GetString()!.Length == 0 || (Text(id) && Ga4MeasurementIdPattern().IsMatch(id.GetString()!))));
+        }
         if (SiteAssets.Contains(key)) return value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var id) && id != Guid.Empty;
         if (SiteStrings.Contains(key)) return Text(value) && (!key.EndsWith("_url", StringComparison.Ordinal)
             || Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo));
@@ -103,4 +115,7 @@ public static class SettingsCatalog
         => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var n) && n >= min && n <= max;
     private static bool Shape(JsonElement value, string[] fields) => value.ValueKind == JsonValueKind.Object
         && value.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal).SequenceEqual(fields.Order(StringComparer.Ordinal));
+
+    [GeneratedRegex("^G-[A-Z0-9]{4,20}$", RegexOptions.CultureInvariant)]
+    private static partial Regex Ga4MeasurementIdPattern();
 }

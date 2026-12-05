@@ -1,27 +1,49 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assertFoundOrThrow, getStoreAuthor } from "@/lib/server-api";
+import { assertFoundOrThrow, getPublicSettings, getStoreAuthor } from "@/lib/server-api";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const res = await getStoreAuthor(slug);
-  if (!res.data) return { title: "Tác giả không tồn tại" };
-  return {
-    title: res.data.name,
-    description: res.data.jobTitle
-      ? `${res.data.name} – ${res.data.jobTitle} tại Trà Hiên.`
-      : `Các bài viết của tác giả ${res.data.name} tại Trà Hiên.`
-  };
+  const raw = await searchParams;
+  const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
+  const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
+  const [res, settings] = await Promise.all([
+    getStoreAuthor(slug),
+    getPublicSettings()
+  ]);
+  if (!res.data) return { title: "Tác giả không tồn tại", robots: { index: false, follow: false } };
+  const brand = resolveBrandName(settings);
+  const desc = res.data.jobTitle
+    ? `${res.data.name} – ${res.data.jobTitle} tại ${brand}.`
+    : stripHtmlToText(res.data.bioHtml) || `Các bài viết của tác giả ${res.data.name} tại ${brand}.`;
+  return buildStoreMetadata({
+    title: appendBrandIfFits(res.data.name, brand, 60),
+    description: desc,
+    canonicalPath: `/tac-gia/${slug}`,
+    page,
+    ogType: "website",
+    ogImageUrl: res.data.avatar?.url ?? null,
+    ogImageWidth: res.data.avatar?.width ?? null,
+    ogImageHeight: res.data.avatar?.height ?? null,
+    ogBadge: "Tác giả",
+    settings
+  });
 }
 
 export default async function AuthorDetailPage({
@@ -42,9 +64,27 @@ export default async function AuthorDetailPage({
   const articles = author.articles.items;
   const totalItems = toNumber(author.articles.totalItems);
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (page > totalPages) {
+    notFound();
+  }
+  const siteUrl = resolveSiteUrl();
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
+    { name: "Trang chủ", path: "/" },
+    { name: "Kiến thức trà", path: "/kien-thuc" },
+    { name: author.name, path: `/tac-gia/${slug}` }
+  ]);
+  const profileJsonLd = buildProfilePageJsonLd(siteUrl, {
+    name: author.name,
+    path: `/tac-gia/${slug}`,
+    jobTitle: author.jobTitle,
+    bioHtml: author.bioHtml,
+    imageUrl: author.avatar?.url ?? null
+  });
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
+      <JsonLdScript id="jsonld-profile" data={profileJsonLd} />
       <Breadcrumbs
         items={[
           { label: "Trang chủ", href: "/" },

@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@teapremium/api-client"],
   distDir: process.env.STORE_TEST_DIST_DIR ?? ".next",
   images: { unoptimized: true },
+  skipTrailingSlashRedirect: true,
   async headers() {
     return [
       {

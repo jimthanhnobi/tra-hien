@@ -46,7 +46,7 @@ public sealed class InventoryMutation(IInventoryStockStore store, IOutboxWriter 
         var now = clock.UtcNow.UtcDateTime;
         foreach (var posting in postings) store.Stage(posting, now);
 
-        var tags = postings.Where(x => (x.Position.Balance.Available > 0) != (x.BalanceAfter.Available > 0))
+        var tags = postings.Where(x => CrossedStorefrontStockBoundary(x.Position.Balance.Available, x.BalanceAfter.Available))
             .Select(x => "product:" + x.Position.Variant.ProductSlug).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         // Existing handler accepts at most 200 tags, including "catalog".
         foreach (var batch in tags.Chunk(199))
@@ -62,4 +62,10 @@ public sealed class InventoryMutation(IInventoryStockStore store, IOutboxWriter 
                 outbox.ClearDeduplicated(key);
         }
     }
+
+    // Store API exposes availability (available > 0) and lowStock (0 < available <= 3).
+    // Invalidate whenever stock crosses 0 <-> positive OR 3 <-> 4.
+    public static bool CrossedStorefrontStockBoundary(int beforeAvailable, int afterAvailable)
+        => (beforeAvailable > 0) != (afterAvailable > 0)
+            || (beforeAvailable is > 0 and <= 3) != (afterAvailable is > 0 and <= 3);
 }

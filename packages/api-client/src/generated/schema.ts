@@ -16814,6 +16814,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/sitemap-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    type: "products" | "categories" | "collections" | "landing" | "materials" | "artisans" | "articles" | "authors" | "pages";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreSitemapEntry"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -19766,8 +19812,26 @@ export interface components {
             name: string;
             slug: string;
         };
+        PublicDaysRange: {
+            /** Format: int32 */
+            max: number | string;
+            /** Format: int32 */
+            min: number | string;
+        };
+        PublicSeoSettings: {
+            brandName: null | string;
+            ga4MeasurementId: null | string;
+            handlingDays: components["schemas"]["PublicDaysRange"];
+            siteIndexable: boolean;
+            /** Format: int32 */
+            soldUniqueKeepDays: number | string;
+            transitDays: components["schemas"]["PublicDaysRange"];
+        };
         PublicSettings: {
             paymentMethodsEnabled: string[];
+            /** Format: int32 */
+            returnsWindowDays: number | string;
+            seo: components["schemas"]["PublicSeoSettings"];
             /** Format: int64 */
             shippingFlatFeeVnd: number | string;
             /** Format: int64 */
@@ -19778,12 +19842,14 @@ export interface components {
             address: null | string;
             /** Format: uuid */
             defaultOgAssetId: null | string;
+            defaultOgUrl?: null | string;
             facebookUrl: null | string;
             /** Format: uuid */
             faviconAssetId: null | string;
             hotline: null | string;
             /** Format: uuid */
             logoAssetId: null | string;
+            logoUrl?: null | string;
             name: null | string;
             openingHours: null | string;
             zaloUrl: null | string;
@@ -20164,6 +20230,8 @@ export interface components {
             canonicalUrl: null | string;
             coverAlt: null | string;
             coverUrl: null | string;
+            embeddedProducts: components["schemas"]["StoreEmbeddedProductCard"][];
+            indexable: boolean;
             ogUrl: null | string;
             parts: components["schemas"]["ContentPart"][];
             robotsNoindex: boolean;
@@ -20185,6 +20253,8 @@ export interface components {
             boolean: null | boolean;
             code: string;
             dimensions: null | components["schemas"]["StoreDimensions"];
+            /** @default false */
+            isVariantAxis: boolean;
             name: string;
             /** Format: double */
             number: null | number | string;
@@ -20316,6 +20386,18 @@ export interface components {
             mouth: null | number | string;
             /** Format: double */
             w: null | number | string;
+        };
+        StoreEmbeddedProductCard: {
+            /** @enum {string} */
+            availability: "in_stock" | "out_of_stock" | "sold";
+            cover: null | components["schemas"]["StoreImage"];
+            lowStock: boolean;
+            name: string;
+            price: components["schemas"]["StorePrice"];
+            /** Format: uuid */
+            productId: string;
+            slug: string;
+            subtitle: null | string;
         };
         StoreFacet: {
             key: string;
@@ -20501,6 +20583,8 @@ export interface components {
             attributes: components["schemas"]["StoreAttributeValue"][];
             careHtml: null | string;
             categories: components["schemas"]["StoreReference"][];
+            categoryBreadcrumb: components["schemas"]["StoreReference"][];
+            collections: components["schemas"]["StoreReference"][];
             descriptionHtml: null | string;
             images: components["schemas"]["StoreProductImage"][];
             material: null | components["schemas"]["StoreReference"];
@@ -20531,6 +20615,7 @@ export interface components {
             totalItems: number | string;
         };
         StoreProductSeo: {
+            canonicalUrl?: null | string;
             description: null | string;
             /** Format: int32 */
             descriptionWordCount: number | string;
@@ -20552,7 +20637,18 @@ export interface components {
             indexable: boolean;
             title: null | string;
         };
+        StoreSitemapEntry: {
+            images: components["schemas"]["StoreSitemapImage"][];
+            /** Format: date-time */
+            lastModified: string;
+            path: string;
+        };
+        StoreSitemapImage: {
+            title: null | string;
+            url: string;
+        };
         StoreTaxonomyDetail: {
+            ancestors: components["schemas"]["StoreReference"][];
             bodyHtml: null | string;
             descriptionHtml: null | string;
             image: null | components["schemas"]["StoreImage"];
@@ -20577,6 +20673,8 @@ export interface components {
             lowStock: boolean;
             name: null | string;
             price: components["schemas"]["StorePrice"];
+            /** Format: date-time */
+            saleEndsAt?: null | string;
             sku: string;
         };
         StoreWardListView: {

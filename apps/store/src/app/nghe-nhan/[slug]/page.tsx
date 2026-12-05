@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   assertFoundOrThrow,
+  getPublicSettings,
   getStoreArtisan,
   getStoreProducts
 } from "@/lib/server-api";
@@ -11,9 +12,13 @@ import {
   parseCatalogSearchParams,
   type RawSearchParams
 } from "@/lib/catalog-query";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -28,14 +33,30 @@ export async function generateMetadata({
   const { slug } = await params;
   const raw = await searchParams;
   const filterState = parseCatalogSearchParams(raw);
-  const res = await getStoreArtisan(slug);
-  if (!res.data) return { title: "Nghệ nhân không tồn tại" };
-  const noindex = hasActiveCatalogFilters(filterState) || !res.data.seo.indexable;
-  return {
-    title: res.data.seo.title || `Nghệ nhân ${res.data.name}`,
-    description: res.data.seo.description || res.data.summary || undefined,
-    robots: noindex ? { index: false, follow: true } : undefined
-  };
+  const [res, settings] = await Promise.all([
+    getStoreArtisan(slug),
+    getPublicSettings()
+  ]);
+  if (!res.data) return { title: "Nghệ nhân không tồn tại", robots: { index: false, follow: false } };
+  const brand = resolveBrandName(settings);
+  const title = res.data.seo.title?.trim() || appendBrandIfFits(`Nghệ nhân ${res.data.name}`, brand, 60);
+  return buildStoreMetadata({
+    title,
+    description:
+      res.data.seo.description ||
+      res.data.summary ||
+      stripHtmlToText(res.data.descriptionHtml),
+    canonicalPath: `/nghe-nhan/${slug}`,
+    page: filterState.page,
+    hasActiveFilters: hasActiveCatalogFilters(filterState),
+    entityIndexable: res.data.seo.indexable,
+    ogType: "website",
+    ogImageUrl: res.data.image?.url ?? null,
+    ogImageWidth: res.data.image?.width ?? null,
+    ogImageHeight: res.data.image?.height ?? null,
+    ogBadge: "Nghệ nhân",
+    settings
+  });
 }
 
 export default async function ArtisanDetailPage({
@@ -55,9 +76,32 @@ export default async function ArtisanDetailPage({
   ]);
 
   const artisan = assertFoundOrThrow(artisanRes, `nghệ nhân ${slug}`, notFound);
+  const productPage = productsRes.data;
+  const totalItems = toNumber(productPage?.totalItems);
+  const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (filterState.page > totalPages) {
+    notFound();
+  }
+  const siteUrl = resolveSiteUrl();
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
+    { name: "Trang chủ", path: "/" },
+    { name: "Nghệ nhân", path: "/nghe-nhan" },
+    { name: artisan.name, path: `/nghe-nhan/${slug}` }
+  ]);
+  const profileJsonLd = buildProfilePageJsonLd(siteUrl, {
+    name: artisan.name,
+    path: `/nghe-nhan/${slug}`,
+    jobTitle: artisan.summary || "Nghệ nhân chế tác trà cụ",
+    description: artisan.seo.description || artisan.summary,
+    bioHtml: artisan.descriptionHtml || artisan.bodyHtml,
+    imageUrl: artisan.image?.url ?? null
+  });
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
+      <JsonLdScript id="jsonld-profile" data={profileJsonLd} />
       <div>
         <Breadcrumbs
           items={[

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   assertFoundOrThrow,
+  getPublicSettings,
   getStoreLandingPage,
   getStoreProducts
 } from "@/lib/server-api";
@@ -11,8 +12,13 @@ import {
   parseCatalogSearchParams,
   type RawSearchParams
 } from "@/lib/catalog-query";
+import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
+import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -27,16 +33,29 @@ export async function generateMetadata({
   const { slug } = await params;
   const raw = await searchParams;
   const filterState = parseCatalogSearchParams(raw);
-  const res = await getStoreLandingPage(slug);
-  if (!res.data) return { title: "Chủ đề không tồn tại" };
+  const [res, settings] = await Promise.all([
+    getStoreLandingPage(slug),
+    getPublicSettings()
+  ]);
+  if (!res.data) return { title: "Chủ đề không tồn tại", robots: { index: false, follow: false } };
   const landing = res.data;
-  const noindex =
-    hasActiveCatalogFilters(filterState) || !landing.indexable || landing.robotsNoindex;
-  return {
-    title: landing.seo.title || landing.title,
-    description: landing.seo.description || undefined,
-    robots: noindex ? { index: false, follow: true } : undefined
-  };
+  const brand = resolveBrandName(settings);
+  const title = landing.seo.title?.trim() || appendBrandIfFits(landing.title, brand, 60);
+  return buildStoreMetadata({
+    title,
+    description: landing.seo.description || stripHtmlToText(landing.introHtml),
+    canonicalPath: `/chu-de/${slug}`,
+    page: filterState.page,
+    hasActiveFilters: hasActiveCatalogFilters(filterState),
+    entityIndexable: landing.indexable && !landing.robotsNoindex,
+    keepSelfCanonicalWhenNoindex: false,
+    ogType: "website",
+    ogImageUrl: landing.cover?.url ?? null,
+    ogImageWidth: landing.cover?.width ?? null,
+    ogImageHeight: landing.cover?.height ?? null,
+    ogBadge: "Chủ đề",
+    settings
+  });
 }
 
 export default async function LandingTopicPage({
@@ -56,9 +75,22 @@ export default async function LandingTopicPage({
   ]);
 
   const landing = assertFoundOrThrow(landingRes, `chủ đề ${slug}`, notFound);
+  const productPage = productsRes.data;
+  const totalItems = toNumber(productPage?.totalItems);
+  const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (filterState.page > totalPages) {
+    notFound();
+  }
+
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
+    { name: "Trang chủ", path: "/" },
+    { name: landing.h1 || landing.title, path: `/chu-de/${slug}` }
+  ]);
 
   return (
     <div className="space-y-8">
+      <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <div>
         <Breadcrumbs
           items={[

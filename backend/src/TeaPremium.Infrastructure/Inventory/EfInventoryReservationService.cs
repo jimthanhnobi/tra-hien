@@ -779,7 +779,7 @@ public sealed class EfInventoryReservationService(
     private void EmitStockNotifications(IReadOnlyList<StockTransition> transitions)
     {
         var tags = transitions
-            .Where(t => (t.BeforeAvailable > 0) != (t.AfterAvailable > 0))
+            .Where(t => InventoryMutation.CrossedStorefrontStockBoundary(t.BeforeAvailable, t.AfterAvailable))
             .Select(t => "product:" + t.ProductSlug)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
