@@ -17,6 +17,14 @@ public sealed class OpenApiCrmContractTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/import", out var customerImportPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}", out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/correct-identity", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/verify-account-phone", out var verifyAccountPhonePath));
+        Assert.True(verifyAccountPhonePath.TryGetProperty("post", out var verifyAccountPhoneOp));
+        Assert.Equal("#/components/schemas/VerifyCustomerAccountPhoneRequest",
+            verifyAccountPhoneOp.GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/CustomerDetailView",
+            verifyAccountPhoneOp.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        foreach (var status in new[] { "400", "401", "403", "404", "409", "415", "422" })
+            Assert.True(verifyAccountPhoneOp.GetProperty("responses").TryGetProperty(status, out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/orders", out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/consents", out var customerConsentsPath));
         Assert.True(customerConsentsPath.TryGetProperty("put", out _));
@@ -185,8 +193,16 @@ public sealed class OpenApiCrmContractTests
         }
 
         // P2-11 Customer Interest schemas (manual POST/DELETE)
-        foreach (var name in new[] { "CreateCustomerInterestRequest", "DeleteCustomerInterestRequest" })
+        foreach (var name in new[] { "CreateCustomerInterestRequest", "DeleteCustomerInterestRequest", "VerifyCustomerAccountPhoneRequest" })
             Assert.False(schemas.GetProperty(name).GetProperty("additionalProperties").GetBoolean());
+
+        // P3-05 Admin Verify Account Phone schema (BR-IAM-04 b / GAP-P305-03)
+        var verifyPhoneSchema = schemas.GetProperty("VerifyCustomerAccountPhoneRequest");
+        var verifyPhoneRequired = verifyPhoneSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("note", verifyPhoneRequired);
+        Assert.DoesNotContain("rowVersion", verifyPhoneRequired);
+        Assert.True(verifyPhoneSchema.GetProperty("properties").TryGetProperty("note", out _));
+        Assert.True(verifyPhoneSchema.GetProperty("properties").TryGetProperty("rowVersion", out _));
 
         var createInterestSchema = schemas.GetProperty("CreateCustomerInterestRequest");
         OpenApiContractFixture.AssertOpenApiEnum(createInterestSchema.GetProperty("properties").GetProperty("interestType"),

@@ -143,9 +143,20 @@ internal sealed class AdminAuthorizationResultHandler : IAuthorizationMiddleware
 {
     private readonly AuthorizationMiddlewareResultHandler _fallback = new();
     public Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult authorizeResult)
-        => context.Request.Path.StartsWithSegments("/api/v1/admin") && !authorizeResult.Succeeded
-            ? AdminSecurity.Problem(context, authorizeResult.Challenged ? 401 : 403, authorizeResult.Challenged ? "unauthenticated" : "forbidden").ExecuteAsync(context)
-            : _fallback.HandleAsync(next, context, policy, authorizeResult);
+    {
+        if ((context.Request.Path.StartsWithSegments("/api/v1/admin")
+                || context.Request.Path.StartsWithSegments("/api/v1/account"))
+            && !authorizeResult.Succeeded)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return AdminSecurity.Problem(
+                context,
+                authorizeResult.Challenged ? 401 : 403,
+                authorizeResult.Challenged ? "unauthenticated" : "forbidden").ExecuteAsync(context);
+        }
+
+        return _fallback.HandleAsync(next, context, policy, authorizeResult);
+    }
 }
 
 public sealed class AdminTransportMiddleware(RequestDelegate next)

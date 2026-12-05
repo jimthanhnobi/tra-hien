@@ -99,6 +99,8 @@ public sealed class PatchCustomerAddressRequest
 
 public sealed record DeleteCustomerAddressRequest(string? RowVersion = null);
 
+public sealed record VerifyCustomerAccountPhoneRequest(string Note = "", string? RowVersion = null);
+
 public static class CustomerEndpoints
 {
     private const string CustomersRoot = "/api/v1/admin/customers";
@@ -275,6 +277,26 @@ public static class CustomerEndpoints
         .WithJsonRequest<CorrectCustomerIdentityRequest>()
         .Produces<CustomerDetailView>()
         .WriteErrors();
+
+        // 5b. POST /api/v1/admin/customers/{id}/verify-account-phone (BR-IAM-04 b / GAP-P305-03)
+        customers.MapPost("/{id:guid}/verify-account-phone", async (
+            Guid id,
+            HttpContext http,
+            ICommandHandler<VerifyCustomerAccountPhone, CustomerDetailView> handler,
+            CancellationToken ct) =>
+        {
+            var (body, errorResult) = await ReadTypedBodyAsync<VerifyCustomerAccountPhoneRequest>(http, ct);
+            if (errorResult is not null) return errorResult;
+
+            var result = await handler.Handle(new VerifyCustomerAccountPhone(id, body!.Note, body.RowVersion), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .RequireAuthorization("customers.write")
+        .WithMetadata(new RequireCsrfHeader())
+        .WithJsonRequest<VerifyCustomerAccountPhoneRequest>()
+        .Produces<CustomerDetailView>()
+        .WriteErrors()
+        .ProducesProblem(422);
 
         // 6. GET /api/v1/admin/customers/{id}/orders (GAP-P202-03 = A)
         customers.MapGet("/{id:guid}/orders", async (

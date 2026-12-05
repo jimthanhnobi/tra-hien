@@ -28,6 +28,7 @@ export type CustomerImportFieldError = Schemas["CustomerImportFieldError"];
 export type CreateCustomerRequest = Schemas["CreateCustomerRequest"];
 export type PatchCustomerRequest = Schemas["PatchCustomerRequest"];
 export type CorrectCustomerIdentityRequest = Schemas["CorrectCustomerIdentityRequest"];
+export type VerifyCustomerAccountPhoneRequest = Schemas["VerifyCustomerAccountPhoneRequest"];
 export type CreateTagRequest = Schemas["CreateTagRequest"];
 export type PatchTagRequest = Schemas["PatchTagRequest"];
 export type PutCustomerTagsRequest = Schemas["PutCustomerTagsRequest"];
@@ -101,6 +102,14 @@ export class CustomersApi {
   async correctIdentity(id: string, body: CorrectCustomerIdentityRequest): Promise<CustomerDetail> {
     assertUuid(id);
     return required((await this.admin.client.POST("/api/v1/admin/customers/{id}/correct-identity", {
+      params: { path: { id } },
+      body
+    })).data);
+  }
+
+  async verifyAccountPhone(id: string, body: VerifyCustomerAccountPhoneRequest): Promise<CustomerDetail> {
+    assertUuid(id);
+    return required((await this.admin.client.POST("/api/v1/admin/customers/{id}/verify-account-phone", {
       params: { path: { id } },
       body
     })).data);

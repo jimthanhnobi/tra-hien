@@ -164,6 +164,61 @@ public static class NotificationTemplates
             $"<h2>{encoder.Encode(subject)}</h2>" + string.Concat(lines.Select(line => $"<p>{encoder.Encode(line)}</p>")));
     }
 
+    // GAP-P305-01: customer account security emails (password reset 30m, email verification 24h).
+    // Only the protected ciphertext token and safe store link enter these templates (no PII or raw secrets).
+    public static RenderedCustomerEmail RenderCustomerAccountEmail(
+        string template, string protectedToken, string? storeBaseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(protectedToken) || protectedToken.Any(char.IsControl))
+            throw new NotificationDeliveryException("invalid_notification_payload");
+
+        var encodedToken = Uri.EscapeDataString(protectedToken);
+        var (subjectRaw, intro, actionLabel, expiryNote, relativePath) = template switch
+        {
+            NotificationTemplateNames.AccountPasswordReset => (
+                "Trà Hiên — Đặt lại mật khẩu tài khoản",
+                "Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản Trà Hiên của bạn.",
+                "Đặt lại mật khẩu",
+                "Liên kết này có hiệu lực trong 30 phút và chỉ sử dụng được một lần. Nếu bạn không yêu cầu, hãy bỏ qua email này.",
+                $"/tai-khoan/dat-lai-mat-khau?token={encodedToken}"),
+            NotificationTemplateNames.AccountEmailVerification => (
+                "Trà Hiên — Xác minh địa chỉ email tài khoản",
+                "Vui lòng xác minh địa chỉ email cho tài khoản Trà Hiên của bạn để bật tính năng khôi phục mật khẩu và liên kết đăng nhập an toàn.",
+                "Xác minh email",
+                "Liên kết này có hiệu lực trong 24 giờ. Nếu bạn không yêu cầu, hãy bỏ qua email này.",
+                $"/tai-khoan/xac-minh-email?token={encodedToken}"),
+            _ => throw new NotificationDeliveryException("invalid_notification_payload")
+        };
+
+        var subject = EmailSecurity.ValidateHeaderValue(subjectRaw);
+        var link = BuildSafeStoreLink(storeBaseUrl, relativePath);
+
+        var plainLines = new List<string> { intro };
+        if (link is not null)
+        {
+            plainLines.Add($"{actionLabel}: {link}");
+        }
+        plainLines.Add(expiryNote);
+
+        var encoder = VietnameseHtmlEncoder;
+        var html = new StringBuilder(512);
+        html.Append("<!DOCTYPE html><html lang=\"vi\"><body>");
+        html.Append("<h2>").Append(encoder.Encode(subject)).Append("</h2>");
+        html.Append("<p>").Append(encoder.Encode(intro)).Append("</p>");
+        if (link is not null)
+        {
+            html.Append("<p><a href=\"").Append(encoder.Encode(link)).Append("\">")
+                .Append(encoder.Encode(actionLabel)).Append("</a></p>");
+        }
+        html.Append("<p>").Append(encoder.Encode(expiryNote)).Append("</p>");
+        html.Append("</body></html>");
+
+        return new(subject, subject + "\n\n" + string.Join("\n\n", plainLines), html.ToString());
+    }
+
+    public static string? BuildSafeStoreLink(string? storeBaseUrl, string relativePath) =>
+        BuildSafeAdminLink(storeBaseUrl, relativePath);
+
     public static string PaymentMethodLabel(string paymentMethod) => paymentMethod switch
     {
         "cod" => "COD (thu hộ)",

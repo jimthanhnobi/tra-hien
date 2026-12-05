@@ -174,10 +174,22 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
               <CustomerGroupBadge group={detail.customerGroup} isVip={detail.isVip} />
               <ContactStatusBadge status={detail.contactStatus} />
               {detail.accountSummary.hasAccount ? (
-                <span className="inventory-badge is-ok">
-                  <UserCheck size={14} aria-hidden="true" />
-                  <span>Tài khoản web ({detail.accountSummary.status ?? "active"})</span>
-                </span>
+                <>
+                  <span className="inventory-badge is-ok">
+                    <UserCheck size={14} aria-hidden="true" />
+                    <span>Tài khoản web ({detail.accountSummary.status ?? "active"})</span>
+                  </span>
+                  {detail.accountSummary.phoneVerifiedAt && detail.accountSummary.historyUnlockedAt ? (
+                    <span className="inventory-badge is-ok">
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      <span>Đã xác minh SĐT · Đã mở lịch sử</span>
+                    </span>
+                  ) : (
+                    <span className="inventory-badge is-warning">
+                      <span>Chưa xác minh SĐT · Chưa mở lịch sử cũ</span>
+                    </span>
+                  )}
+                </>
               ) : (
                 <span className="inventory-badge is-muted">Chưa có tài khoản web</span>
               )}
@@ -243,6 +255,16 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
       >
         {tab === "overview" && (
           <div className="inventory-stack">
+            {detail.accountSummary.hasAccount && (
+              <CustomerAccountVerificationCard
+                key={`account-verify-${detail.rowVersion}-${detail.accountSummary.phoneVerifiedAt ?? ""}-${detail.accountSummary.historyUnlockedAt ?? ""}`}
+                api={api}
+                detail={detail}
+                canEdit={canEdit}
+                onSaved={msg => refreshAll(msg)}
+                onConflict={() => setConflictStale(true)}
+              />
+            )}
             <CustomerOverviewForm
               key={`overview-${detail.rowVersion}`}
               api={api}
@@ -297,6 +319,138 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
 
         {tab === "preferences" && <CustomerPreferencesTab detail={detail} />}
       </div>
+    </section>
+  );
+}
+
+function CustomerAccountVerificationCard({
+  api,
+  detail,
+  canEdit,
+  onSaved,
+  onConflict
+}: {
+  api: CustomersApi;
+  detail: CustomerDetail;
+  canEdit: boolean;
+  onSaved: (message: string) => Promise<void>;
+  onConflict: () => void;
+}) {
+  const { accountSummary } = detail;
+  const isVerified = Boolean(accountSummary.phoneVerifiedAt && accountSummary.historyUnlockedAt);
+  const canVerify = canEdit && accountSummary.status === "active" && !isVerified;
+
+  const [note, setNote] = useState("");
+  const [noteError, setNoteError] = useState("");
+  const [serverError, setServerError] = useState<unknown>();
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canVerify || busy.current) return;
+    setServerError(undefined);
+    const trimmed = note.trim();
+    if (trimmed.length < 3 || trimmed.length > 500) {
+      setNoteError("Ghi chú xác minh SĐT cần từ 3 đến 500 ký tự.");
+      return;
+    }
+
+    setNoteError("");
+    busy.current = true;
+    setPending(true);
+    try {
+      await api.verifyAccountPhone(detail.id, { note: trimmed, rowVersion: detail.rowVersion });
+      setNote("");
+      await onSaved("Đã xác minh SĐT tài khoản và mở lịch sử đơn hàng cũ.");
+    } catch (error) {
+      if (isConcurrencyConflict(error)) onConflict();
+      setServerError(error);
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <section
+      className="catalog-form inventory-form-card"
+      aria-labelledby="customer-web-account-heading"
+    >
+      <div className="inventory-section-header">
+        <div>
+          <h3 id="customer-web-account-heading">Tài khoản web &amp; mở lịch sử đơn cũ</h3>
+          <p className="hint">
+            Theo BR-IAM-04: tài khoản mới đăng ký trùng SĐT khách cũ chỉ xem được đơn hàng và địa chỉ tạo sau khi đăng ký cho tới khi cửa hàng xác minh SĐT.
+          </p>
+        </div>
+        <span className={`inventory-badge ${isVerified ? "is-ok" : "is-warning"}`}>
+          {isVerified ? "Đã xác minh SĐT" : "Chưa xác minh SĐT"}
+        </span>
+      </div>
+
+      <dl className="customer-meta-grid">
+        <div>
+          <dt>Trạng thái tài khoản</dt>
+          <dd>{accountSummary.status ?? "—"}</dd>
+        </div>
+        <div>
+          <dt>Xác minh SĐT</dt>
+          <dd>
+            {accountSummary.phoneVerifiedAt
+              ? formatVnDateTime(accountSummary.phoneVerifiedAt)
+              : "Chưa xác minh"}
+          </dd>
+        </div>
+        <div>
+          <dt>Mở khóa lịch sử đơn cũ</dt>
+          <dd>
+            {accountSummary.historyUnlockedAt
+              ? formatVnDateTime(accountSummary.historyUnlockedAt)
+              : "Chưa mở khóa"}
+          </dd>
+        </div>
+        <div>
+          <dt>Xác minh Email</dt>
+          <dd>
+            {accountSummary.emailVerifiedAt
+              ? formatVnDateTime(accountSummary.emailVerifiedAt)
+              : "Chưa xác minh"}
+          </dd>
+        </div>
+      </dl>
+
+      <FormError error={serverError} />
+
+      {canVerify && (
+        <form className="inventory-stack" onSubmit={event => void handleSubmit(event)} noValidate>
+          <div className="product-field">
+            <label htmlFor="verify-account-phone-note">Ghi chú xác minh SĐT *</label>
+            <textarea
+              id="verify-account-phone-note"
+              rows={2}
+              maxLength={500}
+              required
+              disabled={pending}
+              value={note}
+              aria-invalid={Boolean(noteError)}
+              onChange={e => {
+                setNote(e.target.value);
+                if (noteError) setNoteError("");
+              }}
+              placeholder="Ví dụ: Đã gọi điện/nhắn Zalo xác minh đúng chủ số điện thoại (3–500 ký tự)…"
+            />
+            {noteError && <p className="field-error">{noteError}</p>}
+          </div>
+
+          <div className="catalog-actions inventory-form-actions">
+            <button type="submit" className="button" disabled={pending}>
+              <ShieldCheck size={17} aria-hidden="true" />
+              <span>{pending ? "Đang xác minh…" : "Xác minh SĐT mở lịch sử"}</span>
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }
@@ -399,6 +553,14 @@ function CustomerOverviewForm({
             <dt>Tài khoản web</dt>
             <dd>
               Trạng thái: {detail.accountSummary.status ?? "—"}
+              {" · "}
+              {detail.accountSummary.phoneVerifiedAt
+                ? `Đã xác minh SĐT: ${formatVnDateTime(detail.accountSummary.phoneVerifiedAt)}`
+                : "Chưa xác minh SĐT"}
+              {" · "}
+              {detail.accountSummary.historyUnlockedAt
+                ? `Đã mở lịch sử: ${formatVnDateTime(detail.accountSummary.historyUnlockedAt)}`
+                : "Chưa mở lịch sử cũ"}
               {detail.accountSummary.lastLoginAt ? ` · Đăng nhập gần nhất: ${formatVnDateTime(detail.accountSummary.lastLoginAt)}` : ""}
             </dd>
           </div>

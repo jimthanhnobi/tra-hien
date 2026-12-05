@@ -42,16 +42,14 @@ public sealed class StoreCheckoutTests(PlatformDatabaseFixture fixture) : IClass
         public DateTimeOffset UtcNow { get; set; } = now;
     }
 
-    private sealed class CustomerProbeStartupFilter(Guid customerAccountId) : IStartupFilter
+    private sealed class CustomerProbeStartupFilter(Guid customerAccountId, string securityStamp) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Map("/__test-issue-customer", branch => branch.Run(async ctx =>
             {
-                var identity = new ClaimsIdentity(
-                    [new Claim(ClaimTypes.NameIdentifier, customerAccountId.ToString())],
-                    StoreSecurity.CustomerScheme);
-                await ctx.SignInAsync(StoreSecurity.CustomerScheme, new ClaimsPrincipal(identity));
+                var principal = StoreSecurity.CustomerPrincipal(customerAccountId, securityStamp);
+                await ctx.SignInAsync(StoreSecurity.CustomerScheme, principal);
                 ctx.Response.StatusCode = StatusCodes.Status204NoContent;
             }));
             next(app);
@@ -488,23 +486,16 @@ public sealed class StoreCheckoutTests(PlatformDatabaseFixture fixture) : IClass
     {
         var clock = new MutableClock(CurrentSecondUtc());
         var customerAccountId = Guid.CreateVersion7();
+        var securityStamp = Guid.NewGuid().ToString("N");
 
         await using var app = await P009Harness.CreateAsync(fixture, services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IClock>(clock));
-            services.AddAuthentication().AddCookie(StoreSecurity.CustomerScheme, options =>
-            {
-                options.Cookie.Name = "__Host-tp_customer";
-                options.Cookie.Path = "/";
-                options.Cookie.HttpOnly = true;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-                options.Cookie.SameSite = SameSiteMode.Lax;
-            });
-            services.AddSingleton<IStartupFilter>(new CustomerProbeStartupFilter(customerAccountId));
+            services.AddSingleton<IStartupFilter>(new CustomerProbeStartupFilter(customerAccountId, securityStamp));
         });
 
         var seeded = await SeedCatalogAndLocationsAsync(app, clock.UtcNow);
-        var customerId = await SeedCustomerWithAccountAsync(app, customerAccountId, "+84905555666", clock.UtcNow);
+        var customerId = await SeedCustomerWithAccountAsync(app, customerAccountId, "+84905555666", securityStamp, clock.UtcNow);
         await SeedVoucherAsync(app, "BOUND50K", "fixed", 50_000L, minOrderVnd: 200_000L, perCustomerLimit: 1, boundCustomerId: customerId, clock.UtcNow);
         await SeedVoucherAsync(app, "ONCE50K", "fixed", 50_000L, minOrderVnd: 200_000L, perCustomerLimit: 1, boundCustomerId: null, clock.UtcNow);
 
@@ -1041,6 +1032,7 @@ public sealed class StoreCheckoutTests(PlatformDatabaseFixture fixture) : IClass
         P009Harness app,
         Guid accountId,
         string phoneE164,
+        string securityStamp,
         DateTimeOffset now)
     {
         var customerId = Guid.CreateVersion7();
@@ -1069,7 +1061,7 @@ public sealed class StoreCheckoutTests(PlatformDatabaseFixture fixture) : IClass
             CustomerId = customerId,
             LoginPhone = phoneE164,
             Status = "active",
-            SecurityStamp = Guid.NewGuid().ToString("N"),
+            SecurityStamp = securityStamp,
             CreatedAt = nowUtc
         });
 

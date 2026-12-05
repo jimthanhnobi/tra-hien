@@ -80,19 +80,26 @@ Giữ `search_text` chuẩn và AND token literal đã bỏ dấu theo BR-CAT-10
 
 | Method | Path | Mô tả |
 |---|---|---|
-| GET | `account/auth/csrf` | Token CSRF |
-| POST | `account/auth/register` | `{phone, fullName, password, email?}` (BR-IAM-03) |
-| POST | `account/auth/login` | `{phone, password}` |
-| GET | `account/auth/google/start` → callback | OIDC; lần đầu chuyển tới `account/auth/complete-profile` |
-| POST | `account/auth/complete-profile` | `{phone, fullName}` |
-| POST | `account/auth/logout` | |
-| POST | `account/auth/forgot-password` / `reset-password` | Qua email đã xác minh |
+| GET | `account/auth/csrf` | Token CSRF (`AllowAnonymous`, `Cache-Control: no-store`, trả `{token: string, actorId: UUID \| null}`, dùng chung nền `G09` cookie `__Host-tp_store_csrf` + header `X-CSRF-TOKEN`) |
+| POST | `account/auth/register` | `{phone, fullName, password, email?}` (BR-IAM-03); gộp giỏ `tp_cart` (BR-CRT-04) và đăng nhập `CustomerCookie` |
+| POST | `account/auth/login` | `{phone, password}`; khóa 15 phút sau 5 lần sai liên tiếp (`401 invalid_credentials`); gộp giỏ `tp_cart` |
+| GET | `account/auth/google/start` | OIDC + PKCE (`?returnUrl=` chỉ nhận đường dẫn tương đối `/`), cấp cookie `__Host-tp_google_oidc` (TTL 10 phút) và chuyển hướng `302` sang Google |
+| GET | `account/auth/google/callback` | Xác minh `state`/`nonce`/PKCE; tự link email trùng chỉ khi cả Google và tài khoản đích đã xác minh email & `active`; người mới cấp `__Host-tp_google_pending` (TTL 15 phút) và chuyển hướng hoàn tất hồ sơ |
+| POST | `account/auth/complete-profile` | `{phone, fullName}` (đọc `__Host-tp_google_pending`, tạo/liên kết hồ sơ theo BR-IAM-03, gộp giỏ `tp_cart`) |
+| POST | `account/auth/logout` | Thu hồi cookie `CustomerCookie` |
+| POST | `account/auth/forgot-password` | `{email}` — luôn trả `202 Accepted` trung tính (`G31`); gửi link token `ITimeLimitedDataProtector` TTL 30 phút nếu email đã xác minh |
+| POST | `account/auth/reset-password` | `{token, newPassword}` — dùng một lần dưới khóa `FOR UPDATE`, xoay `security_stamp` (BR-IAM-06) |
+| POST | `account/auth/change-password` | `{currentPassword, newPassword}` — kiểm mật khẩu hiện tại, xoay `security_stamp` (BR-IAM-06) và cấp lại phiên hiện tại |
+| POST | `account/auth/verify-email` | `{token}` — xác minh email bằng token TTL 24 giờ |
 | GET/PATCH | `account/profile` | Tên, email (đổi email → xác minh lại); không đổi SĐT ở giai đoạn 2 |
-| GET/POST/PATCH/DELETE | `account/addresses[/{id}]` | Sổ địa chỉ (BR-IAM-04) |
-| GET | `account/orders`, `account/orders/{code}` | Lịch sử (BR-IAM-04) |
-| POST | `account/orders/{code}/cancel` | Khi `pending` |
-| GET | `account/referral` | Mã giới thiệu, số người đã giới thiệu, voucher đang có |
-| GET/PUT | `account/consents` | Xem/bật/tắt nhận tin theo kênh |
+| POST | `account/profile/send-email-verification` | Gửi email xác minh (TTL 24 giờ) cho email hiện tại chưa xác minh |
+| GET/POST/PATCH/DELETE | `account/addresses[/{id}]` | Sổ địa chỉ (BR-IAM-04: cô lập `created_at >= account.created_at` khi chưa mở khóa lịch sử; tối đa 20 địa chỉ) |
+| GET | `account/orders`, `account/orders/{code}` | Lịch sử đơn hàng (BR-IAM-04: chỉ đơn `customer_account_id` khi `history_unlocked_at IS NULL`, toàn bộ đơn `customer_id` khi đã mở khóa) |
+| POST | `account/orders/{code}/cancel` | Hủy đơn khi `pending` và `confirmedPaidVnd == 0` |
+| GET | `account/referral` | Mã giới thiệu, số người đã giới thiệu, voucher đang có (P5-05) |
+| GET/PUT | `account/consents` | Xem/bật/tắt nhận tin theo kênh (P5-06) |
+
+> **Ghi chú §3 P3-05 (owner-approved):** Toàn bộ `/api/v1/account/*` luôn trả `Cache-Control: no-store` và chỉ xác thực bằng `CustomerCookie` (`__Host-tp_customer`, `HttpOnly`, `Secure`, `SameSite=Lax`, sliding 30 ngày, `OnValidatePrincipal` kiểm live `active` + `security_stamp` + hồ sơ khách chưa `erased`/`merged`); `AdminCookie` không xác thực được `/api/v1/account/*` và `CustomerCookie` không xác thực được `/api/v1/admin/*`. Email bảo mật (`account_password_reset`, `account_email_verification`) chỉ lưu ciphertext token trong outbox và không bị chặn bởi cổng `CustomerEmailEnabledFromUtc`. `POST admin/customers/{id}/verify-account-phone` (`customers.write`, CSRF, `{note: 3..500}`, idempotent) đặt đồng thời `phone_verified_at` và `history_unlocked_at` và che `note` trong audit log.
 
 ## 4. Admin API (cookie `AdminCookie`, CSRF, permission)
 
