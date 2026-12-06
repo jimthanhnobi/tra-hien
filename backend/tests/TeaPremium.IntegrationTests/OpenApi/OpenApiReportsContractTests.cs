@@ -497,4 +497,43 @@ public sealed class OpenApiReportsContractTests
             Assert.DoesNotContain("customerId", prop.Name, StringComparison.OrdinalIgnoreCase);
         });
     }
+
+    [Fact]
+    public async Task RevenueExportRouteEnforcesYearMonthParamsBinaryMediaTypeAndErrors()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/revenue-export", out var exportPath));
+        var exportGet = Assert.Single(exportPath.EnumerateObject());
+        Assert.Equal("get", exportGet.Name);
+
+        var queryParams = exportGet.Value.GetProperty("parameters").EnumerateArray().ToArray();
+        var yearParam = queryParams.Single(p => p.GetProperty("name").GetString() == "year");
+        Assert.True(yearParam.GetProperty("required").GetBoolean());
+        Assert.Equal("integer", yearParam.GetProperty("schema").GetProperty("type").GetString());
+        Assert.Equal("int32", yearParam.GetProperty("schema").GetProperty("format").GetString());
+
+        var monthParam = queryParams.Single(p => p.GetProperty("name").GetString() == "month");
+        Assert.False(monthParam.TryGetProperty("required", out var monthReq) && monthReq.GetBoolean());
+        Assert.Equal("integer", monthParam.GetProperty("schema").GetProperty("type").GetString());
+        Assert.Equal("int32", monthParam.GetProperty("schema").GetProperty("format").GetString());
+
+        var backfillParam = queryParams.Single(p => p.GetProperty("name").GetString() == "includeBackfilled");
+        Assert.False(backfillParam.TryGetProperty("required", out var bfReq) && bfReq.GetBoolean());
+        Assert.Equal("boolean", backfillParam.GetProperty("schema").GetProperty("type").GetString());
+
+        var responses = exportGet.Value.GetProperty("responses");
+        var xlsxSchema = responses.GetProperty("200")
+            .GetProperty("content")
+            .GetProperty("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .GetProperty("schema");
+        Assert.Equal("string", xlsxSchema.GetProperty("type").GetString());
+        Assert.Equal("binary", xlsxSchema.GetProperty("format").GetString());
+
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+        Assert.True(responses.TryGetProperty("422", out _));
+    }
 }

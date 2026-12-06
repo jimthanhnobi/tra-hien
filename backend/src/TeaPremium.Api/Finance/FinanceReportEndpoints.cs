@@ -3,13 +3,27 @@ using Microsoft.OpenApi;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Finance;
+using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Domain.Finance;
 
 namespace TeaPremium.Api.Finance;
 
-public static class FinanceReportEndpoints
+public static partial class FinanceReportEndpoints
 {
+    [LoggerMessage(
+        EventId = 51,
+        Level = LogLevel.Information,
+        Message = "Revenue export generated; correlation_id={CorrelationId} year={Year} month={Month} include_backfilled={IncludeBackfilled} orders={OrderCount} prior_refunds={PriorRefundCount} bytes={ByteLength}")]
+    private static partial void LogRevenueExportGenerated(
+        ILogger logger,
+        string correlationId,
+        int year,
+        int? month,
+        bool includeBackfilled,
+        long orderCount,
+        long priorRefundCount,
+        int byteLength);
     public static void MapFinanceReports(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/v1/admin/reports")
@@ -247,5 +261,123 @@ public static class FinanceReportEndpoints
             .ProducesProblem(400)
             .ProducesProblem(401)
             .ProducesProblem(403);
+
+        group.MapGet("/revenue-export", async (
+            string? year,
+            string? month,
+            string? includeBackfilled,
+            IQueryHandler<GetRevenueExportQuery, RevenueExportFile> handler,
+            ILoggerFactory loggerFactory,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (http.Request.Query["year"].Count > 1
+                || http.Request.Query["month"].Count > 1
+                || http.Request.Query["includeBackfilled"].Count > 1)
+            {
+                return new Error(
+                    "validation_failed",
+                    "Không được truyền trùng tham số truy vấn year, month hoặc includeBackfilled.",
+                    ErrorType.Validation).ToProblem(http);
+            }
+
+            var result = await handler.Handle(
+                new GetRevenueExportQuery(year, month, includeBackfilled),
+                ct);
+            if (!result.IsSuccess)
+                return result.Error.ToProblem(http);
+
+            var file = result.Value;
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"{file.FileName}\"";
+
+            var logger = loggerFactory.CreateLogger("TeaPremium.Api.Finance.RevenueExport");
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                LogRevenueExportGenerated(
+                    logger,
+                    http.TraceIdentifier,
+                    file.Year,
+                    file.Month,
+                    file.IncludeBackfilled,
+                    file.OrderCount,
+                    file.PriorPeriodRefundCount,
+                    file.Content.Length);
+            }
+
+            return Results.Bytes(file.Content, file.ContentType);
+        })
+            .RequireAuthorization(AdminSecurity.Ready, "finance.read")
+            .WithDescription(
+                "Monthly or annual revenue Excel (.xlsx) export (BR-FIN-08, Q6, O3b, GAP-P4-04/07/08/09). " +
+                "Requires finance.read only (does not require costs.read; exposes zero PII, zero COGS/profit, and writes zero audit_logs rows per B01). " +
+                "Requires integer year (2000..2100); optional month (1..12, omit for full year) and includeBackfilled (default false). " +
+                "Runs in a read-only RepeatableRead snapshot, emits pure-BCL OOXML with #,##0 numeric formatting, t=\"inlineStr\" text cells, zero <f> formulas, " +
+                "formula-injection prefixing, Vietnam-time payment received date (Q6), separate prior-period refunds sheet reconciling 100% with P&L.NR, " +
+                "mandatory BR-FIN-08 accounting note, and hard 50,000-row / 32 MiB limits (422 export_limit_exceeded).")
+            .Produces(StatusCodes.Status200OK, contentType: RevenueExportConstants.XlsxContentType)
+            .ProducesProblem(400)
+            .ProducesProblem(401)
+            .ProducesProblem(403)
+            .ProducesProblem(422)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                if (operation.Parameters is not null)
+                {
+                    foreach (var p in operation.Parameters)
+                    {
+                        if (p is not OpenApiParameter param)
+                            continue;
+
+                        if (string.Equals(param.Name, "year", StringComparison.Ordinal))
+                        {
+                            param.Required = true;
+                            param.Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.Integer,
+                                Format = "int32"
+                            };
+                        }
+                        else if (string.Equals(param.Name, "month", StringComparison.Ordinal))
+                        {
+                            param.Required = false;
+                            param.Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.Integer,
+                                Format = "int32"
+                            };
+                        }
+                        else if (string.Equals(param.Name, "includeBackfilled", StringComparison.Ordinal))
+                        {
+                            param.Required = false;
+                            param.Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.Boolean,
+                                Default = JsonValue.Create(false)
+                            };
+                        }
+                    }
+                }
+
+                operation.Responses ??= new OpenApiResponses();
+                operation.Responses["200"] = new OpenApiResponse
+                {
+                    Description = "OK",
+                    Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+                    {
+                        [RevenueExportConstants.XlsxContentType] = new OpenApiMediaType
+                        {
+                            Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.String,
+                                Format = "binary"
+                            }
+                        }
+                    }
+                };
+
+                return Task.CompletedTask;
+            });
     }
 }

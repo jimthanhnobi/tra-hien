@@ -33826,6 +33826,94 @@
         ]
       }
     },
+    "/api/v1/admin/reports/revenue-export": {
+      "get": {
+        "description": "Monthly or annual revenue Excel (.xlsx) export (BR-FIN-08, Q6, O3b, GAP-P4-04/07/08/09). Requires finance.read only (does not require costs.read; exposes zero PII, zero COGS/profit, and writes zero audit_logs rows per B01). Requires integer year (2000..2100); optional month (1..12, omit for full year) and includeBackfilled (default false). Runs in a read-only RepeatableRead snapshot, emits pure-BCL OOXML with #,##0 numeric formatting, t=\"inlineStr\" text cells, zero <f> formulas, formula-injection prefixing, Vietnam-time payment received date (Q6), separate prior-period refunds sheet reconciling 100% with P&L.NR, mandatory BR-FIN-08 accounting note, and hard 50,000-row / 32 MiB limits (422 export_limit_exceeded).",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeBackfilled",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/v1/admin/reports/slow-stock": {
       "get": {
         "description": "Slow-moving inventory report (BR-FIN-07, GAP-P4-03/07/09). Requires both finance.read and costs.read (fail-closed). Filters variants with on_hand > 0 and COALESCE(last_sale_at, last_inbound_at, variant.created_at) <= cutoff(days) (default days=90, range 1..3650), retains inactive variants still holding stock capital, and reports inventoryValueVnd and missingAvgCostCount.",
