@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using TeaPremium.Application.Finance;
+using TeaPremium.Application.Orders;
 using TeaPremium.Domain.Orders;
 using TeaPremium.Infrastructure.Persistence;
 using PersistenceOrder = TeaPremium.Infrastructure.Persistence.Order;
@@ -84,4 +85,22 @@ public static class FinanceQueryPredicates
     public static IQueryable<Expense> ExpensesInPeriod(AppDbContext db, FinancePeriodRange period) =>
         db.Set<Expense>().AsNoTracking()
             .Where(e => e.IncurredOn >= period.FromDate && e.IncurredOn < period.ToDate);
+
+    /// <summary>
+    /// GAP-P4-01 C2 return restock movements in [FromUtc, ToUtc):
+    /// strictly movement_type='return_restock', ref_type='return', reason starting with 'return_receive_goods:'
+    /// and non-null unit_cost_vnd. Excludes replacement_returned:* (reverses F) and ref_type='order' (G16).
+    /// </summary>
+    public static IQueryable<StockMovement> ReturnReceiveGoodsRestocks(AppDbContext db, FinancePeriodRange period)
+    {
+        var receiveGoodsPrefix = ReturnInventoryMarkers.ReceiveGoodsPrefix;
+        return db.Set<StockMovement>().AsNoTracking()
+            .Where(m => m.OccurredAt >= period.FromUtc
+                && m.OccurredAt < period.ToUtc
+                && m.UnitCostVnd != null
+                && m.MovementType == "return_restock"
+                && m.RefType == "return"
+                && m.Reason != null
+                && m.Reason.StartsWith(receiveGoodsPrefix));
+    }
 }

@@ -53,17 +53,9 @@ public sealed class EfPnlReportQuery(
         // GAP-P4-01: split return_restock (ref_type='return') strictly via ReturnInventoryMarkers.
         // Only return_receive_goods:* enters C2; replacement_returned:* reverses replacement_out inside F.
         // G16: failed order shipment restocks use ref_type='order' and are excluded from both C2 and F.
-        var receiveGoodsPrefix = ReturnInventoryMarkers.ReceiveGoodsPrefix;
         var replacementReturnedPrefix = ReturnInventoryMarkers.ReplacementReturnedPrefix;
 
-        var returnRestockCogsVnd = await db.Set<StockMovement>().AsNoTracking()
-            .Where(m => m.OccurredAt >= period.FromUtc
-                && m.OccurredAt < period.ToUtc
-                && m.UnitCostVnd != null
-                && m.MovementType == "return_restock"
-                && m.RefType == "return"
-                && m.Reason != null
-                && m.Reason.StartsWith(receiveGoodsPrefix))
+        var returnRestockCogsVnd = await FinanceQueryPredicates.ReturnReceiveGoodsRestocks(db, period)
             .SumAsync(m => (long?)((long)m.Quantity * m.UnitCostVnd!.Value), ct) ?? 0L;
 
         var replacementReturnedCostVnd = await db.Set<StockMovement>().AsNoTracking()

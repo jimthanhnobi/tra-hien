@@ -13440,6 +13440,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reports/cashflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Cashflow report (BR-FIN-04, GAP-P4-07/08/11) over half-open Vietnam calendar range [from, to). Requires finance.read only (does not require costs.read; never exposes COGS, profit, or PII). Prevents COD double-counting by summing confirmed bank_transfer/cash payments plus cod_settlements.net_received_vnd (excluding payments.method='cod'), deducts all refunds, reports live awaiting_settlement COD balance, and separates expensesInPeriodVnd as a reference figure. */
+        get: {
+            parameters: {
+                query?: {
+                    from?: string;
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CashflowReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Channel or acquisition-source profitability report (BR-FIN-05, AC-P4-03, GAP-P4-02/05/07/08) over half-open Vietnam calendar range [from, to). Requires by=sales_channel|acquisition_source and both finance.read and costs.read (fail-closed). Reconciles 100% of Net Revenue, COGS, Gross Profit, and Marketing (mapped + unmappedMarketingVnd) with P&L, reports profitAfterMarketingVnd = GP - M (excludes F and X; never named CM2), and includes BR-FIN-03 + G16 completeness. */
+        get: {
+            parameters: {
+                query: {
+                    by: "sales_channel" | "acquisition_source";
+                    from?: string;
+                    includeBackfilled?: boolean;
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChannelReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reports/pnl": {
         parameters: {
             query?: never;
@@ -18843,6 +18977,59 @@ export interface components {
             reason: string;
             rowVersion: string;
         };
+        CashflowRefundBreakdownView: {
+            /** Format: int64 */
+            adjustmentVnd: number;
+            /** Format: int64 */
+            bankTransferVnd: number;
+            /** Format: int64 */
+            cancellationVnd: number;
+            /** Format: int64 */
+            cashVnd: number;
+            /** Format: int64 */
+            overpaymentVnd: number;
+            /** Format: int64 */
+            refundsCount: number;
+            /** Format: int64 */
+            returnVnd: number;
+        };
+        CashflowReportView: {
+            /** Format: int64 */
+            bankTransferInflowVnd: number;
+            /** Format: int64 */
+            bankTransferPaymentsCount: number;
+            /** Format: int64 */
+            cashInflowVnd: number;
+            /** Format: int64 */
+            cashPaymentsCount: number;
+            /** Format: int64 */
+            codSettlementFeeVnd: number;
+            /** Format: int64 */
+            codSettlementGrossVnd: number;
+            /** Format: int64 */
+            codSettlementNetReceivedVnd: number;
+            /** Format: int64 */
+            codSettlementsCount: number;
+            /** Format: int64 */
+            expensesInPeriodVnd: number;
+            /** Format: date */
+            fromDate: string;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            /** Format: int64 */
+            netCashflowVnd: number;
+            /** Format: int64 */
+            pendingCodAmountVnd: number;
+            /** Format: int64 */
+            pendingCodPaymentsCount: number;
+            refundBreakdown: components["schemas"]["CashflowRefundBreakdownView"];
+            /** Format: date */
+            toDate: string;
+            /** Format: int64 */
+            totalCashInflowVnd: number;
+            /** Format: int64 */
+            totalCashOutflowVnd: number;
+        };
         CatalogPage: {
             items: components["schemas"]["CatalogView"][];
             /** Format: int32 */
@@ -19050,6 +19237,77 @@ export interface components {
             /** Format: int32 */
             sortOrder?: null | number | string;
             status?: null | string;
+        };
+        ChannelReportRowView: {
+            /** Format: int64 */
+            cogsVnd: number;
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: int64 */
+            grossMerchandiseVnd: number;
+            /** Format: int64 */
+            grossProfitVnd: number;
+            key: string;
+            /** Format: int64 */
+            marketingExpenseVnd: number;
+            /** Format: int64 */
+            netRevenueVnd: number;
+            /** Format: int64 */
+            profitAfterMarketingVnd: number;
+            /** Format: int64 */
+            refundsVnd: number;
+            /** Format: int64 */
+            returnRestockCogsVnd: number;
+            /** Format: int64 */
+            shippingFeeRevenueVnd: number;
+            /** Format: int64 */
+            soldCogsVnd: number;
+        };
+        ChannelReportTotalsView: {
+            /** Format: int64 */
+            cogsVnd: number;
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: int64 */
+            grossMerchandiseVnd: number;
+            /** Format: int64 */
+            grossProfitVnd: number;
+            /** Format: int64 */
+            mappedMarketingExpenseVnd: number;
+            /** Format: int64 */
+            netRevenueVnd: number;
+            /** Format: int64 */
+            profitAfterMarketingVnd: number;
+            /** Format: int64 */
+            refundsVnd: number;
+            /** Format: int64 */
+            returnRestockCogsVnd: number;
+            /** Format: int64 */
+            shippingFeeRevenueVnd: number;
+            /** Format: int64 */
+            soldCogsVnd: number;
+            /** Format: int64 */
+            totalMarketingExpenseVnd: number;
+            /** Format: int64 */
+            unmappedMarketingVnd: number;
+        };
+        ChannelReportView: {
+            /** @enum {string} */
+            by: "sales_channel" | "acquisition_source";
+            completeness: components["schemas"]["FinanceCompletenessView"];
+            /** Format: date */
+            fromDate: string;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            includeBackfilled: boolean;
+            items: components["schemas"]["ChannelReportRowView"][];
+            profitDefinitionNote: string;
+            /** Format: date */
+            toDate: string;
+            totals: components["schemas"]["ChannelReportTotalsView"];
+            unmappedMarketingBreakdown: components["schemas"]["UnmappedMarketingItemView"][];
+            /** Format: int64 */
+            unmappedMarketingVnd: number;
         };
         CodSettlementCreatedView: {
             /** Format: int32 */
@@ -22102,6 +22360,11 @@ export interface components {
         TotpSetup: {
             provisioningUri: string;
             sharedKey: string;
+        };
+        UnmappedMarketingItemView: {
+            channel: null | string;
+            /** Format: int64 */
+            marketingExpenseVnd: number;
         };
         UpdateSettingsRequest: {
             values: {

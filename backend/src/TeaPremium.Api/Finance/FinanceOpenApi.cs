@@ -58,6 +58,71 @@ public static class FinanceOpenApi
             "unsettledCodOrdersCount",
             "staleShippingOrdersCount",
             "unreturnedFailedShipmentsCount");
+        StripStringNumericType(
+            schemas,
+            nameof(ChannelReportView),
+            "unmappedMarketingVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(ChannelReportRowView),
+            "deliveredOrdersCount",
+            "grossMerchandiseVnd",
+            "shippingFeeRevenueVnd",
+            "refundsVnd",
+            "netRevenueVnd",
+            "soldCogsVnd",
+            "returnRestockCogsVnd",
+            "cogsVnd",
+            "grossProfitVnd",
+            "marketingExpenseVnd",
+            "profitAfterMarketingVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(UnmappedMarketingItemView),
+            "marketingExpenseVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(ChannelReportTotalsView),
+            "deliveredOrdersCount",
+            "grossMerchandiseVnd",
+            "shippingFeeRevenueVnd",
+            "refundsVnd",
+            "netRevenueVnd",
+            "soldCogsVnd",
+            "returnRestockCogsVnd",
+            "cogsVnd",
+            "grossProfitVnd",
+            "mappedMarketingExpenseVnd",
+            "unmappedMarketingVnd",
+            "totalMarketingExpenseVnd",
+            "profitAfterMarketingVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(CashflowReportView),
+            "bankTransferInflowVnd",
+            "bankTransferPaymentsCount",
+            "cashInflowVnd",
+            "cashPaymentsCount",
+            "codSettlementGrossVnd",
+            "codSettlementFeeVnd",
+            "codSettlementNetReceivedVnd",
+            "codSettlementsCount",
+            "totalCashInflowVnd",
+            "totalCashOutflowVnd",
+            "netCashflowVnd",
+            "pendingCodAmountVnd",
+            "pendingCodPaymentsCount",
+            "expensesInPeriodVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(CashflowRefundBreakdownView),
+            "bankTransferVnd",
+            "cashVnd",
+            "overpaymentVnd",
+            "returnVnd",
+            "cancellationVnd",
+            "adjustmentVnd",
+            "refundsCount");
 
         RequireAllProperties(schemas, nameof(ExpenseView));
         RequireAllProperties(schemas, nameof(ExpensePage));
@@ -65,9 +130,17 @@ public static class FinanceOpenApi
         RequireAllProperties(schemas, nameof(PnlReportView));
         RequireAllProperties(schemas, nameof(PnlOperatingCostBreakdownView));
         RequireAllProperties(schemas, nameof(FinanceCompletenessView));
+        RequireAllProperties(schemas, nameof(ChannelReportView));
+        RequireAllProperties(schemas, nameof(ChannelReportRowView));
+        RequireAllProperties(schemas, nameof(UnmappedMarketingItemView));
+        RequireAllProperties(schemas, nameof(ChannelReportTotalsView));
+        RequireAllProperties(schemas, nameof(CashflowReportView));
+        RequireAllProperties(schemas, nameof(CashflowRefundBreakdownView));
 
         EnsureNullableString(schemas, nameof(FinanceCompletenessView), "warningMessage");
+        EnsureNullableString(schemas, nameof(UnmappedMarketingItemView), "channel");
 
+        ApplyEnum(schemas, nameof(ChannelReportView), "by", ChannelReportDimension.All, nullable: false);
         ApplyEnum(schemas, nameof(ExpenseView), "category", ExpenseRules.Categories, nullable: false);
         ApplyEnum(schemas, nameof(ExpenseView), "channel", ExpenseRules.Channels, nullable: true);
         ApplyEnum(schemas, nameof(CreateExpenseRequest), "category", ExpenseRules.Categories, nullable: false);

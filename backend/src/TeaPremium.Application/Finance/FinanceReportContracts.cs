@@ -115,3 +115,208 @@ public sealed class GetPnlReportHandler(IPnlReportQuery queryService, IClock clo
         return Result.Success(report);
     }
 }
+
+/// <summary>
+/// Per-channel or per-acquisition-source row for BR-FIN-05 (P4-03, GAP-P4-02/05/08).
+/// Uses profitAfterMarketingVnd = GP - M (excludes F and X; never named CM2). Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record ChannelReportRowView(
+    string Key,
+    long DeliveredOrdersCount,
+    long GrossMerchandiseVnd,
+    long ShippingFeeRevenueVnd,
+    long RefundsVnd,
+    long NetRevenueVnd,
+    long SoldCogsVnd,
+    long ReturnRestockCogsVnd,
+    long CogsVnd,
+    long GrossProfitVnd,
+    long MarketingExpenseVnd,
+    long ProfitAfterMarketingVnd)
+{
+    public static ChannelReportRowView FromDomain(ChannelMetricRow row) => new(
+        row.Key,
+        row.DeliveredOrdersCount,
+        row.GrossMerchandiseVnd,
+        row.ShippingFeeRevenueVnd,
+        row.RefundsVnd,
+        row.NetRevenueVnd,
+        row.SoldCogsVnd,
+        row.ReturnRestockCogsVnd,
+        row.CogsVnd,
+        row.GrossProfitVnd,
+        row.MarketingExpenseVnd,
+        row.ProfitAfterMarketingVnd);
+}
+
+/// <summary>
+/// Marketing expense slice that could not be mapped to the active reporting dimension (or had channel = null) (GAP-P4-05).
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record UnmappedMarketingItemView(
+    string? Channel,
+    long MarketingExpenseVnd)
+{
+    public static UnmappedMarketingItemView FromDomain(UnmappedMarketingEntry entry) => new(
+        entry.Channel,
+        entry.MarketingExpenseVnd);
+}
+
+/// <summary>
+/// Reconciled totals for a single BR-FIN-05 dimension (sales_channel OR acquisition_source; never combined).
+/// Guarantees Totals.NetRevenueVnd == P&amp;L.NR and MappedMarketingExpenseVnd + UnmappedMarketingVnd == P&amp;L.M.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record ChannelReportTotalsView(
+    long DeliveredOrdersCount,
+    long GrossMerchandiseVnd,
+    long ShippingFeeRevenueVnd,
+    long RefundsVnd,
+    long NetRevenueVnd,
+    long SoldCogsVnd,
+    long ReturnRestockCogsVnd,
+    long CogsVnd,
+    long GrossProfitVnd,
+    long MappedMarketingExpenseVnd,
+    long UnmappedMarketingVnd,
+    long TotalMarketingExpenseVnd,
+    long ProfitAfterMarketingVnd)
+{
+    public static ChannelReportTotalsView FromDomain(ChannelReportTotals totals) => new(
+        totals.DeliveredOrdersCount,
+        totals.GrossMerchandiseVnd,
+        totals.ShippingFeeRevenueVnd,
+        totals.RefundsVnd,
+        totals.NetRevenueVnd,
+        totals.SoldCogsVnd,
+        totals.ReturnRestockCogsVnd,
+        totals.CogsVnd,
+        totals.GrossProfitVnd,
+        totals.MappedMarketingExpenseVnd,
+        totals.UnmappedMarketingVnd,
+        totals.TotalMarketingExpenseVnd,
+        totals.ProfitAfterMarketingVnd);
+}
+
+/// <summary>
+/// Full BR-FIN-05 Channel or Acquisition-Source report with unmapped marketing reconciliation and BR-FIN-03 completeness.
+/// Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record ChannelReportView(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    string By,
+    bool IncludeBackfilled,
+    DateTimeOffset GeneratedAtUtc,
+    string ProfitDefinitionNote,
+    IReadOnlyList<ChannelReportRowView> Items,
+    long UnmappedMarketingVnd,
+    IReadOnlyList<UnmappedMarketingItemView> UnmappedMarketingBreakdown,
+    ChannelReportTotalsView Totals,
+    FinanceCompletenessView Completeness);
+
+public interface IChannelReportQuery
+{
+    Task<ChannelReportView> GetAsync(
+        FinancePeriodRange period,
+        string by,
+        bool includeBackfilled,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+}
+
+public sealed record GetChannelReportQuery(
+    string? From,
+    string? To,
+    string? By,
+    bool IncludeBackfilled) : IQuery<ChannelReportView>;
+
+public sealed class GetChannelReportHandler(IChannelReportQuery queryService, IClock clock)
+    : IQueryHandler<GetChannelReportQuery, ChannelReportView>
+{
+    public async Task<Result<ChannelReportView>> Handle(GetChannelReportQuery query, CancellationToken cancellationToken)
+    {
+        if (!ChannelReportDimension.IsValid(query.By))
+        {
+            return Result.Failure<ChannelReportView>(new Error(
+                "validation_failed",
+                "Tham số by bắt buộc là một trong hai giá trị: sales_channel hoặc acquisition_source.",
+                ErrorType.Validation));
+        }
+
+        var nowUtc = clock.UtcNow;
+        if (!FinancePeriodRange.TryParse(query.From, query.To, nowUtc, out var period, out var periodError))
+            return Result.Failure<ChannelReportView>(periodError!);
+
+        var report = await queryService.GetAsync(period, query.By!, query.IncludeBackfilled, nowUtc, cancellationToken);
+        return Result.Success(report);
+    }
+}
+
+/// <summary>
+/// Breakdown of all BR-FIN-04 cash refund outflows by payment method and O3b refund kind.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record CashflowRefundBreakdownView(
+    long BankTransferVnd,
+    long CashVnd,
+    long OverpaymentVnd,
+    long ReturnVnd,
+    long CancellationVnd,
+    long AdjustmentVnd,
+    long RefundsCount);
+
+/// <summary>
+/// BR-FIN-04 Cashflow report (P4-03, GAP-P4-07/08/11).
+/// Prevents COD double-counting by excluding sales.payments.method='cod' and summing sales.cod_settlements.net_received_vnd.
+/// Keeps finance.expenses separate as reference ExpensesInPeriodVnd (never deducted from NetCashflowVnd).
+/// Never exposes COGS, profit, or PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record CashflowReportView(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    DateTimeOffset GeneratedAtUtc,
+    long BankTransferInflowVnd,
+    long BankTransferPaymentsCount,
+    long CashInflowVnd,
+    long CashPaymentsCount,
+    long CodSettlementGrossVnd,
+    long CodSettlementFeeVnd,
+    long CodSettlementNetReceivedVnd,
+    long CodSettlementsCount,
+    long TotalCashInflowVnd,
+    long TotalCashOutflowVnd,
+    long NetCashflowVnd,
+    long PendingCodAmountVnd,
+    long PendingCodPaymentsCount,
+    long ExpensesInPeriodVnd,
+    CashflowRefundBreakdownView RefundBreakdown);
+
+public interface ICashflowReportQuery
+{
+    Task<CashflowReportView> GetAsync(
+        FinancePeriodRange period,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+}
+
+public sealed record GetCashflowReportQuery(
+    string? From,
+    string? To) : IQuery<CashflowReportView>;
+
+public sealed class GetCashflowReportHandler(ICashflowReportQuery queryService, IClock clock)
+    : IQueryHandler<GetCashflowReportQuery, CashflowReportView>
+{
+    public async Task<Result<CashflowReportView>> Handle(GetCashflowReportQuery query, CancellationToken cancellationToken)
+    {
+        var nowUtc = clock.UtcNow;
+        if (!FinancePeriodRange.TryParse(query.From, query.To, nowUtc, out var period, out var periodError))
+            return Result.Failure<CashflowReportView>(periodError!);
+
+        var report = await queryService.GetAsync(period, nowUtc, cancellationToken);
+        return Result.Success(report);
+    }
+}

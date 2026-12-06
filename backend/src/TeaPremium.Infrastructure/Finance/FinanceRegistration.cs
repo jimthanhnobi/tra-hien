@@ -10,6 +10,8 @@ public static class FinanceRegistration
         services.AddScoped<IExpenseStore, EfExpenseStore>();
         services.AddScoped<IFinanceCompletenessQuery, EfFinanceCompletenessQuery>();
         services.AddScoped<IPnlReportQuery, EfPnlReportQuery>();
+        services.AddScoped<IChannelReportQuery, EfChannelReportQuery>();
+        services.AddScoped<ICashflowReportQuery, EfCashflowReportQuery>();
         return services;
     }
 }
