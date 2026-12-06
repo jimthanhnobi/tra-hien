@@ -1,19 +1,34 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCircle2, Minus, Plus, ShoppingBag } from "lucide-react";
 import type { StoreProductDetail, StoreVariant } from "@/lib/server-api";
-import { StoreApiError, storeApi } from "@/lib/browser-api";
+
+export type OptimizedGalleryItem = {
+  url: string;
+  variantId: string | null;
+  alt: string;
+  thumbAlt: string;
+  mainProps: ImgHTMLAttributes<HTMLImageElement> | null;
+  thumbProps: ImgHTMLAttributes<HTMLImageElement> | null;
+};
 import { buildAddToCartParams, buildViewItemParams } from "@/lib/analytics/ga4";
-import {
-  availabilityLabel,
-  formatAttributeValue,
-  formatVnd,
-  toNumber
-} from "@/lib/format";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { useStoreCart } from "@/components/store-cart-context";
+
+export type VariantDisplayInfo = {
+  effectivePriceVnd: number;
+  originalPriceVnd: number | null;
+  effectivePriceFormatted: string;
+  originalPriceFormatted: string | null;
+  availabilityText: string;
+  attributes: Array<{ code: string; name: string; formatted: string }>;
+};
+
+function toQty(value: number | string | null | undefined): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
 
 function selectInitialVariant(variants: StoreVariant[], initialSku?: string): StoreVariant | null {
   if (variants.length === 0) return null;
@@ -27,14 +42,22 @@ function selectInitialVariant(variants: StoreVariant[], initialSku?: string): St
 
 export function ProductDetailClient({
   product,
+  gallery,
+  variantDisplay,
   initialSku,
   zaloUrl,
-  hotline
+  hotline,
+  headerSlot,
+  footerSlot
 }: {
   product: StoreProductDetail;
+  gallery: OptimizedGalleryItem[];
+  variantDisplay: Record<string, VariantDisplayInfo>;
   initialSku?: string;
   zaloUrl?: string | null;
   hotline?: string | null;
+  headerSlot?: ReactNode;
+  footerSlot?: ReactNode;
 }) {
   const { setTotalQuantity } = useStoreCart();
   const { analyticsGranted, trackEvent } = useAnalyticsConsent();
@@ -54,13 +77,13 @@ export function ProductDetailClient({
   );
 
   const galleryImages = useMemo(() => {
-    const all = product.images ?? [];
+    const all = gallery ?? [];
     if (!selectedVariant) return all;
     const forVariant = all.filter((img) => img.variantId === selectedVariant.id);
     const general = all.filter((img) => img.variantId === null || img.variantId === undefined);
     const ordered = [...forVariant, ...general];
     return ordered.length > 0 ? ordered : all;
-  }, [product.images, selectedVariant]);
+  }, [gallery, selectedVariant]);
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const activeImage = galleryImages[selectedImageIdx] ?? galleryImages[0] ?? null;
@@ -82,15 +105,16 @@ export function ProductDetailClient({
     setSubmitting(true);
     setFeedback(null);
     try {
+      const { storeApi } = await import("@/lib/browser-api");
       // Backend PUT /api/v1/store/cart/items/{variantId} is an absolute SetItemQuantityAsync,
       // so fetch the current cart first and send (existingQty + quantity) to avoid overwriting down.
       const currentCart = await storeApi.getCart();
-      const existingQty = toNumber(
+      const existingQty = toQty(
         currentCart.items.find((item) => item.variantId === selectedVariant.id)?.quantity
       );
       const cart = await storeApi.putCartItem(selectedVariant.id, existingQty + quantity);
-      setTotalQuantity(toNumber(cart.totalQuantity));
-      const actualNewQty = toNumber(
+      setTotalQuantity(toQty(cart.totalQuantity));
+      const actualNewQty = toQty(
         cart.items.find((item) => item.variantId === selectedVariant.id)?.quantity
       );
       const addedDelta = actualNewQty - existingQty;
@@ -102,7 +126,7 @@ export function ProductDetailClient({
               itemId: selectedVariant.sku,
               itemName: product.name,
               itemVariant: selectedVariant.name,
-              price: toNumber(selectedVariant.price.effectivePriceVnd),
+              price: variantDisplay[selectedVariant.id]?.effectivePriceVnd ?? toQty(selectedVariant.price.effectivePriceVnd),
               quantity: addedDelta
             }
           ])
@@ -115,19 +139,21 @@ export function ProductDetailClient({
         message: `Đã thêm ${selectedVariant.name || product.name} vào giỏ hàng.${warningText}`
       });
     } catch (error) {
+      const message =
+        error instanceof Error && error.name === "StoreApiError"
+          ? error.message
+          : "Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.";
       setFeedback({
         type: "error",
-        message:
-          error instanceof StoreApiError
-            ? error.message
-            : "Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại."
+        message
       });
     } finally {
       setSubmitting(false);
     }
   }
 
-  const effectivePrice = selectedVariant ? toNumber(selectedVariant.price.effectivePriceVnd) : null;
+  const selectedDisplay = selectedVariant ? variantDisplay[selectedVariant.id] ?? null : null;
+  const effectivePrice = selectedDisplay?.effectivePriceVnd ?? null;
 
   useEffect(() => {
     if (!analyticsGranted || !selectedVariant || effectivePrice === null) return;
@@ -147,10 +173,7 @@ export function ProductDetailClient({
       viewedVariantKeyRef.current = key;
     }
   }, [analyticsGranted, effectivePrice, product.name, product.slug, selectedVariant, trackEvent]);
-  const originalPrice =
-    selectedVariant?.price.originalPriceVnd != null
-      ? toNumber(selectedVariant.price.originalPriceVnd)
-      : null;
+  const originalPrice = selectedDisplay?.originalPriceVnd ?? null;
   const hasDiscount =
     effectivePrice !== null && originalPrice !== null && originalPrice > effectivePrice;
 
@@ -162,14 +185,11 @@ export function ProductDetailClient({
     <div className="grid gap-8 lg:grid-cols-2 lg:items-start">
       <div className="space-y-3">
         <div className="overflow-hidden rounded-2xl border border-[#DFD6C8] bg-[#F3EDE4]">
-          {activeImage?.image.url ? (
+          {activeImage?.mainProps ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={activeImage.image.url}
-              alt={activeImage.image.alt || product.name}
-              width={toNumber(activeImage.image.width) || 960}
-              height={toNumber(activeImage.image.height) || 720}
-              className="aspect-[4/3] w-full object-cover"
+              {...activeImage.mainProps}
+              alt={activeImage.alt}
               data-testid="pdp-main-image"
             />
           ) : (
@@ -183,7 +203,7 @@ export function ProductDetailClient({
           <div className="flex flex-wrap gap-2" role="list" aria-label="Thư viện ảnh sản phẩm">
             {galleryImages.map((img, idx) => (
               <button
-                key={`${img.image.url}-${idx}`}
+                key={`${img.url}-${idx}`}
                 type="button"
                 onClick={() => setSelectedImageIdx(idx)}
                 aria-label={`Xem ảnh ${idx + 1}`}
@@ -192,14 +212,10 @@ export function ProductDetailClient({
                   idx === selectedImageIdx ? "border-[#7C2D12]" : "border-[#DFD6C8]"
                 }`}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={img.image.url}
-                  alt={img.image.alt || `${product.name} - góc ${idx + 1}`}
-                  width={80}
-                  height={60}
-                  className="h-16 w-20 object-cover"
-                />
+                {img.thumbProps ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img {...img.thumbProps} alt={img.thumbAlt} />
+                ) : null}
               </button>
             ))}
           </div>
@@ -207,25 +223,17 @@ export function ProductDetailClient({
       </div>
 
       <div className="space-y-6 rounded-2xl border border-[#DFD6C8] bg-white p-6">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]">
-            {product.type.name}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-[#1C1917] sm:text-3xl">{product.name}</h1>
-          {product.subtitle ? (
-            <p className="mt-1 text-base text-[#57534E]">{product.subtitle}</p>
-          ) : null}
-        </div>
+        {headerSlot}
 
-        {selectedVariant ? (
+        {selectedVariant && selectedDisplay ? (
           <div className="space-y-2 border-y border-[#EFE7DB] py-4">
             <div className="flex flex-wrap items-baseline gap-3">
               <span className="text-2xl font-bold text-[#7C2D12]" data-testid="pdp-effective-price">
-                {formatVnd(effectivePrice)}
+                {selectedDisplay.effectivePriceFormatted}
               </span>
-              {hasDiscount ? (
+              {hasDiscount && selectedDisplay.originalPriceFormatted ? (
                 <span className="text-base text-[#57534E] line-through" data-testid="pdp-original-price">
-                  {formatVnd(originalPrice)}
+                  {selectedDisplay.originalPriceFormatted}
                 </span>
               ) : null}
             </div>
@@ -243,7 +251,7 @@ export function ProductDetailClient({
                       : "bg-[#F3EDE4] text-[#57534E]"
                 }`}
               >
-                {availabilityLabel(selectedVariant.availability)}
+                {selectedDisplay.availabilityText}
               </span>
               {isInStock && selectedVariant.lowStock ? (
                 <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-semibold text-[#7C2D12]">
@@ -265,6 +273,7 @@ export function ProductDetailClient({
               {product.variants.map((variant) => {
                 const selected = variant.id === selectedVariant?.id;
                 const label = variant.name || variant.sku;
+                const info = variantDisplay[variant.id];
                 return (
                   <button
                     key={variant.id}
@@ -281,7 +290,7 @@ export function ProductDetailClient({
                   >
                     <span className="block">{label}</span>
                     <span className={`block text-xs ${selected ? "text-white/90" : "text-[#57534E]"}`}>
-                      {formatVnd(variant.price.effectivePriceVnd)} · {availabilityLabel(variant.availability)}
+                      {info?.effectivePriceFormatted} · {info?.availabilityText}
                     </span>
                   </button>
                 );
@@ -290,12 +299,12 @@ export function ProductDetailClient({
           </div>
         ) : null}
 
-        {selectedVariant && selectedVariant.attributes.length > 0 ? (
+        {selectedDisplay && selectedDisplay.attributes.length > 0 ? (
           <dl className="grid grid-cols-2 gap-2 rounded-lg bg-[#FAF7F2] p-3 text-sm">
-            {selectedVariant.attributes.map((attr) => (
+            {selectedDisplay.attributes.map((attr) => (
               <div key={attr.code}>
                 <dt className="text-xs text-[#57534E]">{attr.name}</dt>
-                <dd className="font-medium text-[#1C1917]">{formatAttributeValue(attr)}</dd>
+                <dd className="font-medium text-[#1C1917]">{attr.formatted}</dd>
               </div>
             ))}
           </dl>
@@ -311,7 +320,9 @@ export function ProductDetailClient({
                   aria-label="Giảm số lượng"
                   className="px-3 py-2 text-[#1C1917] hover:bg-[#EFE7DB]"
                 >
-                  <Minus className="h-4 w-4" aria-hidden="true" />
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                  </svg>
                 </button>
                 <span className="min-w-10 text-center text-sm font-semibold" data-testid="pdp-qty">
                   {quantity}
@@ -322,7 +333,10 @@ export function ProductDetailClient({
                   aria-label="Tăng số lượng"
                   className="px-3 py-2 text-[#1C1917] hover:bg-[#EFE7DB]"
                 >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="M12 5v14" />
+                  </svg>
                 </button>
               </div>
 
@@ -333,7 +347,11 @@ export function ProductDetailClient({
                 data-testid="pdp-add-to-cart"
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-60"
               >
-                <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                  <path d="M3 6h18" />
+                  <path d="M16 10a4 4 0 0 1-8 0" />
+                </svg>
                 {submitting ? "Đang thêm..." : "Thêm vào giỏ hàng"}
               </button>
             </div>
@@ -350,7 +368,10 @@ export function ProductDetailClient({
               >
                 <span className="flex items-center gap-2">
                   {feedback.type === "success" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="m9 12 2 2 4-4" />
+                    </svg>
                   ) : null}
                   {feedback.message}
                 </span>
@@ -410,34 +431,7 @@ export function ProductDetailClient({
           </div>
         ) : null}
 
-        <div className="grid gap-3 border-t border-[#EFE7DB] pt-4 text-sm sm:grid-cols-2">
-          {product.material ? (
-            <div className="rounded-lg bg-[#FAF7F2] p-3">
-              <p className="text-xs text-[#57534E]">Chất liệu</p>
-              <Link
-                href={`/chat-lieu/${product.material.slug}`}
-                className="font-semibold text-[#7C2D12] hover:underline"
-              >
-                {product.material.name}
-              </Link>
-            </div>
-          ) : null}
-          {product.artisan ? (
-            <div className="rounded-lg bg-[#FAF7F2] p-3">
-              <p className="text-xs text-[#57534E]">Nghệ nhân</p>
-              <Link
-                href={`/nghe-nhan/${product.artisan.slug}`}
-                className="font-semibold text-[#7C2D12] hover:underline"
-              >
-                {product.artisan.name}
-              </Link>
-            </div>
-          ) : null}
-        </div>
-
-        {product.shortDescription ? (
-          <p className="text-sm leading-relaxed text-[#57534E]">{product.shortDescription}</p>
-        ) : null}
+        {footerSlot}
       </div>
     </div>
   );

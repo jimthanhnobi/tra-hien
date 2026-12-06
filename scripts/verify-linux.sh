@@ -182,12 +182,14 @@ frontend() {
   step "Production builds"
   corepack pnpm build
   step "Playwright Chromium and frontend tests"
-  if ! find "${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}" -maxdepth 4 -type f \( -name 'chrome-headless-shell' -o -name 'chrome' \) 2>/dev/null | grep -q .; then
+  if ! find "${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}" -maxdepth 4 -type f -name 'chrome' 2>/dev/null | grep -q .; then
     corepack pnpm --filter @teapremium/admin exec playwright install chromium
   else
     echo "Playwright Chromium binary found in cache (${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}); skipping download."
   fi
   PW_USE_NEXT_START=1 PW_WORKERS="${PW_WORKERS:-4}" corepack pnpm test
+  step "Storefront Lighthouse CI and JS budget"
+  corepack pnpm --filter @teapremium/store run test:lighthouse
 }
 
 docs() {

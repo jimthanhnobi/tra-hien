@@ -20,7 +20,7 @@ html {
 body {
   background-color: var(--store-bg);
   color: var(--store-ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   line-height: 1.6;
   overflow-x: clip;
 }
@@ -29,7 +29,7 @@ h1,
 h2,
 h3,
 .font-serif-store {
-  font-family: Georgia, Cambria, "Times New Roman", Times, serif;
+  font-family: var(--font-serif), Georgia, Cambria, "Times New Roman", Times, serif;
 }
 
 .prose-store {

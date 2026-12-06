@@ -1,8 +1,6 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { storeApi } from "@/lib/browser-api";
-import { toNumber } from "@/lib/format";
 
 type StoreCartContextValue = {
   totalQuantity: number;
@@ -16,13 +14,31 @@ const StoreCartContext = createContext<StoreCartContextValue>({
   refreshCartCount: async () => {}
 });
 
+function parseTotalQuantity(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.trunc(value);
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return 0;
+}
+
+async function fetchCartTotalQuantity(): Promise<number | null> {
+  const res = await fetch("/api/v1/store/cart", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "include",
+    cache: "no-store"
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { totalQuantity?: unknown };
+  return parseTotalQuantity(data?.totalQuantity);
+}
+
 export function StoreCartProvider({ children }: { children: React.ReactNode }) {
   const [totalQuantity, setTotalQuantity] = useState(0);
 
   const refreshCartCount = useCallback(async () => {
     try {
-      const cart = await storeApi.getCart();
-      setTotalQuantity(toNumber(cart.totalQuantity));
+      const qty = await fetchCartTotalQuantity();
+      if (qty !== null) setTotalQuantity(qty);
     } catch {
       // Keep current badge count when API is temporarily unavailable.
     }
@@ -30,10 +46,9 @@ export function StoreCartProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    storeApi
-      .getCart()
-      .then((cart) => {
-        if (active) setTotalQuantity(toNumber(cart.totalQuantity));
+    fetchCartTotalQuantity()
+      .then((qty) => {
+        if (active && qty !== null) setTotalQuantity(qty);
       })
       .catch(() => {
         // Ignore initial background sync failure.

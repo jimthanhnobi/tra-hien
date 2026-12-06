@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { StoreImage } from "@/components/store-image";
 import { getPublicSettings, getStoreArtisans } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
@@ -56,13 +57,12 @@ export default async function ArtisansListPage() {
             >
               <div className="flex items-center gap-4">
                 {artisan.image?.url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <StoreImage
                     src={artisan.image.url}
                     alt={artisan.image.alt || artisan.name}
                     width={toNumber(artisan.image.width) || 72}
                     height={toNumber(artisan.image.height) || 72}
-                    loading="lazy"
+                    sizes="64px"
                     className="h-16 w-16 rounded-full object-cover"
                   />
                 ) : (

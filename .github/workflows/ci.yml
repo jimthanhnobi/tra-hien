@@ -233,9 +233,11 @@ jobs:
           fi
           if [ "$RUN_ADMIN" = "true" ] && [ "$RUN_STORE" = "true" ]; then
             PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm test
+            corepack pnpm --filter @teapremium/store run test:lighthouse
           else
             if [ "$RUN_STORE" = "true" ]; then
               PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/store run test
+              corepack pnpm --filter @teapremium/store run test:lighthouse
             fi
             if [ "$RUN_ADMIN" = "true" ]; then
               PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/admin run test

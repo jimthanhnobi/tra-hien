@@ -16895,6 +16895,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/vitals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StoreWebVitalRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -19621,6 +19694,8 @@ export interface components {
             altText?: string;
             /** Format: uuid */
             assetId?: string;
+            /** Format: int32 */
+            height?: null | number | string;
             /** Format: uuid */
             id?: string;
             isCover?: boolean;
@@ -19629,6 +19704,8 @@ export interface components {
             url?: null | string;
             /** Format: uuid */
             variantId?: null | string;
+            /** Format: int32 */
+            width?: null | number | string;
         };
         ProductImportError: {
             code: string;
@@ -20762,6 +20839,15 @@ export interface components {
             items: components["schemas"]["AdministrativeWardItem"][];
             provinceCode: string;
             provinceName: string;
+        };
+        StoreWebVitalRequest: {
+            /** @enum {string} */
+            device: "mobile" | "desktop";
+            /** @enum {string} */
+            metric: "LCP" | "INP" | "CLS" | "TTFB" | "FCP";
+            path: string;
+            /** Format: double */
+            value: number;
         };
         TotpRequest: {
             code: string;

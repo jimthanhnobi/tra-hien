@@ -48,6 +48,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<IdempotencyKey> IdempotencyKeys => Set<IdempotencyKey>();
     public DbSet<InboundWebhook> InboundWebhooks => Set<InboundWebhook>();
     public DbSet<NotificationLog> NotificationLogs => Set<NotificationLog>();
+    public DbSet<WebVitalsSample> WebVitalsSamples => Set<WebVitalsSample>();
     public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -152,6 +153,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
             b.ToTable("data_protection_keys", "platform");
             b.HasKey(x => x.Id).HasName("pk_data_protection_keys");
             b.Property(x => x.Id).UseSerialColumn();
+        });
+        builder.Entity<WebVitalsSample>(b =>
+        {
+            b.ToTable("web_vitals_samples", "platform", t =>
+            {
+                t.HasCheckConstraint("web_vitals_samples_page_type_check",
+                    "page_type IN ('home','category','product','article','landing','material','artisan','other')");
+                t.HasCheckConstraint("web_vitals_samples_metric_check",
+                    "metric IN ('LCP','INP','CLS','TTFB','FCP')");
+                t.HasCheckConstraint("web_vitals_samples_value_check", "value >= 0");
+                t.HasCheckConstraint("web_vitals_samples_device_check", "device IN ('mobile','desktop')");
+            });
+            b.HasKey(x => x.Id).HasName("web_vitals_samples_pkey");
+            b.Property(x => x.Id).UseSerialColumn();
+            b.Property(x => x.RecordedAt).HasDefaultValueSql("now()");
+            b.Property(x => x.Value).HasColumnType("double precision");
+            b.HasIndex(x => x.RecordedAt).HasDatabaseName("ix_vitals_time");
         });
 
         // The target DDL uses snake_case and concrete PostgreSQL types throughout.

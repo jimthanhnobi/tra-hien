@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { AlertTriangle, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { StoreApiError, storeApi, type StoreCartView } from "@/lib/browser-api";
@@ -213,12 +214,12 @@ export function CartClient() {
                       className="h-24 w-28 shrink-0 overflow-hidden rounded-lg bg-[#F3EDE4]"
                     >
                       {item.image?.url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        <Image
                           src={item.image.url}
                           alt={item.image.alt || item.productName}
                           width={112}
                           height={96}
+                          sizes="112px"
                           className="h-full w-full object-cover"
                         />
                       ) : (

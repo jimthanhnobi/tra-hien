@@ -5,19 +5,19 @@ public sealed class OpenApiStoreContractTests
     private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesTwentyNineOperationsAndPublicSchemas()
+    public async Task StorePublishesThirtyOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(28, store.Length);
+        Assert.Equal(29, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(29, storeOps.Length);
+        Assert.Equal(30, storeOps.Length);
         Assert.Contains("GET /api/v1/store/sitemap-data", storeOps);
         Assert.Contains("GET /api/v1/store/feeds/google-merchant", storeOps);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
@@ -28,13 +28,15 @@ public sealed class OpenApiStoreContractTests
         Assert.Contains("POST /api/v1/store/checkout/orders", storeOps);
         Assert.Contains("POST /api/v1/store/orders/lookup", storeOps);
         Assert.Contains("POST /api/v1/store/orders/lookup/cancel", storeOps);
+        Assert.Contains("POST /api/v1/store/vitals", storeOps);
         foreach (var path in store.Where(p => p.Name is not (
             "/api/v1/store/cart"
             or "/api/v1/store/cart/items/{variantId}"
             or "/api/v1/store/checkout/quote"
             or "/api/v1/store/checkout/orders"
             or "/api/v1/store/orders/lookup"
-            or "/api/v1/store/orders/lookup/cancel")))
+            or "/api/v1/store/orders/lookup/cancel"
+            or "/api/v1/store/vitals")))
             Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name);
 
         // P3-04: Public order lookup & self-cancel contracts (strict JSON, masked PII, no cost/street/email/note leaks).
@@ -289,6 +291,25 @@ public sealed class OpenApiStoreContractTests
             Assert.True(merchantItemProps.TryGetProperty(field, out _));
         foreach (var forbidden in new[] { "avgCostVnd", "onHand", "reserved", "available", "lowStockThreshold", "costVnd", "soldOutAt" })
             Assert.False(merchantItemProps.TryGetProperty(forbidden, out _));
+
+        // P3-16: Web Vitals ingestion contract (strict enums, additionalProperties=false, 204/400/413/415/429) & ProductImage width/height.
+        var vitalsPost = paths.GetProperty("/api/v1/store/vitals").GetProperty("post");
+        Assert.Equal("#/components/schemas/StoreWebVitalRequest", vitalsPost.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var vitalsResponses = vitalsPost.GetProperty("responses");
+        foreach (var status in new[] { "204", "400", "413", "415", "429" })
+            Assert.True(vitalsResponses.TryGetProperty(status, out _));
+        var vitalsReqSchema = schemas.GetProperty("StoreWebVitalRequest");
+        Assert.False(vitalsReqSchema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["device", "metric", "path", "value"], vitalsReqSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()!).Order().ToArray());
+        var vitalsProps = vitalsReqSchema.GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(vitalsProps.GetProperty("metric"), "LCP", "INP", "CLS", "TTFB", "FCP");
+        OpenApiContractFixture.AssertOpenApiEnum(vitalsProps.GetProperty("device"), "mobile", "desktop");
+        Assert.Equal("number", vitalsProps.GetProperty("value").GetProperty("type").GetString());
+
+        var adminProductImageProps = schemas.GetProperty("ProductImage").GetProperty("properties");
+        Assert.True(adminProductImageProps.TryGetProperty("width", out _));
+        Assert.True(adminProductImageProps.TryGetProperty("height", out _));
 
         foreach (var name in new[] { "StoreProvinceListView", "StoreWardListView", "AdministrativeProvinceItem", "AdministrativeWardItem" })
         {

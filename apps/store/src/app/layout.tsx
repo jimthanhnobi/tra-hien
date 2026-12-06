@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import "./globals.css";
+import { fontSans, fontSerif } from "@/app/fonts";
 import { getPublicSettings, getStoreNavigation } from "@/lib/server-api";
 import { resolveGa4MeasurementId } from "@/lib/analytics/ga4";
 import { resolveSiteUrl } from "@/lib/seo/config";
@@ -8,6 +9,7 @@ import { AnalyticsConsentProvider } from "@/components/analytics-consent-provide
 import { StoreCartProvider } from "@/components/store-cart-context";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { WebVitalsReporter } from "@/components/web-vitals-reporter";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +33,9 @@ export default async function RootLayout({
   const ga4MeasurementId = resolveGa4MeasurementId(settings);
 
   return (
-    <html lang="vi">
+    <html lang="vi" className={`${fontSans.variable} ${fontSerif.variable}`}>
       <body data-api-base-path={API_BASE_PATH} className="flex min-h-screen flex-col">
+        <WebVitalsReporter />
         <AnalyticsConsentProvider ga4MeasurementId={ga4MeasurementId}>
           <StoreCartProvider>
             <SiteHeader navigation={navigation} settings={settings} />

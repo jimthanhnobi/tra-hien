@@ -110,7 +110,16 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         p.RelatedProductIds = await db.Set<ProductRelation>().Where(x => x.ProductId == id).OrderBy(x => x.SortOrder).ThenBy(x => x.RelatedProductId).Select(x => x.RelatedProductId).ToListAsync(ct);
         p.Media = await db.Set<ProductMedia>().AsNoTracking().Where(x => x.ProductId == id).OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
             .Select(x => new ProductImage { Id = x.Id, AssetId = x.AssetId, VariantId = x.VariantId, AltText = x.AltText, SortOrder = x.SortOrder, IsCover = x.IsCover }).ToListAsync(ct);
-        foreach (var image in p.Media) image.Url = await assets.UrlAsync(image.AssetId, ct);
+        var mediaMetadata = await assets.MetadataByIdAsync(p.Media.Select(x => x.AssetId), ct);
+        foreach (var image in p.Media)
+        {
+            if (mediaMetadata.TryGetValue(image.AssetId, out var meta))
+            {
+                image.Url = meta.Url;
+                image.Width = meta.Width;
+                image.Height = meta.Height;
+            }
+        }
         p.Indexable = p.Status == "active" && !p.RobotsNoindex && !p.ThinDescription && string.Equals(configuration["SITE_INDEXABLE"], "true", StringComparison.OrdinalIgnoreCase);
         if (p.ThinDescription) p.Warnings.Add(new("thin_description_noindex", "descriptionHtml", p.DescriptionWordCount, 150));
         return p;

@@ -33,7 +33,8 @@ export default defineConfig({
           command: "corepack pnpm exec next start --hostname 127.0.0.1 --port 3102",
           env: {
             API_INTERNAL_URL: mockApiUrl,
-            REVALIDATE_SECRET: revalidateSecret
+            REVALIDATE_SECRET: revalidateSecret,
+            TP_ALLOW_LOCAL_IMAGE_MOCK: "1"
           },
           url: "http://127.0.0.1:3102/api/health",
           reuseExistingServer: false,
@@ -44,7 +45,8 @@ export default defineConfig({
           env: {
             STORE_TEST_DIST_DIR: ".next-p3-08-test",
             API_INTERNAL_URL: mockApiUrl,
-            REVALIDATE_SECRET: revalidateSecret
+            REVALIDATE_SECRET: revalidateSecret,
+            TP_ALLOW_LOCAL_IMAGE_MOCK: "1"
           },
           url: "http://127.0.0.1:3102/api/health",
           reuseExistingServer: false,

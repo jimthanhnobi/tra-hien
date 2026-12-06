@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { AttributeRow } from "../src/lib/catalog-api";
 import { AdminApi, ApiError, isConcurrencyConflict } from "../src/lib/api";
 import { attributeValue, buildAttributes, initialAttributeValue, nullable, parseDimensions, parseVnd, publishIssues, readDimensions, thinDescription, variantPayload } from "../src/lib/product-forms";
+import { buildRecommendedAltTemplate, getProductImageWarnings } from "../src/lib/product-image-seo";
 import { ProductsApi } from "../src/lib/products-api";
 
 const NativeRequest = globalThis.Request;
@@ -107,4 +108,44 @@ test("P1-12 signed photo upload excludes Admin credentials and skips completion 
   }) as typeof fetch);
   assert.equal(result.id, mediaId);
   assert(calls.at(-1)?.endsWith("/complete"));
+});
+
+test("P3-16 BR-SEO-83 & BR-SEO-84 soft warnings for cover < 1200px, ALT > 125 chars, duplicate ALT, and ALT template", () => {
+  assert.equal(
+    buildRecommendedAltTemplate("Ấm Văn Lộ", "Chu nê"),
+    "Ấm Văn Lộ – Chu nê – {góc nhìn}"
+  );
+  assert.equal(
+    buildRecommendedAltTemplate("Ấm Văn Lộ", null),
+    "Ấm Văn Lộ – {chất liệu} – {góc nhìn}"
+  );
+
+  const longAlt = "Ấm Văn Lộ Chu Nê thủ công Nghi Hưng dáng cổ điển lọc hoa mai 9 lỗ dung tích 180ml phù hợp pha trà ô long và phổ nhĩ chín lâu năm";
+  assert(longAlt.length > 125 && longAlt.length <= 200);
+
+  const images = [
+    { id: "img-1", isCover: true, altText: longAlt, width: 1600, height: 900 },
+    { id: "img-2", isCover: false, altText: "  " + longAlt.toUpperCase() + "  ", width: 800, height: 600 }
+  ];
+
+  // Cover with short edge 900 < 1200 + ALT > 125 + duplicate ALT -> 3 soft warnings
+  const coverWarnings = getProductImageWarnings(images[0], images);
+  assert.equal(coverWarnings.length, 3);
+  assert.match(coverWarnings[0], /900 px/);
+  assert.match(coverWarnings[1], /khuyến nghị ≤ 125/);
+  assert.match(coverWarnings[2], /trùng với ảnh khác/);
+
+  // Non-cover image < 1200px does NOT trigger cover-dimension warning
+  const secondaryWarnings = getProductImageWarnings(
+    { id: "img-3", isCover: false, altText: "Ấm Văn Lộ – Chu nê – Góc nắp ấm", width: 800, height: 600 },
+    images
+  );
+  assert.deepEqual(secondaryWarnings, []);
+
+  // Cover >= 1200px short edge with concise unique ALT -> 0 warnings
+  const idealWarnings = getProductImageWarnings(
+    { id: "img-4", isCover: true, altText: "Ấm Văn Lộ – Chu nê – Góc chính diện", width: 1600, height: 1200 },
+    images
+  );
+  assert.deepEqual(idealWarnings, []);
 });

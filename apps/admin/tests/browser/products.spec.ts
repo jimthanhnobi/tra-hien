@@ -531,6 +531,36 @@ test("P1-12 upload retry, complete and attach before cover, ALT, variant, reorde
   expect(api.writes().at(-1)).toMatchObject({ method: "DELETE", path: `${productPath}/media/${mediaId}` });
 });
 
+test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 1200px, > 125 ALT, duplicate ALT) and allows saving <= 200 chars", async ({ page }) => {
+  const longAlt = "Ấm tử sa Chu Nê chế tác thủ công tại Nghi Hưng với dáng Văn Lộ cổ điển lọc hoa mai chín lỗ dung tích chuẩn một trăm tám mươi ml góc chụp chính diện";
+  await fixture(page, {
+    product: {
+      media: [
+        { id: mediaId, assetId: photo, altText: "Ảnh bìa nhỏ", sortOrder: 0, isCover: true, width: 1600, height: 900 },
+        { id: altMediaId, assetId: otherPhoto, altText: "Ảnh bìa nhỏ", sortOrder: 1, isCover: false, width: 1200, height: 1200 }
+      ]
+    }
+  });
+  await page.goto(editPage);
+  await tab(page, "Ảnh").click();
+
+  const coverRow = page.getByRole("listitem").first();
+  await expect(coverRow).toContainText("1600 × 900 px");
+  await expect(coverRow).toContainText("< 1200 px");
+  await expect(coverRow).toContainText("ALT trùng với ảnh khác");
+
+  await coverRow.getByRole("button", { name: "Sửa ALT và biến thể" }).click();
+  await expect(page.getByText("Kích thước ảnh: 1600 × 900 px")).toBeVisible();
+  await button(page, "Điền mẫu ALT gợi ý").click();
+  await expect(page.getByLabel("Văn bản thay thế (ALT)")).toHaveValue(/Ấm tử sa – .* – \{góc nhìn\}/);
+
+  // Soft warning for ALT > 125 chars, yet saving up to 200 chars still succeeds (DB CHECK 200 preserved)
+  await page.getByLabel("Văn bản thay thế (ALT)").fill(longAlt);
+  await expect(page.getByText(/khuyến nghị ≤ 125 ký tự/)).toBeVisible();
+  await button(page, "Lưu ảnh").click();
+  await expect(page.getByText(longAlt, { exact: true })).toBeVisible();
+});
+
 test("P1-12 all publish errors, explicit SEO fill, thin warning, archive and restore", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(editPage);

@@ -66,7 +66,8 @@ public sealed partial class DataRetentionJob(
         var rawSettings = await db.Settings.AsNoTracking()
             .Where(x => x.Key == "retention.carts_days"
                 || x.Key == "retention.notification_logs_days"
-                || x.Key == "retention.abandoned_upload_hours")
+                || x.Key == "retention.abandoned_upload_hours"
+                || x.Key == "retention.web_vitals_days")
             .ToDictionaryAsync(x => x.Key, x => x.Value, StringComparer.Ordinal, cancellationToken);
 
         var retention = DataRetentionSettings.FromRaw(rawSettings);
@@ -74,6 +75,7 @@ public sealed partial class DataRetentionJob(
         var cartsCutoffUtc = nowUtc - TimeSpan.FromDays(retention.CartsDays);
         var notificationLogsCutoffUtc = nowUtc - TimeSpan.FromDays(retention.NotificationLogsDays);
         var expiredUploadsCutoffUtc = nowUtc - TimeSpan.FromHours(retention.AbandonedUploadHours);
+        var webVitalsCutoffUtc = nowUtc - TimeSpan.FromDays(retention.WebVitalsDays);
 
         var eligibleCarts = await db.Set<Persistence.Cart>().AsNoTracking()
             .CountAsync(c => c.ExpiresAt < nowUtc || c.UpdatedAt < cartsCutoffUtc, cancellationToken);
@@ -84,15 +86,20 @@ public sealed partial class DataRetentionJob(
         var eligibleExpiredUploads = await db.Set<UploadSession>().AsNoTracking()
             .CountAsync(u => u.Status == "expired" && u.CreatedAt < expiredUploadsCutoffUtc, cancellationToken);
 
+        var eligibleWebVitals = await db.WebVitalsSamples.AsNoTracking()
+            .CountAsync(v => v.RecordedAt < webVitalsCutoffUtc, cancellationToken);
+
         var deletedCarts = 0;
         var deletedNotificationLogs = 0;
         var deletedExpiredUploads = 0;
+        var deletedWebVitals = 0;
 
         if (deletionEnabled)
         {
             deletedCarts = await DeleteExpiredCartsAsync(db, nowUtc, cartsCutoffUtc, cancellationToken);
             deletedNotificationLogs = await DeleteExpiredNotificationLogsAsync(db, notificationLogsCutoffUtc, cancellationToken);
             deletedExpiredUploads = await DeleteExpiredUploadSessionsAsync(db, expiredUploadsCutoffUtc, cancellationToken);
+            deletedWebVitals = await DeleteExpiredWebVitalsSamplesAsync(db, webVitalsCutoffUtc, cancellationToken);
         }
 
         db.OutboxMessages.Add(new OutboxMessage
@@ -111,12 +118,15 @@ public sealed partial class DataRetentionJob(
             retention.CartsDays,
             retention.NotificationLogsDays,
             retention.AbandonedUploadHours,
+            retention.WebVitalsDays,
             eligibleCarts,
             eligibleNotificationLogs,
             eligibleExpiredUploads,
+            eligibleWebVitals,
             deletedCarts,
             deletedNotificationLogs,
-            deletedExpiredUploads);
+            deletedExpiredUploads,
+            deletedWebVitals);
     }
 
     protected override void OnJobCommitted()
@@ -132,12 +142,15 @@ public sealed partial class DataRetentionJob(
                 summary.CartsDays,
                 summary.NotificationLogsDays,
                 summary.AbandonedUploadHours,
+                summary.WebVitalsDays,
                 summary.EligibleCarts,
                 summary.EligibleNotificationLogs,
                 summary.EligibleExpiredUploadSessions,
+                summary.EligibleWebVitalsSamples,
                 summary.DeletedCarts,
                 summary.DeletedNotificationLogs,
-                summary.DeletedExpiredUploadSessions);
+                summary.DeletedExpiredUploadSessions,
+                summary.DeletedWebVitalsSamples);
         }
     }
 
@@ -229,11 +242,40 @@ public sealed partial class DataRetentionJob(
         return total;
     }
 
+    private static async Task<int> DeleteExpiredWebVitalsSamplesAsync(
+        AppDbContext db,
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await db.WebVitalsSamples
+                .Where(v => v.RecordedAt < cutoffUtc)
+                .OrderBy(v => v.RecordedAt)
+                .ThenBy(v => v.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
+            db.WebVitalsSamples.RemoveRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+
+        return total;
+    }
+
     [LoggerMessage(
         EventId = 1,
         EventName = "DataRetentionCompleted",
         Level = LogLevel.Information,
-        Message = "DataRetention completed for vietnamDate={VietnamDate} mode={Mode}: windows(cartsDays={CartsDays}, notificationLogsDays={NotificationLogsDays}, abandonedUploadHours={AbandonedUploadHours}) eligible(carts={EligibleCarts}, notificationLogs={EligibleNotificationLogs}, expiredUploadSessions={EligibleExpiredUploadSessions}) deleted(carts={DeletedCarts}, notificationLogs={DeletedNotificationLogs}, expiredUploadSessions={DeletedExpiredUploadSessions})")]
+        Message = "DataRetention completed for vietnamDate={VietnamDate} mode={Mode}: windows(cartsDays={CartsDays}, notificationLogsDays={NotificationLogsDays}, abandonedUploadHours={AbandonedUploadHours}, webVitalsDays={WebVitalsDays}) eligible(carts={EligibleCarts}, notificationLogs={EligibleNotificationLogs}, expiredUploadSessions={EligibleExpiredUploadSessions}, webVitalsSamples={EligibleWebVitalsSamples}) deleted(carts={DeletedCarts}, notificationLogs={DeletedNotificationLogs}, expiredUploadSessions={DeletedExpiredUploadSessions}, webVitalsSamples={DeletedWebVitalsSamples})")]
     private static partial void LogCompleted(
         ILogger logger,
         DateOnly vietnamDate,
@@ -241,10 +283,13 @@ public sealed partial class DataRetentionJob(
         int cartsDays,
         int notificationLogsDays,
         int abandonedUploadHours,
+        int webVitalsDays,
         int eligibleCarts,
         int eligibleNotificationLogs,
         int eligibleExpiredUploadSessions,
+        int eligibleWebVitalsSamples,
         int deletedCarts,
         int deletedNotificationLogs,
-        int deletedExpiredUploadSessions);
+        int deletedExpiredUploadSessions,
+        int deletedWebVitalsSamples);
 }

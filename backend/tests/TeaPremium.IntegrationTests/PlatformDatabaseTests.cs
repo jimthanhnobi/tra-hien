@@ -98,19 +98,19 @@ public sealed class PlatformDatabaseTests(PlatformDatabaseFixture fixture) : ICl
     public async Task MigrationCreatesExactPlatformShape()
     {
         var tables = Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'platform' AND table_type = 'BASE TABLE'"), System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal(10, tables);
-        Assert.Equal("administrative_data_imports,audit_logs,data_protection_keys,idempotency_keys,inbound_webhooks,notification_logs,outbox_messages,provinces,settings,wards", await fixture.ScalarAsync("SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'platform' AND table_type = 'BASE TABLE'"));
-        Assert.Equal(30, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'platform'"), System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(20, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_indexes WHERE schemaname = 'platform'"), System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(8, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_indexes WHERE schemaname = 'platform' AND indexname LIKE 'ix_%'"), System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(12, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_indexes WHERE schemaname = 'platform' AND indexname NOT LIKE 'ix_%'"), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(11, tables);
+        Assert.Equal("administrative_data_imports,audit_logs,data_protection_keys,idempotency_keys,inbound_webhooks,notification_logs,outbox_messages,provinces,settings,wards,web_vitals_samples", await fixture.ScalarAsync("SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'platform' AND table_type = 'BASE TABLE'"));
+        Assert.Equal(35, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'platform'"), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(22, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_indexes WHERE schemaname = 'platform'"), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(9, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_indexes WHERE schemaname = 'platform' AND indexname LIKE 'ix_%'"), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(13, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_indexes WHERE schemaname = 'platform' AND indexname NOT LIKE 'ix_%'"), System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(3, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM pg_extension WHERE extname IN ('unaccent','pg_trgm','btree_gist')"), System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal("dang", await fixture.ScalarAsync("SELECT public.f_unaccent('Đặng')"));
         Assert.Equal(0, Convert.ToInt32(await fixture.ScalarAsync("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'platform' AND column_name = 'xmin'"), System.Globalization.CultureInfo.InvariantCulture));
 
-        const string expected = "ck_audit_entity_identity,ck_audit_logs_action,ck_audit_logs_actor_type,ck_inbound_webhooks_status,ck_notification_logs_channel,ck_notification_logs_status,ck_outbox_messages_status,ck_settings_key_format,fk_wards_provinces_province_code,pk_audit_logs,pk_data_protection_keys,pk_idempotency_keys,pk_inbound_webhooks,pk_notification_logs,pk_outbox_messages,pk_provinces,pk_settings,pk_wards,ux_inbound_webhooks_provider_external_id";
+        const string expected = "ck_audit_entity_identity,ck_audit_logs_action,ck_audit_logs_actor_type,ck_inbound_webhooks_status,ck_notification_logs_channel,ck_notification_logs_status,ck_outbox_messages_status,ck_settings_key_format,fk_wards_provinces_province_code,pk_audit_logs,pk_data_protection_keys,pk_idempotency_keys,pk_inbound_webhooks,pk_notification_logs,pk_outbox_messages,pk_provinces,pk_settings,pk_wards,ux_inbound_webhooks_provider_external_id,web_vitals_samples_device_check,web_vitals_samples_metric_check,web_vitals_samples_page_type_check,web_vitals_samples_pkey,web_vitals_samples_value_check";
         Assert.Equal(expected, await fixture.ScalarAsync("SELECT string_agg(c.conname, ',' ORDER BY c.conname) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'platform' AND c.conrelid <> 'platform.administrative_data_imports'::regclass"));
-        Assert.Equal("ix_audit_actor,ix_audit_entity_id,ix_audit_entity_key,ix_audit_time,ix_idem_created,ix_notif_ref,ix_outbox_pending,ix_wards_province", await fixture.ScalarAsync("SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes WHERE schemaname='platform' AND indexname LIKE 'ix_%'"));
+        Assert.Equal("ix_audit_actor,ix_audit_entity_id,ix_audit_entity_key,ix_audit_time,ix_idem_created,ix_notif_ref,ix_outbox_pending,ix_vitals_time,ix_wards_province", await fixture.ScalarAsync("SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes WHERE schemaname='platform' AND indexname LIKE 'ix_%'"));
         Assert.Equal("scope, key", await fixture.ScalarAsync("SELECT string_agg(a.attname, ', ' ORDER BY u.ord) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord) JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = u.attnum WHERE n.nspname='platform' AND t.relname='idempotency_keys' AND c.contype='p'"));
         Assert.Equal("provider, external_id", await fixture.ScalarAsync("SELECT string_agg(a.attname, ', ' ORDER BY u.ord) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord) JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = u.attnum WHERE n.nspname='platform' AND t.relname='inbound_webhooks' AND c.contype='u'"));
         Assert.Equal("NO ACTION", await fixture.ScalarAsync("SELECT CASE c.confdeltype WHEN 'a' THEN 'NO ACTION' ELSE 'OTHER' END FROM pg_constraint c WHERE c.conname='fk_wards_provinces_province_code'"));
@@ -127,6 +127,66 @@ public sealed class PlatformDatabaseTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Contains("num_nonnulls(entity_id, entity_key) = 1", identityCheck, StringComparison.Ordinal);
         Assert.Contains("entity_key <> ''::text", identityCheck, StringComparison.Ordinal);
         Assert.Equal("nextval('platform.data_protection_keys_id_seq'::regclass)", await fixture.ScalarAsync("SELECT pg_get_expr(d.adbin,d.adrelid) FROM pg_attrdef d JOIN pg_class t ON t.oid=d.adrelid JOIN pg_namespace n ON n.oid=t.relnamespace JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.adnum WHERE n.nspname='platform' AND t.relname='data_protection_keys' AND a.attname='id'"));
+        Assert.Equal("nextval('platform.web_vitals_samples_id_seq'::regclass)", await fixture.ScalarAsync("SELECT pg_get_expr(d.adbin,d.adrelid) FROM pg_attrdef d JOIN pg_class t ON t.oid=d.adrelid JOIN pg_namespace n ON n.oid=t.relnamespace JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.adnum WHERE n.nspname='platform' AND t.relname='web_vitals_samples' AND a.attname='id'"));
+        Assert.Contains("(recorded_at)", (string)(await fixture.ScalarAsync("SELECT indexdef FROM pg_indexes WHERE schemaname='platform' AND indexname='ix_vitals_time'") ?? ""), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WebVitalsSamplesGrantsEnforceLeastPrivilegeForAppAndReadonly()
+    {
+        // tp_app: SELECT, INSERT, DELETE on table + USAGE, SELECT on sequence; UPDATE/TRUNCATE denied.
+        Assert.Equal(true, await fixture.ScalarAsync("""
+            SELECT has_table_privilege('tp_app', 'platform.web_vitals_samples', 'SELECT')
+               AND has_table_privilege('tp_app', 'platform.web_vitals_samples', 'INSERT')
+               AND has_table_privilege('tp_app', 'platform.web_vitals_samples', 'DELETE')
+               AND NOT has_table_privilege('tp_app', 'platform.web_vitals_samples', 'UPDATE')
+               AND NOT has_table_privilege('tp_app', 'platform.web_vitals_samples', 'TRUNCATE')
+               AND has_sequence_privilege('tp_app', 'platform.web_vitals_samples_id_seq', 'USAGE')
+               AND has_sequence_privilege('tp_app', 'platform.web_vitals_samples_id_seq', 'SELECT')
+               AND NOT has_sequence_privilege('tp_app', 'platform.web_vitals_samples_id_seq', 'UPDATE')
+            """));
+
+        // tp_readonly: SELECT only on table & sequence; INSERT/DELETE/USAGE denied.
+        Assert.Equal(true, await fixture.ScalarAsync("""
+            SELECT has_table_privilege('tp_readonly', 'platform.web_vitals_samples', 'SELECT')
+               AND NOT has_table_privilege('tp_readonly', 'platform.web_vitals_samples', 'INSERT')
+               AND NOT has_table_privilege('tp_readonly', 'platform.web_vitals_samples', 'UPDATE')
+               AND NOT has_table_privilege('tp_readonly', 'platform.web_vitals_samples', 'DELETE')
+               AND has_sequence_privilege('tp_readonly', 'platform.web_vitals_samples_id_seq', 'SELECT')
+               AND NOT has_sequence_privilege('tp_readonly', 'platform.web_vitals_samples_id_seq', 'USAGE')
+            """));
+
+        // Real runtime DML via tp_app login (bigserial INSERT + SELECT + DELETE) works, UPDATE is rejected.
+        await using (var appConn = new NpgsqlConnection(fixture.RuntimeConnection))
+        {
+            await appConn.OpenAsync();
+            await using var tx = await appConn.BeginTransactionAsync();
+            await using var insert = new NpgsqlCommand(
+                "INSERT INTO platform.web_vitals_samples(page_type, metric, value, device) VALUES ('product','LCP',1420.5,'mobile') RETURNING id",
+                appConn, tx);
+            var id = Convert.ToInt64(await insert.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(id > 0);
+            await using var update = new NpgsqlCommand(
+                "UPDATE platform.web_vitals_samples SET value = 10 WHERE id = @id", appConn, tx);
+            update.Parameters.AddWithValue("id", id);
+            var updateErr = await Assert.ThrowsAsync<PostgresException>(() => update.ExecuteNonQueryAsync());
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, updateErr.SqlState);
+            await tx.RollbackAsync();
+        }
+
+        // Real tp_readonly login can SELECT table and sequence, cannot INSERT.
+        await using (var roConn = new NpgsqlConnection(DatabaseProvisioning.Login(fixture.ConnectionString, "tp_readonly")))
+        {
+            await roConn.OpenAsync();
+            await using var countCmd = new NpgsqlCommand("SELECT count(*) FROM platform.web_vitals_samples", roConn);
+            _ = await countCmd.ExecuteScalarAsync();
+            await using var seqCmd = new NpgsqlCommand("SELECT last_value FROM platform.web_vitals_samples_id_seq", roConn);
+            _ = await seqCmd.ExecuteScalarAsync();
+            await using var insertCmd = new NpgsqlCommand(
+                "INSERT INTO platform.web_vitals_samples(page_type, metric, value, device) VALUES ('home','LCP',100,'mobile')", roConn);
+            var roErr = await Assert.ThrowsAsync<PostgresException>(() => insertCmd.ExecuteNonQueryAsync());
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, roErr.SqlState);
+        }
     }
 
     [Theory]
@@ -141,6 +201,10 @@ public sealed class PlatformDatabaseTests(PlatformDatabaseFixture fixture) : ICl
     [InlineData("INSERT INTO platform.inbound_webhooks(id,provider,external_id,payload,status) VALUES ('00000000-0000-0000-0000-000000000007','x','x','{}','other')", "23514")]
     [InlineData("INSERT INTO platform.notification_logs(id,channel,template,recipient_hash,status) VALUES ('00000000-0000-0000-0000-000000000008','other','x','hash','queued')", "23514")]
     [InlineData("INSERT INTO platform.notification_logs(id,channel,template,recipient_hash,status) VALUES ('00000000-0000-0000-0000-000000000009','email','x','hash','other')", "23514")]
+    [InlineData("INSERT INTO platform.web_vitals_samples(page_type,metric,value,device) VALUES ('unknown','LCP',1200,'mobile')", "23514")]
+    [InlineData("INSERT INTO platform.web_vitals_samples(page_type,metric,value,device) VALUES ('home','FID',120,'mobile')", "23514")]
+    [InlineData("INSERT INTO platform.web_vitals_samples(page_type,metric,value,device) VALUES ('home','LCP',-0.1,'mobile')", "23514")]
+    [InlineData("INSERT INTO platform.web_vitals_samples(page_type,metric,value,device) VALUES ('home','LCP',1200,'tablet')", "23514")]
     public async Task ConstraintsRejectInvalidRows(string sql, string sqlState)
     {
         var error = await Assert.ThrowsAsync<PostgresException>(() => fixture.ExecuteAsync(sql));
@@ -488,7 +552,7 @@ public sealed class PlatformDatabaseTests(PlatformDatabaseFixture fixture) : ICl
                 await command.ExecuteNonQueryAsync();
                 await command.ExecuteNonQueryAsync();
             }
-            Assert.Equal(10, await db.Database.SqlQueryRaw<int>("SELECT count(*)::integer AS \"Value\" FROM information_schema.tables WHERE table_schema='platform' AND table_type='BASE TABLE'").SingleAsync());
+            Assert.Equal(11, await db.Database.SqlQueryRaw<int>("SELECT count(*)::integer AS \"Value\" FROM information_schema.tables WHERE table_schema='platform' AND table_type='BASE TABLE'").SingleAsync());
             await db.GetService<IMigrator>().MigrateAsync("0");
             Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*)::integer AS \"Value\" FROM information_schema.tables WHERE table_schema='platform' AND table_type='BASE TABLE'").SingleAsync());
         }
