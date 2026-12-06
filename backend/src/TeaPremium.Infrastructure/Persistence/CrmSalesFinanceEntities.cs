@@ -407,8 +407,10 @@ public sealed class ShipmentEvent
     public Guid? CreatedBy { get; set; }
 }
 
+[TeaPremium.Domain.Audited]
 public sealed class Expense
 {
+    public uint Version { get; set; }
     public Guid Id { get; set; }
     public string Category { get; set; } = null!;
     public string? Subcategory { get; set; }

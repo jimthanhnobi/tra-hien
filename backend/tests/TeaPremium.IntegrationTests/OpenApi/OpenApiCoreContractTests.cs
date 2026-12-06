@@ -21,7 +21,7 @@ public sealed class OpenApiCoreContractTests
         var liveOps = OpenApiContractFixture.CollectOperations(paths);
         var committedOps = OpenApiContractFixture.CollectOperations(committedPaths);
         Assert.NotEmpty(liveOps);
-        Assert.Equal(232, liveOps.Length);
+        Assert.Equal(238, liveOps.Length);
         Assert.Equal(committedOps, liveOps);
 
         Assert.False(paths.TryGetProperty("/health/live", out _));
@@ -31,6 +31,7 @@ public sealed class OpenApiCoreContractTests
         string[] replayPaths =
         [
             "/api/v1/admin/cod-settlements",
+            "/api/v1/admin/expenses/fixed/copy-from-month",
             "/api/v1/admin/orders",
             "/api/v1/admin/orders/{id}/payments",
             "/api/v1/admin/orders/{id}/refunds",

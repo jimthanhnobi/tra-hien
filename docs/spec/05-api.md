@@ -275,7 +275,9 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 ### 4.8 Tài chính, báo cáo, hệ thống
 | Method | Path | Quyền |
 |---|---|---|
-| GET/POST/PATCH/DELETE | `admin/expenses[/{id}]?from=&to=&category=` (xóa chỉ trong 30 ngày, có audit) | `finance.write` |
+| GET | `admin/expenses[/{id}]?from=&to=&category=&channel=&page=&pageSize=` (lọc nửa mở `[from, to)` giờ VN, mặc định tháng VN hiện tại, tối đa 5 năm) | `finance.read` |
+| POST/PATCH/DELETE | `admin/expenses[/{id}]` (sửa/xóa chỉ trong `<= 30 ngày` từ `created_at` → `422 expense_window_expired`; bắt buộc `rowVersion`/`xmin`; `campaignId != null` → `422 campaign_not_available`; có audit che `description`/`subcategory`) | `finance.write` |
+| POST | `admin/expenses/fixed/copy-from-month` **[idem]** `{sourceMonth, targetMonth}` (copy các khoản `category='fixed'` sang ngày mùng `01` tháng đích, chống tạo trùng) | `finance.write` |
 | GET | `admin/reports/pnl?from=&to=&includeBackfilled=` | `finance.read` |
 | GET | `admin/reports/channels?from=&to=&by=sales_channel\|acquisition_source` | `finance.read` |
 | GET | `admin/reports/cashflow?from=&to=` | `finance.read` |
@@ -284,6 +286,8 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | GET | `admin/reports/revenue-export?year=&month=` (xlsx) | `finance.read` |
 | GET | `admin/dashboard` (FR-FIN-08; field tiền chỉ trả khi `finance.read`) | đăng nhập |
 | GET | `admin/system/outbox?status=dead` · POST `.../{id}/retry` | owner |
+
+> **Ghi chú §4.8 P4-01 (Owner-approved Option A — `GAP-P4-05/06/07/08`):** Enum ứng dụng `expenses.channel` khóa đúng 9 mã `web`, `zalo_personal`, `zalo_oa`, `facebook`, `google_ads`, `sms`, `email`, `offline`, `other` (cho phép `null` khi `category != 'marketing'`, bắt buộc khi `category == 'marketing'`). Ghi/sửa/xóa/copy chi phí (kể cả `category = 'marketing'`) dùng quyền `finance.write` (giữ `marketing.spend` cho Phase 5). Lọc `?from=&to=` dùng quy ước nửa mở `[fromDate, toDate)` (`incurred_on >= fromDate && incurred_on < toDate`) đồng bộ 1:1 với `[fromUtc, toUtc)` theo lịch Việt Nam (`Asia/Ho_Chi_Minh`).
 
 ## 5. Nội bộ
 

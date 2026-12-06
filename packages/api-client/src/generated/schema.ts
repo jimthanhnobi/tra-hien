@@ -6478,6 +6478,492 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List finance.expenses filtered by half-open Vietnam date range [from, to) (default: current Vietnam month, max 5 years), optional category and 9-value channel enum (GAP-P4-05/06/07/08). Requires finance.read. */
+        get: {
+            parameters: {
+                query?: {
+                    category?: string;
+                    channel?: string;
+                    from?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExpensePage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description Create a finance.expenses record (GAP-P4-05/06/07). Requires finance.write (including marketing until P5). Rejects campaignId != null with 422 campaign_not_available until P5-02. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateExpenseRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExpenseView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/expenses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Get a single expense by id including its xmin rowVersion. Requires finance.read. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExpenseView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** @description Delete an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). Writes redacted audit log atomically. */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DeleteExpenseRequest"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** @description Update an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). Returns 409 concurrency_conflict on stale rowVersion, 422 expense_window_expired after 30 days, and 422 campaign_not_available if campaignId != null. */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PatchExpenseRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExpenseView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/expenses/fixed/copy-from-month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Deterministically copy category='fixed' expenses from sourceMonth (YYYY-MM) to day 01 of targetMonth (YYYY-MM). Requires Idempotency-Key (UUID) and guards against unintended duplicates under repeat or concurrent invocations. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
+                    "X-CSRF-TOKEN": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CopyFixedExpensesRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CopyFixedExpensesResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/follow-ups": {
         parameters: {
             query?: never;
@@ -18677,6 +19163,23 @@ export interface components {
             /** Format: int32 */
             recommendedWords: number | string;
         };
+        CopyFixedExpensesRequest: {
+            sourceMonth: string;
+            targetMonth: string;
+        };
+        CopyFixedExpensesResult: {
+            /** Format: int32 */
+            copiedCount: number;
+            createdIds: string[];
+            /** Format: int32 */
+            skippedDuplicateCount: number;
+            sourceMonth: string;
+            /** Format: date */
+            targetIncurredOn: string;
+            targetMonth: string;
+            /** Format: int64 */
+            totalCopiedAmountVnd: number;
+        };
         /** @description Requires customers.write for phone; owner role required for origin, acquisitionSource or hadLegacyPurchase. */
         CorrectCustomerIdentityRequest: {
             /** @enum {string} */
@@ -18798,6 +19301,20 @@ export interface components {
             referredByCustomerId?: null | string;
             tagIds?: null | string[];
             zaloName?: null | string;
+        };
+        CreateExpenseRequest: {
+            /** Format: int64 */
+            amountVnd: number;
+            /** Format: uuid */
+            campaignId?: null | string;
+            /** @enum {string} */
+            category: "marketing" | "fixed" | "packaging" | "shipping_other" | "payment_fee" | "damage_other" | "other";
+            /** @enum {null|string} */
+            channel?: "web" | "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other" | null;
+            description: string;
+            /** Format: date */
+            incurredOn: string;
+            subcategory?: null | string;
         };
         CreateOrderRefundRequest: {
             /** Format: int64 */
@@ -19431,6 +19948,9 @@ export interface components {
         DeleteCustomerInterestRequest: {
             rowVersion?: null | string;
         };
+        DeleteExpenseRequest: {
+            rowVersion: string;
+        };
         DeleteSalePriceRequest: {
             rowVersion: string;
         };
@@ -19456,6 +19976,42 @@ export interface components {
             /** @enum {string} */
             requestChannel: "zalo_personal" | "zalo_oa" | "phone" | "facebook" | "in_person" | "email" | "web" | "account" | "other";
             rowVersion?: null | string;
+        };
+        ExpensePage: {
+            /** Format: date */
+            fromDate: string;
+            items: components["schemas"]["ExpenseView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: date */
+            toDate: string;
+            /** Format: int64 */
+            totalAmountVnd: number;
+            /** Format: int64 */
+            totalItems: number;
+        };
+        ExpenseView: {
+            /** Format: int64 */
+            amountVnd: number;
+            /** Format: uuid */
+            campaignId: null | string;
+            /** @enum {string} */
+            category: "marketing" | "fixed" | "packaging" | "shipping_other" | "payment_fee" | "damage_other" | "other";
+            /** @enum {null|string} */
+            channel: "web" | "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            createdBy: string;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            incurredOn: string;
+            rowVersion: string;
+            subcategory: null | string;
         };
         ExtendOrderPaymentRequest: {
             /** Format: int32 */
@@ -19943,6 +20499,21 @@ export interface components {
             referredByCustomerId?: null | string;
             rowVersion: string;
             zaloName?: null | string;
+        };
+        PatchExpenseRequest: {
+            /** Format: int64 */
+            amountVnd?: null | number;
+            /** Format: uuid */
+            campaignId?: null | string;
+            /** @enum {null|string} */
+            category?: "marketing" | "fixed" | "packaging" | "shipping_other" | "payment_fee" | "damage_other" | "other" | null;
+            /** @enum {null|string} */
+            channel?: "web" | "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other" | null;
+            description?: null | string;
+            /** Format: date */
+            incurredOn?: null | string;
+            rowVersion: string;
+            subcategory?: null | string;
         };
         PatchShipmentRequest: {
             /** Format: int64 */

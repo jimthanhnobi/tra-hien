@@ -55,4 +55,51 @@ public sealed class OpenApiReportsContractTests
             });
         }
     }
+
+    [Fact]
+    public async Task ExpensesRoutesAndSchemasExposeNineChannelEnumRowVersionAndIdempotency()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/expenses", out var collection));
+        Assert.True(collection.TryGetProperty("get", out _));
+        Assert.True(collection.TryGetProperty("post", out var createOp));
+        Assert.Equal("#/components/schemas/ExpenseView", createOp.GetProperty("responses").GetProperty("201")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/expenses/{id}", out var item));
+        Assert.True(item.TryGetProperty("get", out _));
+        Assert.True(item.TryGetProperty("patch", out _));
+        Assert.True(item.TryGetProperty("delete", out _));
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/expenses/fixed/copy-from-month", out var copy));
+        Assert.True(copy.TryGetProperty("post", out var copyPost));
+        var copyParams = copyPost.GetProperty("parameters").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("X-CSRF-TOKEN", copyParams);
+        Assert.Contains("Idempotency-Key", copyParams);
+        Assert.Contains("Idempotency-Mode", copyParams);
+
+        var expenseView = schemas.GetProperty("ExpenseView");
+        var props = expenseView.GetProperty("properties");
+        Assert.Equal("integer", props.GetProperty("amountVnd").GetProperty("type").GetString());
+        var channelEnum = props.GetProperty("channel").GetProperty("enum").EnumerateArray()
+            .Select(x => x.GetString()!).ToArray();
+        Assert.Equal(
+            ["web", "zalo_personal", "zalo_oa", "facebook", "google_ads", "sms", "email", "offline", "other"],
+            channelEnum);
+        var categoryEnum = props.GetProperty("category").GetProperty("enum").EnumerateArray()
+            .Select(x => x.GetString()!).ToArray();
+        Assert.Equal(
+            ["marketing", "fixed", "packaging", "shipping_other", "payment_fee", "damage_other", "other"],
+            categoryEnum);
+        Assert.Contains("rowVersion", expenseView.GetProperty("required").EnumerateArray().Select(x => x.GetString()));
+
+        // CopyFixedExpensesResult must remain free of free-text fields (stored in idempotency_keys).
+        var copyResultProps = schemas.GetProperty("CopyFixedExpensesResult").GetProperty("properties");
+        Assert.False(copyResultProps.TryGetProperty("description", out _));
+        Assert.False(copyResultProps.TryGetProperty("subcategory", out _));
+    }
 }
