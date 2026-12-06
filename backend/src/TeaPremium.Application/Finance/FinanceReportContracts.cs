@@ -320,3 +320,323 @@ public sealed class GetCashflowReportHandler(ICashflowReportQuery queryService, 
         return Result.Success(report);
     }
 }
+
+/// <summary>
+/// Grouped line-level profitability row for BR-FIN-07 (P4-04, GAP-P4-03/08/09).
+/// Reports line_R1 (after Largest Remainder order-discount allocation), line_C1, and signed line_GP = line_R1 - line_C1.
+/// Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record ProductReportRowView(
+    Guid? GroupId,
+    string Key,
+    string? Code,
+    string Name,
+    long OrdersCount,
+    long QuantitySold,
+    long GrossLineTotalVnd,
+    long AllocatedDiscountVnd,
+    long LineNetRevenueVnd,
+    long SoldCogsVnd,
+    long LineGrossProfitVnd,
+    long MissingCostLinesCount)
+{
+    public static ProductReportRowView FromDomain(ProductReportRow row) => new(
+        row.GroupId,
+        row.Key,
+        row.Code,
+        row.Name,
+        row.OrdersCount,
+        row.QuantitySold,
+        row.GrossLineTotalVnd,
+        row.AllocatedDiscountVnd,
+        row.LineNetRevenueVnd,
+        row.SoldCogsVnd,
+        row.LineGrossProfitVnd,
+        row.MissingCostLinesCount);
+}
+
+/// <summary>
+/// Full-period totals across all groups (not just the current page) for BR-FIN-07.
+/// Guarantees LineNetRevenueVnd == P&amp;L.R1 and SoldCogsVnd == P&amp;L.C1 across all 4 groupBy dimensions.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record ProductReportTotalsView(
+    long DeliveredOrdersCount,
+    long QuantitySold,
+    long GrossLineTotalVnd,
+    long AllocatedDiscountVnd,
+    long LineNetRevenueVnd,
+    long SoldCogsVnd,
+    long LineGrossProfitVnd,
+    long MissingCostLinesCount)
+{
+    public static ProductReportTotalsView FromDomain(ProductReportTotals totals) => new(
+        totals.DeliveredOrdersCount,
+        totals.QuantitySold,
+        totals.GrossLineTotalVnd,
+        totals.AllocatedDiscountVnd,
+        totals.LineNetRevenueVnd,
+        totals.SoldCogsVnd,
+        totals.LineGrossProfitVnd,
+        totals.MissingCostLinesCount);
+}
+
+/// <summary>
+/// Full BR-FIN-07 product/type/material/artisan profitability report with BR-FIN-03 completeness (P4-04, GAP-P4-03/07/08/09).
+/// Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record ProductReportView(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    string GroupBy,
+    string SortBy,
+    bool IncludeBackfilled,
+    DateTimeOffset GeneratedAtUtc,
+    string MetricDefinitionNote,
+    int Page,
+    int PageSize,
+    int TotalItems,
+    IReadOnlyList<ProductReportRowView> Items,
+    ProductReportTotalsView Totals,
+    FinanceCompletenessView Completeness);
+
+public interface IProductReportQuery
+{
+    Task<ProductReportView> GetAsync(
+        FinancePeriodRange period,
+        string groupBy,
+        string sortBy,
+        bool includeBackfilled,
+        int page,
+        int pageSize,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+}
+
+public sealed record GetProductReportQuery(
+    string? From,
+    string? To,
+    string? GroupBy,
+    string? SortBy,
+    bool IncludeBackfilled,
+    int Page,
+    int PageSize) : IQuery<ProductReportView>;
+
+public sealed class GetProductReportHandler(IProductReportQuery queryService, IClock clock)
+    : IQueryHandler<GetProductReportQuery, ProductReportView>
+{
+    public async Task<Result<ProductReportView>> Handle(GetProductReportQuery query, CancellationToken cancellationToken)
+    {
+        var groupBy = query.GroupBy ?? ProductReportGroupBy.Product;
+        if (!ProductReportGroupBy.IsValid(groupBy))
+        {
+            return Result.Failure<ProductReportView>(new Error(
+                "validation_failed",
+                "Tham số groupBy phải là một trong bốn giá trị: product, type, material hoặc artisan.",
+                ErrorType.Validation));
+        }
+
+        var sortBy = query.SortBy ?? ProductReportSortBy.Revenue;
+        if (!ProductReportSortBy.IsValid(sortBy))
+        {
+            return Result.Failure<ProductReportView>(new Error(
+                "validation_failed",
+                "Tham số sortBy phải là một trong ba giá trị: revenue, quantity hoặc profit.",
+                ErrorType.Validation));
+        }
+
+        if (query.Page is < 1 or > 1_000_000 || query.PageSize is < 1 or > 100)
+        {
+            return Result.Failure<ProductReportView>(new Error(
+                "validation_failed",
+                "Tham số phân trang không hợp lệ (page: 1..1000000, pageSize: 1..100).",
+                ErrorType.Validation));
+        }
+
+        var nowUtc = clock.UtcNow;
+        if (!FinancePeriodRange.TryParse(query.From, query.To, nowUtc, out var period, out var periodError))
+            return Result.Failure<ProductReportView>(periodError!);
+
+        var report = await queryService.GetAsync(
+            period,
+            groupBy,
+            sortBy,
+            query.IncludeBackfilled,
+            query.Page,
+            query.PageSize,
+            nowUtc,
+            cancellationToken);
+        return Result.Success(report);
+    }
+}
+
+/// <summary>
+/// Slow-moving variant row for BR-FIN-07 (P4-04, GAP-P4-03/07/09).
+/// Retains inactive variants with on_hand &gt; 0 and exposes inventory valuation. Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record SlowStockItemView(
+    Guid VariantId,
+    Guid ProductId,
+    string Sku,
+    string ProductName,
+    string? VariantName,
+    string ProductTypeName,
+    string MaterialName,
+    string ArtisanName,
+    string ProductStatus,
+    string VariantStatus,
+    bool IsUniquePiece,
+    int OnHand,
+    int Reserved,
+    int Available,
+    long? AvgCostVnd,
+    long? InventoryValueVnd,
+    DateTime? LastSaleAtUtc,
+    DateTime? LastInboundAtUtc,
+    DateTime VariantCreatedAtUtc,
+    DateTime ReferenceActivityAtUtc,
+    int DaysWithoutSale)
+{
+    public static SlowStockItemView FromDomain(SlowStockItem item) => new(
+        item.VariantId,
+        item.ProductId,
+        item.Sku,
+        item.ProductName,
+        item.VariantName,
+        item.ProductTypeName,
+        item.MaterialName,
+        item.ArtisanName,
+        item.ProductStatus,
+        item.VariantStatus,
+        item.IsUniquePiece,
+        item.OnHand,
+        item.Reserved,
+        item.Available,
+        item.AvgCostVnd,
+        item.InventoryValueVnd,
+        item.LastSaleAtUtc,
+        item.LastInboundAtUtc,
+        item.VariantCreatedAtUtc,
+        item.ReferenceActivityAtUtc,
+        item.DaysWithoutSale);
+}
+
+/// <summary>
+/// BR-FIN-07 slow-stock inventory report (P4-04, GAP-P4-03/07/09).
+/// Requires finance.read + costs.read. Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record SlowStockReportView(
+    int DaysThreshold,
+    DateTime CutoffUtc,
+    DateTimeOffset GeneratedAtUtc,
+    int Page,
+    int PageSize,
+    int TotalItems,
+    long TotalOnHandQuantity,
+    long InventoryValueVnd,
+    long MissingAvgCostCount,
+    bool HasIncompleteValuation,
+    string? WarningMessage,
+    IReadOnlyList<SlowStockItemView> Items);
+
+public interface ISlowStockReportQuery
+{
+    Task<SlowStockReportView> GetAsync(
+        int days,
+        int page,
+        int pageSize,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+}
+
+public sealed record GetSlowStockReportQuery(
+    int Days,
+    int Page,
+    int PageSize) : IQuery<SlowStockReportView>;
+
+public sealed class GetSlowStockReportHandler(ISlowStockReportQuery queryService, IClock clock)
+    : IQueryHandler<GetSlowStockReportQuery, SlowStockReportView>
+{
+    public async Task<Result<SlowStockReportView>> Handle(GetSlowStockReportQuery query, CancellationToken cancellationToken)
+    {
+        if (!SlowStockCalculator.IsValidDays(query.Days))
+        {
+            return Result.Failure<SlowStockReportView>(new Error(
+                "validation_failed",
+                $"Tham số days phải nằm trong khoảng {SlowStockCalculator.MinDays}..{SlowStockCalculator.MaxDays} ngày.",
+                ErrorType.Validation));
+        }
+
+        if (query.Page is < 1 or > 1_000_000 || query.PageSize is < 1 or > 100)
+        {
+            return Result.Failure<SlowStockReportView>(new Error(
+                "validation_failed",
+                "Tham số phân trang không hợp lệ (page: 1..1000000, pageSize: 1..100).",
+                ErrorType.Validation));
+        }
+
+        var report = await queryService.GetAsync(
+            query.Days,
+            query.Page,
+            query.PageSize,
+            clock.UtcNow,
+            cancellationToken);
+        return Result.Success(report);
+    }
+}
+
+/// <summary>
+/// BR-FIN-06 customer analytics report (P4-04, GAP-P4-03/07/08/09).
+/// Requires finance.read only (never costs.read). Contains strictly aggregate metrics — zero PII and zero COGS/profit.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record CustomerReportView(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    bool IncludeBackfilled,
+    DateTimeOffset GeneratedAtUtc,
+    long DeliveredOrdersCount,
+    long GrossMerchandiseVnd,
+    long AverageOrderValueVnd,
+    long ActiveCustomersCount,
+    long NewCustomersCount,
+    long ReturningCustomersCount,
+    long NewCustomerOrdersCount,
+    long ReturningCustomerOrdersCount,
+    long NewCustomerGrossMerchandiseVnd,
+    long ReturningCustomerGrossMerchandiseVnd,
+    long CustomersWithPurchasesCount,
+    long RepeatCustomersCount,
+    decimal RepeatPurchaseRatePercent);
+
+public interface ICustomerReportQuery
+{
+    Task<CustomerReportView> GetAsync(
+        FinancePeriodRange period,
+        bool includeBackfilled,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+}
+
+public sealed record GetCustomerReportQuery(
+    string? From,
+    string? To,
+    bool IncludeBackfilled) : IQuery<CustomerReportView>;
+
+public sealed class GetCustomerReportHandler(ICustomerReportQuery queryService, IClock clock)
+    : IQueryHandler<GetCustomerReportQuery, CustomerReportView>
+{
+    public async Task<Result<CustomerReportView>> Handle(GetCustomerReportQuery query, CancellationToken cancellationToken)
+    {
+        var nowUtc = clock.UtcNow;
+        if (!FinancePeriodRange.TryParse(query.From, query.To, nowUtc, out var period, out var periodError))
+            return Result.Failure<CustomerReportView>(periodError!);
+
+        var report = await queryService.GetAsync(period, query.IncludeBackfilled, nowUtc, cancellationToken);
+        return Result.Success(report);
+    }
+}

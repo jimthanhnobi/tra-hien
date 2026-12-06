@@ -321,4 +321,180 @@ public sealed class OpenApiReportsContractTests
             });
         }
     }
+
+    [Fact]
+    public async Task ProductsReportRouteAndSchemasEnforceGroupBySortByEnumsCompletenessAndZeroPii()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/products", out var productsPath));
+        var productsGet = Assert.Single(productsPath.EnumerateObject());
+        Assert.Equal("get", productsGet.Name);
+
+        var queryParams = productsGet.Value.GetProperty("parameters").EnumerateArray().ToArray();
+        var paramNames = queryParams.Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        foreach (var expected in new[] { "from", "to", "groupBy", "sortBy", "includeBackfilled", "page", "pageSize" })
+            Assert.Contains(expected, paramNames);
+
+        var groupByParam = queryParams.Single(p => p.GetProperty("name").GetString() == "groupBy");
+        var groupByEnum = groupByParam.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        Assert.Equal(["product", "type", "material", "artisan"], groupByEnum);
+
+        var sortByParam = queryParams.Single(p => p.GetProperty("name").GetString() == "sortBy");
+        var sortByEnum = sortByParam.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        Assert.Equal(["revenue", "quantity", "profit"], sortByEnum);
+
+        var responses = productsGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/ProductReportView", responses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+
+        var rowProps = schemas.GetProperty("ProductReportRowView").GetProperty("properties");
+        var groupIdTypes = rowProps.GetProperty("groupId").GetProperty("type").EnumerateArray().Select(x => x.GetString()!).Order().ToArray();
+        Assert.Equal(["null", "string"], groupIdTypes);
+        foreach (var intField in new[]
+        {
+            "ordersCount", "quantitySold", "grossLineTotalVnd", "allocatedDiscountVnd",
+            "lineNetRevenueVnd", "soldCogsVnd", "lineGrossProfitVnd", "missingCostLinesCount"
+        })
+        {
+            Assert.Equal("integer", rowProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        var totalsProps = schemas.GetProperty("ProductReportTotalsView").GetProperty("properties");
+        foreach (var intField in new[]
+        {
+            "deliveredOrdersCount", "quantitySold", "grossLineTotalVnd", "allocatedDiscountVnd",
+            "lineNetRevenueVnd", "soldCogsVnd", "lineGrossProfitVnd", "missingCostLinesCount"
+        })
+        {
+            Assert.Equal("integer", totalsProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        foreach (var schemaName in new[] { "ProductReportView", "ProductReportRowView", "ProductReportTotalsView" })
+        {
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            Assert.All(props.EnumerateObject(), prop =>
+            {
+                Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task SlowStockReportRouteAndSchemasEnforceDaysParamNullableCostsAndZeroPii()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/slow-stock", out var slowPath));
+        var slowGet = Assert.Single(slowPath.EnumerateObject());
+        Assert.Equal("get", slowGet.Name);
+
+        var queryParams = slowGet.Value.GetProperty("parameters").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("days", queryParams);
+        Assert.Contains("page", queryParams);
+        Assert.Contains("pageSize", queryParams);
+
+        var responses = slowGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/SlowStockReportView", responses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+
+        var viewProps = schemas.GetProperty("SlowStockReportView").GetProperty("properties");
+        foreach (var intField in new[] { "daysThreshold", "page", "pageSize", "totalItems", "totalOnHandQuantity", "inventoryValueVnd", "missingAvgCostCount" })
+            Assert.Equal("integer", viewProps.GetProperty(intField).GetProperty("type").GetString());
+
+        var itemProps = schemas.GetProperty("SlowStockItemView").GetProperty("properties");
+        foreach (var nullableInt in new[] { "avgCostVnd", "inventoryValueVnd" })
+        {
+            var types = itemProps.GetProperty(nullableInt).GetProperty("type").EnumerateArray().Select(x => x.GetString()!).Order().ToArray();
+            Assert.Equal(["integer", "null"], types);
+        }
+
+        foreach (var schemaName in new[] { "SlowStockReportView", "SlowStockItemView" })
+        {
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            Assert.All(props.EnumerateObject(), prop =>
+            {
+                Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task CustomersReportRouteAndSchemasEnforceZeroCostZeroProfitAndZeroPii()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/customers", out var custPath));
+        var custGet = Assert.Single(custPath.EnumerateObject());
+        Assert.Equal("get", custGet.Name);
+
+        var queryParams = custGet.Value.GetProperty("parameters").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("from", queryParams);
+        Assert.Contains("to", queryParams);
+        Assert.Contains("includeBackfilled", queryParams);
+
+        var responses = custGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/CustomerReportView", responses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+
+        var viewSchema = schemas.GetProperty("CustomerReportView");
+        var viewProps = viewSchema.GetProperty("properties");
+        var viewRequired = viewSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        foreach (var intField in new[]
+        {
+            "deliveredOrdersCount", "grossMerchandiseVnd", "averageOrderValueVnd",
+            "activeCustomersCount", "newCustomersCount", "returningCustomersCount",
+            "newCustomerOrdersCount", "returningCustomerOrdersCount",
+            "newCustomerGrossMerchandiseVnd", "returningCustomerGrossMerchandiseVnd",
+            "customersWithPurchasesCount", "repeatCustomersCount"
+        })
+        {
+            Assert.Contains(intField, viewRequired);
+            Assert.Equal("integer", viewProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        Assert.Contains("repeatPurchaseRatePercent", viewRequired);
+        Assert.Equal("number", viewProps.GetProperty("repeatPurchaseRatePercent").GetProperty("type").GetString());
+
+        // GAP-P4-07 & GAP-P4-09: /customers requires finance.read only -> zero COGS/cost/profit and strictly zero PII!
+        Assert.All(viewProps.EnumerateObject(), prop =>
+        {
+            Assert.DoesNotContain("cost", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("profit", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("cogs", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("fullName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("zalo", prop.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("customerId", prop.Name, StringComparison.OrdinalIgnoreCase);
+        });
+    }
 }

@@ -123,6 +123,69 @@ public static class FinanceOpenApi
             "cancellationVnd",
             "adjustmentVnd",
             "refundsCount");
+        StripStringNumericType(
+            schemas,
+            nameof(ProductReportView),
+            "page",
+            "pageSize",
+            "totalItems");
+        StripStringNumericType(
+            schemas,
+            nameof(ProductReportRowView),
+            "ordersCount",
+            "quantitySold",
+            "grossLineTotalVnd",
+            "allocatedDiscountVnd",
+            "lineNetRevenueVnd",
+            "soldCogsVnd",
+            "lineGrossProfitVnd",
+            "missingCostLinesCount");
+        StripStringNumericType(
+            schemas,
+            nameof(ProductReportTotalsView),
+            "deliveredOrdersCount",
+            "quantitySold",
+            "grossLineTotalVnd",
+            "allocatedDiscountVnd",
+            "lineNetRevenueVnd",
+            "soldCogsVnd",
+            "lineGrossProfitVnd",
+            "missingCostLinesCount");
+        StripStringNumericType(
+            schemas,
+            nameof(SlowStockReportView),
+            "daysThreshold",
+            "page",
+            "pageSize",
+            "totalItems",
+            "totalOnHandQuantity",
+            "inventoryValueVnd",
+            "missingAvgCostCount");
+        StripStringNumericType(
+            schemas,
+            nameof(SlowStockItemView),
+            "onHand",
+            "reserved",
+            "available",
+            "avgCostVnd",
+            "inventoryValueVnd",
+            "daysWithoutSale");
+        StripStringNumericType(
+            schemas,
+            nameof(CustomerReportView),
+            "deliveredOrdersCount",
+            "grossMerchandiseVnd",
+            "averageOrderValueVnd",
+            "activeCustomersCount",
+            "newCustomersCount",
+            "returningCustomersCount",
+            "newCustomerOrdersCount",
+            "returningCustomerOrdersCount",
+            "newCustomerGrossMerchandiseVnd",
+            "returningCustomerGrossMerchandiseVnd",
+            "customersWithPurchasesCount",
+            "repeatCustomersCount",
+            "repeatPurchaseRatePercent");
 
         RequireAllProperties(schemas, nameof(ExpenseView));
         RequireAllProperties(schemas, nameof(ExpensePage));
@@ -136,11 +199,22 @@ public static class FinanceOpenApi
         RequireAllProperties(schemas, nameof(ChannelReportTotalsView));
         RequireAllProperties(schemas, nameof(CashflowReportView));
         RequireAllProperties(schemas, nameof(CashflowRefundBreakdownView));
+        RequireAllProperties(schemas, nameof(ProductReportView));
+        RequireAllProperties(schemas, nameof(ProductReportRowView));
+        RequireAllProperties(schemas, nameof(ProductReportTotalsView));
+        RequireAllProperties(schemas, nameof(SlowStockReportView));
+        RequireAllProperties(schemas, nameof(SlowStockItemView));
+        RequireAllProperties(schemas, nameof(CustomerReportView));
 
         EnsureNullableString(schemas, nameof(FinanceCompletenessView), "warningMessage");
         EnsureNullableString(schemas, nameof(UnmappedMarketingItemView), "channel");
+        EnsureNullableString(schemas, nameof(ProductReportRowView), "groupId", "code");
+        EnsureNullableString(schemas, nameof(SlowStockReportView), "warningMessage");
+        EnsureNullableString(schemas, nameof(SlowStockItemView), "variantName", "lastSaleAtUtc", "lastInboundAtUtc");
 
         ApplyEnum(schemas, nameof(ChannelReportView), "by", ChannelReportDimension.All, nullable: false);
+        ApplyEnum(schemas, nameof(ProductReportView), "groupBy", ProductReportGroupBy.All, nullable: false);
+        ApplyEnum(schemas, nameof(ProductReportView), "sortBy", ProductReportSortBy.All, nullable: false);
         ApplyEnum(schemas, nameof(ExpenseView), "category", ExpenseRules.Categories, nullable: false);
         ApplyEnum(schemas, nameof(ExpenseView), "channel", ExpenseRules.Channels, nullable: true);
         ApplyEnum(schemas, nameof(CreateExpenseRequest), "category", ExpenseRules.Categories, nullable: false);
