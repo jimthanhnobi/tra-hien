@@ -13574,6 +13574,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reports/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Customer analytics report (BR-FIN-06, GAP-P4-03/07/08/09) over half-open Vietnam calendar range [from, to). Requires finance.read only (does not require costs.read; exposes zero PII and zero COGS/profit). Partitions active customers in period into mutually exclusive returning (had_legacy_purchase or >= 1 valid BR-RET-04 delivered order before fromUtc, incl. backfill) and new (complement, guaranteeing new + returning == activeCustomers), plus repeat purchase rate and half-up AOV. */
+        get: {
+            parameters: {
+                query?: {
+                    from?: string;
+                    includeBackfilled?: boolean;
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CustomerReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reports/pnl": {
         parameters: {
             query?: never;
@@ -13602,6 +13669,144 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["PnlReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Product/type/material/artisan profitability report (BR-FIN-07, GAP-P4-03/07/08/09) over half-open Vietnam calendar range [from, to). Requires both finance.read and costs.read (fail-closed). Allocates order.discount_vnd across order lines via Largest Remainder (tie-break order_lines.id ASC) so sum(line_R1) == P&L.R1 and sum(line_C1) == P&L.C1 across all 4 groupBy dimensions, groups NULL material/artisan into "Chưa phân loại", preserves signed line_GP without clamping, and includes BR-FIN-03 + G16 completeness. */
+        get: {
+            parameters: {
+                query?: {
+                    from?: string;
+                    groupBy?: "product" | "type" | "material" | "artisan";
+                    includeBackfilled?: boolean;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    sortBy?: "revenue" | "quantity" | "profit";
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/slow-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Slow-moving inventory report (BR-FIN-07, GAP-P4-03/07/09). Requires both finance.read and costs.read (fail-closed). Filters variants with on_hand > 0 and COALESCE(last_sale_at, last_inbound_at, variant.created_at) <= cutoff(days) (default days=90, range 1..3650), retains inactive variants still holding stock capital, and reports inventoryValueVnd and missingAvgCostCount. */
+        get: {
+            parameters: {
+                query?: {
+                    days?: number;
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SlowStockReportView"];
                     };
                 };
                 /** @description Bad Request */
@@ -20147,6 +20352,41 @@ export interface components {
             /** Format: int64 */
             totalVnd: number | string;
         };
+        CustomerReportView: {
+            /** Format: int64 */
+            activeCustomersCount: number;
+            /** Format: int64 */
+            averageOrderValueVnd: number;
+            /** Format: int64 */
+            customersWithPurchasesCount: number;
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: date */
+            fromDate: string;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            /** Format: int64 */
+            grossMerchandiseVnd: number;
+            includeBackfilled: boolean;
+            /** Format: int64 */
+            newCustomerGrossMerchandiseVnd: number;
+            /** Format: int64 */
+            newCustomerOrdersCount: number;
+            /** Format: int64 */
+            newCustomersCount: number;
+            /** Format: int64 */
+            repeatCustomersCount: number;
+            /** Format: double */
+            repeatPurchaseRatePercent: number;
+            /** Format: int64 */
+            returningCustomerGrossMerchandiseVnd: number;
+            /** Format: int64 */
+            returningCustomerOrdersCount: number;
+            /** Format: int64 */
+            returningCustomersCount: number;
+            /** Format: date */
+            toDate: string;
+        };
         CustomerStatsView: {
             /** Format: int32 */
             deliveredOrdersCount: number | string;
@@ -21250,6 +21490,70 @@ export interface components {
             slug?: string;
             subtitle?: null | string;
         };
+        ProductReportRowView: {
+            /** Format: int64 */
+            allocatedDiscountVnd: number;
+            code: null | string;
+            /** Format: int64 */
+            grossLineTotalVnd: number;
+            /** Format: uuid */
+            groupId: null | string;
+            key: string;
+            /** Format: int64 */
+            lineGrossProfitVnd: number;
+            /** Format: int64 */
+            lineNetRevenueVnd: number;
+            /** Format: int64 */
+            missingCostLinesCount: number;
+            name: string;
+            /** Format: int64 */
+            ordersCount: number;
+            /** Format: int64 */
+            quantitySold: number;
+            /** Format: int64 */
+            soldCogsVnd: number;
+        };
+        ProductReportTotalsView: {
+            /** Format: int64 */
+            allocatedDiscountVnd: number;
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: int64 */
+            grossLineTotalVnd: number;
+            /** Format: int64 */
+            lineGrossProfitVnd: number;
+            /** Format: int64 */
+            lineNetRevenueVnd: number;
+            /** Format: int64 */
+            missingCostLinesCount: number;
+            /** Format: int64 */
+            quantitySold: number;
+            /** Format: int64 */
+            soldCogsVnd: number;
+        };
+        ProductReportView: {
+            completeness: components["schemas"]["FinanceCompletenessView"];
+            /** Format: date */
+            fromDate: string;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            /** @enum {string} */
+            groupBy: "product" | "type" | "material" | "artisan";
+            includeBackfilled: boolean;
+            items: components["schemas"]["ProductReportRowView"][];
+            metricDefinitionNote: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** @enum {string} */
+            sortBy: "revenue" | "quantity" | "profit";
+            /** Format: date */
+            toDate: string;
+            /** Format: int32 */
+            totalItems: number;
+            totals: components["schemas"]["ProductReportTotalsView"];
+        };
         ProductStateRequest: {
             rowVersion: string;
         };
@@ -21782,6 +22086,64 @@ export interface components {
             source: "manual" | "webhook";
             /** @enum {string} */
             status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+        };
+        SlowStockItemView: {
+            artisanName: string;
+            /** Format: int32 */
+            available: number;
+            /** Format: int64 */
+            avgCostVnd: null | number;
+            /** Format: int32 */
+            daysWithoutSale: number;
+            /** Format: int64 */
+            inventoryValueVnd: null | number;
+            isUniquePiece: boolean;
+            /** Format: date-time */
+            lastInboundAtUtc: null | string;
+            /** Format: date-time */
+            lastSaleAtUtc: null | string;
+            materialName: string;
+            /** Format: int32 */
+            onHand: number;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            productStatus: string;
+            productTypeName: string;
+            /** Format: date-time */
+            referenceActivityAtUtc: string;
+            /** Format: int32 */
+            reserved: number;
+            sku: string;
+            /** Format: date-time */
+            variantCreatedAtUtc: string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+            variantStatus: string;
+        };
+        SlowStockReportView: {
+            /** Format: date-time */
+            cutoffUtc: string;
+            /** Format: int32 */
+            daysThreshold: number;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            hasIncompleteValuation: boolean;
+            /** Format: int64 */
+            inventoryValueVnd: number;
+            items: components["schemas"]["SlowStockItemView"][];
+            /** Format: int64 */
+            missingAvgCostCount: number;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            totalItems: number;
+            /** Format: int64 */
+            totalOnHandQuantity: number;
+            warningMessage: null | string;
         };
         StaffPage: {
             items: components["schemas"]["StaffView"][];

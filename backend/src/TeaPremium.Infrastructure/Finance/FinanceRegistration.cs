@@ -12,6 +12,9 @@ public static class FinanceRegistration
         services.AddScoped<IPnlReportQuery, EfPnlReportQuery>();
         services.AddScoped<IChannelReportQuery, EfChannelReportQuery>();
         services.AddScoped<ICashflowReportQuery, EfCashflowReportQuery>();
+        services.AddScoped<IProductReportQuery, EfProductReportQuery>();
+        services.AddScoped<ISlowStockReportQuery, EfSlowStockReportQuery>();
+        services.AddScoped<ICustomerReportQuery, EfCustomerReportQuery>();
         return services;
     }
 }
