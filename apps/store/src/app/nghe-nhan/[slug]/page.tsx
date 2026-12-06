@@ -137,6 +137,7 @@ export default async function ArtisanDetailPage({
         basePath={`/nghe-nhan/${slug}`}
         filterState={filterState}
         productPage={productsRes.data}
+        listName={artisan.name}
         hideArtisanFacet
       />
 

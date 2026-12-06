@@ -114,6 +114,7 @@ export default async function CollectionPage({
         basePath={`/bo-suu-tap/${slug}`}
         filterState={filterState}
         productPage={productPage}
+        listName={collection.name}
         hideCollectionFacet
       />
 

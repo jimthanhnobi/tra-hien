@@ -4,11 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { StoreApiError, storeApi, type StoreCartView } from "@/lib/browser-api";
+import { buildAddToCartParams, buildRemoveFromCartParams } from "@/lib/analytics/ga4";
 import { formatVnd, toNumber } from "@/lib/format";
+import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { useStoreCart } from "@/components/store-cart-context";
 
 export function CartClient() {
   const { setTotalQuantity } = useStoreCart();
+  const { trackEvent } = useAnalyticsConsent();
   const [cart, setCart] = useState<StoreCartView | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -38,10 +41,44 @@ export function CartClient() {
   async function updateQuantity(variantId: string, nextQty: number) {
     setBusyId(variantId);
     setError(null);
+    const prevItem = cart?.items.find((item) => item.variantId === variantId) ?? null;
+    const prevQty = prevItem ? toNumber(prevItem.quantity) : 0;
     try {
       const updated = await storeApi.putCartItem(variantId, Math.max(0, nextQty));
       setCart(updated);
       setTotalQuantity(toNumber(updated.totalQuantity));
+      if (prevItem) {
+        const updatedItem = updated.items.find((item) => item.variantId === variantId) ?? null;
+        const actualQty = updatedItem ? toNumber(updatedItem.quantity) : 0;
+        const delta = actualQty - prevQty;
+        if (delta > 0) {
+          trackEvent(
+            "add_to_cart",
+            buildAddToCartParams([
+              {
+                itemId: prevItem.sku,
+                itemName: prevItem.productName,
+                itemVariant: prevItem.variantName,
+                price: toNumber(prevItem.unitPriceVnd),
+                quantity: delta
+              }
+            ])
+          );
+        } else if (delta < 0) {
+          trackEvent(
+            "remove_from_cart",
+            buildRemoveFromCartParams([
+              {
+                itemId: prevItem.sku,
+                itemName: prevItem.productName,
+                itemVariant: prevItem.variantName,
+                price: toNumber(prevItem.unitPriceVnd),
+                quantity: Math.abs(delta)
+              }
+            ])
+          );
+        }
+      }
     } catch (err) {
       setError(err instanceof StoreApiError ? err.message : "Không thể cập nhật số lượng.");
     } finally {
@@ -52,6 +89,7 @@ export function CartClient() {
   async function handleClearCart() {
     setBusyId("__clear__");
     setError(null);
+    const previousItems = (cart?.items ?? []).filter((item) => toNumber(item.quantity) > 0);
     try {
       await storeApi.clearCart();
       setCart({
@@ -62,6 +100,20 @@ export function CartClient() {
         warnings: []
       });
       setTotalQuantity(0);
+      if (previousItems.length > 0) {
+        trackEvent(
+          "remove_from_cart",
+          buildRemoveFromCartParams(
+            previousItems.map((item) => ({
+              itemId: item.sku,
+              itemName: item.productName,
+              itemVariant: item.variantName,
+              price: toNumber(item.unitPriceVnd),
+              quantity: toNumber(item.quantity)
+            }))
+          )
+        );
+      }
     } catch (err) {
       setError(err instanceof StoreApiError ? err.message : "Không thể xóa giỏ hàng.");
     } finally {

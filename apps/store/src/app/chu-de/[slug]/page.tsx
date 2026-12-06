@@ -108,6 +108,7 @@ export default async function LandingTopicPage({
         basePath={`/chu-de/${slug}`}
         filterState={filterState}
         productPage={productsRes.data}
+        listName={landing.h1 || landing.title}
       />
 
       {landing.bodyHtml ? (

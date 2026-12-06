@@ -69,6 +69,7 @@ export default async function SearchPage({
         basePath="/tim-kiem"
         filterState={filterState}
         productPage={productsRes.data}
+        listName="Kết quả tìm kiếm"
       />
     </div>
   );

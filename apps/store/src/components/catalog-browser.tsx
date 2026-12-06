@@ -13,6 +13,7 @@ import {
 } from "@/lib/catalog-query";
 import { toNumber } from "@/lib/format";
 import { ProductCard } from "@/components/product-card";
+import { ProductListTracker } from "@/components/product-list-tracker";
 
 const SORT_OPTIONS: ReadonlyArray<{ value: CatalogSort; label: string }> = [
   { value: "newest", label: "Mới nhất" },
@@ -147,6 +148,7 @@ export function CatalogBrowser({
   basePath,
   filterState,
   productPage,
+  listName,
   relatedLandings = [],
   hideCategoryFacet = false,
   hideCollectionFacet = false,
@@ -156,6 +158,7 @@ export function CatalogBrowser({
   basePath: string;
   filterState: CatalogFilterState;
   productPage: StoreProductPage | null;
+  listName?: string;
   relatedLandings?: StoreLandingPageSummary[];
   hideCategoryFacet?: boolean;
   hideCollectionFacet?: boolean;
@@ -163,6 +166,15 @@ export function CatalogBrowser({
   hideArtisanFacet?: boolean;
 }) {
   const items = productPage?.items ?? [];
+  const analyticsListId = `catalog:${basePath}`;
+  const analyticsListName = listName?.trim() || basePath;
+  const analyticsListItems = items.map((product, index) => ({
+    itemId: product.slug,
+    itemName: product.name,
+    price: toNumber(product.price.effectivePriceVnd),
+    quantity: 1,
+    index
+  }));
   const totalItems = toNumber(productPage?.totalItems);
   const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
@@ -198,6 +210,11 @@ export function CatalogBrowser({
 
   return (
     <div className="space-y-8">
+      <ProductListTracker
+        listId={analyticsListId}
+        listName={analyticsListName}
+        items={analyticsListItems}
+      />
       {relatedLandings.length > 0 ? (
         <section
           aria-label="Tìm theo chủ đề"
@@ -380,8 +397,14 @@ export function CatalogBrowser({
 
           {items.length > 0 ? (
             <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3" data-testid="catalog-product-grid">
-              {items.map((product) => (
-                <ProductCard key={product.slug} product={product} />
+              {items.map((product, index) => (
+                <ProductCard
+                  key={product.slug}
+                  product={product}
+                  listId={analyticsListId}
+                  listName={analyticsListName}
+                  index={index}
+                />
               ))}
             </div>
           ) : (

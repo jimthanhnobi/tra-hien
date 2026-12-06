@@ -120,6 +120,7 @@ export default async function CategoryPage({
         basePath={`/danh-muc/${slug}`}
         filterState={filterState}
         productPage={productPage}
+        listName={category.name}
         relatedLandings={relatedLandings}
         hideCategoryFacet
       />

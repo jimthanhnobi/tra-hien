@@ -2,7 +2,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 
 const port = Number(process.env.MOCK_API_PORT ?? "3199");
-const imgBase = `http://127.0.0.1:${port}/img`;
+const imgBase = "http://127.0.0.1:3102/api/v1/store/mock-img";
 
 type CartLine = {
   variantId: string;
@@ -401,7 +401,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pathname.startsWith("/img/")) {
+  if (pathname.startsWith("/img/") || pathname.startsWith("/api/v1/store/mock-img/")) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect width="640" height="480" fill="#efe7db"/><circle cx="320" cy="240" r="110" fill="#7c2d12"/><text x="320" y="248" text-anchor="middle" fill="#ffffff" font-family="serif" font-size="24">Trà Hiên</text></svg>`;
     res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
     res.end(svg);
@@ -476,7 +476,7 @@ const server = http.createServer(async (req, res) => {
       shippingFreeThresholdVnd: 2000000,
       seo: {
         brandName: "Trà Hiên",
-        ga4MeasurementId: null,
+        ga4MeasurementId: "G-TRAHIEN001",
         handlingDays: { min: 0, max: 1 },
         transitDays: { min: 1, max: 5 },
         soldUniqueKeepDays: 180,

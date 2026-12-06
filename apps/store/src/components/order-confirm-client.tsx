@@ -1,14 +1,19 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
+import { buildPurchaseParams } from "@/lib/analytics/ga4";
 import {
+  markOrderPurchaseEventSent,
   orderConfirmationStorageKey,
   readOrderConfirmationSnapshot
 } from "@/lib/order-confirmation";
 import { formatVnd, orderStatusLabel, paymentMethodLabel } from "@/lib/format";
+import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { VietQrCard } from "@/components/vietqr-card";
+
+const sentPurchaseOrderCodes = new Set<string>();
 
 function subscribeStorage(onStoreChange: () => void) {
   window.addEventListener("storage", onStoreChange);
@@ -16,6 +21,7 @@ function subscribeStorage(onStoreChange: () => void) {
 }
 
 export function OrderConfirmClient({ orderCode }: { orderCode: string }) {
+  const { analyticsGranted, trackEvent } = useAnalyticsConsent();
   const rawSnapshot = useSyncExternalStore(
     subscribeStorage,
     () => {
@@ -33,6 +39,29 @@ export function OrderConfirmClient({ orderCode }: { orderCode: string }) {
     () => (rawSnapshot ? readOrderConfirmationSnapshot(orderCode) : null),
     [orderCode, rawSnapshot]
   );
+
+  useEffect(() => {
+    if (!analyticsGranted || !checked || !snapshot) return;
+    if (snapshot.purchaseEventSent || sentPurchaseOrderCodes.has(snapshot.orderCode)) return;
+    const sent = trackEvent(
+      "purchase",
+      buildPurchaseParams({
+        orderCode: snapshot.orderCode,
+        valueVnd: snapshot.totalVnd,
+        items: snapshot.items.map((item) => ({
+          itemId: item.sku,
+          itemName: item.productName,
+          itemVariant: item.variantName,
+          price: item.unitPriceVnd,
+          quantity: item.quantity
+        }))
+      })
+    );
+    if (sent) {
+      sentPurchaseOrderCodes.add(snapshot.orderCode);
+      markOrderPurchaseEventSent(snapshot.orderCode);
+    }
+  }, [analyticsGranted, checked, snapshot, trackEvent]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { PublicSettings, StoreNavigation } from "@/lib/server-api";
+import { CookieSettingsTrigger } from "@/components/cookie-settings-trigger";
 
 export function SiteFooter({
   navigation,
@@ -143,15 +144,9 @@ export function SiteFooter({
       <div className="border-t border-[#DFD6C8]">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 px-4 py-4 text-xs text-[#57534E] sm:flex-row sm:items-center sm:px-6">
           <p>© {new Date().getFullYear()} {brandName}. Bảo lưu mọi quyền.</p>
-          {/* Dedicated cookie preferences slot reserved for P3-18 consent management */}
+          {/* Cookie preferences trigger wired for P3-18 consent management */}
           <div data-cookie-settings-slot="p3-18" className="flex items-center gap-3">
-            <Link
-              href="/trang/chinh-sach-bao-mat#cookie"
-              data-testid="footer-cookie-settings"
-              className="rounded border border-[#DFD6C8] bg-white px-2.5 py-1 font-medium text-[#1C1917] hover:border-[#7C2D12] hover:text-[#7C2D12]"
-            >
-              Cài đặt cookie
-            </Link>
+            <CookieSettingsTrigger />
           </div>
         </div>
       </div>
