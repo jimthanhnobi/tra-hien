@@ -185,4 +185,140 @@ public sealed class OpenApiReportsContractTests
             });
         }
     }
+
+    [Fact]
+    public async Task ChannelsReportRouteAndSchemasEnforceByEnumProfitAfterMarketingAndZeroPii()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/channels", out var channelsPath));
+        var channelsGet = Assert.Single(channelsPath.EnumerateObject());
+        Assert.Equal("get", channelsGet.Name);
+
+        var queryParams = channelsGet.Value.GetProperty("parameters").EnumerateArray().ToArray();
+        var paramNames = queryParams.Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("from", paramNames);
+        Assert.Contains("to", paramNames);
+        Assert.Contains("by", paramNames);
+        Assert.Contains("includeBackfilled", paramNames);
+
+        var byParam = queryParams.Single(p => p.GetProperty("name").GetString() == "by");
+        Assert.True(byParam.GetProperty("required").GetBoolean());
+        var byEnum = byParam.GetProperty("schema").GetProperty("enum").EnumerateArray()
+            .Select(x => x.GetString()!).ToArray();
+        Assert.Equal(["sales_channel", "acquisition_source"], byEnum);
+
+        var responses = channelsGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/ChannelReportView", responses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+
+        var viewSchema = schemas.GetProperty("ChannelReportView");
+        var viewProps = viewSchema.GetProperty("properties");
+        Assert.Equal("integer", viewProps.GetProperty("unmappedMarketingVnd").GetProperty("type").GetString());
+        var viewByEnum = viewProps.GetProperty("by").GetProperty("enum").EnumerateArray()
+            .Select(x => x.GetString()!).ToArray();
+        Assert.Equal(["sales_channel", "acquisition_source"], viewByEnum);
+
+        var rowProps = schemas.GetProperty("ChannelReportRowView").GetProperty("properties");
+        foreach (var intField in new[]
+        {
+            "deliveredOrdersCount", "grossMerchandiseVnd", "shippingFeeRevenueVnd", "refundsVnd", "netRevenueVnd",
+            "soldCogsVnd", "returnRestockCogsVnd", "cogsVnd", "grossProfitVnd", "marketingExpenseVnd", "profitAfterMarketingVnd"
+        })
+        {
+            Assert.Equal("integer", rowProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        var unmappedProps = schemas.GetProperty("UnmappedMarketingItemView").GetProperty("properties");
+        var unmappedChannelTypes = unmappedProps.GetProperty("channel").GetProperty("type").EnumerateArray()
+            .Select(x => x.GetString()!).Order().ToArray();
+        Assert.Equal(["null", "string"], unmappedChannelTypes);
+        Assert.Equal("integer", unmappedProps.GetProperty("marketingExpenseVnd").GetProperty("type").GetString());
+
+        // GAP-P4-02: never name any field CM2 / contributionMargin2, and zero PII across all channel schemas.
+        foreach (var schemaName in new[] { "ChannelReportView", "ChannelReportRowView", "UnmappedMarketingItemView", "ChannelReportTotalsView" })
+        {
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            Assert.All(props.EnumerateObject(), prop =>
+            {
+                Assert.DoesNotContain("cm2", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("contributionMargin", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task CashflowReportRouteAndSchemasEnforceSignedIntegersNoCostAndZeroPii()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/cashflow", out var cashflowPath));
+        var cashflowGet = Assert.Single(cashflowPath.EnumerateObject());
+        Assert.Equal("get", cashflowGet.Name);
+
+        var queryParams = cashflowGet.Value.GetProperty("parameters").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("from", queryParams);
+        Assert.Contains("to", queryParams);
+
+        var responses = cashflowGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/CashflowReportView", responses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+
+        var viewSchema = schemas.GetProperty("CashflowReportView");
+        var viewProps = viewSchema.GetProperty("properties");
+        var viewRequired = viewSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        foreach (var intField in new[]
+        {
+            "bankTransferInflowVnd", "bankTransferPaymentsCount", "cashInflowVnd", "cashPaymentsCount",
+            "codSettlementGrossVnd", "codSettlementFeeVnd", "codSettlementNetReceivedVnd", "codSettlementsCount",
+            "totalCashInflowVnd", "totalCashOutflowVnd", "netCashflowVnd",
+            "pendingCodAmountVnd", "pendingCodPaymentsCount", "expensesInPeriodVnd"
+        })
+        {
+            Assert.Contains(intField, viewRequired);
+            Assert.Equal("integer", viewProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        var refundProps = schemas.GetProperty("CashflowRefundBreakdownView").GetProperty("properties");
+        foreach (var intField in new[]
+        {
+            "bankTransferVnd", "cashVnd", "overpaymentVnd", "returnVnd", "cancellationVnd", "adjustmentVnd", "refundsCount"
+        })
+        {
+            Assert.Equal("integer", refundProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        // GAP-P4-07: cashflow requires only finance.read -> zero COGS/cost/profit fields and zero PII.
+        foreach (var schemaName in new[] { "CashflowReportView", "CashflowRefundBreakdownView" })
+        {
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            Assert.All(props.EnumerateObject(), prop =>
+            {
+                Assert.DoesNotContain("cost", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("profit", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("cogs", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+    }
 }

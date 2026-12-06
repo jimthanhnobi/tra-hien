@@ -1,7 +1,10 @@
+using System.Text.Json.Nodes;
+using Microsoft.OpenApi;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Finance;
 using TeaPremium.Application.UseCases;
+using TeaPremium.Domain.Finance;
 
 namespace TeaPremium.Api.Finance;
 
@@ -32,6 +35,76 @@ public static class FinanceReportEndpoints
                 "Executes inside a read-only RepeatableRead snapshot using signed checked long arithmetic (no clamping < 0) " +
                 "and includes BR-FIN-03 + G16 data completeness indicators.")
             .Produces<PnlReportView>()
+            .ProducesProblem(400)
+            .ProducesProblem(401)
+            .ProducesProblem(403);
+
+        group.MapGet("/channels", async (
+            string? from,
+            string? to,
+            string? by,
+            bool? includeBackfilled,
+            IQueryHandler<GetChannelReportQuery, ChannelReportView> handler,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var result = await handler.Handle(
+                new GetChannelReportQuery(from, to, by, includeBackfilled ?? false),
+                ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+            .RequireAuthorization(AdminSecurity.Ready, "finance.read", "costs.read")
+            .WithDescription(
+                "Channel or acquisition-source profitability report (BR-FIN-05, AC-P4-03, GAP-P4-02/05/07/08) over half-open Vietnam calendar range [from, to). " +
+                "Requires by=sales_channel|acquisition_source and both finance.read and costs.read (fail-closed). " +
+                "Reconciles 100% of Net Revenue, COGS, Gross Profit, and Marketing (mapped + unmappedMarketingVnd) with P&L, " +
+                "reports profitAfterMarketingVnd = GP - M (excludes F and X; never named CM2), and includes BR-FIN-03 + G16 completeness.")
+            .Produces<ChannelReportView>()
+            .ProducesProblem(400)
+            .ProducesProblem(401)
+            .ProducesProblem(403)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                if (operation.Parameters is not null)
+                {
+                    for (var i = 0; i < operation.Parameters.Count; i++)
+                    {
+                        if (operation.Parameters[i] is OpenApiParameter param
+                            && string.Equals(param.Name, "by", StringComparison.Ordinal))
+                        {
+                            param.Required = true;
+                            param.Schema = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.String,
+                                Enum = ChannelReportDimension.All.Select(v => (JsonNode)JsonValue.Create(v)!).ToList()
+                            };
+                            break;
+                        }
+                    }
+                }
+                return Task.CompletedTask;
+            });
+
+        group.MapGet("/cashflow", async (
+            string? from,
+            string? to,
+            IQueryHandler<GetCashflowReportQuery, CashflowReportView> handler,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var result = await handler.Handle(
+                new GetCashflowReportQuery(from, to),
+                ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+            .RequireAuthorization(AdminSecurity.Ready, "finance.read")
+            .WithDescription(
+                "Cashflow report (BR-FIN-04, GAP-P4-07/08/11) over half-open Vietnam calendar range [from, to). " +
+                "Requires finance.read only (does not require costs.read; never exposes COGS, profit, or PII). " +
+                "Prevents COD double-counting by summing confirmed bank_transfer/cash payments plus cod_settlements.net_received_vnd " +
+                "(excluding payments.method='cod'), deducts all refunds, reports live awaiting_settlement COD balance, " +
+                "and separates expensesInPeriodVnd as a reference figure.")
+            .Produces<CashflowReportView>()
             .ProducesProblem(400)
             .ProducesProblem(401)
             .ProducesProblem(403);
