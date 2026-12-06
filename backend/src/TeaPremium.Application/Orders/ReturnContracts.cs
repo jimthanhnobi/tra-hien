@@ -67,10 +67,11 @@ public interface IReturnStore
 
 public static class ReturnInventoryMarkers
 {
+    public const string ReceiveGoodsPrefix = "return_receive_goods:";
     public const string ReplacementOutPrefix = "replacement_shipment:";
     public const string ReplacementReturnedPrefix = "replacement_returned:";
 
-    public static string ReceiveGoods(Guid returnId) => $"return_receive_goods:{returnId:D}";
+    public static string ReceiveGoods(Guid returnId) => $"{ReceiveGoodsPrefix}{returnId:D}";
     public static string ReplacementOut(Guid shipmentId) => $"{ReplacementOutPrefix}{shipmentId:D}";
     public static string ReplacementReturned(Guid shipmentId) => $"{ReplacementReturnedPrefix}{shipmentId:D}";
 }

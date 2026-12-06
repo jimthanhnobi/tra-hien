@@ -13440,6 +13440,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reports/pnl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Profit & Loss report (BR-FIN-01..03, GAP-P4-01/07/08) over half-open Vietnam calendar range [from, to) (default: current Vietnam month, max 5 years). Requires both finance.read and costs.read (fail-closed). Executes inside a read-only RepeatableRead snapshot using signed checked long arithmetic (no clamping < 0) and includes BR-FIN-03 + G16 data completeness indicators. */
+        get: {
+            parameters: {
+                query?: {
+                    from?: string;
+                    includeBackfilled?: boolean;
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PnlReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/returns": {
         parameters: {
             query?: never;
@@ -20019,6 +20086,23 @@ export interface components {
             reason: string;
             rowVersion: string;
         };
+        FinanceCompletenessView: {
+            isComplete: boolean;
+            /** Format: int64 */
+            missingMovementCostCount: number;
+            /** Format: int64 */
+            missingOrderLineCostCount: number;
+            /** Format: int64 */
+            missingShippingCostCount: number;
+            /** Format: int64 */
+            staleShippingOrdersCount: number;
+            /** Format: int64 */
+            unreturnedFailedShipmentsCount: number;
+            /** Format: int64 */
+            unsettledCodOrdersCount: number;
+            warningMessage: null | string;
+            warnings: string[];
+        };
         FollowUpItemView: {
             /** @enum {string} */
             channel: "zalo_personal" | "zalo_oa" | "phone" | "facebook" | "in_person" | "email" | "web" | "other";
@@ -20616,6 +20700,65 @@ export interface components {
                 wardCode: string;
             };
             website?: null | string;
+        };
+        PnlOperatingCostBreakdownView: {
+            /** Format: int64 */
+            adjustmentStocktakeNetCostVnd: number;
+            /** Format: int64 */
+            codSettlementFeesVnd: number;
+            /** Format: int64 */
+            damageMovementCostVnd: number;
+            /** Format: int64 */
+            operatingExpensesVnd: number;
+            /** Format: int64 */
+            replacementOutCostVnd: number;
+            /** Format: int64 */
+            replacementReturnedCostVnd: number;
+            /** Format: int64 */
+            shipmentReturnCostVnd: number;
+            /** Format: int64 */
+            shipmentShippingCostVnd: number;
+        };
+        PnlReportView: {
+            /** Format: int64 */
+            cogsVnd: number;
+            completeness: components["schemas"]["FinanceCompletenessView"];
+            /** Format: int64 */
+            contributionMargin1Vnd: number;
+            /** Format: int64 */
+            contributionMargin2Vnd: number;
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: int64 */
+            fixedAndOtherExpenseVnd: number;
+            /** Format: date */
+            fromDate: string;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            /** Format: int64 */
+            grossMerchandiseVnd: number;
+            /** Format: int64 */
+            grossProfitVnd: number;
+            includeBackfilled: boolean;
+            /** Format: int64 */
+            marketingExpenseVnd: number;
+            /** Format: int64 */
+            netProfitVnd: number;
+            /** Format: int64 */
+            netRevenueVnd: number;
+            operatingCostBreakdown: components["schemas"]["PnlOperatingCostBreakdownView"];
+            /** Format: int64 */
+            operatingCostVnd: number;
+            /** Format: int64 */
+            refundsVnd: number;
+            /** Format: int64 */
+            returnRestockCogsVnd: number;
+            /** Format: int64 */
+            shippingFeeRevenueVnd: number;
+            /** Format: int64 */
+            soldCogsVnd: number;
+            /** Format: date */
+            toDate: string;
         };
         ProblemDetails: {
             detail?: null | string;

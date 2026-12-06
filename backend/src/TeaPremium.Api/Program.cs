@@ -229,6 +229,7 @@ app.MapPayments();
 app.MapShipments();
 app.MapReturns();
 app.MapExpenses();
+app.MapFinanceReports();
 app.MapDashboard();
 
 app.Run();

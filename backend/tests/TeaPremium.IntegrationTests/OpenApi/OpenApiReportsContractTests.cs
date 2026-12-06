@@ -102,4 +102,87 @@ public sealed class OpenApiReportsContractTests
         Assert.False(copyResultProps.TryGetProperty("description", out _));
         Assert.False(copyResultProps.TryGetProperty("subcategory", out _));
     }
+
+    [Fact]
+    public async Task PnlReportRouteAndSchemasEnforceSignedIntegersCompletenessAndZeroPii()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        Assert.True(paths.TryGetProperty("/api/v1/admin/reports/pnl", out var pnlPath));
+        var pnlGet = Assert.Single(pnlPath.EnumerateObject());
+        Assert.Equal("get", pnlGet.Name);
+
+        var queryParams = pnlGet.Value.GetProperty("parameters").EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("from", queryParams);
+        Assert.Contains("to", queryParams);
+        Assert.Contains("includeBackfilled", queryParams);
+
+        var responses = pnlGet.Value.GetProperty("responses");
+        Assert.Equal("#/components/schemas/PnlReportView", responses.GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("401", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
+
+        var pnlSchema = schemas.GetProperty("PnlReportView");
+        var pnlProps = pnlSchema.GetProperty("properties");
+        var pnlRequired = pnlSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        foreach (var intField in new[]
+        {
+            "deliveredOrdersCount", "grossMerchandiseVnd", "shippingFeeRevenueVnd", "refundsVnd", "netRevenueVnd",
+            "soldCogsVnd", "returnRestockCogsVnd", "cogsVnd", "grossProfitVnd", "operatingCostVnd",
+            "contributionMargin1Vnd", "marketingExpenseVnd", "contributionMargin2Vnd", "fixedAndOtherExpenseVnd", "netProfitVnd"
+        })
+        {
+            Assert.Contains(intField, pnlRequired);
+            Assert.Equal("integer", pnlProps.GetProperty(intField).GetProperty("type").GetString());
+        }
+
+        var breakdownSchema = schemas.GetProperty("PnlOperatingCostBreakdownView");
+        var breakdownProps = breakdownSchema.GetProperty("properties");
+        foreach (var field in new[]
+        {
+            "shipmentShippingCostVnd", "shipmentReturnCostVnd", "codSettlementFeesVnd",
+            "replacementOutCostVnd", "replacementReturnedCostVnd", "damageMovementCostVnd",
+            "adjustmentStocktakeNetCostVnd", "operatingExpensesVnd"
+        })
+        {
+            Assert.Equal("integer", breakdownProps.GetProperty(field).GetProperty("type").GetString());
+        }
+
+        var completenessSchema = schemas.GetProperty("FinanceCompletenessView");
+        var completenessProps = completenessSchema.GetProperty("properties");
+        var completenessRequired = completenessSchema.GetProperty("required").EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("isComplete", completenessRequired);
+        Assert.Contains("warningMessage", completenessRequired);
+        Assert.Contains("warnings", completenessRequired);
+        var warningTypes = completenessProps.GetProperty("warningMessage").GetProperty("type").EnumerateArray()
+            .Select(x => x.GetString()!).Order().ToArray();
+        Assert.Equal(["null", "string"], warningTypes);
+        foreach (var countField in new[]
+        {
+            "missingOrderLineCostCount", "missingMovementCostCount", "missingShippingCostCount",
+            "unsettledCodOrdersCount", "staleShippingOrdersCount", "unreturnedFailedShipmentsCount"
+        })
+        {
+            Assert.Contains(countField, completenessRequired);
+            Assert.Equal("integer", completenessProps.GetProperty(countField).GetProperty("type").GetString());
+        }
+
+        foreach (var schemaName in new[] { "PnlReportView", "PnlOperatingCostBreakdownView", "FinanceCompletenessView" })
+        {
+            var props = schemas.GetProperty(schemaName).GetProperty("properties");
+            Assert.All(props.EnumerateObject(), prop =>
+            {
+                Assert.DoesNotContain("phone", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("email", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("address", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("password", prop.Name, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("customerName", prop.Name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+    }
 }
