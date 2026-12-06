@@ -14859,6 +14859,206 @@
         ],
         "type": "object"
       },
+      "StoreMerchantFeed": {
+        "properties": {
+          "brandName": {
+            "type": "string"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoreMerchantFeedItem"
+            },
+            "type": "array"
+          },
+          "shippingFlatFeeVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "shippingFreeThresholdVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "siteIndexable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "siteIndexable",
+          "brandName",
+          "shippingFlatFeeVnd",
+          "shippingFreeThresholdVnd",
+          "generatedAt",
+          "items"
+        ],
+        "type": "object"
+      },
+      "StoreMerchantFeedItem": {
+        "properties": {
+          "additionalImageLinks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "in_stock",
+              "out_of_stock"
+            ],
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "condition": {
+            "enum": [
+              "new"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "googleProductCategory": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "identifierExists": {
+            "type": "boolean"
+          },
+          "imageLink": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemGroupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "material": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "priceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "productSlug": {
+            "type": "string"
+          },
+          "productType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "salePriceEndsAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "salePriceStartsAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "salePriceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "shippingFeeVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "weightG": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "itemGroupId",
+          "productSlug",
+          "title",
+          "description",
+          "path",
+          "imageLink",
+          "additionalImageLinks",
+          "availability",
+          "priceVnd",
+          "salePriceVnd",
+          "salePriceStartsAt",
+          "salePriceEndsAt",
+          "condition",
+          "brand",
+          "identifierExists",
+          "googleProductCategory",
+          "productType",
+          "shippingFeeVnd",
+          "weightG",
+          "material",
+          "size"
+        ],
+        "type": "object"
+      },
       "StoreNavigation": {
         "properties": {
           "categories": {
@@ -33991,6 +34191,25 @@
               }
             },
             "description": "Not Found"
+          }
+        },
+        "tags": [
+          "Store catalog"
+        ]
+      }
+    },
+    "/api/v1/store/feeds/google-merchant": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreMerchantFeed"
+                }
+              }
+            },
+            "description": "OK"
           }
         },
         "tags": [

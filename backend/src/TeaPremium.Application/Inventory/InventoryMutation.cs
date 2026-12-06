@@ -49,9 +49,9 @@ public sealed class InventoryMutation(IInventoryStockStore store, IOutboxWriter 
 
         var tags = postings.Where(x => CrossedStorefrontStockBoundary(x.Position.Balance.Available, x.BalanceAfter.Available))
             .Select(x => "product:" + x.Position.Variant.ProductSlug).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        // Existing handler accepts at most 200 tags, including "catalog".
-        foreach (var batch in tags.Chunk(199))
-            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate([.. batch, "catalog"])));
+        // Existing handler accepts at most 200 tags, including "catalog" and "feed".
+        foreach (var batch in tags.Chunk(198))
+            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate([.. batch, "catalog", "feed"])));
 
         foreach (var final in postings.GroupBy(x => x.Position.Variant.Id).OrderBy(x => x.Key).Select(x => x.Last()))
         {

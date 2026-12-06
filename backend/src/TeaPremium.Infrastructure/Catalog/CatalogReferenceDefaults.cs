@@ -9,11 +9,23 @@ public static class CatalogReferenceDefaults
     public static Guid Id(int ordinal) => Guid.Parse($"019ead30-0000-7000-8000-{ordinal:000000000000}");
     public static ProductType[] Types() => new[]
     {
-        ("teapot", "AM", "Ấm"), ("cup", "CH", "Chén/Ly"), ("pitcher", "TO", "Tống"),
-        ("tea_tray", "KH", "Khay trà"), ("tea_caddy", "HU", "Hũ trà"), ("vase", "BB", "Bình bông"),
-        ("incense", "XT", "Xông trầm"), ("wine_set", "RU", "Bộ ly/bình rượu"),
-        ("accessory", "PK", "Phụ kiện: ngắt nước, kẹp, lọc...")
-    }.Select((x, i) => new ProductType { Id = Id(i + 1), Code = x.Item1, SkuPrefix = x.Item2, Name = x.Item3 }).ToArray();
+        ("teapot", "AM", "Ấm", "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots"),
+        ("cup", "CH", "Chén/Ly", "Home & Garden > Kitchen & Dining > Tableware > Drinkware > Coffee & Tea Cups"),
+        ("pitcher", "TO", "Tống", "Home & Garden > Kitchen & Dining > Tableware > Serveware > Pitchers & Carafes"),
+        ("tea_tray", "KH", "Khay trà", "Home & Garden > Kitchen & Dining > Tableware > Serveware > Serving Trays"),
+        ("tea_caddy", "HU", "Hũ trà", "Home & Garden > Kitchen & Dining > Food Storage > Food Storage Containers"),
+        ("vase", "BB", "Bình bông", "Home & Garden > Decor > Vases"),
+        ("incense", "XT", "Xông trầm", "Home & Garden > Decor > Home Fragrances > Incense Holders"),
+        ("wine_set", "RU", "Bộ ly/bình rượu", "Home & Garden > Kitchen & Dining > Tableware > Drinkware"),
+        ("accessory", "PK", "Phụ kiện: ngắt nước, kẹp, lọc...", "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware")
+    }.Select((x, i) => new ProductType
+    {
+        Id = Id(i + 1),
+        Code = x.Item1,
+        SkuPrefix = x.Item2,
+        Name = x.Item3,
+        GoogleProductCategory = x.Item4
+    }).ToArray();
 
     public static AttributeDefinition[] Attributes() =>
     [

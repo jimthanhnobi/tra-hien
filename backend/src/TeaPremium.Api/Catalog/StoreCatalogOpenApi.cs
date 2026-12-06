@@ -38,6 +38,13 @@ internal static class StoreCatalogOpenApi
         foreach (var name in new[] { nameof(StoreProductCard), nameof(StoreVariant), nameof(StoreEmbeddedProductCard) })
             schemas[name].Properties!["availability"] = Strings("in_stock", "out_of_stock", "sold");
 
+        if (schemas.TryGetValue(nameof(StoreMerchantFeedItem), out var merchantItemSchema)
+            && merchantItemSchema.Properties is not null)
+        {
+            merchantItemSchema.Properties["availability"] = Strings("in_stock", "out_of_stock");
+            merchantItemSchema.Properties["condition"] = Strings("new");
+        }
+
         if (document.Paths.TryGetValue("/api/v1/store/sitemap-data", out var sitemapPath)
             && sitemapPath.Operations is not null
             && sitemapPath.Operations.TryGetValue(HttpMethod.Get, out var sitemapGet)

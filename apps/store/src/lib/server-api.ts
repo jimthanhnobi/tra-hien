@@ -24,6 +24,8 @@ export type ContentListOfStoreLandingPageSummary = components["schemas"]["Conten
 export type StoreContentPage = components["schemas"]["StoreContentPage"];
 export type StoreSitemapEntry = components["schemas"]["StoreSitemapEntry"];
 export type StoreSitemapImage = components["schemas"]["StoreSitemapImage"];
+export type StoreMerchantFeed = components["schemas"]["StoreMerchantFeed"];
+export type StoreMerchantFeedItem = components["schemas"]["StoreMerchantFeedItem"];
 export type RedirectLocation = components["schemas"]["RedirectLocation"];
 
 export const SITEMAP_TYPES = [
@@ -41,6 +43,7 @@ export const SITEMAP_TYPES = [
 export type StoreSitemapType = (typeof SITEMAP_TYPES)[number];
 
 export const DEFAULT_STORE_REVALIDATE_SECONDS = 300;
+export const MERCHANT_FEED_REVALIDATE_SECONDS = 3600;
 
 export type ServerFetchResult<T> = {
   status: number;
@@ -346,6 +349,13 @@ export async function getStoreSitemapData(
       tags: ["sitemap", "catalog"]
     }
   );
+}
+
+export async function getStoreGoogleMerchantFeed(): Promise<ServerFetchResult<StoreMerchantFeed>> {
+  return serverStoreFetch<StoreMerchantFeed>("/api/v1/store/feeds/google-merchant", {
+    revalidate: MERCHANT_FEED_REVALIDATE_SECONDS,
+    tags: ["feed", "catalog", "settings"]
+  });
 }
 
 export async function lookupStoreRedirect(

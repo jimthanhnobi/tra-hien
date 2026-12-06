@@ -418,4 +418,149 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
       });
     }
   });
+
+  test("BR-SEO-80, BR-SEO-81, AC-P3-11: /feeds/google-merchant.xml matches SSR JSON-LD prices/availability/shipping, honors SITE_INDEXABLE=false, and revalidates on tag 'feed'", async ({
+    page,
+    request
+  }) => {
+    const parseFeedItems = async (xmlText: string) =>
+      page.evaluate((raw) => {
+        const doc = new DOMParser().parseFromString(raw, "application/xml");
+        const parseError = doc.querySelector("parsererror");
+        if (parseError) {
+          return { parseError: parseError.textContent ?? "XML parse error", items: [] as Array<Record<string, string | null>> };
+        }
+        const gNs = "http://base.google.com/ns/1.0";
+        const gText = (el: Element, local: string) =>
+          el.getElementsByTagNameNS(gNs, local)[0]?.textContent?.trim() ?? null;
+        const items = Array.from(doc.getElementsByTagName("item")).map((item) => {
+          const shipping = item.getElementsByTagNameNS(gNs, "shipping")[0];
+          const shippingPrice = shipping?.getElementsByTagNameNS(gNs, "price")[0]?.textContent?.trim() ?? null;
+          return {
+            id: gText(item, "id"),
+            itemGroupId: gText(item, "item_group_id"),
+            title: item.getElementsByTagName("title")[0]?.textContent?.trim() ?? null,
+            link: item.getElementsByTagName("link")[0]?.textContent?.trim() ?? null,
+            availability: gText(item, "availability"),
+            price: gText(item, "price"),
+            salePrice: gText(item, "sale_price"),
+            salePriceEffectiveDate: gText(item, "sale_price_effective_date"),
+            condition: gText(item, "condition"),
+            brand: gText(item, "brand"),
+            identifierExists: gText(item, "identifier_exists"),
+            googleProductCategory: gText(item, "google_product_category"),
+            shippingPrice,
+            shippingWeight: gText(item, "shipping_weight")
+          };
+        });
+        return { parseError: null as string | null, items };
+      }, xmlText);
+
+    try {
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, {
+        data: { siteIndexable: true, cacheProductPriceVnd: 2500000 }
+      });
+      await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["feed", "catalog", "settings"] }
+      });
+
+      // 1. Fetch /feeds/google-merchant.xml -> HTTP 200, application/xml, well-formed RSS 2.0
+      const feedRes = await request.get("/feeds/google-merchant.xml");
+      expect(feedRes.status()).toBe(200);
+      expect(feedRes.headers()["content-type"]).toContain("application/xml");
+      const feedXml = await feedRes.text();
+
+      await page.goto("/san-pham/am-van-lo-chu-ne");
+      const parsed = await parseFeedItems(feedXml);
+      expect(parsed.parseError).toBeNull();
+      expect(parsed.items.length).toBeGreaterThanOrEqual(4);
+
+      // 2. Parity with multi-variant ProductGroup JSON-LD on /san-pham/am-van-lo-chu-ne (AC-P3-11, BR-SEO-81)
+      const multiLd = await extractJsonLd(page);
+      const group = multiLd.find((d) => d["@type"] === "ProductGroup")!;
+      expect(group).toBeTruthy();
+      expect("brand" in group).toBe(false); // GAP-P315-02: never add fake brand to JSON-LD
+      const ldVariants = group.hasVariant as Array<Record<string, unknown>>;
+      expect(ldVariants).toHaveLength(2);
+
+      for (const ldVar of ldVariants) {
+        expect("brand" in ldVar).toBe(false);
+        const sku = String(ldVar.sku);
+        const feedItem = parsed.items.find((i) => i.id === sku)!;
+        expect(feedItem).toBeTruthy();
+        expect(feedItem.itemGroupId).toBeTruthy();
+        expect(feedItem.brand).toBe("Trà Hiên");
+        expect(feedItem.identifierExists).toBe("no");
+        expect(feedItem.condition).toBe("new");
+
+        const offer = ldVar.offers as Record<string, unknown>;
+        const effectiveFeedPrice = (feedItem.salePrice ?? feedItem.price)!.replace(" VND", "");
+        expect(effectiveFeedPrice).toBe(String(offer.price));
+        const expectedFeedAvail = offer.availability === "https://schema.org/InStock" ? "in_stock" : "out_of_stock";
+        expect(feedItem.availability).toBe(expectedFeedAvail);
+        const ldShipping = (offer.shippingDetails as { shippingRate: { value: string } }).shippingRate.value;
+        expect(feedItem.shippingPrice).toBe(`${ldShipping} VND`);
+      }
+
+      // 3. Parity with sold unique piece on /san-pham/am-doc-ban-chu-ban (SoldOut -> out_of_stock)
+      await page.goto("/san-pham/am-doc-ban-chu-ban");
+      const soldLd = await extractJsonLd(page);
+      const soldProduct = soldLd.find((d) => d["@type"] === "Product")!;
+      expect("brand" in soldProduct).toBe(false);
+      const soldOffer = soldProduct.offers as Record<string, unknown>;
+      expect(soldOffer.availability).toBe("https://schema.org/SoldOut");
+      const soldFeedItem = parsed.items.find((i) => i.id === "ATS-CN-0002")!;
+      expect(soldFeedItem).toBeTruthy();
+      expect(soldFeedItem.itemGroupId).toBeNull();
+      expect(soldFeedItem.availability).toBe("out_of_stock");
+      expect(soldFeedItem.price).toBe(`${soldOffer.price} VND`);
+
+      // 4. GAP-P315-01: optional google_product_category & shipping_weight omitted when null, item kept with flat shipping
+      const optionalItem = parsed.items.find((i) => i.id === "CTT-TN-0003")!;
+      expect(optionalItem).toBeTruthy();
+      expect(optionalItem.googleProductCategory).toBeNull();
+      expect(optionalItem.shippingWeight).toBeNull();
+      expect(optionalItem.shippingPrice).toBe("35000 VND");
+
+      // 5. Cache + /api/revalidate tag "feed" updates feed price immediately
+      const cachedBefore = parsed.items.find((i) => i.id === "ATS-CACHE-01")!;
+      expect(cachedBefore.salePrice).toBe("2500000 VND");
+
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, { data: { cacheProductPriceVnd: 2200000 } });
+      const stillCachedXml = await (await request.get("/feeds/google-merchant.xml")).text();
+      const stillCached = (await parseFeedItems(stillCachedXml)).items.find((i) => i.id === "ATS-CACHE-01")!;
+      expect(stillCached.salePrice).toBe("2500000 VND");
+
+      const revFeed = await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["feed"] }
+      });
+      expect(revFeed.status()).toBe(200);
+      const refreshedXml = await (await request.get("/feeds/google-merchant.xml")).text();
+      const refreshed = (await parseFeedItems(refreshedXml)).items.find((i) => i.id === "ATS-CACHE-01")!;
+      expect(refreshed.salePrice).toBe("2200000 VND");
+
+      // 6. AC-P3-09: SITE_INDEXABLE=false returns valid empty RSS 2.0 with 0 <item>
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, { data: { siteIndexable: false } });
+      await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["settings", "feed"] }
+      });
+      const blockedRes = await request.get("/feeds/google-merchant.xml");
+      expect(blockedRes.status()).toBe(200);
+      expect(blockedRes.headers()["content-type"]).toContain("application/xml");
+      const blockedParsed = await parseFeedItems(await blockedRes.text());
+      expect(blockedParsed.parseError).toBeNull();
+      expect(blockedParsed.items).toHaveLength(0);
+    } finally {
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, {
+        data: { siteIndexable: true, cacheProductPriceVnd: 2500000 }
+      });
+      await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["settings", "feed", "catalog"] }
+      });
+    }
+  });
 });

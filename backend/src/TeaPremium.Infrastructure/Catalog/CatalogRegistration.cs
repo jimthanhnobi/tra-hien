@@ -28,6 +28,7 @@ public static class CatalogRegistration
         services.AddScoped<ICatalogContent, CatalogContentSanitizer>();
         services.AddScoped<ICatalogInterestReferenceRead, EfCatalogInterestReferenceRead>();
         services.AddScoped<IStoreSitemapRead, EfStoreSitemapRead>();
+        services.AddScoped<IStoreMerchantFeedRead, EfStoreMerchantFeedRead>();
         return services;
     }
 }

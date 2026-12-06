@@ -15986,6 +15986,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/feeds/google-merchant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreMerchantFeed"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/landing-pages": {
         parameters: {
             query?: never;
@@ -20448,6 +20483,50 @@ export interface components {
             robotsNoindex: boolean;
             slug: string;
             title: string;
+        };
+        StoreMerchantFeed: {
+            brandName: string;
+            /** Format: date-time */
+            generatedAt: string;
+            items: components["schemas"]["StoreMerchantFeedItem"][];
+            /** Format: int64 */
+            shippingFlatFeeVnd: number | string;
+            /** Format: int64 */
+            shippingFreeThresholdVnd: null | number | string;
+            siteIndexable: boolean;
+        };
+        StoreMerchantFeedItem: {
+            additionalImageLinks: string[];
+            /** @enum {string} */
+            availability: "in_stock" | "out_of_stock";
+            brand: string;
+            /** @enum {string} */
+            condition: "new";
+            description: string;
+            googleProductCategory: null | string;
+            id: string;
+            identifierExists: boolean;
+            imageLink: null | string;
+            /** Format: uuid */
+            itemGroupId: null | string;
+            material: null | string;
+            path: string;
+            /** Format: int64 */
+            priceVnd: number | string;
+            productSlug: string;
+            productType: null | string;
+            /** Format: date-time */
+            salePriceEndsAt: null | string;
+            /** Format: date-time */
+            salePriceStartsAt: null | string;
+            /** Format: int64 */
+            salePriceVnd: null | number | string;
+            /** Format: int64 */
+            shippingFeeVnd: number | string;
+            size: null | string;
+            title: string;
+            /** Format: int32 */
+            weightG: null | number | string;
         };
         StoreNavigation: {
             categories: components["schemas"]["StoreCategoryNode"][];

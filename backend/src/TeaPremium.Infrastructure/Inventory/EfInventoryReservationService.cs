@@ -784,8 +784,8 @@ public sealed class EfInventoryReservationService(
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        foreach (var batch in tags.Chunk(199))
-            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate([.. batch, "catalog"])));
+        foreach (var batch in tags.Chunk(198))
+            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate([.. batch, "catalog", "feed"])));
 
         foreach (var final in transitions.GroupBy(t => t.VariantId).OrderBy(g => g.Key).Select(g => g.Last()))
         {

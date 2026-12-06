@@ -33,7 +33,8 @@ import {
   renderChildSitemapXml,
   renderSitemapIndexXml
 } from "../src/lib/seo/sitemap-xml";
-import type { PublicSettings, StoreArticle, StoreProductDetail } from "../src/lib/server-api";
+import { renderGoogleMerchantFeedXml } from "../src/lib/seo/merchant-feed-xml";
+import type { PublicSettings, StoreArticle, StoreMerchantFeed, StoreProductDetail } from "../src/lib/server-api";
 
 const SITE_URL = "https://shop.trahien.vn";
 
@@ -176,6 +177,8 @@ test("BR-SEO-01 & BR-SEO-03 URL normalization and safe redirect path helpers", (
   assert.equal(shouldSkipProxyNormalization("/og"), true);
   assert.equal(shouldSkipProxyNormalization("/api/revalidate"), true);
   assert.equal(shouldSkipProxyNormalization("/sitemap-products.xml"), true);
+  assert.equal(shouldSkipProxyNormalization("/feeds/google-merchant.xml"), true);
+  assert.equal(isCanonicalPublicLookupPath("/feeds/google-merchant.xml"), false);
   assert.equal(shouldSkipProxyNormalization("/San-Pham/X/"), false);
   assert.equal(isCanonicalPublicLookupPath("/san-pham/am-cu"), true);
   assert.equal(isCanonicalPublicLookupPath("/gio-hang"), false);
@@ -504,4 +507,115 @@ test("BR-SEO-77 & AC-P3-09 XML sitemap index and child product image sitemap ren
     false
   );
   assert.doesNotMatch(blockedProductsXml, /am-van-lo-chu-ne/);
+});
+
+test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed rendering, escaping, optional tags, SITE_INDEXABLE=false, and JSON-LD parity", () => {
+  const sampleFeed: StoreMerchantFeed = {
+    siteIndexable: true,
+    brandName: "Trà Hiên & Art",
+    shippingFlatFeeVnd: 35000,
+    shippingFreeThresholdVnd: 2000000,
+    generatedAt: "2026-12-06T10:00:00Z",
+    items: [
+      {
+        id: "AM-CN-0001-180",
+        itemGroupId: "22222222-2222-4222-8222-222222222201",
+        productSlug: "am-van-lo-chu-ne",
+        title: "Ấm Văn Lộ Chu Nê – 180ml",
+        description: "Ấm <chu nê> & thủ công 'Nghi Hưng'.",
+        path: "/san-pham/am-van-lo-chu-ne?bien-the=AM-CN-0001-180",
+        imageLink: "https://assets.trahien.vn/am-1.webp",
+        additionalImageLinks: ["https://assets.trahien.vn/am-2.webp"],
+        availability: "in_stock",
+        priceVnd: 3800000,
+        salePriceVnd: 3500000,
+        salePriceStartsAt: "2026-12-01T00:00:00Z",
+        salePriceEndsAt: "2026-12-31T16:59:59Z",
+        condition: "new",
+        brand: "Trà Hiên & Art",
+        identifierExists: false,
+        googleProductCategory: "Home & Garden > Kitchen & Dining > Teapots",
+        productType: "Trà cụ > Ấm tử sa",
+        shippingFeeVnd: 0,
+        weightG: 320,
+        material: "Chu Nê",
+        size: "180ml"
+      },
+      {
+        id: "AM-CN-0001-245",
+        itemGroupId: "22222222-2222-4222-8222-222222222201",
+        productSlug: "am-van-lo-chu-ne",
+        title: "Ấm Văn Lộ Chu Nê – 245ml",
+        description: "Ấm dung tích 245ml.",
+        path: "/san-pham/am-van-lo-chu-ne?bien-the=AM-CN-0001-245",
+        imageLink: "https://assets.trahien.vn/am-2.webp",
+        additionalImageLinks: [],
+        availability: "out_of_stock",
+        priceVnd: 4200000,
+        salePriceVnd: null,
+        salePriceStartsAt: null,
+        salePriceEndsAt: null,
+        condition: "new",
+        brand: "Trà Hiên & Art",
+        identifierExists: false,
+        googleProductCategory: null,
+        productType: "Trà cụ > Ấm tử sa",
+        shippingFeeVnd: 0,
+        weightG: null,
+        material: "Chu Nê",
+        size: "245ml"
+      }
+    ]
+  };
+
+  const xml = renderGoogleMerchantFeedXml(SITE_URL, sampleFeed, true, SAMPLE_SETTINGS);
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<rss version="2\.0" xmlns:g="http:\/\/base\.google\.com\/ns\/1\.0">/);
+  assert.match(xml, /<g:id>AM-CN-0001-180<\/g:id>/);
+  assert.match(xml, /<g:item_group_id>22222222-2222-4222-8222-222222222201<\/g:item_group_id>/);
+  assert.match(xml, /<description>Ấm &lt;chu nê&gt; &amp; thủ công &apos;Nghi Hưng&apos;\.<\/description>/);
+  assert.match(xml, /<g:price>3800000 VND<\/g:price>/);
+  assert.match(xml, /<g:sale_price>3500000 VND<\/g:sale_price>/);
+  assert.match(xml, /<g:sale_price_effective_date>2026-12-01T00:00:00Z\/2026-12-31T16:59:59Z<\/g:sale_price_effective_date>/);
+  assert.match(xml, /<g:brand>Trà Hiên &amp; Art<\/g:brand>/);
+  assert.match(xml, /<g:identifier_exists>no<\/g:identifier_exists>/);
+  assert.match(xml, /<g:condition>new<\/g:condition>/);
+  assert.match(xml, /<g:google_product_category>Home &amp; Garden &gt; Kitchen &amp; Dining &gt; Teapots<\/g:google_product_category>/);
+  assert.match(xml, /<g:shipping_weight>320 g<\/g:shipping_weight>/);
+
+  // GAP-P315-01: item 2 has null googleProductCategory & null weightG -> kept in feed, optional tags omitted
+  const itemMatches = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
+  assert.equal(itemMatches.length, 2);
+  assert.match(itemMatches[1], /<g:id>AM-CN-0001-245<\/g:id>/);
+  assert.doesNotMatch(itemMatches[1], /<g:google_product_category>/);
+  assert.doesNotMatch(itemMatches[1], /<g:shipping_weight>/);
+  assert.doesNotMatch(itemMatches[1], /<g:sale_price>/);
+
+  // Parity with JSON-LD ProductGroup (BR-SEO-81, AC-P3-11, GAP-P315-02: 0 fake brand in JSON-LD)
+  const jsonLd = buildProductJsonLd(SITE_URL, MULTI_VARIANT_PRODUCT, SAMPLE_SETTINGS);
+  assert.equal(jsonLd["@type"], "ProductGroup");
+  assert.equal("brand" in jsonLd, false);
+  const variants = jsonLd.hasVariant as Array<Record<string, unknown>>;
+  assert.equal(variants.length, sampleFeed.items.length);
+  for (let i = 0; i < sampleFeed.items.length; i += 1) {
+    const feedItem = sampleFeed.items[i];
+    const variantLd = variants[i];
+    assert.equal("brand" in variantLd, false);
+    const offer = variantLd.offers as Record<string, unknown>;
+    const effectiveFeedPrice = feedItem.salePriceVnd ?? feedItem.priceVnd;
+    assert.equal(String(effectiveFeedPrice), offer.price);
+    const expectedSchemaAvail =
+      feedItem.availability === "in_stock"
+        ? "https://schema.org/InStock"
+        : "https://schema.org/OutOfStock";
+    assert.equal(offer.availability, expectedSchemaAvail);
+    const shippingDetails = offer.shippingDetails as { shippingRate: { value: string } };
+    assert.equal(String(feedItem.shippingFeeVnd), shippingDetails.shippingRate.value);
+  }
+
+  // AC-P3-09: SITE_INDEXABLE=false returns valid empty RSS 2.0 with 0 <item>
+  const blockedXml = renderGoogleMerchantFeedXml(SITE_URL, sampleFeed, false, SAMPLE_SETTINGS);
+  assert.match(blockedXml, /<rss version="2\.0" xmlns:g="http:\/\/base\.google\.com\/ns\/1\.0">/);
+  assert.match(blockedXml, /<channel>/);
+  assert.doesNotMatch(blockedXml, /<item>/);
 });

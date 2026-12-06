@@ -256,7 +256,7 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
             CatalogKind.Artisan => "artisan:",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
-        List<string> tags = [prefix + slug, "catalog", "sitemap"];
+        List<string> tags = [prefix + slug, "catalog", "sitemap", "feed"];
         if (!string.IsNullOrWhiteSpace(oldSlug) && oldSlug != slug)
             tags.Add(prefix + oldSlug);
         if (kind is CatalogKind.Category or CatalogKind.Collection)

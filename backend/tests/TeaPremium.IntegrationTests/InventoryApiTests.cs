@@ -60,7 +60,7 @@ public sealed partial class InventoryApiTests(PlatformDatabaseFixture fixture) :
         Assert.Equal(10, changes.RootElement.GetProperty("on_hand").GetProperty("after").GetInt32());
         Assert.Equal(0, changes.RootElement.GetProperty("reserved").GetProperty("after").GetInt32());
         Assert.Equal("[redacted]", changes.RootElement.GetProperty("avg_cost_vnd").GetProperty("after").GetString());
-        Assert.Equal(1L, await Scalar(h, $"SELECT count(*) FROM platform.outbox_messages WHERE type='StorefrontInvalidate' AND payload->'Tags'=jsonb_build_array('product:{product.Slug}', 'catalog')"));
+        Assert.Equal(1L, await Scalar(h, $"SELECT count(*) FROM platform.outbox_messages WHERE type='StorefrontInvalidate' AND payload->'Tags'=jsonb_build_array('product:{product.Slug}', 'catalog', 'feed')"));
         Assert.Equal("tp_app", await CatalogInventoryFixture.ScalarAsync<string>(h.App.RuntimeConnection, "SELECT current_user"));
         foreach (var sql in new[] { "UPDATE inventory.stock_movements SET quantity=1", "DELETE FROM inventory.stock_movements", "TRUNCATE inventory.stock_movements" })
             await CatalogInventoryFixture.ErrorAsync(h.App.RuntimeConnection, sql, PostgresErrorCodes.InsufficientPrivilege);

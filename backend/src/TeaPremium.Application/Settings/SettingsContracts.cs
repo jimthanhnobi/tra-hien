@@ -70,7 +70,7 @@ public sealed class SettingsHandlers(ISettingsStore store, IClock clock, IOutbox
         if (changed && StorefrontGroups.Contains(command.Group))
         {
             outbox.Enqueue(StorefrontInvalidate.Message,
-                JsonSerializer.Serialize(new StorefrontInvalidate(["settings", "catalog", "sitemap"])));
+                JsonSerializer.Serialize(new StorefrontInvalidate(["settings", "catalog", "sitemap", "feed"])));
         }
         return Result.Success(View(command.Group, next));
     }
