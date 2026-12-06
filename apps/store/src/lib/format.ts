@@ -1,18 +1,6 @@
-const vndFormatter = new Intl.NumberFormat("vi-VN");
-const dateTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
-  timeZone: "Asia/Ho_Chi_Minh",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit"
-});
-const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
-  timeZone: "Asia/Ho_Chi_Minh",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric"
-});
+let vndFormatter: Intl.NumberFormat | null = null;
+let dateTimeFormatter: Intl.DateTimeFormat | null = null;
+let dateFormatter: Intl.DateTimeFormat | null = null;
 
 export function toNumber(value: number | string | null | undefined): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
@@ -24,6 +12,7 @@ export function toNumber(value: number | string | null | undefined): number {
 }
 
 export function formatVnd(value: number | string | null | undefined): string {
+  vndFormatter ??= new Intl.NumberFormat("vi-VN");
   return `${vndFormatter.format(Math.round(toNumber(value)))} ₫`;
 }
 
@@ -31,6 +20,14 @@ export function formatDateTimeVn(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
+  dateTimeFormatter ??= new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
   return dateTimeFormatter.format(date);
 }
 
@@ -38,6 +35,12 @@ export function formatDateVn(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
+  dateFormatter ??= new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  });
   return dateFormatter.format(date);
 }
 

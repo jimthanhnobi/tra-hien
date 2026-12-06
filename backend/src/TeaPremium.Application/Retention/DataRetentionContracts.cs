@@ -17,17 +17,20 @@ public sealed class DataRetentionOptions
 public sealed record DataRetentionSettings(
     int CartsDays,
     int NotificationLogsDays,
-    int AbandonedUploadHours)
+    int AbandonedUploadHours,
+    int WebVitalsDays = DataRetentionSettings.DefaultWebVitalsDays)
 {
     public const int DefaultCartsDays = 30;
     public const int DefaultNotificationLogsDays = 180;
     public const int DefaultAbandonedUploadHours = 24;
+    public const int DefaultWebVitalsDays = 30;
 
     public static DataRetentionSettings FromRaw(IReadOnlyDictionary<string, string> values)
         => new(
             ParsePositiveInt(values, "retention.carts_days", DefaultCartsDays),
             ParsePositiveInt(values, "retention.notification_logs_days", DefaultNotificationLogsDays),
-            ParsePositiveInt(values, "retention.abandoned_upload_hours", DefaultAbandonedUploadHours));
+            ParsePositiveInt(values, "retention.abandoned_upload_hours", DefaultAbandonedUploadHours),
+            ParsePositiveInt(values, "retention.web_vitals_days", DefaultWebVitalsDays));
 
     private static int ParsePositiveInt(IReadOnlyDictionary<string, string> values, string key, int fallback)
     {
@@ -72,9 +75,12 @@ public sealed record DataRetentionRunSummary(
     int CartsDays,
     int NotificationLogsDays,
     int AbandonedUploadHours,
+    int WebVitalsDays,
     int EligibleCarts,
     int EligibleNotificationLogs,
     int EligibleExpiredUploadSessions,
+    int EligibleWebVitalsSamples,
     int DeletedCarts,
     int DeletedNotificationLogs,
-    int DeletedExpiredUploadSessions);
+    int DeletedExpiredUploadSessions,
+    int DeletedWebVitalsSamples);

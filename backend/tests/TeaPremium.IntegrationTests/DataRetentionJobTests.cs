@@ -61,6 +61,9 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             INSERT INTO media.upload_sessions(id,storage_key,original_name,mime_type,expected_bytes,purpose,status,created_at,expires_at)
             VALUES ('{Guid.CreateVersion7()}','{secretStorageKey}','secret-name.jpg','image/jpeg',1024,'catalog','expired','2026-12-01T00:00:00Z','2026-12-01T00:10:00Z'),
                    ('{Guid.CreateVersion7()}','pending/keep-pending.jpg','keep.jpg','image/jpeg',1024,'catalog','pending','2026-12-01T00:00:00Z','2026-12-01T00:10:00Z');
+            INSERT INTO platform.web_vitals_samples(recorded_at,page_type,metric,value,device)
+            VALUES ('2026-10-01T00:00:00Z','product','LCP',1850.5,'mobile'),
+                   ('2026-12-01T00:00:00Z','home','CLS',0.02,'desktop');
             """);
 
         var logger = new CapturingLogger();
@@ -85,9 +88,12 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(1, summary.EligibleCarts);
         Assert.Equal(1, summary.EligibleNotificationLogs);
         Assert.Equal(1, summary.EligibleExpiredUploadSessions);
+        Assert.Equal(1, summary.EligibleWebVitalsSamples);
+        Assert.Equal(30, summary.WebVitalsDays);
         Assert.Equal(0, summary.DeletedCarts);
         Assert.Equal(0, summary.DeletedNotificationLogs);
         Assert.Equal(0, summary.DeletedExpiredUploadSessions);
+        Assert.Equal(0, summary.DeletedWebVitalsSamples);
 
         // Verify 0 deletes actually occurred in DB, and dry-run completion marker was recorded.
         await using (var scope = app.Factory.Services.CreateAsyncScope())
@@ -96,6 +102,7 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             Assert.Equal(2, await db.Set<Cart>().CountAsync());
             Assert.Equal(2, await db.NotificationLogs.CountAsync());
             Assert.Equal(2, await db.Set<UploadSession>().CountAsync());
+            Assert.Equal(2, await db.WebVitalsSamples.CountAsync());
             Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == DataRetentionJob.DryRunCompletionMessageType && x.Status == "processed"));
         }
 
@@ -126,6 +133,7 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             UPDATE platform.settings SET value = '15' WHERE key = 'retention.carts_days';
             UPDATE platform.settings SET value = '90' WHERE key = 'retention.notification_logs_days';
             UPDATE platform.settings SET value = '12' WHERE key = 'retention.abandoned_upload_hours';
+            UPDATE platform.settings SET value = '14' WHERE key = 'retention.web_vitals_days';
             """);
 
         // Seed 1 sellable variant so expired carts can hold cart_items (verifying ON DELETE CASCADE).
@@ -182,6 +190,13 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         sql.AppendLine(CultureInfo.InvariantCulture, $"('{Guid.CreateVersion7()}','pending/old-failed.jpg','f.jpg','image/jpeg',1024,'catalog','failed','2026-12-01T00:00:00Z','2026-12-01T00:10:00Z'),");
         sql.AppendLine(CultureInfo.InvariantCulture, $"('{Guid.CreateVersion7()}','catalog/old-completed.jpg','c.jpg','image/jpeg',1024,'catalog','completed','2026-12-01T00:00:00Z','2026-12-01T00:10:00Z');");
 
+        sql.AppendLine("INSERT INTO platform.web_vitals_samples(recorded_at,page_type,metric,value,device) VALUES");
+        for (var i = 0; i < 512; i++)
+        {
+            sql.AppendLine(CultureInfo.InvariantCulture, $"('2026-11-10T00:00:00Z','product','LCP',{1200 + i},'mobile'),");
+        }
+        sql.AppendLine("('2026-12-01T00:00:00Z','home','INP',85.5,'desktop');");
+
         await app.ExecuteAsync(sql.ToString());
 
         var logger = new CapturingLogger();
@@ -191,9 +206,11 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         // Step 1: Run dry-run first on Dec 6 VN -> 0 deletes.
         Assert.True(await job.RunOnceAsync());
         Assert.Equal(0, job.LastCommittedSummary!.DeletedCarts);
+        Assert.Equal(0, job.LastCommittedSummary.DeletedWebVitalsSamples);
         Assert.Equal(520, job.LastCommittedSummary.EligibleCarts);
         Assert.Equal(510, job.LastCommittedSummary.EligibleNotificationLogs);
         Assert.Equal(505, job.LastCommittedSummary.EligibleExpiredUploadSessions);
+        Assert.Equal(512, job.LastCommittedSummary.EligibleWebVitalsSamples);
 
         // Step 2: Enable DeletionEnabled on the SAME VN date -> runs full batched delete (> 500 per table)!
         options.CurrentValue = new DataRetentionOptions { DeletionEnabled = true };
@@ -204,9 +221,11 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(15, summary.CartsDays);
         Assert.Equal(90, summary.NotificationLogsDays);
         Assert.Equal(12, summary.AbandonedUploadHours);
+        Assert.Equal(14, summary.WebVitalsDays);
         Assert.Equal(520, summary.DeletedCarts);
         Assert.Equal(510, summary.DeletedNotificationLogs);
         Assert.Equal(505, summary.DeletedExpiredUploadSessions);
+        Assert.Equal(512, summary.DeletedWebVitalsSamples);
         Assert.Contains("mode=delete", logger.Text, StringComparison.Ordinal);
 
         await using (var scope = app.Factory.Services.CreateAsyncScope())
@@ -222,6 +241,10 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
 
             var remainingUploads = await db.Set<UploadSession>().OrderBy(u => u.Status).Select(u => u.Status).ToArrayAsync();
             Assert.Equal(["completed", "expired", "failed", "pending"], (IEnumerable<string>)remainingUploads);
+
+            var remainingVital = await db.WebVitalsSamples.SingleAsync();
+            Assert.Equal("home", remainingVital.PageType);
+            Assert.Equal("INP", remainingVital.Metric);
 
             Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == DataRetentionJob.DeletionCompletionMessageType && x.Status == "processed"));
         }

@@ -14,6 +14,19 @@ public sealed class EfPublicImageAssets(AppDbContext db, MediaStorageOptions opt
         var key = await Query(db).Where(x => x.Id == assetId).Select(x => x.StorageKey).SingleOrDefaultAsync(ct);
         return key is null ? null : PublicUrl(options, key);
     }
+    public async Task<Dictionary<Guid, PublicImageMetadata>> MetadataByIdAsync(IEnumerable<Guid> assetIds, CancellationToken ct)
+    {
+        var ids = assetIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        var rows = await Query(db)
+            .Where(x => ids.Contains(x.Id))
+            .Select(x => new { x.Id, x.StorageKey, x.Width, x.Height })
+            .ToArrayAsync(ct);
+        var map = new Dictionary<Guid, PublicImageMetadata>(rows.Length);
+        foreach (var row in rows)
+            map[row.Id] = new PublicImageMetadata(PublicUrl(options, row.StorageKey), row.Width, row.Height);
+        return map;
+    }
     public async Task<bool> CanonicalUrlsExistAsync(IReadOnlyCollection<string> urls, CancellationToken ct)
     {
         if (urls.Count == 0) return true;

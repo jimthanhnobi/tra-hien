@@ -69,6 +69,7 @@ INSERT INTO platform.administrative_data_imports(id,dataset_version,release_orde
         var oldHistory = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
         await db.Database.MigrateAsync();
         Assert.Equal(before, await P0FingerprintAsync(connection));
+        Assert.Equal(0, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM platform.web_vitals_samples"));
         Assert.Equal(4, oldHistory.Length);
         Assert.Equal(oldHistory, (await db.Database.GetAppliedMigrationsAsync()).Take(4));
         Assert.Equal(ExpectedMigrationHistory.Latest, await db.Database.GetAppliedMigrationsAsync());
@@ -103,7 +104,8 @@ SELECT string_agg(name||':'||data,E'\n' ORDER BY name) FROM (
    (xpath('/table/row/data/text()',query_to_xml(format(
      'SELECT coalesce(jsonb_agg(j ORDER BY j::text),''[]''::jsonb)::text data FROM (SELECT to_jsonb(t) j FROM %I.%I t) q',n.nspname,c.relname),false,false,'')))[1]::text data
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname IN ('platform','iam') AND c.relkind='r') q
+ WHERE n.nspname IN ('platform','iam') AND c.relkind='r'
+   AND NOT (n.nspname = 'platform' AND c.relname = 'web_vitals_samples')) q
 """);
 
     [Theory]

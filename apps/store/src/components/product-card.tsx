@@ -1,3 +1,4 @@
+import { StoreImage } from "@/components/store-image";
 import type { StoreProductCard } from "@/lib/server-api";
 import { availabilityLabel, formatVnd, toNumber } from "@/lib/format";
 import { TrackedProductLink } from "@/components/product-list-tracker";
@@ -6,12 +7,14 @@ export function ProductCard({
   product,
   listId,
   listName,
-  index
+  index,
+  priority = false
 }: {
   product: StoreProductCard;
   listId?: string;
   listName?: string;
   index?: number;
+  priority?: boolean;
 }) {
   const effective = toNumber(product.price.effectivePriceVnd);
   const original =
@@ -37,13 +40,13 @@ export function ProductCard({
         className="relative block aspect-[4/3] w-full overflow-hidden bg-[#F3EDE4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C2D12]"
       >
         {product.cover?.url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <StoreImage
             src={product.cover.url}
             alt={product.cover.alt || product.name}
             width={toNumber(product.cover.width) || 640}
             height={toNumber(product.cover.height) || 480}
-            loading="lazy"
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+            priority={priority}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (

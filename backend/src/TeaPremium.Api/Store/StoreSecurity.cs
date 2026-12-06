@@ -45,6 +45,7 @@ public static class StoreSecurity
     public const string AccountLoginRateLimitPolicy = "account-login";
     public const string AccountRegisterRateLimitPolicy = "account-register";
     public const string AccountPasswordResetRateLimitPolicy = "account-password-reset";
+    public const string VitalsRateLimitPolicy = "store-vitals";
 
     public static IServiceCollection AddStoreSecurity(this IServiceCollection services)
     {
@@ -128,6 +129,17 @@ public static class StoreSecurity
                 {
                     PermitLimit = 10,
                     Window = TimeSpan.FromMinutes(15),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+
+            // BR-SEO-88 / GAP-P316-01: real Web Vitals ingestion rate limit 60/min/IP.
+            options.AddPolicy(VitalsRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                NormalizeRemoteIp(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                     AutoReplenishment = true
                 }));

@@ -404,6 +404,7 @@ export function CatalogBrowser({
                   listId={analyticsListId}
                   listName={analyticsListName}
                   index={index}
+                  priority={index === 0}
                 />
               ))}
             </div>

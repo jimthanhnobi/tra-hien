@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { StoreImage } from "@/components/store-image";
 import {
   assertFoundOrThrow,
   getPublicSettings,
@@ -112,12 +113,13 @@ export default async function ArtisanDetailPage({
         />
         <div className="flex flex-col gap-6 rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:flex-row sm:items-center">
           {artisan.image?.url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <StoreImage
               src={artisan.image.url}
               alt={artisan.image.alt || artisan.name}
               width={toNumber(artisan.image.width) || 128}
               height={toNumber(artisan.image.height) || 128}
+              sizes="112px"
+              priority
               className="h-28 w-28 shrink-0 rounded-full object-cover"
             />
           ) : null}

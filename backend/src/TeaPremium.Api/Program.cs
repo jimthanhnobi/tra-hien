@@ -32,7 +32,9 @@ using TeaPremium.Infrastructure.Notifications;
 using TeaPremium.Api.Store;
 using TeaPremium.Api.Account;
 using TeaPremium.Application.Retention;
+using TeaPremium.Application.Vitals;
 using TeaPremium.Infrastructure.Carts;
+using TeaPremium.Infrastructure.Vitals;
 
 // Import arguments are file paths, never deployment configuration or host options.
 // Leave the ordinary API/bootstrap-owner command-line behavior unchanged.
@@ -60,6 +62,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(StoreCartOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreCheckoutOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreOrderLookupOpenApi.TransformAsync);
+    options.AddDocumentTransformer(StoreVitalsOpenApi.TransformAsync);
     options.AddDocumentTransformer(AccountOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
@@ -87,6 +90,7 @@ builder.Services.AddCart();
 builder.Services.AddContent();
 builder.Services.AddCrm();
 builder.Services.AddScoped<TeaPremium.Application.Catalog.IStoreCatalogRead, EfStoreCatalogRead>();
+builder.Services.AddScoped<IWebVitalsStore, EfWebVitalsStore>();
 builder.Services.AddScoped<IInventoryStockStore, EfInventoryStockStore>();
 builder.Services.AddScoped<IInventoryQueries, EfInventoryQueries>();
 builder.Services.AddScoped<InventoryMutation>();
@@ -195,6 +199,7 @@ app.MapCustomerAccount();
 app.MapStoreCart();
 app.MapStoreCheckout();
 app.MapStoreOrderLookup();
+app.MapStoreVitals();
 app.MapSettings();
 app.MapOperationalHealth();
 app.MapMedia();

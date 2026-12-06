@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { StoreImage } from "@/components/store-image";
 import {
   assertFoundOrThrow,
   getPublicSettings,
@@ -113,12 +114,13 @@ export default async function MaterialDetailPage({
             ) : null}
           </div>
           {material.image?.url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <StoreImage
               src={material.image.url}
               alt={material.image.alt || material.name}
               width={toNumber(material.image.width) || 400}
               height={toNumber(material.image.height) || 300}
+              sizes="(max-width: 768px) 100vw, 280px"
+              priority
               className="aspect-[4/3] w-full rounded-xl object-cover"
             />
           ) : null}

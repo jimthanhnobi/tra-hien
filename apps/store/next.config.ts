@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 import { buildStoreContentSecurityPolicy } from "./src/lib/seo/csp";
+import { buildStoreImageConfig } from "./src/lib/seo/image-config";
 
 const contentSecurityPolicy = buildStoreContentSecurityPolicy({
   isDev: process.env.NODE_ENV === "development"
@@ -11,7 +12,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
   transpilePackages: ["@teapremium/api-client"],
   distDir: process.env.STORE_TEST_DIST_DIR ?? ".next",
-  images: { unoptimized: true },
+  images: buildStoreImageConfig(process.env),
   skipTrailingSlashRedirect: true,
   async headers() {
     return [

@@ -9,6 +9,7 @@ internal static class ExpectedMigrationHistory
 {
     internal const string Content = "202612030757_P3_07_Content";
     internal const string LandingPages = "202612050430_P3_14_LandingPages";
+    internal const string WebVitalsSamples = "202612060400_P3_16_WebVitalsSamples";
 
     internal static IReadOnlyList<string> Baseline { get; } =
     [
@@ -23,10 +24,11 @@ internal static class ExpectedMigrationHistory
         CrmSalesFinanceFixture.P207Head
     ];
 
-    // Frozen historical milestones through P3-14 Landing Pages. Future migrations may only append after this prefix.
+    // Frozen historical milestones through P3-16 Web Vitals Samples. Future migrations may only append after this prefix.
     internal static IReadOnlyList<string> UpToContent { get; } = [.. Baseline, Content];
     internal static IReadOnlyList<string> UpToLandingPages { get; } = [.. UpToContent, LandingPages];
-    internal static IReadOnlyList<string> FrozenMilestones => UpToLandingPages;
+    internal static IReadOnlyList<string> UpToWebVitalsSamples { get; } = [.. UpToLandingPages, WebVitalsSamples];
+    internal static IReadOnlyList<string> FrozenMilestones => UpToWebVitalsSamples;
 
     private static readonly Lazy<IReadOnlyList<string>> AllDefinedLazy = new(() =>
     {

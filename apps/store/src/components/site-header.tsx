@@ -1,10 +1,6 @@
-"use client";
-
-import { useState } from "react";
 import Link from "next/link";
-import { Menu, PackageSearch, Search, ShoppingBag, User, X } from "lucide-react";
 import type { PublicSettings, StoreNavigation } from "@/lib/server-api";
-import { useStoreCart } from "@/components/store-cart-context";
+import { HeaderCartBadge, MobileNavDrawer } from "@/components/site-header-client";
 
 export function SiteHeader({
   navigation,
@@ -13,8 +9,6 @@ export function SiteHeader({
   navigation: StoreNavigation | null;
   settings: PublicSettings | null;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const { totalQuantity } = useStoreCart();
   const brandName = settings?.site?.name?.trim() || "Trà Hiên";
   const topCategories = navigation?.categories ?? [];
   const collections = navigation?.collections ?? [];
@@ -30,15 +24,7 @@ export function SiteHeader({
 
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#DFD6C8] bg-white text-[#1C1917] lg:hidden"
-            aria-label={mobileOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"}
-            aria-expanded={mobileOpen}
-          >
-            {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
-          </button>
+          <MobileNavDrawer navigation={navigation} />
           <Link
             href="/"
             className="font-serif-store text-xl font-bold tracking-tight text-[#1C1917] hover:text-[#7C2D12]"
@@ -70,7 +56,10 @@ export function SiteHeader({
               aria-label="Tìm kiếm"
               className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1.5 text-[#57534E] hover:text-[#7C2D12]"
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
             </button>
           </div>
         </form>
@@ -80,14 +69,21 @@ export function SiteHeader({
             href="/tra-cuu-don"
             className="hidden items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium text-[#1C1917] hover:bg-[#F3EDE4] sm:inline-flex"
           >
-            <PackageSearch className="h-4 w-4 text-[#7C2D12]" aria-hidden="true" />
+            <svg className="h-4 w-4 text-[#7C2D12]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14" />
+              <circle cx="18.5" cy="15.5" r="2.5" />
+              <path d="M20.27 17.27 22 19" />
+            </svg>
             <span>Tra đơn</span>
           </Link>
           <Link
             href="/tai-khoan"
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium text-[#1C1917] hover:bg-[#F3EDE4]"
           >
-            <User className="h-4 w-4 text-[#7C2D12]" aria-hidden="true" />
+            <svg className="h-4 w-4 text-[#7C2D12]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
             <span className="sr-only sm:not-sr-only">Tài khoản</span>
           </Link>
           <Link
@@ -95,14 +91,13 @@ export function SiteHeader({
             className="relative inline-flex items-center gap-1.5 rounded-lg bg-[#7C2D12] px-3 py-2 text-sm font-medium text-white hover:bg-[#62220D]"
             data-testid="header-cart-link"
           >
-            <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+              <path d="M3 6h18" />
+              <path d="M16 10a4 4 0 0 1-8 0" />
+            </svg>
             <span className="sr-only sm:not-sr-only">Giỏ hàng</span>
-            <span
-              data-testid="header-cart-badge"
-              className="inline-flex min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-[#7C2D12]"
-            >
-              {totalQuantity}
-            </span>
+            <HeaderCartBadge />
             <span className="sr-only"> sản phẩm</span>
           </Link>
         </div>
@@ -142,112 +137,6 @@ export function SiteHeader({
           </Link>
         </div>
       </nav>
-
-      {mobileOpen ? (
-        <div className="border-t border-[#DFD6C8] bg-white px-4 py-4 lg:hidden">
-          <form
-            action="/tim-kiem"
-            method="get"
-            role="search"
-            aria-label="Tìm kiếm trà cụ trên di động"
-            className="mb-4 flex gap-2"
-          >
-            <label htmlFor="mobile-search-input" className="sr-only">
-              Tìm kiếm sản phẩm
-            </label>
-            <input
-              id="mobile-search-input"
-              name="q"
-              type="search"
-              placeholder="Tìm sản phẩm..."
-              className="w-full rounded-lg border border-[#DFD6C8] bg-[#FAF7F2] px-3 py-2 text-sm text-[#1C1917]"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-[#7C2D12] px-3 py-2 text-sm font-medium text-white"
-            >
-              Tìm
-            </button>
-          </form>
-
-          <nav aria-label="Điều hướng di động" className="space-y-2 text-sm">
-            {topCategories.map((cat) => (
-              <div key={cat.slug}>
-                <Link
-                  href={`/danh-muc/${cat.slug}`}
-                  onClick={() => setMobileOpen(false)}
-                  className="block rounded px-2 py-1.5 font-medium text-[#1C1917] hover:bg-[#F3EDE4]"
-                >
-                  {cat.name}
-                </Link>
-                {cat.children && cat.children.length > 0 ? (
-                  <div className="ml-4 space-y-1">
-                    {cat.children.map((child) => (
-                      <Link
-                        key={child.slug}
-                        href={`/danh-muc/${child.slug}`}
-                        onClick={() => setMobileOpen(false)}
-                        className="block rounded px-2 py-1 text-[#57534E] hover:bg-[#F3EDE4]"
-                      >
-                        {child.name}
-                      </Link>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-
-            {collections.length > 0 ? (
-              <div className="border-t border-[#EFE7DB] pt-2">
-                <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-[#57534E]">
-                  Bộ sưu tập
-                </p>
-                {collections.map((col) => (
-                  <Link
-                    key={col.slug}
-                    href={`/bo-suu-tap/${col.slug}`}
-                    onClick={() => setMobileOpen(false)}
-                    className="block rounded px-2 py-1.5 text-[#1C1917] hover:bg-[#F3EDE4]"
-                  >
-                    {col.name}
-                  </Link>
-                ))}
-              </div>
-            ) : null}
-
-            <div className="border-t border-[#EFE7DB] pt-2 space-y-1">
-              <Link
-                href="/chat-lieu"
-                onClick={() => setMobileOpen(false)}
-                className="block rounded px-2 py-1.5 font-medium text-[#1C1917] hover:bg-[#F3EDE4]"
-              >
-                Chất liệu
-              </Link>
-              <Link
-                href="/nghe-nhan"
-                onClick={() => setMobileOpen(false)}
-                className="block rounded px-2 py-1.5 font-medium text-[#1C1917] hover:bg-[#F3EDE4]"
-              >
-                Nghệ nhân
-              </Link>
-              <Link
-                href="/kien-thuc"
-                onClick={() => setMobileOpen(false)}
-                className="block rounded px-2 py-1.5 font-medium text-[#1C1917] hover:bg-[#F3EDE4]"
-              >
-                Kiến thức trà
-              </Link>
-              <Link
-                href="/tra-cuu-don"
-                onClick={() => setMobileOpen(false)}
-                className="block rounded px-2 py-1.5 font-medium text-[#1C1917] hover:bg-[#F3EDE4]"
-              >
-                Tra cứu đơn hàng
-              </Link>
-            </div>
-          </nav>
-        </div>
-      ) : null}
     </header>
   );
 }

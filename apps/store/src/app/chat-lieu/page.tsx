@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { StoreImage } from "@/components/store-image";
 import { getPublicSettings, getStoreMaterials } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
@@ -56,13 +57,12 @@ export default async function MaterialsListPage() {
             >
               {item.image?.url ? (
                 <Link href={`/chat-lieu/${item.slug}`} className="block aspect-[16/10] bg-[#F3EDE4]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <StoreImage
                     src={item.image.url}
                     alt={item.image.alt || item.name}
                     width={toNumber(item.image.width) || 640}
                     height={toNumber(item.image.height) || 400}
-                    loading="lazy"
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                     className="h-full w-full object-cover"
                   />
                 </Link>

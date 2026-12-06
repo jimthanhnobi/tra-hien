@@ -5434,6 +5434,58 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                     b.ToTable("wards", "platform");
                 });
 
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.WebVitalsSample", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseSerialColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("device");
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("metric");
+
+                    b.Property<string>("PageType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("page_type");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<double>("Value")
+                        .HasColumnType("double precision")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("web_vitals_samples_pkey");
+
+                    b.HasIndex("RecordedAt")
+                        .HasDatabaseName("ix_vitals_time");
+
+                    b.ToTable("web_vitals_samples", "platform", t =>
+                        {
+                            t.HasCheckConstraint("web_vitals_samples_device_check", "device IN ('mobile','desktop')");
+
+                            t.HasCheckConstraint("web_vitals_samples_metric_check", "metric IN ('LCP','INP','CLS','TTFB','FCP')");
+
+                            t.HasCheckConstraint("web_vitals_samples_page_type_check", "page_type IN ('home','category','product','article','landing','material','artisan','other')");
+
+                            t.HasCheckConstraint("web_vitals_samples_value_check", "value >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)

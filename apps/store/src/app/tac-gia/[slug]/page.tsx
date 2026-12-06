@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { StoreImage } from "@/components/store-image";
 import { notFound } from "next/navigation";
 import { assertFoundOrThrow, getPublicSettings, getStoreAuthor } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
@@ -95,12 +96,13 @@ export default async function AuthorDetailPage({
 
       <section className="flex flex-col gap-6 rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:flex-row sm:items-start">
         {author.avatar?.url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <StoreImage
             src={author.avatar.url}
             alt={author.avatar.alt || author.name}
             width={toNumber(author.avatar.width) || 112}
             height={toNumber(author.avatar.height) || 112}
+            sizes="96px"
+            priority
             className="h-24 w-24 shrink-0 rounded-full object-cover"
           />
         ) : (

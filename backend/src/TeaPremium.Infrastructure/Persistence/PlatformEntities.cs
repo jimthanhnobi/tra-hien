@@ -92,3 +92,13 @@ public sealed class NotificationLog
     public DateTime CreatedAt { get; set; }
     public DateTime? SentAt { get; set; }
 }
+
+public sealed class WebVitalsSample
+{
+    public long Id { get; set; }
+    public DateTime RecordedAt { get; set; }
+    public string PageType { get; set; } = "";
+    public string Metric { get; set; } = "";
+    public double Value { get; set; }
+    public string Device { get; set; } = "";
+}

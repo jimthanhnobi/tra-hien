@@ -115,8 +115,12 @@ public sealed class PlatformSchemaParityTests(PlatformDatabaseFixture fixture) :
         var functionEnd = ddl.IndexOf("CREATE SCHEMA platform", StringComparison.Ordinal);
         Assert.True(start >= 0 && end > start && functionStart >= 0 && functionEnd > functionStart,
             "The approved platform DDL boundary changed; review the P0-10 reference scope.");
-        // Execute only the approved P0 platform tables, never the full future-phase DDL.
+        // Execute only the approved platform tables (P0 + P0-09 ledger + P3-16 web_vitals_samples), never future-phase DDL.
         var platform = ddl[start..end].Replace("platform.", ReferenceSchema + ".", StringComparison.Ordinal);
+        var vitalsStart = ddl.IndexOf("CREATE TABLE platform.web_vitals_samples", StringComparison.Ordinal);
+        var vitalsEnd = ddl.IndexOf("CREATE TABLE finance.expenses", StringComparison.Ordinal);
+        Assert.True(vitalsStart > end && vitalsEnd > vitalsStart, "The approved P3-16 web_vitals_samples DDL block must exist in schema.sql.");
+        platform += "\n" + ddl[vitalsStart..vitalsEnd].Replace("platform.", ReferenceSchema + ".", StringComparison.Ordinal);
         var ledgerStart = ddl.IndexOf("CREATE TABLE platform.administrative_data_imports", StringComparison.Ordinal);
         Assert.True(ledgerStart > end, "The approved F-02 DDL must be available as a separate P0-09 block.");
         platform += ddl[ledgerStart..].Replace("platform.", ReferenceSchema + ".", StringComparison.Ordinal);

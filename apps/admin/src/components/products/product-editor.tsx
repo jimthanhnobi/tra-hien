@@ -41,6 +41,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   const product = edit?.product ?? productRead.data;
   const definitions = useAttributes(product?.productTypeId);
   const categories = useTaxonomy("categories");
+  const materials = useTaxonomy("materials");
   const write = user.permissions.includes("catalog.write");
   const publish = user.permissions.includes("catalog.publish");
   const price = user.permissions.includes("pricing.write");
@@ -184,7 +185,9 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
         onCover={childId => void commit(() => api.setCover(id, childId, rowVersion))}
         onOrder={ids => void commit(() => api.orderImages(id, ids, rowVersion))}
         onRemove={childId => void commit(() => api.removeImage(id, childId, rowVersion))} />
-      {(activeEdit === "attach" || activeEdit === "image") && <ProductImageForm product={product} image={image} actions={actions}
+      {(activeEdit === "attach" || activeEdit === "image") && <ProductImageForm product={product} image={image}
+        materialName={materials.data?.find(row => row.id === product.materialId)?.name}
+        actions={actions}
         upload={file => perform(() => api.upload(file, product.slug))}
         save={body => commit(() => image?.id ? api.patchImage(id, image.id, { rowVersion, ...body }) : api.attach(id, { rowVersion, ...body }))} />}
     </>;

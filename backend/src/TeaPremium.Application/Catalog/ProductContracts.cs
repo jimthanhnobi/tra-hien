@@ -82,6 +82,8 @@ public sealed class ProductImage
     public int SortOrder { get; set; }
     public bool IsCover { get; set; }
     public string? Url { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
 }
 public sealed record ProductActor(Guid Id, string[] Permissions, bool IsOwner)
 { public bool Has(string permission) => Permissions.Contains(permission, StringComparer.Ordinal); }

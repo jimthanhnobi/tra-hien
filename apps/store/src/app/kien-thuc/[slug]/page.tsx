@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { StoreImage } from "@/components/store-image";
 import { assertFoundOrThrow, getPublicSettings, getStoreArticle } from "@/lib/server-api";
 import { resolveSiteUrl } from "@/lib/seo/config";
 import { buildStoreMetadata, trimWordsToLimit } from "@/lib/seo/metadata";
@@ -118,13 +119,14 @@ export default async function ArticleDetailPage({
 
       {data.coverUrl ? (
         <figure className="overflow-hidden rounded-2xl border border-[#DFD6C8] bg-[#F3EDE4]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <StoreImage
             src={data.coverUrl}
             alt={data.coverAlt || article.title}
             width={960}
             height={540}
-            className="w-full object-cover"
+            sizes="(max-width: 768px) 100vw, 768px"
+            priority
+            className="aspect-[16/9] w-full object-cover"
           />
         </figure>
       ) : null}
@@ -149,13 +151,12 @@ export default async function ArticleDetailPage({
                     href={`/san-pham/${embedded.slug}`}
                     className="block h-24 w-28 shrink-0 overflow-hidden rounded-lg bg-[#EFE7DB]"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <StoreImage
                       src={embedded.cover.url}
                       alt={embedded.cover.alt || embedded.name}
                       width={toNumber(embedded.cover.width) || 224}
                       height={toNumber(embedded.cover.height) || 192}
-                      loading="lazy"
+                      sizes="112px"
                       className="h-full w-full object-cover"
                     />
                   </Link>

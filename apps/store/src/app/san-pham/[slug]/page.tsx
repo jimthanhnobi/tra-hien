@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getImageProps } from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -10,7 +11,7 @@ import {
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProductJsonLd } from "@/lib/seo/jsonld";
-import { formatAttributeValue, toNumber } from "@/lib/format";
+import { availabilityLabel, formatAttributeValue, formatVnd, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
@@ -123,6 +124,86 @@ export default async function ProductDetailPage({
   ]);
   const productJsonLd = buildProductJsonLd(siteUrl, product, settings);
 
+  // BR-SEO-84 & BR-SEO-86: Pre-compute Next Image optimization props on the server so PDP
+  // delivers AVIF/WebP /_next/image srcSet + priority without shipping next/image client JS.
+  // Align initial LCP priority image with the variant selected by ?bien-the=<SKU> (or first in-stock variant).
+  const initialVariant =
+    (initialSku
+      ? product.variants.find((v) => v.sku.toLowerCase() === initialSku.toLowerCase())
+      : undefined) ??
+    product.variants.find((v) => v.availability === "in_stock") ??
+    product.variants[0] ??
+    null;
+  const rawImages = product.images ?? [];
+  const initialLcpImageIdx = (() => {
+    if (rawImages.length === 0) return -1;
+    if (!initialVariant) return 0;
+    const variantIdx = rawImages.findIndex((img) => img.variantId === initialVariant.id);
+    if (variantIdx >= 0) return variantIdx;
+    const generalIdx = rawImages.findIndex((img) => img.variantId == null);
+    return generalIdx >= 0 ? generalIdx : 0;
+  })();
+
+  const optimizedGallery = rawImages.map((item, idx) => {
+    const url = item.image.url;
+    const alt = item.image.alt || product.name;
+    const thumbAlt = item.image.alt || `${product.name} - góc ${idx + 1}`;
+    const width = toNumber(item.image.width) || 960;
+    const height = toNumber(item.image.height) || 720;
+    const main = url
+      ? getImageProps({
+          src: url,
+          alt,
+          width,
+          height,
+          sizes: "(max-width: 1024px) 100vw, 50vw",
+          priority: idx === initialLcpImageIdx,
+          className: "aspect-[4/3] w-full object-cover"
+        }).props
+      : null;
+    const thumb = url
+      ? getImageProps({
+          src: url,
+          alt: thumbAlt,
+          width: 80,
+          height: 60,
+          sizes: "80px",
+          className: "h-16 w-20 object-cover"
+        }).props
+      : null;
+    return {
+      url: url ?? "",
+      variantId: item.variantId ?? null,
+      alt,
+      thumbAlt,
+      mainProps: main,
+      thumbProps: thumb
+    };
+  });
+
+  const variantDisplay = Object.fromEntries(
+    product.variants.map((variant) => {
+      const effective = toNumber(variant.price.effectivePriceVnd);
+      const original =
+        variant.price.originalPriceVnd != null ? toNumber(variant.price.originalPriceVnd) : null;
+      return [
+        variant.id,
+        {
+          effectivePriceVnd: effective,
+          originalPriceVnd: original,
+          effectivePriceFormatted: formatVnd(effective),
+          originalPriceFormatted: original !== null ? formatVnd(original) : null,
+          availabilityText: availabilityLabel(variant.availability),
+          attributes: variant.attributes.map((attr) => ({
+            code: attr.code,
+            name: attr.name,
+            formatted: formatAttributeValue(attr)
+          }))
+        }
+      ];
+    })
+  );
+
   return (
     <div className="space-y-10">
       <meta property="og:type" content="product" />
@@ -132,9 +213,54 @@ export default async function ProductDetailPage({
 
       <ProductDetailClient
         product={product}
+        gallery={optimizedGallery}
+        variantDisplay={variantDisplay}
         initialSku={initialSku}
         zaloUrl={settings?.site?.zaloUrl}
         hotline={settings?.site?.hotline}
+        headerSlot={
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]">
+              {product.type.name}
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-[#1C1917] sm:text-3xl">{product.name}</h1>
+            {product.subtitle ? (
+              <p className="mt-1 text-base text-[#57534E]">{product.subtitle}</p>
+            ) : null}
+          </div>
+        }
+        footerSlot={
+          <>
+            <div className="grid gap-3 border-t border-[#EFE7DB] pt-4 text-sm sm:grid-cols-2">
+              {product.material ? (
+                <div className="rounded-lg bg-[#FAF7F2] p-3">
+                  <p className="text-xs text-[#57534E]">Chất liệu</p>
+                  <Link
+                    href={`/chat-lieu/${product.material.slug}`}
+                    className="font-semibold text-[#7C2D12] hover:underline"
+                  >
+                    {product.material.name}
+                  </Link>
+                </div>
+              ) : null}
+              {product.artisan ? (
+                <div className="rounded-lg bg-[#FAF7F2] p-3">
+                  <p className="text-xs text-[#57534E]">Nghệ nhân</p>
+                  <Link
+                    href={`/nghe-nhan/${product.artisan.slug}`}
+                    className="font-semibold text-[#7C2D12] hover:underline"
+                  >
+                    {product.artisan.name}
+                  </Link>
+                </div>
+              ) : null}
+            </div>
+
+            {product.shortDescription ? (
+              <p className="text-sm leading-relaxed text-[#57534E]">{product.shortDescription}</p>
+            ) : null}
+          </>
+        }
       />
 
       {allSold && similarWorks.length > 0 ? (

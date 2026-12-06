@@ -1,8 +1,44 @@
 import http from "node:http";
 import crypto from "node:crypto";
+import sharp from "sharp";
 
 const port = Number(process.env.MOCK_API_PORT ?? "3199");
 const imgBase = "http://127.0.0.1:3102/api/v1/store/mock-img";
+
+type RecordedVital = {
+  metric: string;
+  value: number;
+  path: string;
+  device: string;
+  contentType: string;
+  hadCookieHeader: boolean;
+  receivedAt: string;
+};
+
+const recordedVitals: RecordedVital[] = [];
+const mockWebpImages = new Map<string, Buffer>();
+
+async function initMockWebpImages(): Promise<void> {
+  const specs: Array<{ name: string; width: number; height: number; r: number; g: number; b: number }> = [
+    { name: "teapot-1.webp", width: 1200, height: 900, r: 124, g: 45, b: 18 },
+    { name: "teapot-2.webp", width: 1200, height: 900, r: 92, g: 64, b: 51 },
+    { name: "teapot-3.webp", width: 1200, height: 900, r: 68, g: 56, b: 48 },
+    { name: "logo.webp", width: 256, height: 256, r: 124, g: 45, b: 18 }
+  ];
+  for (const spec of specs) {
+    const buf = await sharp({
+      create: {
+        width: spec.width,
+        height: spec.height,
+        channels: 3,
+        background: { r: spec.r, g: spec.g, b: spec.b }
+      }
+    })
+      .webp({ quality: 82 })
+      .toBuffer();
+    mockWebpImages.set(spec.name, buf);
+  }
+}
 
 type CartLine = {
   variantId: string;
@@ -76,7 +112,7 @@ const VARIANTS: Record<
     isUniquePiece: false,
     availability: "in_stock",
     lowStock: true,
-    imageUrl: `${imgBase}/teapot-1.svg`
+    imageUrl: `${imgBase}/teapot-1.webp`
   },
   "11111111-1111-4111-8111-111111111102": {
     id: "11111111-1111-4111-8111-111111111102",
@@ -89,7 +125,7 @@ const VARIANTS: Record<
     isUniquePiece: false,
     availability: "in_stock",
     lowStock: false,
-    imageUrl: `${imgBase}/teapot-2.svg`
+    imageUrl: `${imgBase}/teapot-2.webp`
   },
   "11111111-1111-4111-8111-111111111103": {
     id: "11111111-1111-4111-8111-111111111103",
@@ -102,7 +138,7 @@ const VARIANTS: Record<
     isUniquePiece: true,
     availability: "sold",
     lowStock: false,
-    imageUrl: `${imgBase}/teapot-3.svg`
+    imageUrl: `${imgBase}/teapot-3.webp`
   },
   "11111111-1111-4111-8111-111111111104": {
     id: "11111111-1111-4111-8111-111111111104",
@@ -115,7 +151,7 @@ const VARIANTS: Record<
     isUniquePiece: false,
     availability: "in_stock",
     lowStock: false,
-    imageUrl: `${imgBase}/teapot-2.svg`
+    imageUrl: `${imgBase}/teapot-2.webp`
   }
 };
 
@@ -125,7 +161,7 @@ const PRODUCT_CARDS = [
     name: "Ấm Văn Lộ Chu Nê",
     subtitle: "Chế tác thủ công bởi nghệ nhân Chu Bân",
     shortDescription: "Ấm tử sa đất chu nê nguyên khoáng, lọc hoa mai 9 lỗ, giữ hương ô long xuất sắc.",
-    cover: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê góc chính diện", width: 640, height: 480 },
+    cover: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Văn Lộ Chu Nê góc chính diện", width: 640, height: 480 },
     price: { effectivePriceVnd: 3500000, originalPriceVnd: 3800000 },
     availability: "in_stock",
     lowStock: true,
@@ -143,7 +179,7 @@ const PRODUCT_CARDS = [
     name: "Chén Khải Tử Nê 120ml",
     subtitle: "Đất tử nê già lửa, cầm chắc tay",
     shortDescription: "Chén khải 120ml thích hợp pha trà phổ nhĩ và hồng trà.",
-    cover: { url: `${imgBase}/teapot-2.svg`, alt: "Chén Khải Tử Nê 120ml", width: 640, height: 480 },
+    cover: { url: `${imgBase}/teapot-2.webp`, alt: "Chén Khải Tử Nê 120ml", width: 640, height: 480 },
     price: { effectivePriceVnd: 950000, originalPriceVnd: null },
     availability: "in_stock",
     lowStock: false,
@@ -161,7 +197,7 @@ const PRODUCT_CARDS = [
     name: "Ấm Tây Thi Độc Bản Chu Bân",
     subtitle: "Tác phẩm độc bản duy nhất",
     shortDescription: "Dáng Tây Thi cổ điển bằng đất chu nê tuyển chọn.",
-    cover: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 640, height: 480 },
+    cover: { url: `${imgBase}/teapot-3.webp`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 640, height: 480 },
     price: { effectivePriceVnd: 8500000, originalPriceVnd: null },
     availability: "sold",
     lowStock: false,
@@ -402,9 +438,57 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith("/img/") || pathname.startsWith("/api/v1/store/mock-img/")) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect width="640" height="480" fill="#efe7db"/><circle cx="320" cy="240" r="110" fill="#7c2d12"/><text x="320" y="248" text-anchor="middle" fill="#ffffff" font-family="serif" font-size="24">Trà Hiên</text></svg>`;
-    res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" });
-    res.end(svg);
+    const fileName = pathname.split("/").pop() ?? "";
+    const webp = mockWebpImages.get(fileName) ?? mockWebpImages.get("teapot-1.webp")!;
+    res.writeHead(200, { "Content-Type": "image/webp", "Cache-Control": "public, max-age=3600" });
+    res.end(webp);
+    return;
+  }
+
+  // BR-SEO-88 / GAP-P316-01: Anonymous, CSRF-exempt Web Vitals ingestion
+  if (pathname === "/api/v1/store/vitals" && method === "POST") {
+    const ct = String(req.headers["content-type"] ?? "");
+    if (!ct.toLowerCase().includes("application/json") && !ct.toLowerCase().includes("text/plain")) {
+      sendJson(res, 415, { code: "unsupported_media_type", status: 415 });
+      return;
+    }
+    const body = await readJsonBody(req);
+    const metric = String(body.metric ?? "");
+    const value = Number(body.value);
+    const path = String(body.path ?? "");
+    const device = String(body.device ?? "");
+    if (
+      !["LCP", "INP", "CLS", "TTFB", "FCP"].includes(metric) ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      !path.startsWith("/") ||
+      !["mobile", "desktop"].includes(device)
+    ) {
+      sendJson(res, 400, { code: "validation_failed", status: 400 });
+      return;
+    }
+    recordedVitals.push({
+      metric,
+      value,
+      path,
+      device,
+      contentType: ct,
+      hadCookieHeader: Boolean(req.headers.cookie),
+      receivedAt: new Date().toISOString()
+    });
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
+  if (pathname === "/__test/vitals" && method === "GET") {
+    sendJson(res, 200, { items: recordedVitals });
+    return;
+  }
+
+  if (pathname === "/__test/vitals/reset" && method === "POST") {
+    recordedVitals.length = 0;
+    sendJson(res, 200, { count: 0 });
     return;
   }
 
@@ -468,7 +552,7 @@ const server = http.createServer(async (req, res) => {
         logoAssetId: null,
         faviconAssetId: null,
         defaultOgAssetId: null,
-        logoUrl: `${imgBase}/logo.svg`,
+        logoUrl: `${imgBase}/logo.webp`,
         defaultOgUrl: null
       },
       paymentMethodsEnabled: ["bank_transfer", "cod"],
@@ -534,14 +618,14 @@ const server = http.createServer(async (req, res) => {
           path: "/san-pham/am-van-lo-chu-ne",
           lastModified: lastMod,
           images: [
-            { url: `${imgBase}/teapot-1.svg`, title: "Ấm Văn Lộ Chu Nê 180ml" },
-            { url: `${imgBase}/teapot-2.svg`, title: "Ấm Văn Lộ Chu Nê 245ml" }
+            { url: `${imgBase}/teapot-1.webp`, title: "Ấm Văn Lộ Chu Nê 180ml" },
+            { url: `${imgBase}/teapot-2.webp`, title: "Ấm Văn Lộ Chu Nê 245ml" }
           ]
         },
         {
           path: "/san-pham/am-doc-ban-chu-ban",
           lastModified: lastMod,
-          images: [{ url: `${imgBase}/teapot-3.svg`, title: "Ấm Tây Thi Độc Bản Chu Bân" }]
+          images: [{ url: `${imgBase}/teapot-3.webp`, title: "Ấm Tây Thi Độc Bản Chu Bân" }]
         }
       ],
       categories: [{ path: "/danh-muc/am-tu-sa", lastModified: lastMod, images: [] }],
@@ -585,8 +669,8 @@ const server = http.createServer(async (req, res) => {
               title: "Ấm Văn Lộ Chu Nê – 180ml",
               description: "Ấm tử sa đất chu nê nguyên khoáng, lọc hoa mai 9 lỗ, giữ hương ô long xuất sắc.",
               path: "/san-pham/am-van-lo-chu-ne?bien-the=ATS-CN-0001-180ML",
-              imageLink: `${imgBase}/teapot-1.svg`,
-              additionalImageLinks: [`${imgBase}/teapot-2.svg`],
+              imageLink: `${imgBase}/teapot-1.webp`,
+              additionalImageLinks: [`${imgBase}/teapot-2.webp`],
               availability: "in_stock",
               priceVnd: 3800000,
               salePriceVnd: 3500000,
@@ -609,8 +693,8 @@ const server = http.createServer(async (req, res) => {
               title: "Ấm Văn Lộ Chu Nê – 245ml",
               description: "Ấm tử sa đất chu nê nguyên khoáng, lọc hoa mai 9 lỗ, giữ hương ô long xuất sắc.",
               path: "/san-pham/am-van-lo-chu-ne?bien-the=ATS-CN-0001-245ML",
-              imageLink: `${imgBase}/teapot-2.svg`,
-              additionalImageLinks: [`${imgBase}/teapot-1.svg`],
+              imageLink: `${imgBase}/teapot-2.webp`,
+              additionalImageLinks: [`${imgBase}/teapot-1.webp`],
               availability: "in_stock",
               priceVnd: 4200000,
               salePriceVnd: null,
@@ -633,7 +717,7 @@ const server = http.createServer(async (req, res) => {
               title: "Ấm Tây Thi Độc Bản Chu Bân – 160ml Độc bản",
               description: "Tác phẩm độc bản dáng Tây Thi được nghệ nhân Chu Bân hoàn thiện trong mùa thu.",
               path: "/san-pham/am-doc-ban-chu-ban",
-              imageLink: `${imgBase}/teapot-3.svg`,
+              imageLink: `${imgBase}/teapot-3.webp`,
               additionalImageLinks: [],
               availability: "out_of_stock",
               priceVnd: 8500000,
@@ -657,7 +741,7 @@ const server = http.createServer(async (req, res) => {
               title: "Chén Khải Tử Nê 120ml – 120ml",
               description: "Chén khải 120ml thích hợp pha trà phổ nhĩ và hồng trà.",
               path: "/san-pham/chen-tra-tu-ne",
-              imageLink: `${imgBase}/teapot-2.svg`,
+              imageLink: `${imgBase}/teapot-2.webp`,
               additionalImageLinks: [],
               availability: "in_stock",
               priceVnd: 950000,
@@ -681,7 +765,7 @@ const server = http.createServer(async (req, res) => {
               title: "Ấm Kiểm Chứng Cache – 180ml",
               description: "Kiểm chứng cập nhật giá sau khi gọi /api/revalidate.",
               path: "/san-pham/am-cache-revalidate-test",
-              imageLink: `${imgBase}/teapot-1.svg`,
+              imageLink: `${imgBase}/teapot-1.webp`,
               additionalImageLinks: [],
               availability: "in_stock",
               priceVnd: cacheListPrice,
@@ -832,8 +916,8 @@ const server = http.createServer(async (req, res) => {
         { code: "filter_type", name: "Kiểu lọc", optionCode: "hoa-mai", optionLabel: "Lọc hoa mai 9 lỗ", text: null, number: null, unit: null, boolean: null, dimensions: null, isVariantAxis: false }
       ],
       images: [
-        { isCover: true, variantId: "11111111-1111-4111-8111-111111111101", image: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê 180ml", width: 800, height: 600 } },
-        { isCover: false, variantId: "11111111-1111-4111-8111-111111111102", image: { url: `${imgBase}/teapot-2.svg`, alt: "Ấm Văn Lộ Chu Nê 245ml", width: 800, height: 600 } }
+        { isCover: true, variantId: "11111111-1111-4111-8111-111111111101", image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Văn Lộ Chu Nê 180ml", width: 800, height: 600 } },
+        { isCover: false, variantId: "11111111-1111-4111-8111-111111111102", image: { url: `${imgBase}/teapot-2.webp`, alt: "Ấm Văn Lộ Chu Nê 245ml", width: 800, height: 600 } }
       ],
       variants: [
         {
@@ -880,7 +964,7 @@ const server = http.createServer(async (req, res) => {
       collections: [],
       attributes: [],
       images: [
-        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } }
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } }
       ],
       variants: [
         {
@@ -920,7 +1004,7 @@ const server = http.createServer(async (req, res) => {
       collections: [],
       attributes: [],
       images: [
-        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 800, height: 600 } }
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.webp`, alt: "Ấm Tây Thi Độc Bản Chu Bân", width: 800, height: 600 } }
       ],
       variants: [
         {
@@ -964,7 +1048,7 @@ const server = http.createServer(async (req, res) => {
       collections: [],
       attributes: [],
       images: [
-        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Thạch Biều Độc Bản Chu Bân", width: 800, height: 600 } }
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.webp`, alt: "Ấm Thạch Biều Độc Bản Chu Bân", width: 800, height: 600 } }
       ],
       variants: [
         {
@@ -1001,7 +1085,7 @@ const server = http.createServer(async (req, res) => {
       collections: [],
       attributes: [],
       images: [
-        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.svg`, alt: "Ấm Độc Bản Fallback", width: 800, height: 600 } }
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-3.webp`, alt: "Ấm Độc Bản Fallback", width: 800, height: 600 } }
       ],
       variants: [
         {
@@ -1063,8 +1147,8 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/v1/store/materials") {
     sendJson(res, 200, [
-      { slug: "chu-ne", name: "Chu Nê", summary: "Chất đất sắc đỏ son, độ co ngót cao, giữ hương trà xuất sắc.", image: { url: `${imgBase}/teapot-1.svg`, alt: "Chu Nê", width: 640, height: 480 } },
-      { slug: "tu-ne", name: "Tử Nê", summary: "Chất đất truyền thống ôn hòa, phù hợp nhiều dòng trà.", image: { url: `${imgBase}/teapot-2.svg`, alt: "Tử Nê", width: 640, height: 480 } }
+      { slug: "chu-ne", name: "Chu Nê", summary: "Chất đất sắc đỏ son, độ co ngót cao, giữ hương trà xuất sắc.", image: { url: `${imgBase}/teapot-1.webp`, alt: "Chu Nê", width: 640, height: 480 } },
+      { slug: "tu-ne", name: "Tử Nê", summary: "Chất đất truyền thống ôn hòa, phù hợp nhiều dòng trà.", image: { url: `${imgBase}/teapot-2.webp`, alt: "Tử Nê", width: 640, height: 480 } }
     ]);
     return;
   }
@@ -1076,7 +1160,7 @@ const server = http.createServer(async (req, res) => {
       summary: "Đất chu nê nguyên khoáng giúp nâng hương trà ô long và thiết quan âm.",
       descriptionHtml: "<p>Chu Nê là dòng khoáng liệu quý của Nghi Hưng với tỷ lệ sắt cao, sau khi nung cho âm thanh thanh trong và bề mặt óng mịn theo thời gian dưỡng ấm.</p>",
       bodyHtml: null,
-      image: { url: `${imgBase}/teapot-1.svg`, alt: "Chất đất Chu Nê", width: 640, height: 480 },
+      image: { url: `${imgBase}/teapot-1.webp`, alt: "Chất đất Chu Nê", width: 640, height: 480 },
       kind: "clay",
       ancestors: [],
       seo: { title: "Chu Nê", description: "Tìm hiểu chất đất Chu Nê", indexable: seoState.siteIndexable }
@@ -1086,7 +1170,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/v1/store/artisans") {
     sendJson(res, 200, [
-      { slug: "chu-ban", name: "Chu Bân", summary: "Nghệ nhân chế tác ấm dáng cổ truyền Nghi Hưng.", image: { url: `${imgBase}/teapot-3.svg`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 } }
+      { slug: "chu-ban", name: "Chu Bân", summary: "Nghệ nhân chế tác ấm dáng cổ truyền Nghi Hưng.", image: { url: `${imgBase}/teapot-3.webp`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 } }
     ]);
     return;
   }
@@ -1098,7 +1182,7 @@ const server = http.createServer(async (req, res) => {
       summary: "Hơn 20 năm gắn bó với các dáng ấm Văn Lộ và Tây Thi cổ điển.",
       descriptionHtml: "<p>Nghệ nhân Chu Bân nổi tiếng với kỹ nghệ tạo hình cân đối và nắp ấm khít nước.</p>",
       bodyHtml: null,
-      image: { url: `${imgBase}/teapot-3.svg`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 },
+      image: { url: `${imgBase}/teapot-3.webp`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 },
       kind: null,
       ancestors: [],
       seo: { title: "Nghệ nhân Chu Bân", description: "Hồ sơ nghệ nhân Chu Bân", indexable: seoState.siteIndexable }
@@ -1204,7 +1288,7 @@ const server = http.createServer(async (req, res) => {
         category: { name: "Kinh nghiệm dùng ấm", slug: "kinh-nghiem-dung-am" },
         author: { name: "Minh Trà", slug: "minh-tra" }
       },
-      coverUrl: `${imgBase}/teapot-1.svg`,
+      coverUrl: `${imgBase}/teapot-1.webp`,
       coverAlt: "Khai ấm tử sa",
       ogUrl: null,
       canonicalUrl: null,
@@ -1227,7 +1311,7 @@ const server = http.createServer(async (req, res) => {
           price: { effectivePriceVnd: 3500000, originalPriceVnd: 3800000 },
           availability: "in_stock",
           lowStock: true,
-          cover: { url: `${imgBase}/teapot-1.svg`, alt: "Ấm Văn Lộ Chu Nê", width: 640, height: 480 }
+          cover: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Văn Lộ Chu Nê", width: 640, height: 480 }
         }
       ]
     });
@@ -1240,7 +1324,7 @@ const server = http.createServer(async (req, res) => {
       name: "Minh Trà",
       jobTitle: "Biên tập viên trà cụ",
       bioHtml: "<p>Người nghiên cứu chất đất tử sa và trà cổ thụ Việt Nam tại Trà Hiên.</p>",
-      avatar: { url: `${imgBase}/teapot-3.svg`, alt: "Minh Trà", width: 120, height: 120 },
+      avatar: { url: `${imgBase}/teapot-3.webp`, alt: "Minh Trà", width: 120, height: 120 },
       updatedAt: "2026-12-01T00:00:00Z",
       articles: {
         items: [
@@ -1636,6 +1720,14 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { code: "not_found", status: 404 });
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`mock-store-api listening on http://127.0.0.1:${port}`);
-});
+void initMockWebpImages().then(
+  () => {
+    server.listen(port, "127.0.0.1", () => {
+      console.log(`mock-store-api listening on http://127.0.0.1:${port}`);
+    });
+  },
+  (err) => {
+    console.error("Failed to initialize mock WebP images:", err);
+    process.exit(1);
+  }
+);

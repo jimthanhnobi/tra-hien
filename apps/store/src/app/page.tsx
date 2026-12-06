@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { StoreImage } from "@/components/store-image";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import {
   getPublicSettings,
@@ -167,6 +168,7 @@ export default async function HomePage() {
                   listId="home:newest"
                   listName="Tác phẩm mới về"
                   index={index}
+                  priority={index === 0}
                 />
               ))}
             </div>
@@ -221,12 +223,12 @@ export default async function HomePage() {
                     className="flex items-start gap-3 rounded-lg border border-[#EFE7DB] bg-[#FAF7F2] p-4 hover:border-[#7C2D12]"
                   >
                     {a.image?.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <StoreImage
                         src={a.image.url}
                         alt={a.image.alt || a.name}
                         width={toNumber(a.image.width) || 48}
                         height={toNumber(a.image.height) || 48}
+                        sizes="48px"
                         className="h-12 w-12 shrink-0 rounded-full object-cover"
                       />
                     ) : null}
