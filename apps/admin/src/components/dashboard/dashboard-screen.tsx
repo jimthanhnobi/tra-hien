@@ -70,6 +70,8 @@ function workspaceDescription(path: string): string {
       return "Bài viết, trang, tác giả và chuyển hướng";
     case "/seo":
       return "SEO Audit, điểm SEO và xử lý lỗi 404";
+    case "/finance":
+      return "Báo cáo lãi lỗ, kênh, dòng tiền, chi phí và xuất Excel";
     default:
       return "Chưa triển khai";
   }
