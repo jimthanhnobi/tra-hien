@@ -11,9 +11,10 @@
     bin/obj and node_modules are never copied or mounted. Secret-like names (.env*, *.pem, *.key, *.pfx,
     *.p12, *.secret, secrets/) are refused on the host before copying, even when force-added to the index.
     The snapshot is mounted read-only and deleted after the run.
-  - The Docker socket (needed by Testcontainers and the dev-migrate tests) is mounted only for the
-    backend/full modes; api/frontend/docs run without it. Mounting the socket gives the container control
-    of the local Docker engine, so run this only on the developer machine with trusted repository code.
+  - The Docker socket (needed by Testcontainers, the dev-migrate tests, and ephemeral PG17 in e2e) is
+    mounted only for the backend/full/e2e modes; api/frontend/docs run without it. Mounting the socket gives
+    the container control of the local Docker engine, so run this only on the developer machine with trusted
+    repository code.
   - The image is built from infra/Dockerfile.tools in the snapshot and runs by immutable image ID.
     Manifest runs require the image's recipe hash label to match the verified Dockerfile.
 
@@ -21,7 +22,7 @@
   - Filtered runs (-Filter) are strictly refused with -Manifest and outside backend/full modes. Focused
     runs emit RESULT=FOCUSED_PASS with coverage=FOCUSED_BACKEND or FOCUSED_ALL (never RESULT=PASS or
     FULL_*), preventing filtered tests from being mistaken for full candidate verification evidence.
-  - Heavy PostgreSQL verification modes (backend, full) acquire an OS-backed host-level file lock shared
+  - Heavy PostgreSQL verification modes (backend, full, e2e) acquire an OS-backed host-level file lock shared
     across all worktrees on the same host (fail-fast by default; optional -LockWaitSeconds) and check for
     residual labelled heavy verification containers before starting Docker. Modes api, frontend, and docs
     do not acquire the heavy PostgreSQL lock.
@@ -54,7 +55,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('backend', 'api', 'frontend', 'full', 'docs')][string]$Mode = 'backend',
+    [ValidateSet('backend', 'api', 'frontend', 'full', 'docs', 'e2e')][string]$Mode = 'backend',
     [AllowEmptyString()][AllowNull()][string]$Filter = '',
     [switch]$WriteBack,
     [switch]$Rebuild,
@@ -111,8 +112,8 @@ if ($effectiveBase -and $effectiveManifest) {
 if ($LockWaitSeconds -lt 0 -or $LockWaitSeconds -gt 3600) {
     Fail-InvalidArgs '-LockWaitSeconds must be between 0 and 3600.'
 }
-if ($LockWaitSeconds -gt 0 -and ($Mode -notin 'backend', 'full')) {
-    Fail-InvalidArgs "-LockWaitSeconds is only valid with -Mode backend or full (not -Mode $Mode)."
+if ($LockWaitSeconds -gt 0 -and ($Mode -notin 'backend', 'full', 'e2e')) {
+    Fail-InvalidArgs "-LockWaitSeconds is only valid with -Mode backend, full, or e2e (not -Mode $Mode)."
 }
 
 $plannedCoverage = switch ($Mode) {
@@ -121,8 +122,9 @@ $plannedCoverage = switch ($Mode) {
     'api'      { 'API' }
     'frontend' { 'FRONTEND' }
     'docs'     { 'DOCS' }
+    'e2e'      { 'E2E' }
 }
-$requiresPgLock = ($Mode -in 'backend', 'full')
+$requiresPgLock = ($Mode -in 'backend', 'full', 'e2e')
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $out = Join-Path $root "artifacts/verify-linux/$stamp-$Mode"

@@ -24,14 +24,14 @@ Tài liệu này là nguồn chính cho chữ ký lệnh thực tế, token mứ
 
 ```powershell
 ./scripts/verify-linux.ps1
-  [-Mode backend|api|frontend|full|docs]   # mặc định: backend (case-insensitive trên PS1, chuẩn hóa chữ thường cho .sh)
-  [-Filter <dotnet-test-filter>]           # chỉ dùng với backend|full; CẤM đi kèm -Manifest; cấm chuỗi toàn khoảng trắng
-  [-WriteBack]                             # chỉ dùng với -Mode api; ghi đè và kiểm SHA-256 cả openapi.json + schema.ts
-  [-Rebuild]                               # ép build lại image tra-hien-tools:<12-hex>
-  [-Image <image-ref>]                     # CẤM đi kèm -Manifest
-  [-Manifest <path>]                       # ràng buộc vào manifest v2; dựng snapshot từ .git/objects và kiểm label Dockerfile
-  [-Base <ref|sha>]                        # chỉ dùng với -Mode docs KHÔNG có -Manifest (mặc định: origin/main)
-  [-LockWaitSeconds <0..3600>]             # mặc định 0 (fail-fast); chỉ dùng với backend|full
+  [-Mode backend|api|frontend|full|docs|e2e] # mặc định: backend (case-insensitive trên PS1, chuẩn hóa chữ thường cho .sh)
+  [-Filter <dotnet-test-filter>]             # chỉ dùng với backend|full; CẤM đi kèm -Manifest; cấm chuỗi toàn khoảng trắng
+  [-WriteBack]                               # chỉ dùng với -Mode api; ghi đè và kiểm SHA-256 cả openapi.json + schema.ts
+  [-Rebuild]                                 # ép build lại image tra-hien-tools:<12-hex>
+  [-Image <image-ref>]                       # CẤM đi kèm -Manifest
+  [-Manifest <path>]                         # ràng buộc vào manifest v2; dựng snapshot từ .git/objects và kiểm label Dockerfile
+  [-Base <ref|sha>]                          # chỉ dùng với -Mode docs KHÔNG có -Manifest (mặc định: origin/main)
+  [-LockWaitSeconds <0..3600>]               # mặc định 0 (fail-fast); chỉ dùng với backend|full|e2e
 ```
 
 Các tổ hợp bị từ chối với `exit_code=2` và `coverage=NONE`:
@@ -40,13 +40,13 @@ Các tổ hợp bị từ chối với `exit_code=2` và `coverage=NONE`:
 - `-Manifest` + `-Image`, `-Manifest` + `-Base`.
 - `-WriteBack` ngoài `-Mode api`.
 - `-Base` ngoài `-Mode docs`.
-- `-LockWaitSeconds` âm, `> 3600`, hoặc ngoài `backend`/`full`.
+- `-LockWaitSeconds` âm, `> 3600`, hoặc ngoài `backend`/`full`/`e2e`.
 
 ### 2.2 Dòng tóm tắt chuẩn và các giá trị `coverage`
 
 Mọi lần chạy đều ghi dòng tóm tắt vào stdout và `artifacts/verify-linux/<timestamp>-<mode>/verify.log`:
 
-- Thành công không lọc: `verify-linux RESULT=PASS mode=<Mode> coverage=<FULL_BACKEND|FULL_ALL|API|FRONTEND|DOCS> manifest_sha256=<digest|NONE> exit_code=0 elapsed=<N>s log=<path>`
+- Thành công không lọc: `verify-linux RESULT=PASS mode=<Mode> coverage=<FULL_BACKEND|FULL_ALL|API|FRONTEND|DOCS|E2E> manifest_sha256=<digest|NONE> exit_code=0 elapsed=<N>s log=<path>`
 - Thành công có `-Filter`: `verify-linux RESULT=FOCUSED_PASS mode=<backend|full> coverage=<FOCUSED_BACKEND|FOCUSED_ALL> manifest_sha256=NONE exit_code=0 elapsed=<N>s log=<path>`
 - Thất bại: `verify-linux RESULT=FAIL mode=<Mode> coverage=NONE manifest_sha256=<digest|NONE> exit_code=<rc> ...`
 
@@ -61,6 +61,7 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 | `API` | `-Mode api` (`[-WriteBack]`) | Sinh `openapi.json` và `schema.ts` từ API thật; không mount Docker socket, không dùng khóa PG |
 | `FRONTEND` | `-Mode frontend` | Chỉ chạy phần frontend; không mount Docker socket, không dùng khóa PG |
 | `DOCS` | `-Mode docs` | Kiểm chứng fail-closed candidate docs-only trong container (không mount Docker socket, không dùng khóa PG). Chạy không có `-Manifest` sẽ ghi `manifest_sha256=NONE` và không phải bằng chứng manifest-bound |
+| `E2E` | `-Mode e2e` | Chạy bộ Playwright E2E toàn trình tại `tests/e2e/` trên ephemeral PG17 (`tp_app`) + API + Store + Admin qua Node HTTPS reverse proxy + fake loopback SMTP (dùng khóa PG và mount Docker socket; kiểm chứng bổ trợ, không thay thế `FULL_ALL` trong `verify-evidence-audit.ps1`) |
 | `NONE` | Mọi lần chạy `RESULT=FAIL` | Không bao giờ coi là đạt |
 
 ### 2.3 Mã lỗi (`exit_code`) của `verify-linux.ps1`
@@ -82,7 +83,7 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 - Container không bao giờ mount trực tiếp worktree: chỉ mount read-only snapshot đã lọc (`git ls-files -co --exclude-standard`) tại `/src:ro`. Với các chế độ khác `docs`, sau khi snapshot đã vượt qua kiểm tra secret, reparse point và hash manifest, `verify-linux.ps1` đóng gói snapshot thành `snapshot.tar` mount thêm `/src.tar:ro` để giải nén 1 tệp siêu nhanh qua WSL2 9p (xóa sạch ngay sau khi container kết thúc). Các thư mục bị ignore (`infra/.env`, `artifacts/`, `bin/obj`, `node_modules`, `.next`, `.next-*`) không đi vào container.
 - Khi dùng `-Manifest`, `verify-linux.ps1` đọc file manifest một lần vào bộ nhớ, kiểm khớp working tree, dựng snapshot từ các Git object bất biến (base tree + manifest entries qua temporary index), kiểm lại SHA-256 từng file và số lượng file trên đĩa trước khi ghi dòng `manifest-check: CANDIDATE MATCH: ... tree <snapshotTree>`, đồng thời bắt buộc label `org.tra-hien.tools.dockerfile-sha256` của tools image khớp `infra/Dockerfile.tools` trong snapshot.
 - Từ chối mọi symlink/junction/reparse point trên đĩa và mọi tên file dạng secret ngay trên host (kể cả khi đã `git add -f`).
-- Docker socket chỉ mount cho `-Mode backend` và `-Mode full`. Agent trong sandbox cần bypass/approval cho Docker và các lệnh Git ghi `.git`/mạng.
+- Docker socket chỉ mount cho `-Mode backend`, `-Mode full` và `-Mode e2e`. Agent trong sandbox cần bypass/approval cho Docker và các lệnh Git ghi `.git`/mạng.
 
 ## 3. Phân loại phạm vi CI (`scripts/ci-fastpath.py`) và kiểm chứng Docs-Only
 
@@ -93,7 +94,7 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
   - `py scripts/ci-fastpath.py --local-base <ref|sha> --root .` (chỉ PASS khi candidate là docs-only).
   - Kiểm tra tĩnh Markdown (UTF-8, trailing whitespace, cân bằng fence, local links, cấm reference definition nhiều dòng/blockquote) cho mọi tệp `.md` đã sửa bằng hàm `validate_docs(paths, root)` của `scripts/ci-fastpath.py`.
 - **Phân biệt Local vs GitHub Actions CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)):**
-  - CI gồm **4 job**: (1) `Classify changes and validate docs`, (2) `Backend and API contract`, (3) `Frontend verification`, (4) `Docker regression builds`. Classifier xuất thêm `run_admin` và `run_store` (mặc định fail-closed `true` khi `mode=full` hoặc chạm `packages/` / cấu hình chung) để PR chỉ sửa `store` không chạy Playwright `admin` và ngược lại.
+  - CI gồm **4 required jobs**: (1) `Classify changes and validate docs`, (2) `Backend and API contract`, (3) `Frontend verification`, (4) `Docker regression builds`, cộng **1 job có điều kiện** `Full-stack E2E verification` (`e2e`, chạy khi `mode == 'full'` hoặc `workflow_dispatch` để không chặn PR fastpath). Classifier xuất thêm `run_admin` và `run_store` (mặc định fail-closed `true` khi `mode=full` hoặc chạm `packages/` / cấu hình chung) để PR chỉ sửa `store` không chạy Playwright `admin` và ngược lại.
   - Khi CI trả `mode=docs` / `backend` / `frontend`, các job không liên quan vẫn kết thúc `success` ở trạng thái fast-path / `not applicable`. Do đó khi xác minh CI phải phân biệt rõ: job `success`, suite thực sự chạy và fast-path/`not applicable`.
   - Local `FULL_ALL` chạy backend + frontend trong `Dockerfile.tools`, **không** chạy GitHub Actions và **không** chạy `Docker regression builds` (`Dockerfile.api`, `Dockerfile.web` cho `store` và `admin`).
 
@@ -154,7 +155,7 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 
 ## 5. Khóa PostgreSQL cấp máy chủ (Host PG Lock) và giới hạn vận hành
 
-- **Phạm vi khóa:** chỉ áp dụng cho `-Mode backend` và `-Mode full`. Đường dẫn mặc định: `<TempPath>\tra-hien-locks\heavy-pg-verify.lock`. Các chế độ `api`, `frontend`, `docs` không lấy khóa PG và không mount Docker socket.
+- **Phạm vi khóa:** áp dụng cho `-Mode backend`, `-Mode full` và `-Mode e2e`. Đường dẫn mặc định: `<TempPath>\tra-hien-locks\heavy-pg-verify.lock`. Các chế độ `api`, `frontend`, `docs` không lấy khóa PG và không mount Docker socket.
 - **Cơ chế chờ:** mặc định fail-fast (`-LockWaitSeconds 0`); có thể đặt `-LockWaitSeconds <1..3600>` khi cần chờ có giới hạn. Khi hết thời gian chờ → `exit_code=5` kèm metadata chủ khóa đang giữ (`pid`, `mode`, `run_id`, `container`, `branch`, `worktree`, `started_utc`).
 - **Kiểm tra workload sót lại:** sau khi giữ khóa, script chạy `docker ps --filter label=org.tra-hien.verify-lock=<scopeHash>`. Nếu còn container heavy verification cũ → `exit_code=6` và từ chối chạy chồng. Lỗi tạo/mở tệp khóa → `exit_code=7`.
 - **Giới hạn vận hành đã biết:**

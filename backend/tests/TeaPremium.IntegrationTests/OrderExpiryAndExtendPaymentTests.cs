@@ -5,8 +5,11 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
@@ -523,6 +526,85 @@ VALUES ('{voucherId}','{voucherCode}','manual','fixed',50000,100000,'2026-12-01T
         Assert.Equal(extendWins, await ScalarAsync<int>(app, $"SELECT reserved FROM inventory.stock_levels WHERE variant_id='{variantId}'"));
     }
 
+    private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "TeaPremium.Api";
+        public string ContentRootPath { get; set; } = ".";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    [Theory]
+    [InlineData("Production", "1", 300)]
+    [InlineData("Production", "2", 300)]
+    [InlineData("Production", "60", 300)]
+    [InlineData("Production", "999", 300)]
+    [InlineData("Production", null, 300)]
+    [InlineData("CI", "2", 2)]
+    [InlineData("CI", "1", 1)]
+    [InlineData("CI", "300", 300)]
+    [InlineData("CI", "0", 1)]
+    [InlineData("CI", "-15", 1)]
+    [InlineData("CI", "301", 300)]
+    [InlineData("CI", "9999", 300)]
+    [InlineData("CI", "not-a-number", 300)]
+    [InlineData("CI", "", 300)]
+    [InlineData("CI", null, 300)]
+    [InlineData("Development", "5", 5)]
+    [InlineData("Test", "3", 3)]
+    public void GAP_P311_02_ResolvePollInterval_Enforces300sInProductionAndClampsInNonProduction(
+        string environmentName, string? configuredSeconds, int expectedSeconds)
+    {
+        var values = new Dictionary<string, string?>();
+        if (configuredSeconds is not null)
+            values[ExpireUnpaidOrdersJob.PollIntervalConfigKey] = configuredSeconds;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var env = new StubHostEnvironment(environmentName);
+
+        var actual = ExpireUnpaidOrdersJob.ResolvePollInterval(config, env);
+
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), actual);
+    }
+
+    [Fact]
+    public void GAP_P311_02_ResolvePollInterval_NullHostEnvironmentFailsClosedTo300Seconds()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [ExpireUnpaidOrdersJob.PollIntervalConfigKey] = "2"
+            })
+            .Build();
+
+        Assert.Equal(TimeSpan.FromSeconds(300), ExpireUnpaidOrdersJob.ResolvePollInterval(config, hostEnvironment: null));
+    }
+
+    [Fact]
+    public async Task GAP_P311_02_ExpireUnpaidOrdersJobInstance_RespectsEnvironmentGuardForEffectivePollInterval()
+    {
+        var clock = new MutableClock(BaseNow);
+        var smtp = new CapturingSmtpSender();
+        await using var app = await CreateNotificationHarnessAsync(clock, smtp);
+        var scopeFactory = app.Factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var logger = new CapturingJobLogger();
+
+        var overrideConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] = app.Configuration.GetConnectionString("Default"),
+                [ExpireUnpaidOrdersJob.PollIntervalConfigKey] = "2"
+            })
+            .Build();
+
+        using var ciJob = new ExpireUnpaidOrdersJob(
+            scopeFactory, overrideConfig, new StubHostEnvironment("CI"), TimeProvider.System, clock, logger);
+        using var prodJob = new ExpireUnpaidOrdersJob(
+            scopeFactory, overrideConfig, new StubHostEnvironment("Production"), TimeProvider.System, clock, logger);
+
+        Assert.Equal(TimeSpan.FromSeconds(2), ciJob.EffectivePollInterval);
+        Assert.Equal(TimeSpan.FromSeconds(300), prodJob.EffectivePollInterval);
+    }
+
     private Task<P009Harness> CreateNotificationHarnessAsync(IClock clock, ISmtpTransport smtp) =>
         P009Harness.CreateAsync(fixture, services =>
         {
@@ -540,7 +622,8 @@ VALUES ('{voucherId}','{voucherCode}','manual','fixed',50000,100000,'2026-12-01T
         });
 
     private static ExpireUnpaidOrdersJob CreateJob(P009Harness app, IClock clock, ILogger<ExpireUnpaidOrdersJob> logger) =>
-        new(app.Factory.Services.GetRequiredService<IServiceScopeFactory>(), app.Configuration, TimeProvider.System, clock, logger);
+        new(app.Factory.Services.GetRequiredService<IServiceScopeFactory>(), app.Configuration,
+            app.Factory.Services.GetRequiredService<IHostEnvironment>(), TimeProvider.System, clock, logger);
 
     private static async Task<OrderSummary> PlaceWebOrderAsync(
         P009Harness app, Guid customerId, Guid variantId, string paymentMethod, int quantity = 1, string? voucherCode = null)

@@ -8,6 +8,7 @@
 #   frontend = CI job "Frontend verification": frozen install, lint, typecheck, builds, tests.
 #   full     = backend + frontend.
 #   docs     = fail-closed local docs-only candidate validation against read-only /src snapshot (no Docker socket, no PG).
+#   e2e      = full-stack Playwright E2E against ephemeral PG17 + API + Store + Admin over HTTPS reverse proxy.
 # Env: TEST_FILTER = dotnet test --filter expression for focused runs (backend/full only; never valid with -Manifest).
 # The worktree is never mounted: /src (and optional /src.tar) is a read-only, filtered snapshot made by
 # verify-linux.ps1 (tracked + untracked-not-ignored files only).
@@ -24,8 +25,8 @@ OUT=/out
 PNPM_STORE="${PNPM_STORE:-/cache/pnpm-store}"
 WORKSPACE_INSTALLED=0
 case "$MODE" in
-  backend|api|frontend|full|docs) ;;
-  *) echo "Usage: verify-linux.sh backend|api|frontend|full|docs"; exit 2 ;;
+  backend|api|frontend|full|docs|e2e) ;;
+  *) echo "Usage: verify-linux.sh backend|api|frontend|full|docs|e2e"; exit 2 ;;
 esac
 if [ -n "$RAW_TEST_FILTER" ] && [ -z "$TEST_FILTER" ]; then
   echo "FAIL: TEST_FILTER cannot be whitespace-only"
@@ -42,6 +43,7 @@ case "$MODE" in
   api)      COVERAGE="API" ;;
   frontend) COVERAGE="FRONTEND" ;;
   docs)     COVERAGE="DOCS" ;;
+  e2e)      COVERAGE="E2E" ;;
 esac
 
 T0=$(date +%s)
@@ -63,7 +65,7 @@ check_no_secrets_in_dir() {
   fi
 }
 
-if [ "$MODE" = "backend" ] || [ "$MODE" = "full" ]; then
+if [ "$MODE" = "backend" ] || [ "$MODE" = "full" ] || [ "$MODE" = "e2e" ]; then
   # Docker Desktop maps host.docker.internal to both IPv4 and IPv6; this container has no IPv6 route,
   # so Testcontainers connections fail intermittently with "Network is unreachable". Keep the host NAME
   # (application guards allowlist it) but drop its IPv6 entries from this throwaway container's /etc/hosts.
@@ -207,6 +209,28 @@ docs() {
   python3 "$SRC/scripts/ci-fastpath.py" --local-inventory "$inventory" --root "$SRC"
 }
 
+e2e() {
+  for exe in docker openssl python3 node; do
+    command -v "$exe" >/dev/null || { echo "FAIL: required executable '$exe' is missing in the tools image"; exit 1; }
+  done
+  step "Locked restore and build API + Infrastructure for E2E"
+  dotnet restore backend/TeaPremium.sln --locked-mode
+  dotnet build backend/src/TeaPremium.Api --no-restore -warnaserror
+  dotnet build-server shutdown >/dev/null 2>&1 || true
+  step "Frozen workspace install and Next.js production builds"
+  pnpm_install
+  WORKSPACE_INSTALLED=1
+  corepack pnpm build
+  step "Ensure Playwright Chromium binary"
+  if ! find "${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}" -maxdepth 4 -type f -name 'chrome' 2>/dev/null | grep -q .; then
+    corepack pnpm --filter @teapremium/store exec playwright install chromium
+  else
+    echo "Playwright Chromium binary found in cache (${PLAYWRIGHT_BROWSERS_PATH:-/cache/ms-playwright}); skipping download."
+  fi
+  step "Run full-stack Playwright E2E suite (tests/e2e/run-e2e.mjs)"
+  node tests/e2e/run-e2e.mjs
+}
+
 if [ "$MODE" = "docs" ]; then
   mkdir -p "$OUT"
   docs
@@ -236,6 +260,7 @@ else
     api) api ;;
     frontend) frontend ;;
     full) backend; frontend ;;
+    e2e) e2e ;;
   esac
 fi
 
