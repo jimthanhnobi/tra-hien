@@ -63,6 +63,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(StoreCheckoutOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreOrderLookupOpenApi.TransformAsync);
     options.AddDocumentTransformer(StoreVitalsOpenApi.TransformAsync);
+    options.AddDocumentTransformer(StoreNotFoundOpenApi.TransformAsync);
     options.AddDocumentTransformer(AccountOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
@@ -120,6 +121,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<ActivateScheduledPricesJob>());
     builder.Services.AddSingleton<ArchiveSoldUniqueProductsJob>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<ArchiveSoldUniqueProductsJob>());
+    builder.Services.AddSingleton<SeoAuditJob>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<SeoAuditJob>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();
@@ -200,6 +203,7 @@ app.MapStoreCart();
 app.MapStoreCheckout();
 app.MapStoreOrderLookup();
 app.MapStoreVitals();
+app.MapStoreNotFound();
 app.MapSettings();
 app.MapOperationalHealth();
 app.MapMedia();
@@ -211,6 +215,7 @@ app.MapInventory();
 app.MapInventoryDocuments();
 app.MapStoreCatalog();
 app.MapContent();
+app.MapAdminSeo();
 app.MapStoreAdministrativeData();
 app.MapCustomers();
 app.MapCustomerInteractions();

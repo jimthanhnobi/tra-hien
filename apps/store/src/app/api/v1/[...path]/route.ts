@@ -31,10 +31,14 @@ const FORWARDED_RESPONSE_HEADERS = [
   "vary"
 ];
 
-function buildUpstreamUrl(baseUrl: string, segments: string[], search: string): string | null {
+export function buildUpstreamUrl(baseUrl: string, segments: string[], search: string): string | null {
   if (segments.length === 0) return null;
   const top = segments[0];
   if (!ALLOWED_TOP_SEGMENTS.has(top)) return null;
+  // GAP-P317-01: server-to-server internal 404 reporting endpoint must NEVER be reachable via public proxy.
+  if (top === "store" && segments[1]?.toLowerCase() === "not-found") {
+    return null;
+  }
   for (const segment of segments) {
     if (!segment || segment === "." || segment === ".." || segment.includes("\\") || segment.includes("\0")) {
       return null;

@@ -99,7 +99,9 @@ test("T09/T12 ProblemDetails extension fields and generic credential errors", as
 
 test("T10 permission navigation uses union returned by backend, never role inference", () => {
   const items = visibleNavigation(auth.user.permissions);
-  assert.deepEqual(items.map(x => x.path), ["/", "/catalog", "/content"]);
+  assert.deepEqual(items.map(x => x.path), ["/", "/catalog", "/content", "/seo"]);
+  assert.deepEqual(visibleNavigation(["catalog.read"]).map(x => x.path), ["/", "/catalog", "/seo"]);
+  assert.deepEqual(visibleNavigation(["content.write"]).map(x => x.path), ["/", "/content", "/seo"]);
   assert.deepEqual(visibleNavigation([]).map(x => x.path), ["/"]);
   assert.equal(destination(null), "/login");
   assert.equal(destination({ ...auth, passwordChangeRequired: true, totpRequired: true }), "/change-password");

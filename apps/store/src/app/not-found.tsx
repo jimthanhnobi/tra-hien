@@ -1,11 +1,20 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { getStoreNavigation, getStoreProducts } from "@/lib/server-api";
+import { reportStoreNotFound, STORE_REQUEST_PATH_HEADER } from "@/lib/seo/not-found";
 import { ProductCard } from "@/components/product-card";
 
 export default async function StoreNotFound() {
+  const reqHeaders = await headers();
   const [navigation, newest] = await Promise.all([
     getStoreNavigation(),
-    getStoreProducts(new URLSearchParams({ sort: "newest", page: "1", pageSize: "4" }))
+    getStoreProducts(new URLSearchParams({ sort: "newest", page: "1", pageSize: "4" })),
+    reportStoreNotFound({
+      path: reqHeaders.get(STORE_REQUEST_PATH_HEADER),
+      referer: reqHeaders.get("referer"),
+      host: reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host"),
+      userAgent: reqHeaders.get("user-agent")
+    })
   ]);
 
   const categories = navigation?.categories ?? [];

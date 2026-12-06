@@ -11,6 +11,7 @@ import { ProductRichText } from "../products/product-rich-text";
 import { AssetField, ReferenceFields, RichTools } from "./editor-tools";
 import { field, required, states } from "./content-utils";
 import { EditorialWarning, useEditorialReload, versionConflict } from "./editorial-session";
+import { SeoPageCheckPanel } from "../seo/seo-page-check-panel";
 
 type Schema = components["schemas"];
 type Article = Schema["AdminArticle"];
@@ -136,5 +137,16 @@ export function DocumentForm({ item, article, authors, categories, select, canPu
           : <div key={index} dangerouslySetInnerHTML={{ __html: part.html ?? "" }} />)
         : <div dangerouslySetInnerHTML={{ __html: p?.contentHtml ?? "" }} />}
     </section>}
+    <SeoPageCheckPanel
+      entityType={article ? "article" : "page"}
+      entityId={summary?.id}
+      rowVersion={summary?.rowVersion}
+      livePreview={{
+        title: item?.seoTitle || summary?.title,
+        description: item?.seoDescription || a?.article.excerpt,
+        path: summary?.slug ? `${article ? "/kien-thuc/" : "/trang/"}${summary.slug}` : undefined,
+        ogType: article ? "article" : "website"
+      }}
+    />
   </>;
 }

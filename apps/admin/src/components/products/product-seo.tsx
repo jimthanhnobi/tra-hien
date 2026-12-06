@@ -4,6 +4,7 @@ import { useState } from "react";
 import { nullable, thinDescription } from "../../lib/product-forms";
 import type { Product, ProductPatch } from "../../lib/products-api";
 import { MediaPicker } from "../catalog/media-picker";
+import { SeoPageCheckPanel } from "../seo/seo-page-check-panel";
 import { ProductField as Field, ProductForm, TextArea, inputError, type EditorActions } from "./product-fields";
 
 export function ThinDescriptionNote({ product }: { product: Product }) {
@@ -60,6 +61,17 @@ export function ProductSeo({ product, actions, save }: {
     <section className="product-seo-preview" aria-label="Bản xem trước tìm kiếm"><strong>Bản xem trước tìm kiếm</strong>
       <h3>{current.seoTitle || "Chưa có tiêu đề SEO"}</h3><p>/san-pham/{current.slug || "…"}</p><p>{current.seoDescription || "Chưa có mô tả SEO"}</p>
     </section>
+    <SeoPageCheckPanel
+      entityType="product"
+      entityId={product.id}
+      rowVersion={product.rowVersion}
+      livePreview={{
+        title: current.seoTitle || product.name,
+        description: current.seoDescription || product.shortDescription,
+        path: current.slug ? `/san-pham/${current.slug}` : undefined,
+        ogType: "product"
+      }}
+    />
     {actions ? <MediaPicker label="Ảnh Open Graph" value={current.ogMediaId ?? ""} onChange={id => change("ogMediaId", id || null)} />
       : <p>Ảnh Open Graph · {current.ogMediaId ? "Đã chọn ảnh" : "Chưa chọn ảnh"}</p>}
   </>;

@@ -2927,6 +2927,57 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.NotFoundLog", b =>
+                {
+                    b.Property<string>("Path")
+                        .HasColumnType("text")
+                        .HasColumnName("path");
+
+                    b.Property<long>("BotHits")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("bot_hits");
+
+                    b.Property<DateTime>("FirstSeenAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Hits")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("hits");
+
+                    b.Property<string>("LastReferrerHost")
+                        .HasColumnType("text")
+                        .HasColumnName("last_referrer_host");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("Resolved")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("resolved");
+
+                    b.HasKey("Path")
+                        .HasName("not_found_logs_pkey");
+
+                    b.HasIndex("Hits")
+                        .IsDescending()
+                        .HasDatabaseName("ix_not_found_hits")
+                        .HasFilter("NOT resolved");
+
+                    b.ToTable("not_found_logs", "content");
+                });
+
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.NotificationLog", b =>
                 {
                     b.Property<Guid>("Id")

@@ -11,6 +11,21 @@ import { Confirmation, Feedback, FormError, Pending } from "../ui";
 import { CatalogForm } from "./catalog-form";
 import { MediaPicker } from "./media-picker";
 import { CollectionProducts, collectionProductsKey, type Relations } from "./collection-products";
+import { SeoPageCheckPanel, type SeoPageEntityType } from "../seo/seo-page-check-panel";
+
+const seoTypeByResource: Record<CatalogResource, SeoPageEntityType> = {
+  categories: "category",
+  collections: "collection",
+  materials: "material",
+  artisans: "artisan"
+};
+
+const seoPrefixByResource: Record<CatalogResource, string> = {
+  categories: "/danh-muc/",
+  collections: "/bo-suu-tap/",
+  materials: "/chat-lieu/",
+  artisans: "/nghe-nhan/"
+};
 
 export function TaxonomyPanel({ resource, title, permissions }: { resource: CatalogResource; title: string; permissions: string[] }) {
   const runtime = useAdmin(); const api = new CatalogApi(runtime.api);
@@ -137,7 +152,18 @@ function TaxonomyEditor({ id, resource, permissions, tree, treeError, reloadTree
       {form => <><MediaPicker label={resource === "artisans" ? "Ảnh chân dung" : "Ảnh bìa"} value={String(form.watch("mediaId") ?? "")} onChange={value => {
         if (!relatedEditing.current && !metadataBusy.current && !reorderPending) form.setValue("mediaId", value, { shouldDirty: true });
       }} />
-        <SeoPreview values={form.watch()} row={row} /></>}
+        <SeoPreview values={form.watch()} row={row} />
+        <SeoPageCheckPanel
+          entityType={seoTypeByResource[resource]}
+          entityId={row?.id}
+          rowVersion={row?.rowVersion}
+          livePreview={{
+            title: String(form.watch("seoTitle") || row?.resolvedSeoTitle || form.watch("name") || ""),
+            description: String(form.watch("seoDescription") || row?.resolvedSeoDescription || ""),
+            path: form.watch("slug") ? `${seoPrefixByResource[resource]}${String(form.watch("slug"))}` : undefined,
+            ogType: "website"
+          }}
+        /></>}
     </CatalogForm>
   </>;
 }

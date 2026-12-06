@@ -91,6 +91,20 @@ internal static class ContentModel
             b.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
             b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
         });
+        model.Entity<NotFoundLog>(b =>
+        {
+            b.ToTable("not_found_logs", "content");
+            b.HasKey(x => x.Path).HasName("not_found_logs_pkey");
+            b.Property(x => x.Hits).HasDefaultValue(0L);
+            b.Property(x => x.BotHits).HasDefaultValue(0L);
+            b.Property(x => x.FirstSeenAt).HasDefaultValueSql("now()");
+            b.Property(x => x.LastSeenAt).HasDefaultValueSql("now()");
+            b.Property(x => x.Resolved).HasDefaultValue(false);
+            b.HasIndex(x => x.Hits)
+                .HasDatabaseName("ix_not_found_hits")
+                .IsDescending()
+                .HasFilter("NOT resolved");
+        });
     }
 
     private static void Identity<TEntity>(EntityTypeBuilder<TEntity> builder, string table) where TEntity : class

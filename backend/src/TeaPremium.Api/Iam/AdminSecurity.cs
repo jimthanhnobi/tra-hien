@@ -20,6 +20,7 @@ public static class AdminSecurity
     public const string Onboarding = "StaffOnboarding";
     public const string Ready = "StaffReady";
     public const string Owner = "StaffOwner";
+    public const string SeoReadOrContentWrite = "SeoReadOrContentWrite";
     internal const string Stamp = "staff_stamp";
     internal const string Started = "staff_started";
     internal const string Factor = "staff_factor";
@@ -58,6 +59,11 @@ public static class AdminSecurity
             foreach (var permission in StaffPermissions.ByRole["owner"])
                 options.AddPolicy(permission, policy => policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser()
                     .RequireClaim("staff_ready", "true").RequireClaim("permission", permission));
+            options.AddPolicy(SeoReadOrContentWrite, policy => policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser()
+                .RequireClaim("staff_ready", "true")
+                .RequireAssertion(context =>
+                    context.User.HasClaim("permission", "catalog.read")
+                    || context.User.HasClaim("permission", "content.write")));
         });
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, AdminAuthorizationResultHandler>();
         services.AddAntiforgery(options =>

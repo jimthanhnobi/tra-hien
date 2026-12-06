@@ -15,6 +15,7 @@ import {
   Megaphone,
   Package,
   RefreshCw,
+  SearchCheck,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -49,6 +50,7 @@ const workspaceIcons = {
   users: Users,
   megaphone: Megaphone,
   file: FileText,
+  search: SearchCheck,
   chart: ChartNoAxesCombined,
   settings: Settings,
   staff: UserRoundCog
@@ -66,6 +68,8 @@ function workspaceDescription(path: string): string {
       return "Danh sách khách, hồ sơ 360°, hẹn chăm sóc và import";
     case "/content":
       return "Bài viết, trang, tác giả và chuyển hướng";
+    case "/seo":
+      return "SEO Audit, điểm SEO và xử lý lỗi 404";
     default:
       return "Chưa triển khai";
   }
