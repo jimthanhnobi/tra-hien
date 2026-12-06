@@ -17,19 +17,42 @@ import {
   type StoreCheckoutQuoteView
 } from "@/lib/browser-api";
 import {
+  buildAddPaymentInfoParams,
+  buildAddShippingInfoParams,
+  buildBeginCheckoutParams,
+  type Ga4ItemInput
+} from "@/lib/analytics/ga4";
+import {
   buildOrderConfirmationSnapshot,
   saveOrderConfirmationSnapshot
 } from "@/lib/order-confirmation";
 import { formatVnd, normalizeVnPhone, paymentMethodLabel, toNumber } from "@/lib/format";
+import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { useStoreCart } from "@/components/store-cart-context";
 
 type ProvinceOption = { code: string; name: string };
 type WardOption = { code: string; name: string };
 
+function quoteToGa4Items(quote: StoreCheckoutQuoteView): Ga4ItemInput[] {
+  return quote.lines
+    .filter((line) => line.isAvailable)
+    .map((line) => ({
+      itemId: line.sku,
+      itemName: line.productName,
+      itemVariant: line.variantName,
+      price: toNumber(line.unitPriceVnd),
+      quantity: toNumber(line.quantity)
+    }));
+}
+
 export function CheckoutClient({ settings }: { settings: PublicSettings | null }) {
   const router = useRouter();
   const { setTotalQuantity } = useStoreCart();
+  const { analyticsGranted, trackEvent } = useAnalyticsConsent();
   const submitterRef = useRef(new CheckoutOrderSubmitter(storeApi));
+  const beginCheckoutSentRef = useRef(false);
+  const lastShippingTierSentRef = useRef<string | null>(null);
+  const lastPaymentMethodSentRef = useRef<string | null>(null);
 
   const enabledPaymentMethods = useMemo(() => {
     const raw = settings?.paymentMethodsEnabled ?? ["bank_transfer", "cod"];
@@ -99,8 +122,8 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
   }, []);
 
   const fetchQuote = useCallback(
-    async (provCode: string, voucher?: string, referral?: string) => {
-      if (!provCode) return;
+    async (provCode: string, voucher?: string, referral?: string): Promise<StoreCheckoutQuoteView | null> => {
+      if (!provCode) return null;
       setQuoteLoading(true);
       setQuoteError(null);
       try {
@@ -110,14 +133,69 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           referralCode: referral?.trim() || null
         });
         setQuote(result);
+        return result;
       } catch (err) {
         setQuoteError(err instanceof StoreApiError ? err.message : "Không thể tính báo giá đơn hàng.");
+        return null;
       } finally {
         setQuoteLoading(false);
       }
     },
     []
   );
+
+  const emitShippingInfo = useCallback(
+    (targetQuote: StoreCheckoutQuoteView | null) => {
+      if (!targetQuote || targetQuote.hasUnavailableItems || targetQuote.lines.length === 0) return;
+      const items = quoteToGa4Items(targetQuote);
+      if (items.length === 0) return;
+      const params = buildAddShippingInfoParams({
+        valueVnd: toNumber(targetQuote.totalVnd),
+        shippingFeeVnd: toNumber(targetQuote.shippingFeeVnd),
+        items
+      });
+      if (lastShippingTierSentRef.current === params.shipping_tier) return;
+      if (trackEvent("add_shipping_info", params)) {
+        lastShippingTierSentRef.current = params.shipping_tier;
+      }
+    },
+    [trackEvent]
+  );
+
+  const emitPaymentInfo = useCallback(
+    (method: "bank_transfer" | "cod", targetQuote: StoreCheckoutQuoteView | null) => {
+      if (!targetQuote || targetQuote.hasUnavailableItems || targetQuote.lines.length === 0) return;
+      const items = quoteToGa4Items(targetQuote);
+      if (items.length === 0) return;
+      if (lastPaymentMethodSentRef.current === method) return;
+      const params = buildAddPaymentInfoParams({
+        valueVnd: toNumber(targetQuote.totalVnd),
+        paymentMethod: method,
+        items
+      });
+      if (trackEvent("add_payment_info", params)) {
+        lastPaymentMethodSentRef.current = method;
+      }
+    },
+    [trackEvent]
+  );
+
+  useEffect(() => {
+    if (!analyticsGranted || loading || beginCheckoutSentRef.current) return;
+    if (!quote || quote.hasUnavailableItems || quote.lines.length === 0) return;
+    const items = quoteToGa4Items(quote);
+    if (items.length === 0) return;
+    const sent = trackEvent(
+      "begin_checkout",
+      buildBeginCheckoutParams({
+        valueVnd: toNumber(quote.totalVnd),
+        items
+      })
+    );
+    if (sent) {
+      beginCheckoutSentRef.current = true;
+    }
+  }, [analyticsGranted, loading, quote, trackEvent]);
 
   useEffect(() => {
     let active = true;
@@ -193,7 +271,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     setProvinceCode(nextCode);
     setPriceChangedNotice(null);
     await loadWards(nextCode);
-    await fetchQuote(nextCode, discountCode, referralCode);
+    const updatedQuote = await fetchQuote(nextCode, discountCode, referralCode);
+    if (nextCode && updatedQuote) {
+      // Zero-PII shipping tier event only; never sends address, province, ward, name, or phone.
+      lastShippingTierSentRef.current = null;
+      emitShippingInfo(updatedQuote);
+    }
   }
 
   async function handleApplyCodes() {
@@ -212,7 +295,16 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     setAddressLine(addr.addressLine);
     setProvinceCode(addr.provinceCode);
     await loadWards(addr.provinceCode, addr.wardCode ?? undefined);
-    await fetchQuote(addr.provinceCode, discountCode, referralCode);
+    const updatedQuote = await fetchQuote(addr.provinceCode, discountCode, referralCode);
+    if (updatedQuote) {
+      lastShippingTierSentRef.current = null;
+      emitShippingInfo(updatedQuote);
+    }
+  }
+
+  function handlePaymentMethodChange(method: "bank_transfer" | "cod") {
+    setPaymentMethod(method);
+    emitPaymentInfo(method, quote);
   }
 
   async function handlePlaceOrder(event: React.FormEvent) {
@@ -279,6 +371,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
       expectedTotalVnd: quote.totalVnd,
       website: websiteHoneypot || null
     };
+
+    if (lastShippingTierSentRef.current === null) {
+      emitShippingInfo(quote);
+    }
+    if (lastPaymentMethodSentRef.current !== paymentMethod) {
+      emitPaymentInfo(paymentMethod, quote);
+    }
 
     const previousTotal = quote.totalVnd;
     setSubmitting(true);
@@ -631,7 +730,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   name="paymentMethod"
                   value={method}
                   checked={paymentMethod === method}
-                  onChange={() => setPaymentMethod(method)}
+                  onChange={() => handlePaymentMethodChange(method)}
                   className="mt-1 h-4 w-4 accent-[#7C2D12]"
                 />
                 <span>

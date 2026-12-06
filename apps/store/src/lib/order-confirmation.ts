@@ -25,6 +25,7 @@ export type OrderConfirmationSnapshot = {
   createdAtIso: string;
   items: OrderConfirmationItemSnapshot[];
   paymentInstructions: StorePaymentInstructionsView | null;
+  purchaseEventSent?: boolean;
 };
 
 export function orderConfirmationStorageKey(orderCode: string): string {
@@ -63,7 +64,8 @@ export function buildOrderConfirmationSnapshot(
     paymentMethod: String(created.paymentMethod),
     createdAtIso: nowIso,
     items: safeItems,
-    paymentInstructions: safePayment
+    paymentInstructions: safePayment,
+    purchaseEventSent: false
   };
 }
 
@@ -130,9 +132,24 @@ export function readOrderConfirmationSnapshot(
       paymentMethod: rec.paymentMethod,
       createdAtIso: typeof rec.createdAtIso === "string" ? rec.createdAtIso : "",
       items,
-      paymentInstructions
+      paymentInstructions,
+      purchaseEventSent: rec.purchaseEventSent === true
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * BR-SEO-94 purchase deduplication: marks `tp_order_confirm:{orderCode}` as already reported
+ * so reloading the confirmation page never fires a duplicate `purchase` event.
+ */
+export function markOrderPurchaseEventSent(
+  orderCode: string,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null
+): boolean {
+  const existing = readOrderConfirmationSnapshot(orderCode, storage);
+  if (!existing) return false;
+  if (existing.purchaseEventSent) return false;
+  return saveOrderConfirmationSnapshot({ ...existing, purchaseEventSent: true }, storage);
 }

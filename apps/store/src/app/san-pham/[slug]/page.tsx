@@ -10,11 +10,12 @@ import {
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProductJsonLd } from "@/lib/seo/jsonld";
-import { formatAttributeValue } from "@/lib/format";
+import { formatAttributeValue, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 import { ProductDetailClient } from "@/components/product-detail-client";
+import { ProductListTracker } from "@/components/product-list-tracker";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -145,9 +146,26 @@ export default async function ProductDetailPage({
           <h2 id="similar-works-heading" className="text-2xl font-bold text-[#1C1917]">
             Tác phẩm tương tự còn hàng
           </h2>
+          <ProductListTracker
+            listId="pdp:similar-sold"
+            listName="Tác phẩm tương tự còn hàng"
+            items={similarWorks.map((item, index) => ({
+              itemId: item.slug,
+              itemName: item.name,
+              price: toNumber(item.price.effectivePriceVnd),
+              quantity: 1,
+              index
+            }))}
+          />
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {similarWorks.map((item) => (
-              <ProductCard key={item.slug} product={item} />
+            {similarWorks.map((item, index) => (
+              <ProductCard
+                key={item.slug}
+                product={item}
+                listId="pdp:similar-sold"
+                listName="Tác phẩm tương tự còn hàng"
+                index={index}
+              />
             ))}
           </div>
         </section>

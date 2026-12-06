@@ -1,16 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Minus, Plus, ShoppingBag } from "lucide-react";
 import type { StoreProductDetail, StoreVariant } from "@/lib/server-api";
 import { StoreApiError, storeApi } from "@/lib/browser-api";
+import { buildAddToCartParams, buildViewItemParams } from "@/lib/analytics/ga4";
 import {
   availabilityLabel,
   formatAttributeValue,
   formatVnd,
   toNumber
 } from "@/lib/format";
+import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { useStoreCart } from "@/components/store-cart-context";
 
 function selectInitialVariant(variants: StoreVariant[], initialSku?: string): StoreVariant | null {
@@ -35,6 +37,8 @@ export function ProductDetailClient({
   hotline?: string | null;
 }) {
   const { setTotalQuantity } = useStoreCart();
+  const { analyticsGranted, trackEvent } = useAnalyticsConsent();
+  const viewedVariantKeyRef = useRef<string | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     () => selectInitialVariant(product.variants, initialSku)?.id ?? ""
   );
@@ -86,6 +90,24 @@ export function ProductDetailClient({
       );
       const cart = await storeApi.putCartItem(selectedVariant.id, existingQty + quantity);
       setTotalQuantity(toNumber(cart.totalQuantity));
+      const actualNewQty = toNumber(
+        cart.items.find((item) => item.variantId === selectedVariant.id)?.quantity
+      );
+      const addedDelta = actualNewQty - existingQty;
+      if (addedDelta > 0) {
+        trackEvent(
+          "add_to_cart",
+          buildAddToCartParams([
+            {
+              itemId: selectedVariant.sku,
+              itemName: product.name,
+              itemVariant: selectedVariant.name,
+              price: toNumber(selectedVariant.price.effectivePriceVnd),
+              quantity: addedDelta
+            }
+          ])
+        );
+      }
       const warningText =
         cart.warnings.length > 0 ? ` (${cart.warnings.map((w) => w.message).join("; ")})` : "";
       setFeedback({
@@ -106,6 +128,25 @@ export function ProductDetailClient({
   }
 
   const effectivePrice = selectedVariant ? toNumber(selectedVariant.price.effectivePriceVnd) : null;
+
+  useEffect(() => {
+    if (!analyticsGranted || !selectedVariant || effectivePrice === null) return;
+    const key = `${product.slug}:${selectedVariant.sku}`;
+    if (viewedVariantKeyRef.current === key) return;
+    const sent = trackEvent(
+      "view_item",
+      buildViewItemParams({
+        itemId: selectedVariant.sku,
+        itemName: product.name,
+        itemVariant: selectedVariant.name,
+        price: effectivePrice,
+        quantity: 1
+      })
+    );
+    if (sent) {
+      viewedVariantKeyRef.current = key;
+    }
+  }, [analyticsGranted, effectivePrice, product.name, product.slug, selectedVariant, trackEvent]);
   const originalPrice =
     selectedVariant?.price.originalPriceVnd != null
       ? toNumber(selectedVariant.price.originalPriceVnd)

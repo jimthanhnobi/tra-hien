@@ -129,6 +129,7 @@ export default async function MaterialDetailPage({
         basePath={`/chat-lieu/${slug}`}
         filterState={filterState}
         productPage={productsRes.data}
+        listName={material.name}
         relatedLandings={relatedLandings}
         hideMaterialFacet
       />

@@ -15,6 +15,7 @@ import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn, toNumber } from "@/lib/format";
 import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
+import { ProductListTracker } from "@/components/product-list-tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -146,11 +147,30 @@ export default async function HomePage() {
         </div>
 
         {newestProducts.length > 0 ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {newestProducts.map((product) => (
-              <ProductCard key={product.slug} product={product} />
-            ))}
-          </div>
+          <>
+            <ProductListTracker
+              listId="home:newest"
+              listName="Tác phẩm mới về"
+              items={newestProducts.map((product, index) => ({
+                itemId: product.slug,
+                itemName: product.name,
+                price: toNumber(product.price.effectivePriceVnd),
+                quantity: 1,
+                index
+              }))}
+            />
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {newestProducts.map((product, index) => (
+                <ProductCard
+                  key={product.slug}
+                  product={product}
+                  listId="home:newest"
+                  listName="Tác phẩm mới về"
+                  index={index}
+                />
+              ))}
+            </div>
+          </>
         ) : (
           <div className="rounded-xl border border-[#DFD6C8] bg-white p-8 text-center text-sm text-[#57534E]">
             Chưa có sản phẩm nào được hiển thị. Vui lòng quay lại sau hoặc tìm kiếm trong danh mục.
