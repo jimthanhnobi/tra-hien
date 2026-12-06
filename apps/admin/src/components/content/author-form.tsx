@@ -10,6 +10,7 @@ import { ProductRichText } from "../products/product-rich-text";
 import { AssetField, RichTools } from "./editor-tools";
 import { field, required, states } from "./content-utils";
 import { EditorialSession, EditorialWarning, useEditorialReload, versionConflict } from "./editorial-session";
+import { SeoPageCheckPanel } from "../seo/seo-page-check-panel";
 
 type Schema = components["schemas"];
 type Author = Schema["AdminAuthor"];
@@ -150,5 +151,16 @@ function AuthorForm({ row, staffOptions, select, canPublish, canManageStaff, can
         <button type="button" className="button" disabled={busy || stale || dirty} onClick={() => publish.mutate()}>Xuất bản tác giả</button>
       </div>}
     </>}
+    <SeoPageCheckPanel
+      entityType="author"
+      entityId={row?.id}
+      rowVersion={row?.rowVersion}
+      livePreview={{
+        title: row?.name,
+        description: row?.jobTitle,
+        path: row?.slug ? `/tac-gia/${row.slug}` : undefined,
+        ogType: "website"
+      }}
+    />
   </>;
 }

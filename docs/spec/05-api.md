@@ -267,7 +267,7 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | POST | `admin/order-lines/{id}/review-link` → link đánh giá để gửi tay qua Zalo | `orders.write` |
 | GET | `admin/seo/audit?level=error\|warning&type=` · POST `admin/seo/audit/run` | `catalog.read` hoặc `content.write` |
 | GET | `admin/seo/page-check?type=&id=` (Điểm SEO một trang, BR-SEO-61) | như trên |
-| GET | `admin/seo/not-found?resolved=false` · POST `.../{path}/resolve` | `content.write` |
+| GET | `admin/seo/not-found?resolved=false` · POST `admin/seo/not-found/resolve` `{path, targetPath?}` | `content.write` |
 | GET/PUT | `admin/settings/{group}` (`site`, `shipping`, `payment`, `orders`, `referral`, `notify`, `retention`, `marketing`, `seo`) | `settings.write` (GET `site`: `content.write`) |
 
 > **Ghi chú §4.7 P3-14 (owner-approved):** `POST admin/landing-pages/{id}/publish` trả `422 publish_requirements_not_met` nếu `intro_html < 150` từ hoặc `filter` rỗng; khi `< 4` sản phẩm khớp vẫn trả `200` kèm `warnings[]` (`landing_below_minimum_products`) và không tự sửa `robots_noindex`. `PATCH` bản `published` của landing/author cần `content.publish`. `POST`/`PATCH admin/authors` kiểm quyền `staff.manage` trước khi truy vấn `staff_id` và trả `409 author_staff_already_linked` khi đụng `ux_authors_staff_id`. Sự kiện `StorefrontInvalidate` trong module Content chia lô tối đa `200` tags mỗi message.

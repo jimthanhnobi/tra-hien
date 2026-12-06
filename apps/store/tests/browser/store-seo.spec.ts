@@ -563,4 +563,61 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
       });
     }
   });
+
+  test("AC-P3-16 / GAP-P317-01: 404 returns real HTTP 404, reports internally with secret (0 PII), fails open, and blocks public proxy", async ({
+    page,
+    request
+  }) => {
+    try {
+      await request.post(`${MOCK_API_BASE}/__test/not-found/reset`, { data: { delayMs: 0 } });
+
+      // 1. Public proxy MUST block POST /api/v1/store/not-found with 404 (never forward secret)
+      const proxyRes = await request.post("/api/v1/store/not-found", {
+        headers: {
+          "Content-Type": "application/json",
+          "X-Store-Internal-Secret": "attacker-forged-secret"
+        },
+        data: { path: "/forged-via-proxy", isBot: false }
+      });
+      expect(proxyRes.status()).toBe(404);
+
+      // 2. Real nonexistent storefront page returns HTTP 404, strips client spoofed x-tp-request-path & query PII,
+      //    and reports normalized pathname with X-Store-Internal-Secret.
+      await page.setExtraHTTPHeaders({
+        "x-tp-request-path": "/spoofed-by-client",
+        referer: "https://www.google.com/search?q=secret-pii-query"
+      });
+      const res = await page.goto("/trang-khong-ton-tai-p317?email=secret@example.com&phone=0909123456");
+      expect(res?.status()).toBe(404);
+      await expect(page.getByRole("heading", { name: /Không tìm thấy trang/i })).toBeVisible();
+
+      const recorded = (await (await request.get(`${MOCK_API_BASE}/__test/not-found`)).json()) as {
+        items: Array<{ path: string; referrerHost: string | null; isBot: boolean; secret: string | null }>;
+      };
+      const hit = recorded.items.find((x) => x.path === "/trang-khong-ton-tai-p317");
+      expect(hit).toBeTruthy();
+      expect(hit?.secret).toBe("test-store-internal-secret-p317");
+      expect(hit?.referrerHost).toBe("www.google.com");
+      expect(recorded.items.some((x) => x.path.includes("spoofed") || x.path.includes("secret@"))).toBe(false);
+
+      // 3. Regression: GET /favicon.ico with spoofed x-tp-request-path MUST NOT bypass proxy header strip
+      await request.post(`${MOCK_API_BASE}/__test/not-found/reset`, { data: { delayMs: 0 } });
+      await request.get("/favicon.ico", {
+        headers: { "x-tp-request-path": "/spoofed-via-favicon" }
+      });
+      const afterFavicon = (await (await request.get(`${MOCK_API_BASE}/__test/not-found`)).json()) as {
+        items: Array<{ path: string }>;
+      };
+      expect(afterFavicon.items.some((x) => x.path.includes("spoofed-via-favicon"))).toBe(false);
+      expect(afterFavicon.items).toHaveLength(0);
+
+      // 4. Fail-open when backend not-found endpoint exceeds 800ms timeout: page STILL renders HTTP 404 cleanly!
+      await request.post(`${MOCK_API_BASE}/__test/not-found/reset`, { data: { delayMs: 1200 } });
+      const slowRes = await page.goto("/trang-khong-ton-tai-cham-p317");
+      expect(slowRes?.status()).toBe(404);
+      await expect(page.getByRole("heading", { name: /Không tìm thấy trang/i })).toBeVisible();
+    } finally {
+      await request.post(`${MOCK_API_BASE}/__test/not-found/reset`, { data: { delayMs: 0 } });
+    }
+  });
 });

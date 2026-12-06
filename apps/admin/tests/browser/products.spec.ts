@@ -69,6 +69,14 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
     if (path === "auth/me") return result({ ...ready, ...options.auth, user: { ...ready.user, ...options.user } });
     if (path === "auth/csrf") return result({ token: `mock-csrf-${++nonce}` });
     if (method !== "GET") expect(req.headers()["x-csrf-token"]).toBe(`mock-csrf-${nonce}`);
+    if (resource === "seo" && id === "page-check") {
+      return result({
+        entityType: "product", entityId: product.id, path: `/san-pham/${product.slug}`, status: product.status, indexable: false, score: 76, grade: "needs_improvement",
+        serpPreview: { title: product.seoTitle || product.name, description: product.seoDescription || product.shortDescription || "", urlPath: `/san-pham/${product.slug}`, titleLength: 10, descriptionLength: 60 },
+        ogPreview: { title: product.seoTitle || product.name, description: product.seoDescription || product.shortDescription || "", urlPath: `/san-pham/${product.slug}`, imageUrl: null, imageAlt: null, ogType: "product" },
+        issues: []
+      });
+    }
     if (resource === "categories") return list([{ id: categoryId, name: "Trà cụ", status: "visible" }]);
     if (resource === "materials") return list([{ id: materialId, name: "Tử nê", status: "archived" }]);
     if (resource === "artisans") return list([{ id: artisanId, name: "Chu Bân", status: "archived" }]);

@@ -105,3 +105,14 @@ public sealed class LandingPage
     public DateTime UpdatedAt { get; set; }
     public uint Version { get; set; }
 }
+
+public sealed class NotFoundLog
+{
+    public string Path { get; set; } = "";
+    public long Hits { get; set; }
+    public long BotHits { get; set; }
+    public string? LastReferrerHost { get; set; }
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+    public bool Resolved { get; set; }
+}

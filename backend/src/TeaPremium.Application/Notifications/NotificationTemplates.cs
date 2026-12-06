@@ -388,6 +388,54 @@ public static class NotificationTemplates
         return sb.ToString();
     }
 
+    // BR-SEO-60 weekly Monday 08:00 VN Telegram summary: strictly zero PII, entity names, or secrets.
+    public static string RenderSeoAuditWeeklyShop(SeoAuditWeeklySummaryModel model, string? adminBaseUrl)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var dateLabel = model.VietnamDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var sb = new StringBuilder(512);
+        sb.Append("<b>Báo cáo SEO Audit hàng tuần (").Append(dateLabel).Append(")</b>\n");
+        sb.Append("• Số trang kiểm tra: <b>").Append(model.AuditedPages.ToString(CultureInfo.InvariantCulture)).Append("</b>\n");
+        sb.Append("• Lỗi mức Lỗi: <b>").Append(model.TotalErrors.ToString(CultureInfo.InvariantCulture)).Append("</b>\n");
+        sb.Append("• Cảnh báo: <b>").Append(model.TotalWarnings.ToString(CultureInfo.InvariantCulture)).Append("</b>");
+
+        if (model.ErrorsByCode.Count > 0)
+        {
+            sb.Append("\n<b>Nhóm lỗi chính:</b>");
+            foreach (var pair in model.ErrorsByCode.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).Take(6))
+            {
+                var label = TeaPremium.Application.Seo.SeoAuditCodes.Label(pair.Key);
+                var line = $"\n  - {TelegramHtml.Escape(label)}: <b>{pair.Value.ToString(CultureInfo.InvariantCulture)}</b>";
+                if (sb.Length + line.Length + 256 >= NotificationContracts.TelegramMaxMessageLength)
+                    break;
+                sb.Append(line);
+            }
+        }
+
+        if (model.WarningsByCode.Count > 0)
+        {
+            sb.Append("\n<b>Nhóm cảnh báo chính:</b>");
+            foreach (var pair in model.WarningsByCode.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).Take(6))
+            {
+                var label = TeaPremium.Application.Seo.SeoAuditCodes.Label(pair.Key);
+                var line = $"\n  - {TelegramHtml.Escape(label)}: <b>{pair.Value.ToString(CultureInfo.InvariantCulture)}</b>";
+                if (sb.Length + line.Length + 160 >= NotificationContracts.TelegramMaxMessageLength)
+                    break;
+                sb.Append(line);
+            }
+        }
+
+        var adminLink = BuildSafeAdminLink(adminBaseUrl, "/seo");
+        if (adminLink is not null)
+        {
+            var linkLine = $"\n• <a href=\"{TelegramHtml.Escape(adminLink)}\">Mở SEO Audit trong Admin</a>";
+            if (sb.Length + linkLine.Length < NotificationContracts.TelegramMaxMessageLength)
+                sb.Append(linkLine);
+        }
+
+        return sb.ToString();
+    }
+
     private static string SanitizeSingleLine(string value)
     {
         if (string.IsNullOrEmpty(value)) return string.Empty;

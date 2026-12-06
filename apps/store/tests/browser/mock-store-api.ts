@@ -16,6 +16,8 @@ type RecordedVital = {
 };
 
 const recordedVitals: RecordedVital[] = [];
+const recordedNotFounds: Array<{ path: string; referrerHost: string | null; isBot: boolean; secret: string | null }> = [];
+let mockNotFoundDelayMs = 0;
 const mockWebpImages = new Map<string, Buffer>();
 
 async function initMockWebpImages(): Promise<void> {
@@ -489,6 +491,43 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/__test/vitals/reset" && method === "POST") {
     recordedVitals.length = 0;
     sendJson(res, 200, { count: 0 });
+    return;
+  }
+
+  // BR-SEO-96 / GAP-P317-01: Internal server-to-server 404 reporting capture
+  if (pathname === "/api/v1/store/not-found" && method === "POST") {
+    if (mockNotFoundDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, mockNotFoundDelayMs));
+    }
+    const secret = typeof req.headers["x-store-internal-secret"] === "string"
+      ? req.headers["x-store-internal-secret"]
+      : null;
+    if (!secret) {
+      sendJson(res, 401, { code: "unauthenticated", status: 401 });
+      return;
+    }
+    const body = await readJsonBody(req);
+    recordedNotFounds.push({
+      path: String(body.path ?? ""),
+      referrerHost: typeof body.referrerHost === "string" ? body.referrerHost : null,
+      isBot: Boolean(body.isBot),
+      secret
+    });
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
+  if (pathname === "/__test/not-found" && method === "GET") {
+    sendJson(res, 200, { items: recordedNotFounds });
+    return;
+  }
+
+  if (pathname === "/__test/not-found/reset" && method === "POST") {
+    const body = await readJsonBody(req);
+    recordedNotFounds.length = 0;
+    mockNotFoundDelayMs = typeof body.delayMs === "number" ? body.delayMs : 0;
+    sendJson(res, 200, { count: 0, delayMs: mockNotFoundDelayMs });
     return;
   }
 

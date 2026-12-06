@@ -12,6 +12,7 @@ import { ProductRichText } from "../products/product-rich-text";
 import { AssetField, RichTools } from "./editor-tools";
 import { field, required, states } from "./content-utils";
 import { EditorialSession, EditorialWarning, useEditorialReload, versionConflict } from "./editorial-session";
+import { SeoPageCheckPanel } from "../seo/seo-page-check-panel";
 
 type Schema = components["schemas"];
 type Landing = Schema["AdminLandingPage"];
@@ -295,6 +296,17 @@ function LandingPageForm({ item, options, select, canPublish, canReadCatalog, ne
         <ul>{previewQuery.data.items.map(card => <li key={card.slug}>{card.name} ({card.slug})</li>)}</ul>
       </>}
     </section>}
+    <SeoPageCheckPanel
+      entityType="landing"
+      entityId={summary?.id}
+      rowVersion={summary?.rowVersion}
+      livePreview={{
+        title: item?.seoTitle || summary?.title,
+        description: item?.seoDescription,
+        path: summary?.slug ? `/chu-de/${summary.slug}` : undefined,
+        ogType: "website"
+      }}
+    />
   </>;
 }
 

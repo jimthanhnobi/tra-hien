@@ -5,27 +5,40 @@ import {
   normalizeCanonicalPath,
   shouldSkipProxyNormalization
 } from "@/lib/seo/config";
+import { STORE_REQUEST_PATH_HEADER } from "@/lib/seo/not-found";
 import { getCachedRedirect, setCachedRedirect } from "@/lib/seo/redirect-cache";
 import { resolveApiInternalBaseUrl } from "@/lib/server-api";
 
 const REDIRECT_LOOKUP_TIMEOUT_MS = 1500;
+
+function nextWithCleanedHeaders(request: NextRequest, normalizedPath?: string): NextResponse {
+  const headers = new Headers(request.headers);
+  // GAP-P317-01: strip any client-supplied x-tp-request-path on EVERY branch;
+  // only pass normalized pathname (0 query, 0 PII) on normal GET/HEAD pass-through.
+  headers.delete(STORE_REQUEST_PATH_HEADER);
+  if (normalizedPath) {
+    headers.set(STORE_REQUEST_PATH_HEADER, normalizedPath);
+  }
+  return NextResponse.next({ request: { headers } });
+}
 
 /**
  * Next 16 proxy (replaces middleware.ts with zero deprecation warnings):
  * 1. BR-SEO-01 / AC-P3-10: 308 permanent URL normalization (lowercase + strip trailing slash + collapse //) in 1 hop.
  * 2. BR-SEO-03: 301 permanent redirect lookup via GET /api/v1/store/redirects?path= with bounded LRU + 30s TTL cache
  *    (immediately cleared by POST /api/revalidate on tag "redirects").
+ * 3. BR-SEO-96 / GAP-P317-01: sanitize x-tp-request-path so Server Component not-found.tsx reads trusted pathname only.
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const method = request.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD") {
-    return NextResponse.next();
+    return nextWithCleanedHeaders(request);
   }
 
   const rawUrl = new URL(request.url);
   const rawPathname = rawUrl.pathname;
   if (shouldSkipProxyNormalization(rawPathname)) {
-    return NextResponse.next();
+    return nextWithCleanedHeaders(request);
   }
 
   // 1. 308 normalization (BR-SEO-01): strip trailing slash, collapse slashes, lowercase path
@@ -42,7 +55,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       if (cached.targetPath && isSafeInternalRedirectPath(cached.targetPath) && cached.targetPath !== normalizedPathname) {
         return NextResponse.redirect(new URL(cached.targetPath, rawUrl.origin), 301);
       }
-      return NextResponse.next();
+      return nextWithCleanedHeaders(request, normalizedPathname);
     }
 
     const apiBase = resolveApiInternalBaseUrl();
@@ -78,9 +91,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     }
   }
 
-  return NextResponse.next();
+  return nextWithCleanedHeaders(request, normalizedPathname);
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico).*)"]
+  matcher: ["/((?!_next/static|_next/image).*)"]
 };

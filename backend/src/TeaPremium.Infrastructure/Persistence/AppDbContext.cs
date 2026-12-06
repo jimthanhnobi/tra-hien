@@ -49,6 +49,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
     public DbSet<InboundWebhook> InboundWebhooks => Set<InboundWebhook>();
     public DbSet<NotificationLog> NotificationLogs => Set<NotificationLog>();
     public DbSet<WebVitalsSample> WebVitalsSamples => Set<WebVitalsSample>();
+    public DbSet<NotFoundLog> NotFoundLogs => Set<NotFoundLog>();
     public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder builder)

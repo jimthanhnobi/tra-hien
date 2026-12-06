@@ -25,6 +25,14 @@ test("Landing page form previews <4 warning, publishes without toggling robotsNo
       permissions: ["content.write", "content.publish", "catalog.read"], rowVersion: "1"
     } } });
     if (path === "auth/csrf") return route.fulfill({ json: { token: "csrf-14" } });
+    if (path === "seo/page-check") {
+      return route.fulfill({ json: {
+        entityType: "landing", entityId: landingId, path: "/chu-de/am-chu-ne", status: summary.status, indexable: false, score: 92, grade: "good",
+        serpPreview: { title: summary.title, description: "Ấm chu nê", urlPath: "/chu-de/am-chu-ne", titleLength: 9, descriptionLength: 9 },
+        ogPreview: { title: summary.title, description: "Ấm chu nê", urlPath: "/chu-de/am-chu-ne", imageUrl: null, imageAlt: null, ogType: "website" },
+        issues: []
+      } });
+    }
     if (path === "articles") return route.fulfill({ json: pageOf([]) });
     if (path === "categories") return route.fulfill({ json: pageOf([{ id: categoryId, name: "Ấm trà", slug: "am-tra" }]) });
     if (path === "product-types" || path === "materials" || path === "artisans") return route.fulfill({ json: pageOf([]) });
@@ -105,6 +113,14 @@ test("Content editor without staff.manage never calls /admin/staff and omits sta
       permissions: ["content.write"], rowVersion: "1"
     } } });
     if (path === "auth/csrf") return route.fulfill({ json: { token: "csrf-ed" } });
+    if (path === "seo/page-check") {
+      return route.fulfill({ json: {
+        entityType: "author", entityId: authorId, path: "/tac-gia/bien-tap-vien", status: "draft", indexable: false, score: 84, grade: "needs_improvement",
+        serpPreview: { title: "Biên tập viên", description: "Tác giả", urlPath: "/tac-gia/bien-tap-vien", titleLength: 13, descriptionLength: 7 },
+        ogPreview: { title: "Biên tập viên", description: "Tác giả", urlPath: "/tac-gia/bien-tap-vien", imageUrl: null, imageAlt: null, ogType: "website" },
+        issues: []
+      } });
+    }
     if (path === "articles") return route.fulfill({ json: pageOf([]) });
     if (path === "authors") return route.fulfill({ json: pageOf([author]) });
     if (path === `authors/${authorId}` && method === "GET") return route.fulfill({ json: author });
@@ -139,6 +155,14 @@ test("Owner with staff.manage sees staff selector, gets 409 author_staff_already
       permissions: ["content.write", "content.publish", "staff.manage"], rowVersion: "1"
     } } });
     if (path === "auth/csrf") return route.fulfill({ json: { token: "csrf-own" } });
+    if (path === "seo/page-check") {
+      return route.fulfill({ json: {
+        entityType: "author", entityId: authorId, path: "/tac-gia/nghe-nhan-x", status: author.status, indexable: false, score: 80, grade: "needs_improvement",
+        serpPreview: { title: "Nghệ nhân X", description: "", urlPath: "/tac-gia/nghe-nhan-x", titleLength: 11, descriptionLength: 0 },
+        ogPreview: { title: "Nghệ nhân X", description: "", urlPath: "/tac-gia/nghe-nhan-x", imageUrl: null, imageAlt: null, ogType: "website" },
+        issues: []
+      } });
+    }
     if (path === "articles") return route.fulfill({ json: pageOf([]) });
     if (path === "authors") return route.fulfill({ json: pageOf([author]) });
     if (path === "staff") return route.fulfill({ json: pageOf([{ id: staffId, email: "owner@example.invalid", displayName: "Chủ shop", isActive: true, mustChangePassword: false, totpEnabled: true, roles: ["owner"], permissions: [], rowVersion: "1" }]) });

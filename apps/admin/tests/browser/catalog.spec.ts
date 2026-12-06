@@ -81,6 +81,16 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
       expect(size).toBe(20); expect(query.has("stock")).toBe(false);
       return json({ items: filtered.slice((pageNo - 1) * size, pageNo * size), page: pageNo, pageSize: size, totalItems: filtered.length });
     }
+    if (resource === "seo") {
+      const entityType = query.get("type") ?? "category";
+      const targetId = query.get("id") ?? id;
+      return json({
+        entityType, entityId: targetId, path: `/danh-muc/thu-nghiem`, status: "visible", indexable: true, score: 92, grade: "good",
+        serpPreview: { title: "Thử nghiệm", description: "Mô tả từ hệ thống", urlPath: "/danh-muc/thu-nghiem", titleLength: 10, descriptionLength: 18 },
+        ogPreview: { title: "Thử nghiệm", description: "Mô tả từ hệ thống", urlPath: "/danh-muc/thu-nghiem", imageUrl: null, imageAlt: null, ogType: "website" },
+        issues: []
+      });
+    }
     if (!records[resource]) throw new Error(`Unimplemented API called: ${method} ${path}`);
     if (parts[2] === "products") {
       if (method === "PUT" && (body?.rowVersion !== relations.rowVersion || body.rowVersion !== records.collections[0].rowVersion)) return json({ code: "concurrency_conflict" }, 409);

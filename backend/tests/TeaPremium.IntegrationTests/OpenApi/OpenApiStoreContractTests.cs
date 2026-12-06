@@ -12,12 +12,12 @@ public sealed class OpenApiStoreContractTests
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(29, store.Length);
+        Assert.Equal(30, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(30, storeOps.Length);
+        Assert.Equal(31, storeOps.Length);
         Assert.Contains("GET /api/v1/store/sitemap-data", storeOps);
         Assert.Contains("GET /api/v1/store/feeds/google-merchant", storeOps);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
@@ -29,6 +29,7 @@ public sealed class OpenApiStoreContractTests
         Assert.Contains("POST /api/v1/store/orders/lookup", storeOps);
         Assert.Contains("POST /api/v1/store/orders/lookup/cancel", storeOps);
         Assert.Contains("POST /api/v1/store/vitals", storeOps);
+        Assert.Contains("POST /api/v1/store/not-found", storeOps);
         foreach (var path in store.Where(p => p.Name is not (
             "/api/v1/store/cart"
             or "/api/v1/store/cart/items/{variantId}"
@@ -36,7 +37,8 @@ public sealed class OpenApiStoreContractTests
             or "/api/v1/store/checkout/orders"
             or "/api/v1/store/orders/lookup"
             or "/api/v1/store/orders/lookup/cancel"
-            or "/api/v1/store/vitals")))
+            or "/api/v1/store/vitals"
+            or "/api/v1/store/not-found")))
             Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name);
 
         // P3-04: Public order lookup & self-cancel contracts (strict JSON, masked PII, no cost/street/email/note leaks).

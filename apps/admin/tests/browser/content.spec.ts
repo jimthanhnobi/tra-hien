@@ -34,6 +34,14 @@ async function mockContent(page: Page, publish: boolean) {
     if (resource === "articles") return route.fulfill({ json: pageOf([row]) });
     if (resource === "authors") return route.fulfill({ json: pageOf([author]) });
     if (resource === "article-categories") return route.fulfill({ json: pageOf([]) });
+    if (resource === "seo/page-check") {
+      return route.fulfill({ json: {
+        entityType: "article", entityId: id, path: "/kien-thuc/" + row.slug, status: row.status, indexable: false, score: 80, grade: "needs_improvement",
+        serpPreview: { title: row.title, description: "Nội dung thử", urlPath: "/kien-thuc/" + row.slug, titleLength: 12, descriptionLength: 12 },
+        ogPreview: { title: row.title, description: "Nội dung thử", urlPath: "/kien-thuc/" + row.slug, imageUrl: null, imageAlt: null, ogType: "article" },
+        issues: []
+      } });
+    }
     if (resource.startsWith("articles/" + id)) {
       if (resource.endsWith("/preview")) previewReads++;
       return route.fulfill({ json: { article: row, contentJson: document, parts: [{ html: "<p>Nội dung thử</p>" }], links: [], robotsNoindex: false } });

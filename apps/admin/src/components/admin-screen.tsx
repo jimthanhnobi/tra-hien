@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Sprout, LayoutDashboard, Package, Warehouse, ShoppingBag, Users, Megaphone, FileText, ChartNoAxesCombined,
-  Settings, UserRoundCog, PanelLeftClose, PanelLeftOpen, Menu, X, ChevronDown, ChevronRight, LogOut, ShieldCheck, LockKeyhole, SearchX } from "lucide-react";
-import { destination, navigation, visibleNavigation } from "../lib/navigation";
+  Settings, UserRoundCog, PanelLeftClose, PanelLeftOpen, Menu, X, ChevronDown, ChevronRight, LogOut, ShieldCheck, LockKeyhole, SearchX, SearchCheck } from "lucide-react";
+import { destination, hasNavigationPermission, navigation, visibleNavigation } from "../lib/navigation";
 import { ApiError, type Auth } from "../lib/api";
 import { productRoute } from "../lib/products-api";
 import { useAdmin, useSession } from "./providers";
@@ -20,9 +20,10 @@ import { DashboardScreen } from "./dashboard/dashboard-screen";
 import { InventoryScreen, type InventoryPage } from "./inventory/inventory-screen";
 import { ProductsScreen, type ProductsPage } from "./products/products-screen";
 import { OrdersScreen, type OrdersPage } from "./orders/orders-screen";
+import { SeoScreen } from "./seo/seo-screen";
 
 const icons = { home: LayoutDashboard, package: Package, warehouse: Warehouse, orders: ShoppingBag, users: Users,
-  megaphone: Megaphone, file: FileText, chart: ChartNoAxesCombined, settings: Settings, staff: UserRoundCog };
+  megaphone: Megaphone, file: FileText, search: SearchCheck, chart: ChartNoAxesCombined, settings: Settings, staff: UserRoundCog };
 const authPages = ["/login", "/change-password", "/totp-setup"];
 
 export function AdminScreen({ path, catalogSection, productsPage, inventoryPage, customersPage, ordersPage }: {
@@ -42,7 +43,7 @@ export function AdminScreen({ path, catalogSection, productsPage, inventoryPage,
       <button className="button" onClick={() => { void session.refetch(); }}>Thử kết nối lại</button></main>;
   }
   const item = navigation.find(item => item.path === path);
-  const forbidden = path === "/403" || !!(item?.permission && !session.data?.user.permissions.includes(item.permission));
+  const forbidden = path === "/403" || !!(item && !hasNavigationPermission(item.permission, session.data?.user.permissions ?? []));
   // Preserve in-progress inputs/QR during a focus recheck, but keep stale UI hidden.
   return <>{session.isFetching && <Pending />}<div hidden={session.isFetching} key={session.data?.user.id ?? "anonymous"}>
     {!session.data ? <LoginForm /> : path === "/change-password" ? <PasswordForm /> : path === "/totp-setup" ? <TotpForm />
@@ -54,6 +55,7 @@ export function AdminScreen({ path, catalogSection, productsPage, inventoryPage,
       : path === "/orders" ? <OrdersScreen page={ordersPage ?? "list"} user={session.data.user} />
       : path === "/customers" ? <CustomersScreen page={customersPage ?? "list"} user={session.data.user} />
       : path === "/content" ? <ContentScreen permissions={session.data.user.permissions} />
+      : path === "/seo" ? <SeoScreen permissions={session.data.user.permissions} />
       : item ? <ModulePlaceholder title={item.label} /> : <StatusPage status={404} embedded />}
   </ApplicationShell>}</div></>;
 }

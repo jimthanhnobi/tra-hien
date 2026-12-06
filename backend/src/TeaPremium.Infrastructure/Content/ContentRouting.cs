@@ -53,25 +53,27 @@ public sealed class ContentRouting(AppDbContext db, ICatalogStore graphStore, IU
 
     // Content and Catalog writers take the same graph lock, after acquiring any owning or destination row locks.
     public Task<Result<RedirectLocation>> Create(RedirectRequest request, CancellationToken ct) =>
-        ContentRules.Execute(work, async token =>
-        {
-            if (!CanonicalPath(request.SourcePath)) return Result.Failure<RedirectLocation>(ContentRules.Bad("sourcePath"));
-            if (!CanonicalPath(request.TargetPath)) return Result.Failure<RedirectLocation>(ContentRules.Bad("targetPath"));
-            if (request.SourcePath == request.TargetPath) return Result.Failure<RedirectLocation>(ContentRules.RedirectConflict);
-            if (!await PublicPath(request.TargetPath, true, token)) return Result.Failure<RedirectLocation>(ContentRules.Bad("targetPath"));
+        ContentRules.Execute(work, token => CreateWithinUnitOfWorkAsync(request.SourcePath, request.TargetPath, token), ct);
 
-            var graph = await graphStore.RedirectsAsync(token);
-            if (graph.ContainsKey(request.SourcePath) || graph.ContainsKey(request.TargetPath) ||
-                await PublicPath(request.SourcePath, false, token))
-                return Result.Failure<RedirectLocation>(ContentRules.RedirectConflict);
-            if (!await PublicPath(request.TargetPath, false, token))
-                return Result.Failure<RedirectLocation>(ContentRules.Stale);
-            var next = Copy(graph);
-            next.Add(request.SourcePath, request.TargetPath);
-            await Apply(graph, next, token);
-            Audit(request.SourcePath, "create");
-            return Result.Success(new RedirectLocation(request.TargetPath));
-        }, ct);
+    internal async Task<Result<RedirectLocation>> CreateWithinUnitOfWorkAsync(string sourcePath, string targetPath, CancellationToken token)
+    {
+        if (!CanonicalPath(sourcePath)) return Result.Failure<RedirectLocation>(ContentRules.Bad("sourcePath"));
+        if (!CanonicalPath(targetPath)) return Result.Failure<RedirectLocation>(ContentRules.Bad("targetPath"));
+        if (sourcePath == targetPath) return Result.Failure<RedirectLocation>(ContentRules.RedirectConflict);
+        if (!await PublicPath(targetPath, true, token)) return Result.Failure<RedirectLocation>(ContentRules.Bad("targetPath"));
+
+        var graph = await graphStore.RedirectsAsync(token);
+        if (graph.ContainsKey(sourcePath) || graph.ContainsKey(targetPath) ||
+            await PublicPath(sourcePath, false, token))
+            return Result.Failure<RedirectLocation>(ContentRules.RedirectConflict);
+        if (!await PublicPath(targetPath, false, token))
+            return Result.Failure<RedirectLocation>(ContentRules.Stale);
+        var next = Copy(graph);
+        next.Add(sourcePath, targetPath);
+        await Apply(graph, next, token);
+        Audit(sourcePath, "create");
+        return Result.Success(new RedirectLocation(targetPath));
+    }
 
     public Task<Result<bool>> Delete(string source, CancellationToken ct) =>
         ContentRules.Execute(work, async token =>

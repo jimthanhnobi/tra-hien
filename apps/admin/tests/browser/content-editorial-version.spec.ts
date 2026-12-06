@@ -29,6 +29,14 @@ async function mockEditorial(page: Page, resource: Resource = "articles") {
     if (path === resource) return route.fulfill({ json: pageOf([row, { ...row, id: second, title: "Second entity", name: "Second entity" }]) });
     if (path === "articles" || path === "article-categories") return route.fulfill({ json: pageOf([]) });
     if (path === "authors") return route.fulfill({ json: pageOf([author]) });
+    if (path === "seo/page-check") {
+      return route.fulfill({ json: {
+        entityType: "article", entityId: first, path: "/kien-thuc/fixture", status: row.status, indexable: false, score: 85, grade: "good",
+        serpPreview: { title: row.title, description: "Saved content", urlPath: "/kien-thuc/fixture", titleLength: 9, descriptionLength: 13 },
+        ogPreview: { title: row.title, description: "Saved content", urlPath: "/kien-thuc/fixture", imageUrl: null, imageAlt: null, ogType: "article" },
+        issues: []
+      } });
+    }
 
     const [kind, id, action] = path.split("/");
     if (kind !== resource || ![first, second].includes(id)) throw new Error("Unexpected fixture route " + path);
