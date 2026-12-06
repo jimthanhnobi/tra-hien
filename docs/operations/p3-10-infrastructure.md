@@ -23,9 +23,10 @@ Compose chính tách mạng edge, DB và backup egress. Chỉ Caddy publish cổ
 
 | Đầu vào | Nội dung |
 |---|---|
-| `TP_COMPOSE_ENV` | `TP_IMAGE_PREFIX`, `APP_VERSION`, `TP_CONFIG_DIR`, `TP_DATABASE`, `TP_IAM_CERT_DIR`, `TP_CADDY_TLS_FILE`, `TP_CADDY_SERVERS_FILE`, `TP_CADDY_STATE_DIR`, `TP_BACKUP_DIR`, `TP_SHOP_HOST` và `TP_ADMIN_HOST`. Mặc định bind loopback và dùng subnet 172.30.0.0/24. |
+| `TP_COMPOSE_ENV` | `TP_IMAGE_PREFIX`, `APP_VERSION`, `TP_CONFIG_DIR`, `TP_DATABASE`, `TP_IAM_CERT_DIR`, `TP_CADDY_TLS_FILE`, `TP_CADDY_SERVERS_FILE`, `TP_CADDY_SHOP_ROBOTS_FILE` (mặc định `./caddy/shop-robots.noindex.caddy`), `TP_CADDY_STATE_DIR`, `TP_BACKUP_DIR`, `TP_SHOP_HOST`, `TP_ADMIN_HOST`, và `TP_SITE_INDEXABLE` (mặc định `false`). Mặc định bind loopback và dùng subnet 172.30.0.0/24. |
 | `.env.postgres` | `POSTGRES_PASSWORD` và ba giá trị `TP_OWNER_PASSWORD`, `TP_APP_PASSWORD`, `TP_READONLY_PASSWORD` khi provision cluster mới. PostgreSQL dùng DB bảo trì `postgres`, SQL chung tạo DB ứng dụng thuộc `tp_owner`. |
-| `.env.api` | `ConnectionStrings__Default` với `tp_app` và danh sách ID chứng chỉ trước cần giữ. Chỉ thêm cấu hình dịch vụ ngoài đã được duyệt cho môi trường thật. |
+| `.env.api` | `ConnectionStrings__Default` với `tp_app`, danh sách ID chứng chỉ trước cần giữ, `REVALIDATE_SECRET`, và `STORE_INTERNAL_SECRET` (khớp `.env.store`). Chỉ thêm cấu hình dịch vụ ngoài đã được duyệt cho môi trường thật. |
+| `.env.store` | Biến runtime storefront (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`). Không commit secret thật; Caddy luôn strip header `X-Store-Internal-Secret` từ internet trên cả `api` và `store`. |
 | `.env.migrate` | `PGPASSWORD` của `tp_owner`. Preflight SQL và EF bundle cùng dùng role này. |
 | `.env.backup` | `PGPASSWORD` của `tp_readonly` và `AGE_RECIPIENT`. Khi đã duyệt đích lưu mới cấu hình `S3_BACKUP_URI`, `S3_ENDPOINT`, credential ghi có phạm vi bucket/prefix, và Telegram nếu có. Chỉ drill synthetic local đặt `TP_BACKUP_LOCAL_ONLY=1`. |
 | `.env.restore-postgres`, `.env.restore` | Dùng project restore riêng với mật khẩu cluster tạm, cùng tên ba role và credential riêng. Khai báo `TP_RESTORE_DATABASE` có tiền tố `teapremium_restore_` và `TP_RESTORE_KEY_FILE` trên máy restore. |
@@ -64,6 +65,6 @@ Diễn tập restore hằng tháng. Tải archive và sidecar vào thư mục st
 
 - G24 và Q1–Q8 cần bằng chứng riêng về nhà cung cấp, vùng lưu/xử lý dữ liệu, chi phí, pháp lý, kế toán, consent và các quyết định nghiệp vụ. Mọi dữ liệu và kết nối trong drill đều là synthetic, local.
 - B01 yêu cầu nghiệm thu HTTPS và ít nhất một owner thực tế đổi mật khẩu và hoàn tất TOTP, cùng CSRF, lockout, logout, quyền DB, audit và khôi phục.
-- Thiết lập monitor qua shop origin mỗi 1–5 phút và xác nhận cảnh báo Telegram khi ngừng quá 5 phút. Kiểm SPF/DKIM/DMARC, SMTP, R2, S3 và giới hạn tài nguyên trên hạ tầng có cấu hình thật. Giữ `SITE_INDEXABLE=false` trong Compose này. Mở index là quyết định go-live riêng.
+- Thiết lập monitor qua shop origin mỗi 1–5 phút và xác nhận cảnh báo Telegram khi ngừng quá 5 phút. Kiểm SPF/DKIM/DMARC, SMTP, R2, S3 và giới hạn tài nguyên trên hạ tầng có cấu hình thật. Giữ mặc định an toàn `TP_SITE_INDEXABLE=false` và `TP_CADDY_SHOP_ROBOTS_FILE=./caddy/shop-robots.noindex.caddy` trong Compose này; chỉ chuyển sang `TP_SITE_INDEXABLE=true` và `./caddy/shop-robots.indexable.caddy` theo quy trình cutover sau khi Owner ký duyệt Nhóm 2 tại [p3-12-golive-checklist.md](p3-12-golive-checklist.md).
 
-[Đặc tả vận hành](../spec/06-infrastructure.md) · [B01](../decisions/ADR-B01-right-sized-operations.md) · [DEC-30](../spec/03-database.md) · [Tooling và host PG lock](../TOOLING.md)
+[Đặc tả vận hành](../spec/06-infrastructure.md) · [Checklist Go-Live P3-12](p3-12-golive-checklist.md) · [B01](../decisions/ADR-B01-right-sized-operations.md) · [DEC-30](../spec/03-database.md) · [Tooling và host PG lock](../TOOLING.md)

@@ -17,13 +17,14 @@
 (api) {
 	reverse_proxy api:8080 {
 		header_up X-Forwarded-For {client_ip}
+		header_up -X-Store-Internal-Secret
 	}
 }
 
 https://{$TP_SHOP_HOST} {
 	import /etc/caddy/tls.caddy
 	import security
-	header X-Robots-Tag "noindex, nofollow"
+	import /etc/caddy/shop-robots.caddy
 	@publicApi path_regexp (?i)^/api/v1/(store|account)(/|$)
 	route {
 		handle /health/ready {
@@ -36,7 +37,9 @@ https://{$TP_SHOP_HOST} {
 			respond 404
 		}
 		handle {
-			reverse_proxy store:3000
+			reverse_proxy store:3000 {
+				header_up -X-Store-Internal-Secret
+			}
 		}
 	}
 }

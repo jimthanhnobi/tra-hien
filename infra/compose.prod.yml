@@ -31,6 +31,7 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${TP_CADDY_TLS_FILE:?TLS fragment required}:/etc/caddy/tls.caddy:ro
       - ${TP_CADDY_SERVERS_FILE:?Servers fragment required}:/etc/caddy/servers.caddy:ro
+      - ${TP_CADDY_SHOP_ROBOTS_FILE:-./caddy/shop-robots.noindex.caddy}:/etc/caddy/shop-robots.caddy:ro
       - ${TP_CADDY_STATE_DIR:?Caddy state directory required}:/state
     networks:
       edge:
@@ -47,7 +48,7 @@ services:
       Iam__TrustedProxies__0: ${TP_CADDY_IP:-172.30.0.10}
       Iam__KeyCertificatePath: /run/teapremium/iam/active.pfx
       Iam__KeyCertificatePasswordFile: /run/teapremium/iam/active.password
-      SITE_INDEXABLE: "false"
+      SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}
       STORE_REVALIDATE_URL: http://store:3000/api/revalidate
     volumes:
       - ${TP_IAM_CERT_DIR:?Data Protection secret directory required}:/run/teapremium/iam:ro
@@ -66,10 +67,11 @@ services:
   store:
     <<: *runtime
     image: ${TP_STORE_IMAGE:-${TP_IMAGE_PREFIX:?Release image prefix required}-store:${APP_VERSION:?Release tag required}}
+    env_file: ${TP_CONFIG_DIR:?Configuration directory required}/.env.store
     environment:
       API_INTERNAL_URL: http://api:8080
       SITE_URL: https://${TP_SHOP_HOST:?Shop hostname required}
-      SITE_INDEXABLE: "false"
+      SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s

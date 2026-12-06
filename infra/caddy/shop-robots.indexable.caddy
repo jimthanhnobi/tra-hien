@@ -1,0 +1,3 @@
+# Go-live cutover storefront robots fragment (GAP-P312-01).
+# Intentionally emits no blanket X-Robots-Tag header so storefront pages follow BR-SEO-10/11 metadata rules.
+# Activate ONLY after Owner sign-off on docs/operations/p3-12-golive-checklist.md (Group 2) alongside TP_SITE_INDEXABLE=true.

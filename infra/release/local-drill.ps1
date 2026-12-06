@@ -32,7 +32,10 @@ function Set-EnvFile($file, $lines) {
     [IO.File]::WriteAllLines((Join-Path $artifacts $file), [string[]]$lines, $encoding)
 }
 function New-Credential {
-    [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant()
+    $bytes = New-Object byte[] 24
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    ([BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
 }
 function Free-Port {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -86,13 +89,25 @@ try {
     if ($endpoint -ne 'npipe:////./pipe/dockerDesktopLinuxEngine') {
         throw 'Local drill requires the Docker Desktop Linux named pipe.'
     }
-    $scope = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($lockPath.ToLowerInvariant()))).ToLowerInvariant().Substring(0, 16)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $scope = ([BitConverter]::ToString($sha.ComputeHash($encoding.GetBytes($lockPath.ToLowerInvariant()))) -replace '-', '').ToLowerInvariant().Substring(0, 16)
+    } finally { $sha.Dispose() }
     if (Docker ps -q --filter "label=org.tra-hien.verify-lock=$scope") {
         throw 'Residual verifier workload detected.'
     }
-    $metadata = $encoding.GetBytes((@{ pid=$PID; mode='p3-10-drill'; run_id=$run; container_name=$project; branch='feature/p3-10-production-infrastructure'; worktree=$root; started_utc=[DateTime]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $branch = (& git -C $root rev-parse --abbrev-ref HEAD 2>$null)
+        $branchExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($branchExit -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) { $branch = 'unknown' } else { $branch = $branch.Trim() }
+    $metadata = $encoding.GetBytes((@{ pid=$PID; mode='p3-10-drill'; run_id=$run; container_name=$project; branch=$branch; worktree=$root; started_utc=[DateTime]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
     $lock.SetLength(0)
-    $lock.Write($metadata)
+    $lock.Write($metadata, 0, $metadata.Length)
     $lock.Flush($true)
     Write-Output 'Acquired host PG lock.'
 
@@ -103,6 +118,8 @@ try {
     $certPassword = New-Credential
     $restorePassword = New-Credential
     $restoreAppPassword = New-Credential
+    $revalidateSecret = New-Credential
+    $storeInternalSecret = New-Credential
     $name = "teapremium_drill_$run"
     $restoreName = "teapremium_restore_$run"
     $prefix = $artifacts.Replace('\', '/')
@@ -134,7 +151,11 @@ try {
     }
 
     function Use-Api([string]$role, [string]$password, [string]$previous = '') {
-        $lines = @("ConnectionStrings__Default=Host=postgres;Port=5432;Database=$name;Username=$role;Password=$password;Timeout=3;Command Timeout=3")
+        $lines = @(
+            "ConnectionStrings__Default=Host=postgres;Port=5432;Database=$name;Username=$role;Password=$password;Timeout=3;Command Timeout=3",
+            "REVALIDATE_SECRET=$revalidateSecret",
+            "STORE_INTERNAL_SECRET=$storeInternalSecret"
+        )
         if ($previous) { $lines += "Iam__PreviousKeyCertificates__0=$previous" }
         Set-EnvFile '.env.api' $lines
     }
@@ -167,8 +188,10 @@ try {
     }
 
     function Assert-Csrf([string]$jar, [string]$token) {
-        $result = & curl.exe --silent --noproxy '*' --max-time 10 --ssl-revoke-best-effort --cacert $ca -b $jar             -H "X-CSRF-TOKEN: $token" --json '{"email":"missing@example.test","password":"synthetic-only"}'             --output NUL --write-out '%{http_code}' "$adminUrl/api/v1/admin/auth/login"
-        if ($LASTEXITCODE -or $result -ne '401') { throw 'Retained CSRF token failed validation.' }
+        $loginBody = Join-Path $artifacts 'csrf-login.json'
+        [IO.File]::WriteAllText($loginBody, '{"email":"missing@example.test","password":"synthetic-only"}', $encoding)
+        $result = & curl.exe --silent --noproxy '*' --max-time 10 --ssl-revoke-best-effort --cacert $ca -b $jar -H "X-CSRF-TOKEN: $token" -H 'Content-Type: application/json' --data-binary "@$loginBody" --output NUL --write-out '%{http_code}' "$adminUrl/api/v1/admin/auth/login"
+        if ($LASTEXITCODE -or $result -ne '401') { throw "Retained CSRF token failed validation (got HTTP $result)." }
     }
 
     New-Item -ItemType Directory -Force -Path $certDir,$oldCertDir,$stateDir | Out-Null
@@ -190,6 +213,12 @@ try {
     Set-EnvFile '.env.migrate' @("PGPASSWORD=$ownerPassword")
     Set-EnvFile '.env.backup' @("PGPASSWORD=$backupPassword", "AGE_RECIPIENT=$recipient", "TP_BACKUP_LOCAL_ONLY=1")
     Set-EnvFile '.env.restore' @("PGPASSWORD=$restorePassword")
+    Set-EnvFile '.env.store' @(
+        "REVALIDATE_SECRET=$revalidateSecret",
+        "STORE_INTERNAL_SECRET=$storeInternalSecret",
+        'GA4_MEASUREMENT_ID=G-DRILL00001',
+        'MEDIA_PUBLIC_BASE_URL=https://media.localhost'
+    )
     Use-Api 'tp_app' $appPassword
 
     Compose config --quiet
@@ -198,8 +227,15 @@ try {
     Compose up -d --wait --wait-timeout 90 postgres
     Compose up -d api store admin caddy
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
-        & docker.exe compose --env-file $envFile -p $project -f "$root/infra/compose.prod.yml" cp caddy:/state/data/caddy/pki/authorities/local/root.crt $ca 2>$null
-        if ($LASTEXITCODE -eq 0) { break }
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & docker.exe compose --env-file $envFile -p $project -f "$root/infra/compose.prod.yml" cp caddy:/state/data/caddy/pki/authorities/local/root.crt $ca 2>$null
+            $cpExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($cpExit -eq 0 -and (Test-Path -LiteralPath $ca)) { break }
         Start-Sleep -Seconds 2
     }
     if (!(Test-Path -LiteralPath $ca)) {
@@ -237,6 +273,13 @@ try {
     if ($LASTEXITCODE) { throw 'Smoke tests failed.' }
     $headers = & curl.exe --silent --noproxy '*' --ssl-revoke-best-effort --cacert $ca --head "$shopUrl/"
     if ($LASTEXITCODE -or !($headers -match '^X-Robots-Tag: noindex, nofollow')) { throw 'Shop noindex header missing.' }
+    $spoofBody = Join-Path $artifacts 'not-found-spoof.json'
+    [IO.File]::WriteAllText($spoofBody, '{"path":"/drill-spoof","isBot":false}', $encoding)
+    $spoofStatus = & curl.exe --silent --noproxy '*' --max-time 10 --ssl-revoke-best-effort --cacert $ca -X POST -H 'Content-Type: application/json' -H "X-Store-Internal-Secret: $storeInternalSecret" --data-binary "@$spoofBody" --output NUL --write-out '%{http_code}' "$shopUrl/api/v1/store/not-found"
+    if ($LASTEXITCODE -ne 0 -or $spoofStatus -notin @('401', '403')) { throw "External X-Store-Internal-Secret spoof probe was not rejected (expected 401/403, got HTTP $spoofStatus)." }
+    $spoofCount = Compose exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U tp_app -d $name -c "SELECT count(*) FROM content.not_found_logs WHERE path = '/drill-spoof'"
+    if ($spoofCount -ne '0') { throw "External 404 spoof probe wrote to content.not_found_logs (count=$spoofCount)." }
+    Write-Output "Caddy stripped external X-Store-Internal-Secret header (HTTP $spoofStatus, 0 rows persisted)."
 
     Compose stop postgres
     Probe '/health/ready' 503
@@ -379,7 +422,7 @@ try {
             Compose ps --all
             Compose logs --tail 25 postgres api caddy | ForEach-Object {
                 $line = $_
-                foreach ($value in @($postgresPassword, $ownerPassword, $appPassword, $backupPassword, $certPassword, $restorePassword)) {
+                foreach ($value in @($postgresPassword, $ownerPassword, $appPassword, $backupPassword, $certPassword, $restorePassword, $revalidateSecret, $storeInternalSecret)) {
                     $line = $line.Replace($value, '[redacted]')
                 }
                 $line

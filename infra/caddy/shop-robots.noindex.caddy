@@ -1,0 +1,3 @@
+# Safe-by-default pre-go-live storefront robots header (GAP-P312-01, AC-P3-09).
+# Switch TP_CADDY_SHOP_ROBOTS_FILE to ./caddy/shop-robots.indexable.caddy ONLY after Owner go-live sign-off.
+header X-Robots-Tag "noindex, nofollow"
