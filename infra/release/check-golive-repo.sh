@@ -1,0 +1,270 @@
+#!/bin/sh
+# P3-12 Group 1 (Repo-Verifiable Gate) automated fail-closed verification.
+# Proves repository hygiene, safe-by-default infra config, migration inventory,
+# operational scripts, runbooks, CI contract, deploy rollback tests, and docs integrity.
+# Does NOT sign off Group 2 (external VPS/TLS/legal/accounting/merchant operations).
+set -eu
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH='' cd -- "$here/../.." && pwd)
+
+pass() {
+    printf 'PASS: %s\n' "$1"
+}
+
+fail() {
+    printf 'FAIL: %s\n' "$1" >&2
+    exit 1
+}
+
+require_file() {
+    [ -f "$root/$1" ] || fail "Missing required file: $1"
+}
+
+# ---------------------------------------------------------------------------
+# 1. Tracked secret / PII / backup hygiene
+# ---------------------------------------------------------------------------
+command -v git >/dev/null 2>&1 || fail 'git is required to inspect tracked repository files.'
+secret_hits=$(git -C "$root" -c core.quotePath=false ls-files | awk '
+{
+    p = tolower($0)
+    n = split(p, parts, "/")
+    leaf = parts[n]
+    bad = 0
+    if ((leaf == ".env" || index(leaf, ".env.") == 1) && leaf !~ /\.example$/) bad = 1
+    if (leaf ~ /\.(pem|key|pfx|p12|secret|dump|bak)$/ || leaf ~ /\.dump\.age$/ || leaf ~ /\.sql\.gz$/) bad = 1
+    for (i = 1; i < n; i++) {
+        if (parts[i] == "secrets") bad = 1
+    }
+    if (bad) print $0
+}')
+[ -z "$secret_hits" ] || fail "Tracked secret/backup-like files detected: $secret_hits"
+pass '1/7 Git tracked tree has 0 secret/key/backup files.'
+
+# ---------------------------------------------------------------------------
+# 2. Caddyfile safe-by-default robots fragment & X-Store-Internal-Secret strip
+# ---------------------------------------------------------------------------
+caddyfile="$root/infra/caddy/Caddyfile"
+noindex_frag="$root/infra/caddy/shop-robots.noindex.caddy"
+indexable_frag="$root/infra/caddy/shop-robots.indexable.caddy"
+require_file 'infra/caddy/Caddyfile'
+require_file 'infra/caddy/shop-robots.noindex.caddy'
+require_file 'infra/caddy/shop-robots.indexable.caddy'
+
+awk '
+function count_braces(line,    t, opens, closes) {
+    t = line; opens = gsub(/\{/, "", t)
+    t = line; closes = gsub(/\}/, "", t)
+    return opens - closes
+}
+{
+    line = $0
+    if (block == "") {
+        if (line ~ /^\(api\)[[:space:]]*\{/) { block = "api"; depth = count_braces(line); next }
+        if (line ~ /^https:\/\/\{\$TP_SHOP_HOST\}[[:space:]]*\{/) { block = "shop"; depth = count_braces(line); next }
+        if (line ~ /^https:\/\/\{\$TP_ADMIN_HOST\}[[:space:]]*\{/) { block = "admin"; depth = count_braces(line); next }
+        next
+    }
+    if (block == "api") {
+        if (line ~ /header_up[[:space:]]+-X-Store-Internal-Secret([[:space:]]|$)/) api_strip = 1
+    } else if (block == "shop") {
+        if (line ~ /import[[:space:]]+\/etc\/caddy\/shop-robots\.caddy([[:space:]]|$)/) shop_import = 1
+        if (line ~ /X-Robots-Tag/) shop_hardcoded_robots = 1
+        if (line ~ /reverse_proxy[[:space:]]+store:3000[[:space:]]*\{/) in_store_proxy = 1
+        if (in_store_proxy && line ~ /header_up[[:space:]]+-X-Store-Internal-Secret([[:space:]]|$)/) store_strip = 1
+    } else if (block == "admin") {
+        if (line ~ /X-Robots-Tag[[:space:]]+"noindex, nofollow"/) admin_noindex = 1
+    }
+    depth += count_braces(line)
+    if (block == "shop" && in_store_proxy && line ~ /\}/) in_store_proxy = 0
+    if (depth <= 0) { block = ""; depth = 0 }
+}
+END {
+    if (!api_strip) { print "Missing header_up -X-Store-Internal-Secret in (api) block" > "/dev/stderr"; exit 1 }
+    if (!shop_import) { print "Missing import /etc/caddy/shop-robots.caddy in shop block" > "/dev/stderr"; exit 1 }
+    if (shop_hardcoded_robots) { print "Hardcoded X-Robots-Tag still present in shop block" > "/dev/stderr"; exit 1 }
+    if (!store_strip) { print "Missing header_up -X-Store-Internal-Secret in reverse_proxy store:3000 block" > "/dev/stderr"; exit 1 }
+    if (!admin_noindex) { print "Missing X-Robots-Tag noindex, nofollow in admin block" > "/dev/stderr"; exit 1 }
+}
+' "$caddyfile" || fail 'Caddyfile safe-by-default / secret-stripping verification failed.'
+
+grep -Eq '^[[:space:]]*header[[:space:]]+X-Robots-Tag[[:space:]]+"noindex, nofollow"[[:space:]]*$' "$noindex_frag" ||
+    fail 'infra/caddy/shop-robots.noindex.caddy must emit header X-Robots-Tag "noindex, nofollow".'
+if grep -iFq 'noindex' "$indexable_frag"; then
+    fail 'infra/caddy/shop-robots.indexable.caddy must not contain noindex.'
+fi
+pass '2/7 Caddyfile uses shop-robots fragment, strips X-Store-Internal-Secret on api+store, keeps admin noindex.'
+
+# ---------------------------------------------------------------------------
+# 3. infra/compose.prod.yml safe-by-default & container hardening
+# ---------------------------------------------------------------------------
+compose_prod="$root/infra/compose.prod.yml"
+require_file 'infra/compose.prod.yml'
+
+awk '
+/^services:/ { in_services = 1; next }
+in_services && /^[^[:space:]]/ { in_services = 0; svc = "" }
+in_services && /^  [a-z0-9_-]+:/ {
+    svc = $1
+    sub(/:$/, "", svc)
+    next
+}
+/cap_drop:[[:space:]]*\[ALL\]/ { has_cap_drop = 1 }
+/security_opt:[[:space:]]*\[no-new-privileges:true\]/ { has_no_new_priv = 1 }
+in_services && svc == "caddy" {
+    if ($0 ~ /\$\{TP_CADDY_SHOP_ROBOTS_FILE:-\.\/caddy\/shop-robots\.noindex\.caddy\}:\/etc\/caddy\/shop-robots\.caddy:ro/) caddy_robots = 1
+}
+in_services && svc == "api" {
+    if ($0 ~ /SITE_INDEXABLE:[[:space:]]*\$\{TP_SITE_INDEXABLE:-false\}/) api_indexable = 1
+    if ($0 ~ /^    ports:/) api_ports = 1
+}
+in_services && svc == "store" {
+    if ($0 ~ /env_file:.*\/\.env\.store[[:space:]]*$/) store_env_file = 1
+    if ($0 ~ /SITE_INDEXABLE:[[:space:]]*\$\{TP_SITE_INDEXABLE:-false\}/) store_indexable = 1
+}
+in_services && svc == "postgres" {
+    if ($0 ~ /^    ports:/) pg_ports = 1
+}
+END {
+    if (!caddy_robots) { print "caddy missing safe-by-default shop-robots.noindex.caddy volume mount" > "/dev/stderr"; exit 1 }
+    if (!api_indexable) { print "api missing SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}" > "/dev/stderr"; exit 1 }
+    if (!store_indexable) { print "store missing SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}" > "/dev/stderr"; exit 1 }
+    if (!store_env_file) { print "store missing .env.store env_file" > "/dev/stderr"; exit 1 }
+    if (api_ports) { print "api must not publish host ports in compose.prod.yml" > "/dev/stderr"; exit 1 }
+    if (pg_ports) { print "postgres must not publish host ports in compose.prod.yml" > "/dev/stderr"; exit 1 }
+    if (!has_cap_drop) { print "compose.prod.yml missing cap_drop: [ALL]" > "/dev/stderr"; exit 1 }
+    if (!has_no_new_priv) { print "compose.prod.yml missing security_opt: [no-new-privileges:true]" > "/dev/stderr"; exit 1 }
+}
+' "$compose_prod" || fail 'infra/compose.prod.yml verification failed.'
+pass '3/7 compose.prod.yml enforces safe-by-default indexable, .env.store, no DB/API ports, cap_drop + no-new-privileges.'
+
+# ---------------------------------------------------------------------------
+# 4. EF Core migrations (13) & PostgreSQL role/preflight SQL
+# ---------------------------------------------------------------------------
+mig_dir="$root/backend/src/TeaPremium.Infrastructure/Persistence/Migrations"
+[ -d "$mig_dir" ] || fail 'Missing Migrations directory.'
+require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612061200_P3_17_NotFoundLogs.cs'
+
+mig_count=0
+for f in "$mig_dir"/*.cs; do
+    [ -f "$f" ] || continue
+    base=$(basename -- "$f")
+    case "$base" in
+        *.Designer.cs|AppDbContextModelSnapshot.cs) continue ;;
+        *) mig_count=$((mig_count + 1)) ;;
+    esac
+done
+[ "$mig_count" -eq 13 ] || fail "Expected 13 EF Core migrations, found $mig_count."
+
+for sql in \
+    infra/postgres/init-roles.sql \
+    infra/postgres/preflight.sql \
+    infra/postgres/protect-credentials.sql \
+    infra/postgres/init-roles.sh
+do
+    require_file "$sql"
+done
+pass '4/7 13 EF Core migrations (through P3_17_NotFoundLogs) and PostgreSQL role/preflight scripts verified.'
+
+# ---------------------------------------------------------------------------
+# 5. Operational release scripts & POSIX sh -n syntax checks
+# ---------------------------------------------------------------------------
+for rel_file in \
+    infra/release/deploy.sh \
+    infra/release/backup.sh \
+    infra/release/restore.sh \
+    infra/release/migrate.sh \
+    infra/release/smoke.sh \
+    infra/release/schema-status.sh \
+    infra/release/test-deploy.sh \
+    infra/release/check-golive-repo.sh \
+    infra/release/local-drill.ps1 \
+    infra/release/build-local.ps1 \
+    infra/release/verify-restore.sql
+do
+    require_file "$rel_file"
+done
+
+sh_count=0
+for script in "$root"/infra/release/*.sh "$root/infra/postgres/init-roles.sh"; do
+    [ -f "$script" ] || continue
+    sh -n "$script" || fail "POSIX shell syntax check failed: $script"
+    sh_count=$((sh_count + 1))
+done
+[ "$sh_count" -ge 9 ] || fail "Expected at least 9 shell scripts under infra/, checked $sh_count."
+pass "5/7 All operational scripts present and passed sh -n syntax check ($sh_count shell scripts)."
+
+# ---------------------------------------------------------------------------
+# 6. Required runbooks, E2E, Lighthouse & CI workflow contract
+# ---------------------------------------------------------------------------
+for doc_or_suite in \
+    docs/operations/p3-10-infrastructure.md \
+    docs/operations/p3-18-analytics-search-console-merchant.md \
+    docs/operations/p3-12-golive-checklist.md \
+    docs/plans/p0-closure-acceptance.md \
+    tests/e2e/run-e2e.mjs \
+    apps/store/tests/lighthouse/run-lighthouse.mjs \
+    .github/workflows/ci.yml
+do
+    require_file "$doc_or_suite"
+done
+
+ci_yml="$root/.github/workflows/ci.yml"
+for marker in \
+    'name: Classify changes and validate docs' \
+    'name: Backend and API contract' \
+    'name: Frontend verification' \
+    'name: Docker regression builds' \
+    'name: Full-stack E2E verification' \
+    "needs.scope.outputs.mode == 'full'"
+do
+    grep -Fq "$marker" "$ci_yml" || fail "CI workflow missing required marker: $marker"
+done
+pass '6/7 Required runbooks, E2E/Lighthouse suites, and CI 4+1 workflow contract verified.'
+
+# ---------------------------------------------------------------------------
+# 7. Automated deploy rollback tests & Markdown docs validation
+# ---------------------------------------------------------------------------
+sh "$root/infra/release/test-deploy.sh" || fail 'infra/release/test-deploy.sh failed.'
+
+py_cmd=''
+for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1 &&
+        "$candidate" -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1
+    then
+        py_cmd=$candidate
+        break
+    fi
+done
+if [ -z "$py_cmd" ] && command -v py >/dev/null 2>&1 &&
+    py -3 -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1
+then
+    py_cmd='py -3'
+fi
+
+if [ -n "$py_cmd" ]; then
+    # shellcheck disable=SC2086
+    $py_cmd - "$root" <<'PY' || fail 'Markdown validate_docs failed on Go-Live / infra documentation.'
+import importlib.util
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1]).resolve()
+spec = importlib.util.spec_from_file_location("ci_fastpath", root / "scripts" / "ci-fastpath.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+targets = [
+    "docs/operations/p3-12-golive-checklist.md",
+    "docs/operations/p3-10-infrastructure.md",
+    "docs/plans/p3-12-implementation.md",
+    "infra/README.md",
+]
+mod.validate_docs(targets, root)
+print(f"validate_docs PASS ({len(targets)} files)")
+PY
+else
+    fail 'Python 3.9+ is required to run validate_docs.'
+fi
+pass '7/7 test-deploy.sh rollback tests and docs validation passed.'
+
+printf 'GOLIVE_REPO_GATE=PASS\n'

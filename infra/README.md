@@ -84,3 +84,13 @@ Production-mode IAM local cần X.509 private key qua Iam__KeyCertificatePath/Ia
 Bootstrap-owner qua CLI nhập ẩn dùng tp_app sau migration, cùng certificate/environment; không password argv/pipe. Runbook owner A/B, settings/audit/CSRF/lockout/logout tại `docs/plans/p0-closure-acceptance.md` còn cần nghiệm thu. Closure #2 MFA recovery ngoài slice này.
 
 `docker compose -f infra/compose.dev.yml watch` bật hot reload theo develop. Đổi Dockerfile/manifest/config cần build lại. `stop` hoặc `down` giữ volume; không xóa volume để sửa quyền. Không xuất environment/credentials khi chẩn đoán lỗi.
+
+## Biến Production safe-by-default và `.env.store`
+
+Trên `infra/compose.prod.yml` và `infra/caddy/Caddyfile`, hệ thống khóa mặc định an toàn trước go-live:
+
+- `TP_SITE_INDEXABLE` mặc định `false` cho cả `api` và `store`; `TP_CADDY_SHOP_ROBOTS_FILE` mặc định `./caddy/shop-robots.noindex.caddy` (gắn `X-Robots-Tag: noindex, nofollow` trên shop; `admin` luôn giữ `noindex, nofollow`).
+- Caddy tự động strip header `X-Store-Internal-Secret` từ internet trước khi chuyển tiếp tới `api` và `store`.
+- Service `store` nạp tệp `${TP_CONFIG_DIR}/.env.store` (chỉ đặt ngoài checkout, mode `0600`, không commit secret thật) gồm các biến runtime: `REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, và `MEDIA_PUBLIC_BASE_URL` (tham chiếu mẫu placeholder tại `infra/.env.example`).
+
+Chi tiết triển khai và quy trình cutover `noindex -> indexable` xem tại [p3-10-infrastructure.md](../docs/operations/p3-10-infrastructure.md) và [p3-12-golive-checklist.md](../docs/operations/p3-12-golive-checklist.md).
