@@ -562,6 +562,148 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === "/api/v1/store/feeds/google-merchant" && method === "GET") {
+    const flatFee = 35000;
+    const freeThreshold = 2000000;
+    const shippingFor = (effectiveVnd: number) => (effectiveVnd >= freeThreshold ? 0 : flatFee);
+    const cacheListPrice = 3000000;
+    const cacheEffective = seoState.cacheProductPriceVnd;
+    const cacheHasSale = cacheEffective < cacheListPrice;
+
+    sendJson(res, 200, {
+      siteIndexable: seoState.siteIndexable,
+      brandName: "Trà Hiên",
+      shippingFlatFeeVnd: flatFee,
+      shippingFreeThresholdVnd: freeThreshold,
+      generatedAt: "2026-12-06T10:00:00Z",
+      items: seoState.siteIndexable
+        ? [
+            {
+              id: "ATS-CN-0001-180ML",
+              itemGroupId: "22222222-2222-4222-8222-222222222201",
+              productSlug: "am-van-lo-chu-ne",
+              title: "Ấm Văn Lộ Chu Nê – 180ml",
+              description: "Ấm tử sa đất chu nê nguyên khoáng, lọc hoa mai 9 lỗ, giữ hương ô long xuất sắc.",
+              path: "/san-pham/am-van-lo-chu-ne?bien-the=ATS-CN-0001-180ML",
+              imageLink: `${imgBase}/teapot-1.svg`,
+              additionalImageLinks: [`${imgBase}/teapot-2.svg`],
+              availability: "in_stock",
+              priceVnd: 3800000,
+              salePriceVnd: 3500000,
+              salePriceStartsAt: "2026-12-01T00:00:00Z",
+              salePriceEndsAt: "2026-12-31T16:59:59Z",
+              condition: "new",
+              brand: "Trà Hiên",
+              identifierExists: false,
+              googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
+              productType: "Trà cụ > Ấm tử sa",
+              shippingFeeVnd: shippingFor(3500000),
+              weightG: 320,
+              material: "Chu Nê",
+              size: "180ml"
+            },
+            {
+              id: "ATS-CN-0001-245ML",
+              itemGroupId: "22222222-2222-4222-8222-222222222201",
+              productSlug: "am-van-lo-chu-ne",
+              title: "Ấm Văn Lộ Chu Nê – 245ml",
+              description: "Ấm tử sa đất chu nê nguyên khoáng, lọc hoa mai 9 lỗ, giữ hương ô long xuất sắc.",
+              path: "/san-pham/am-van-lo-chu-ne?bien-the=ATS-CN-0001-245ML",
+              imageLink: `${imgBase}/teapot-2.svg`,
+              additionalImageLinks: [`${imgBase}/teapot-1.svg`],
+              availability: "in_stock",
+              priceVnd: 4200000,
+              salePriceVnd: null,
+              salePriceStartsAt: null,
+              salePriceEndsAt: null,
+              condition: "new",
+              brand: "Trà Hiên",
+              identifierExists: false,
+              googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
+              productType: "Trà cụ > Ấm tử sa",
+              shippingFeeVnd: shippingFor(4200000),
+              weightG: 380,
+              material: "Chu Nê",
+              size: "245ml"
+            },
+            {
+              id: "ATS-CN-0002",
+              itemGroupId: null,
+              productSlug: "am-doc-ban-chu-ban",
+              title: "Ấm Tây Thi Độc Bản Chu Bân – 160ml Độc bản",
+              description: "Tác phẩm độc bản dáng Tây Thi được nghệ nhân Chu Bân hoàn thiện trong mùa thu.",
+              path: "/san-pham/am-doc-ban-chu-ban",
+              imageLink: `${imgBase}/teapot-3.svg`,
+              additionalImageLinks: [],
+              availability: "out_of_stock",
+              priceVnd: 8500000,
+              salePriceVnd: null,
+              salePriceStartsAt: null,
+              salePriceEndsAt: null,
+              condition: "new",
+              brand: "Trà Hiên",
+              identifierExists: false,
+              googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
+              productType: "Trà cụ > Ấm tử sa",
+              shippingFeeVnd: shippingFor(8500000),
+              weightG: 290,
+              material: "Chu Nê",
+              size: "160ml"
+            },
+            {
+              id: "CTT-TN-0003",
+              itemGroupId: null,
+              productSlug: "chen-tra-tu-ne",
+              title: "Chén Khải Tử Nê 120ml – 120ml",
+              description: "Chén khải 120ml thích hợp pha trà phổ nhĩ và hồng trà.",
+              path: "/san-pham/chen-tra-tu-ne",
+              imageLink: `${imgBase}/teapot-2.svg`,
+              additionalImageLinks: [],
+              availability: "in_stock",
+              priceVnd: 950000,
+              salePriceVnd: null,
+              salePriceStartsAt: null,
+              salePriceEndsAt: null,
+              condition: "new",
+              brand: "Trà Hiên",
+              identifierExists: false,
+              googleProductCategory: null,
+              productType: "Chén trà",
+              shippingFeeVnd: shippingFor(950000),
+              weightG: null,
+              material: "Tử Nê",
+              size: "120ml"
+            },
+            {
+              id: "ATS-CACHE-01",
+              itemGroupId: null,
+              productSlug: "am-cache-revalidate-test",
+              title: "Ấm Kiểm Chứng Cache – 180ml",
+              description: "Kiểm chứng cập nhật giá sau khi gọi /api/revalidate.",
+              path: "/san-pham/am-cache-revalidate-test",
+              imageLink: `${imgBase}/teapot-1.svg`,
+              additionalImageLinks: [],
+              availability: "in_stock",
+              priceVnd: cacheListPrice,
+              salePriceVnd: cacheHasSale ? cacheEffective : null,
+              salePriceStartsAt: cacheHasSale ? "2026-12-01T00:00:00Z" : null,
+              salePriceEndsAt: cacheHasSale ? "2026-12-31T16:59:59Z" : null,
+              condition: "new",
+              brand: "Trà Hiên",
+              identifierExists: false,
+              googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
+              productType: "Ấm tử sa",
+              shippingFeeVnd: shippingFor(cacheEffective),
+              weightG: 300,
+              material: "Chu Nê",
+              size: "180ml"
+            }
+          ]
+        : []
+    });
+    return;
+  }
+
   if (pathname === "/api/v1/store/navigation") {
     sendJson(res, 200, {
       categories: [

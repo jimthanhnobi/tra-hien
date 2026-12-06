@@ -24,6 +24,11 @@ public static class StoreCatalogEndpoints
             var result = await read.ReadAsync(type, ct);
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
         }).Produces<StoreSitemapEntry[]>().ProducesProblem(400);
+        store.MapGet("/feeds/google-merchant", async (HttpContext http, IStoreMerchantFeedRead read, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await read.ReadAsync(ct));
+        }).Produces<StoreMerchantFeed>();
         MapTaxonomy(store, "categories", StoreTaxonomy.Category, false);
         MapTaxonomy(store, "collections", StoreTaxonomy.Collection, false);
         MapTaxonomy(store, "materials", StoreTaxonomy.Material, true);

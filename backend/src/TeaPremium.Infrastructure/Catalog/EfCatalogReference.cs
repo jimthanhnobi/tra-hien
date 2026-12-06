@@ -40,12 +40,18 @@ public sealed class EfCatalogReference(AppDbContext db, IUnitOfWork unitOfWork, 
         if (!next.IsSuccess) return Fail<ProductTypeView>(next.Error);
         if (CatalogRules.Validate(next.Value, new ProductTypeInputValidator()) is { } error) return Fail<ProductTypeView>(error);
         var renamed = entity.Name != next.Value.Name;
+        var googleCategoryChanged = !string.Equals(entity.GoogleProductCategory, next.Value.GoogleProductCategory, StringComparison.Ordinal);
         Apply(entity, next.Value);
         if (renamed)
         {
             // BR-CAT-10. Emit explicit, bounded IDs in the same UoW; handler reads current names.
             var ids = await db.Set<Product>().Where(x => x.ProductTypeId == id).OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(token);
             foreach (var batch in ids.Chunk(200)) outbox.Enqueue(RebuildProductSearchText.Message, JsonSerializer.Serialize(new RebuildProductSearchText(batch)));
+        }
+        if (googleCategoryChanged)
+        {
+            // BR-SEO-80 / GAP-P315-04: invalidate Merchant feed when google_product_category changes.
+            outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate(["feed"])));
         }
         return Result.Success(View(entity));
     }, ct);

@@ -25,7 +25,18 @@ public sealed class EfCatalogReferenceSeed(AppDbContext db, IUnitOfWork unitOfWo
         foreach (var item in CatalogReferenceDefaults.Types())
         {
             if (types.Any(x => x.Id != item.Id && x.Code == item.Code)) return Conflict();
-            if (types.Any(x => x.Id == item.Id)) continue;
+            var existing = types.SingleOrDefault(x => x.Id == item.Id);
+            if (existing is not null)
+            {
+                // GAP-P315-01: idempotent backfill of google_product_category without overwriting Admin edits.
+                if (string.IsNullOrWhiteSpace(existing.GoogleProductCategory)
+                    && !string.IsNullOrWhiteSpace(item.GoogleProductCategory))
+                {
+                    existing.GoogleProductCategory = item.GoogleProductCategory;
+                    existing.UpdatedAt = now;
+                }
+                continue;
+            }
             item.CreatedAt = item.UpdatedAt = now; db.Add(item); typeCount++;
         }
         foreach (var item in CatalogReferenceDefaults.Attributes())

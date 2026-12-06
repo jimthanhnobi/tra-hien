@@ -5,20 +5,21 @@ public sealed class OpenApiStoreContractTests
     private static readonly string[] PublicSettingsFields = ["paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
-    public async Task StorePublishesTwentyEightOperationsAndPublicSchemas()
+    public async Task StorePublishesTwentyNineOperationsAndPublicSchemas()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(27, store.Length);
+        Assert.Equal(28, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(28, storeOps.Length);
+        Assert.Equal(29, storeOps.Length);
         Assert.Contains("GET /api/v1/store/sitemap-data", storeOps);
+        Assert.Contains("GET /api/v1/store/feeds/google-merchant", storeOps);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
         Assert.Contains("GET /api/v1/store/cart", storeOps);
         Assert.Contains("DELETE /api/v1/store/cart", storeOps);
@@ -267,6 +268,27 @@ public sealed class OpenApiStoreContractTests
         var embeddedProps = schemas.GetProperty("StoreEmbeddedProductCard").GetProperty("properties");
         foreach (var forbidden in new[] { "avgCostVnd", "onHand", "reserved", "available", "lowStockThreshold", "costVnd" })
             Assert.False(embeddedProps.TryGetProperty(forbidden, out _));
+
+        // P3-15: Google Merchant feed contract (strict public fields, mapped availability enum, zero cost/stock leaks).
+        var merchantGet = paths.GetProperty("/api/v1/store/feeds/google-merchant").GetProperty("get");
+        Assert.Equal("#/components/schemas/StoreMerchantFeed", merchantGet.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var merchantFeedProps = schemas.GetProperty("StoreMerchantFeed").GetProperty("properties");
+        foreach (var field in new[] { "siteIndexable", "brandName", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "generatedAt", "items" })
+            Assert.True(merchantFeedProps.TryGetProperty(field, out _));
+        var merchantItemProps = schemas.GetProperty("StoreMerchantFeedItem").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(merchantItemProps.GetProperty("availability"), "in_stock", "out_of_stock");
+        OpenApiContractFixture.AssertOpenApiEnum(merchantItemProps.GetProperty("condition"), "new");
+        foreach (var field in new[]
+        {
+            "id", "itemGroupId", "productSlug", "title", "description", "path", "imageLink",
+            "additionalImageLinks", "priceVnd", "salePriceVnd", "salePriceStartsAt", "salePriceEndsAt",
+            "brand", "identifierExists", "googleProductCategory", "productType", "shippingFeeVnd",
+            "weightG", "material", "size"
+        })
+            Assert.True(merchantItemProps.TryGetProperty(field, out _));
+        foreach (var forbidden in new[] { "avgCostVnd", "onHand", "reserved", "available", "lowStockThreshold", "costVnd", "soldOutAt" })
+            Assert.False(merchantItemProps.TryGetProperty(forbidden, out _));
 
         foreach (var name in new[] { "StoreProvinceListView", "StoreWardListView", "AdministrativeProvinceItem", "AdministrativeWardItem" })
         {

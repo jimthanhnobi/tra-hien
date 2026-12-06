@@ -49,6 +49,38 @@ public sealed record StoreEmbeddedProductCard(Guid ProductId, string Slug, strin
 public sealed record StoreSitemapImage(string Url, string? Title);
 public sealed record StoreSitemapEntry(string Path, DateTime LastModified, StoreSitemapImage[] Images);
 
+public sealed record StoreMerchantFeedItem(
+    string Id,
+    Guid? ItemGroupId,
+    string ProductSlug,
+    string Title,
+    string Description,
+    string Path,
+    string? ImageLink,
+    string[] AdditionalImageLinks,
+    string Availability,
+    long PriceVnd,
+    long? SalePriceVnd,
+    DateTime? SalePriceStartsAt,
+    DateTime? SalePriceEndsAt,
+    string Condition,
+    string Brand,
+    bool IdentifierExists,
+    string? GoogleProductCategory,
+    string? ProductType,
+    long ShippingFeeVnd,
+    int? WeightG,
+    string? Material,
+    string? Size);
+
+public sealed record StoreMerchantFeed(
+    bool SiteIndexable,
+    string BrandName,
+    long ShippingFlatFeeVnd,
+    long? ShippingFreeThresholdVnd,
+    DateTime GeneratedAt,
+    StoreMerchantFeedItem[] Items);
+
 public static class StoreSitemapTypes
 {
     public const string Products = "products";
@@ -87,4 +119,9 @@ public interface IStoreCatalogRead
 public interface IStoreSitemapRead
 {
     Task<Result<StoreSitemapEntry[]>> ReadAsync(string? type, CancellationToken ct);
+}
+
+public interface IStoreMerchantFeedRead
+{
+    Task<StoreMerchantFeed> ReadAsync(CancellationToken ct);
 }
