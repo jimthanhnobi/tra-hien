@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
@@ -638,5 +639,127 @@ public sealed class GetCustomerReportHandler(ICustomerReportQuery queryService, 
 
         var report = await queryService.GetAsync(period, query.IncludeBackfilled, nowUtc, cancellationToken);
         return Result.Success(report);
+    }
+}
+
+/// <summary>
+/// Binary Excel (.xlsx) export result for BR-FIN-08 / Q6 monthly or annual revenue reporting (P4-05, GAP-P4-04/07/08/09).
+/// Contains zero PII and zero COGS/profit fields.
+/// </summary>
+public sealed record RevenueExportFile(
+    byte[] Content,
+    string FileName,
+    string ContentType,
+    int Year,
+    int? Month,
+    bool IncludeBackfilled,
+    long OrderCount,
+    long PriorPeriodRefundCount);
+
+public interface IRevenueExportQuery
+{
+    Task<Result<RevenueExportDataset>> GetDatasetAsync(
+        int year,
+        int? month,
+        FinancePeriodRange period,
+        bool includeBackfilled,
+        DateTimeOffset nowUtc,
+        int maxDataRows,
+        CancellationToken ct);
+}
+
+public sealed record GetRevenueExportQuery(
+    string? YearRaw,
+    string? MonthRaw,
+    string? IncludeBackfilledRaw) : IQuery<RevenueExportFile>;
+
+public sealed class GetRevenueExportHandler(
+    IRevenueExportQuery queryService,
+    IClock clock,
+    RevenueExportLimits limits)
+    : IQueryHandler<GetRevenueExportQuery, RevenueExportFile>
+{
+    public async Task<Result<RevenueExportFile>> Handle(GetRevenueExportQuery query, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(query.YearRaw)
+            || !int.TryParse(query.YearRaw, NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+            || year is < ExpenseRules.MinYear or > ExpenseRules.MaxYear)
+        {
+            return Result.Failure<RevenueExportFile>(new Error(
+                "validation_failed",
+                $"Tham số year bắt buộc là số nguyên hợp lệ trong khoảng {ExpenseRules.MinYear}..{ExpenseRules.MaxYear}.",
+                ErrorType.Validation));
+        }
+
+        int? month = null;
+        if (query.MonthRaw is not null)
+        {
+            if (query.MonthRaw.Length == 0
+                || !int.TryParse(query.MonthRaw, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedMonth)
+                || parsedMonth is < 1 or > 12)
+            {
+                return Result.Failure<RevenueExportFile>(new Error(
+                    "validation_failed",
+                    "Tham số month phải là số nguyên trong khoảng 1..12 hoặc bỏ trống để xuất cả năm.",
+                    ErrorType.Validation));
+            }
+            month = parsedMonth;
+        }
+
+        var includeBackfilled = false;
+        if (query.IncludeBackfilledRaw is not null)
+        {
+            if (query.IncludeBackfilledRaw.Length == 0
+                || !bool.TryParse(query.IncludeBackfilledRaw, out includeBackfilled))
+            {
+                return Result.Failure<RevenueExportFile>(new Error(
+                    "validation_failed",
+                    "Tham số includeBackfilled phải là true hoặc false.",
+                    ErrorType.Validation));
+            }
+        }
+
+        var fromDate = month.HasValue
+            ? new DateOnly(year, month.Value, 1)
+            : new DateOnly(year, 1, 1);
+        var toDate = month.HasValue
+            ? fromDate.AddMonths(1)
+            : new DateOnly(year + 1, 1, 1);
+
+        var (fromUtcOffset, toUtcOffset) = BusinessCalendar.ReportRange(fromDate, toDate);
+        var period = new FinancePeriodRange(
+            fromDate,
+            toDate,
+            fromUtcOffset.UtcDateTime,
+            toUtcOffset.UtcDateTime);
+
+        var nowUtc = clock.UtcNow;
+        var datasetResult = await queryService.GetDatasetAsync(
+            year,
+            month,
+            period,
+            includeBackfilled,
+            nowUtc,
+            limits.MaxDataRows,
+            cancellationToken);
+
+        if (!datasetResult.IsSuccess)
+            return Result.Failure<RevenueExportFile>(datasetResult.Error);
+
+        var dataset = datasetResult.Value;
+        var workbookResult = RevenueExportWorkbookWriter.Write(dataset, limits);
+        if (!workbookResult.IsSuccess)
+            return Result.Failure<RevenueExportFile>(workbookResult.Error);
+
+        var fileName = RevenueExportFormulaSanitizer.BuildAsciiFileName(year, month);
+        return Result.Success(new RevenueExportFile(
+            Content: workbookResult.Value,
+            FileName: fileName,
+            ContentType: RevenueExportConstants.XlsxContentType,
+            Year: year,
+            Month: month,
+            IncludeBackfilled: includeBackfilled,
+            OrderCount: dataset.Orders.Count,
+            PriorPeriodRefundCount: dataset.PriorPeriodRefunds.Count));
     }
 }

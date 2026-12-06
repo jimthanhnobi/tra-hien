@@ -13779,6 +13779,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/reports/revenue-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Monthly or annual revenue Excel (.xlsx) export (BR-FIN-08, Q6, O3b, GAP-P4-04/07/08/09). Requires finance.read only (does not require costs.read; exposes zero PII, zero COGS/profit, and writes zero audit_logs rows per B01). Requires integer year (2000..2100); optional month (1..12, omit for full year) and includeBackfilled (default false). Runs in a read-only RepeatableRead snapshot, emits pure-BCL OOXML with #,##0 numeric formatting, t="inlineStr" text cells, zero <f> formulas, formula-injection prefixing, Vietnam-time payment received date (Q6), separate prior-period refunds sheet reconciling 100% with P&L.NR, mandatory BR-FIN-08 accounting note, and hard 50,000-row / 32 MiB limits (422 export_limit_exceeded). */
+        get: {
+            parameters: {
+                query: {
+                    includeBackfilled?: boolean;
+                    month?: number;
+                    year: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reports/slow-stock": {
         parameters: {
             query?: never;
