@@ -683,6 +683,7 @@ internal static class CrmSalesFinanceModel
 
         builder.Entity<Expense>(b =>
         {
+            b.Property(x => x.Version).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
             b.ToTable("expenses", "finance", t =>
             {
                 t.HasCheckConstraint("ck_expenses_category", "category IN ('marketing','fixed','packaging','shipping_other','payment_fee','damage_other','other')");

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using TeaPremium.Domain.Crm;
+using TeaPremium.Domain.Finance;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Infrastructure.Persistence;
@@ -263,6 +264,18 @@ public static class AuditValuePolicy
             if (field == "status" && value is string shipmentStatus && ShipmentStatus.IsValid(shipmentStatus)) return shipmentStatus;
             if (field is "cod_amount_vnd" or "shipping_cost_vnd" or "return_cost_vnd" && value is long) return value;
             if (field is "created_at" or "picked_up_at" or "delivered_at" or "failed_at" or "returned_at" && value is DateTime) return value;
+            return Redacted;
+        }
+        // P4-01 / GAP-P4-06 / NFR-04: explicit fail-closed allowlist for finance.expenses;
+        // description and subcategory always stay redacted.
+        if (entityType == "finance.expenses")
+        {
+            if (field == "category" && value is string category && ExpenseRules.IsValidCategory(category)) return category;
+            if (field == "amount_vnd" && value is long) return value;
+            if (field == "incurred_on" && value is DateOnly) return value;
+            if (field == "channel" && value is string channel && ExpenseRules.IsValidChannel(channel)) return channel;
+            if (field is "campaign_id" or "created_by" && value is Guid) return value;
+            if (field == "created_at" && value is DateTime) return value;
             return Redacted;
         }
         // P1-04 entity/path classification. Never whitelist names/biographies/HTML globally.
