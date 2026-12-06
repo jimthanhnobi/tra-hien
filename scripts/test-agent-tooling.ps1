@@ -284,10 +284,30 @@ exit 0
     $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'full', '-Manifest', $manifest, '-Filter', 'FullyQualifiedName~Order')
     Assert ($r.Rc -eq 2 -and -not $r.Calls) 'filter: -Mode full + -Manifest + -Filter rejected before Docker'
 
-    foreach ($nonTestMode in 'api', 'frontend', 'docs') {
+    foreach ($nonTestMode in 'api', 'frontend', 'docs', 'e2e') {
         $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', $nonTestMode, '-Filter', 'FullyQualifiedName~Any')
         Assert ($r.Rc -eq 2 -and -not $r.Calls) "filter: -Mode $nonTestMode rejects -Filter with exit 2 before Docker"
     }
+
+    # P3-11: -Mode e2e contract (coverage=E2E, Docker socket + heavy-pg label, rejects -WriteBack/-Base, accepts -Manifest & -LockWaitSeconds)
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'E2E')
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'RESULT=PASS mode=e2e coverage=E2E manifest_sha256=NONE exit_code=0') 'e2e: mixed-case -Mode E2E emits RESULT=PASS mode=e2e coverage=E2E'
+    Assert ($r.Calls -match '\| e2e\r?\n' -and $r.Calls -match 'docker\.sock' -and $r.Calls -match 'verify-role=heavy-pg') 'e2e: normalised to lowercase, mounts Docker socket, and labels heavy-pg'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'e2e', '-Manifest', $manifest)
+    Assert ($r.Rc -eq 0 -and $r.Output -match "RESULT=PASS mode=e2e coverage=E2E manifest_sha256=$manifestSha exit_code=0") 'e2e: manifest-bound run emits coverage=E2E with manifest_sha256'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'e2e', '-LockWaitSeconds', '5')
+    Assert ($r.Rc -eq 0 -and $r.Output -match 'RESULT=PASS mode=e2e coverage=E2E') 'e2e: accepts -LockWaitSeconds'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'e2e', '-WriteBack')
+    Assert ($r.Rc -eq 2 -and -not $r.Calls) 'e2e: rejects -WriteBack with exit 2 before Docker'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'e2e', '-Base', 'HEAD')
+    Assert ($r.Rc -eq 2 -and -not $r.Calls) 'e2e: rejects -Base with exit 2 before Docker'
+
+    $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'e2e', '-Manifest', $manifest) @{ FAKE_RUN_RC = '17' }
+    Assert ($r.Rc -eq 17 -and $r.Output -match "RESULT=FAIL mode=e2e coverage=NONE manifest_sha256=$manifestSha exit_code=17" -and (-not $r.Output.Contains('RESULT=PASS'))) 'e2e: failed run reports coverage=NONE and actual exit_code=17'
 
     $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'backend', '-Filter', '   ')
     Assert ($r.Rc -eq 2 -and -not $r.Calls) 'filter: whitespace-only -Filter rejected with exit 2 before Docker'
@@ -894,6 +914,13 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     Assert ($rB2.Rc -eq 5 -and $swTimeout.Elapsed.TotalMilliseconds -ge 900) 'lock: -LockWaitSeconds 1 waits and times out with exit 5'
 
     # Non-heavy modes (api, frontend, docs) are NOT blocked while Process A holds heavy PG lock!
+    # While Process A holds the lock, Process B (-Mode e2e) is ALSO blocked fail-fast (exit 5) because e2e shares the heavy PG lock!
+    $rE2eLock = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'e2e') @{
+        FAKE_DOCKERFILE         = (Join-Path $lockWt2 'infra/Dockerfile.tools')
+        TRA_HIEN_TEST_LOCK_PATH = $sharedLock
+    } -Root $lockWt2
+    Assert ($rE2eLock.Rc -eq 5 -and $rE2eLock.Output -match 'host-lock: CONTENTION' -and $rE2eLock.Output -match 'RESULT=FAIL mode=e2e coverage=NONE') 'lock: e2e mode blocked fail-fast (exit 5) while heavy PG lock is held'
+
     $rApi = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'api') @{
         FAKE_DOCKERFILE         = (Join-Path $lockWt2 'infra/Dockerfile.tools')
         TRA_HIEN_TEST_LOCK_PATH = $sharedLock

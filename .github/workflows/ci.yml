@@ -304,3 +304,65 @@ jobs:
           tags: tra-hien-admin:ci
           cache-from: type=gha,scope=ci-admin
           cache-to: type=gha,mode=max,scope=ci-admin
+
+  e2e:
+    name: Full-stack E2E verification
+    needs: scope
+    if: ${{ needs.scope.result == 'success' && (needs.scope.outputs.mode == 'full' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: backend/**/packages.lock.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+      - name: Enable pinned pnpm
+        run: corepack enable
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-linux-
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-chromium-ubuntu24-${{ hashFiles('apps/admin/package.json', 'apps/store/package.json', 'pnpm-lock.yaml') }}
+      - name: Cache Next.js build outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/admin/.next/cache
+            apps/store/.next/cache
+          key: nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-
+            nextjs-cache-${{ runner.os }}-
+      - name: Restore and build API for E2E
+        run: |
+          dotnet restore backend/TeaPremium.sln --locked-mode
+          dotnet build backend/src/TeaPremium.Api --no-restore -warnaserror
+          dotnet build-server shutdown || true
+      - name: Frozen install, production web builds, and Playwright Chromium
+        env:
+          PW_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          corepack pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+          corepack pnpm build
+          if [ "$PW_CACHE_HIT" = "true" ]; then
+            corepack pnpm --filter @teapremium/store exec playwright install-deps chromium
+          else
+            corepack pnpm --filter @teapremium/store exec playwright install --with-deps chromium
+          fi
+      - name: Run full-stack Playwright E2E suite
+        run: |
+          docker info
+          node tests/e2e/run-e2e.mjs
