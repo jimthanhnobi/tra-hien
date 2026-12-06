@@ -20,10 +20,53 @@ public static class FinanceOpenApi
         StripStringNumericType(schemas, nameof(CopyFixedExpensesResult), "copiedCount", "skippedDuplicateCount", "totalCopiedAmountVnd");
         StripStringNumericType(schemas, nameof(CreateExpenseRequest), "amountVnd");
         StripStringNumericType(schemas, nameof(PatchExpenseRequest), "amountVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(PnlReportView),
+            "deliveredOrdersCount",
+            "grossMerchandiseVnd",
+            "shippingFeeRevenueVnd",
+            "refundsVnd",
+            "netRevenueVnd",
+            "soldCogsVnd",
+            "returnRestockCogsVnd",
+            "cogsVnd",
+            "grossProfitVnd",
+            "operatingCostVnd",
+            "contributionMargin1Vnd",
+            "marketingExpenseVnd",
+            "contributionMargin2Vnd",
+            "fixedAndOtherExpenseVnd",
+            "netProfitVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(PnlOperatingCostBreakdownView),
+            "shipmentShippingCostVnd",
+            "shipmentReturnCostVnd",
+            "codSettlementFeesVnd",
+            "replacementOutCostVnd",
+            "replacementReturnedCostVnd",
+            "damageMovementCostVnd",
+            "adjustmentStocktakeNetCostVnd",
+            "operatingExpensesVnd");
+        StripStringNumericType(
+            schemas,
+            nameof(FinanceCompletenessView),
+            "missingOrderLineCostCount",
+            "missingMovementCostCount",
+            "missingShippingCostCount",
+            "unsettledCodOrdersCount",
+            "staleShippingOrdersCount",
+            "unreturnedFailedShipmentsCount");
 
         RequireAllProperties(schemas, nameof(ExpenseView));
         RequireAllProperties(schemas, nameof(ExpensePage));
         RequireAllProperties(schemas, nameof(CopyFixedExpensesResult));
+        RequireAllProperties(schemas, nameof(PnlReportView));
+        RequireAllProperties(schemas, nameof(PnlOperatingCostBreakdownView));
+        RequireAllProperties(schemas, nameof(FinanceCompletenessView));
+
+        EnsureNullableString(schemas, nameof(FinanceCompletenessView), "warningMessage");
 
         ApplyEnum(schemas, nameof(ExpenseView), "category", ExpenseRules.Categories, nullable: false);
         ApplyEnum(schemas, nameof(ExpenseView), "channel", ExpenseRules.Channels, nullable: true);
@@ -79,5 +122,23 @@ public static class FinanceOpenApi
         copy.Type = nullable ? JsonSchemaType.String | JsonSchemaType.Null : JsonSchemaType.String;
         copy.Enum = values.Select(v => (JsonNode)JsonValue.Create(v)!).ToList();
         schema.Properties[field] = copy;
+    }
+
+    internal static void EnsureNullableString(
+        IDictionary<string, IOpenApiSchema> schemas,
+        string schemaName,
+        params string[] fields)
+    {
+        if (!schemas.TryGetValue(schemaName, out var raw) || raw is not OpenApiSchema schema || schema.Properties is null)
+            return;
+
+        foreach (var field in fields)
+        {
+            if (!schema.Properties.TryGetValue(field, out var prop))
+                continue;
+            var copy = (OpenApiSchema)prop.CreateShallowCopy();
+            copy.Type = JsonSchemaType.String | JsonSchemaType.Null;
+            schema.Properties[field] = copy;
+        }
     }
 }

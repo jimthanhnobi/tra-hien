@@ -318,6 +318,7 @@ Kỳ báo cáo `[from, to)` theo ngày giờ Việt Nam. Chỉ người có `fin
   NP  Lãi ròng                 = CM2 − X
   ```
   Chiết khấu voucher/giới thiệu đã nằm trong `discount` nên không tính lại ở M.
+  (*Owner-approved Option A — GAP-P4-01*): với movement `return_restock` (`ref_type = 'return'`), tách qua `ReturnInventoryMarkers`: chỉ `return_receive_goods:*` tính vào `C2`, còn `replacement_returned:*` giảm trừ ngược vào `F` (đảo `replacement_out`), tuyệt đối không tính vào `C2`.
 - **BR-FIN-03** Mỗi báo cáo kèm **độ đầy đủ dữ liệu**: số dòng thiếu `unit_cost_vnd`, số shipment thiếu `shipping_cost_vnd`, số COD chưa đối soát, số đơn `shipping` quá 10 ngày. Có thiếu → hiện cảnh báo "Lãi chưa chính xác".
 - **BR-FIN-04** Dòng tiền: vào = payments `confirmed` theo `received_at` (chuyển khoản, tiền mặt) + `cod_settlements.net_received` theo `settled_at`; ra = mọi refunds (gồm `overpayment`, `return`, `cancellation`, `adjustment`; *Owner-approved 2026-11-26: O3b Phương án 3*) theo `refunded_at`; COD đang treo = Σ payments `awaiting_settlement`.
 - **BR-FIN-05** Theo kênh (`sales_channel`) và theo nguồn (`acquisition_source` trên đơn): số đơn, NR, COGS, GP; M theo `expenses.channel`; CM2 theo kênh. **Không** phân bổ chi phí cố định theo kênh. Hai bảng kênh và nguồn **không được cộng với nhau**.
