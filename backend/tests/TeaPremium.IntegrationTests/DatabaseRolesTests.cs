@@ -109,7 +109,10 @@ INSERT INTO platform.data_protection_keys(friendly_name,xml) VALUES ('fake-closu
     {
         await using var db = fixture.CreateContext();
         var script = db.GetService<IMigrator>().GenerateScript("202611180001_SettingsAdministrativeData");
-        Assert.Contains(GrantsSql.PlatformAndIam(), script.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        var normalizedScript = script.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var platformAndIamGrants = GrantsSql.PlatformAndIam().Replace("\r\n", "\n", StringComparison.Ordinal)[(GrantsSql.Preflight.Length + 1)..];
+        Assert.Contains("DO $preflight$", normalizedScript, StringComparison.Ordinal);
+        Assert.Contains(platformAndIamGrants, normalizedScript, StringComparison.Ordinal);
         Assert.Equal(0L, await fixture.ScalarAsync("""
 SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member
 WHERE r.rolname IN ('tp_owner','tp_app','tp_readonly')

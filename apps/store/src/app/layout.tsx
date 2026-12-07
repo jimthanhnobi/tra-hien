@@ -31,12 +31,17 @@ export default async function RootLayout({
     getPublicSettings()
   ]);
   const ga4MeasurementId = resolveGa4MeasurementId(settings);
+  const attributionRequiresCookieConsent =
+    settings?.marketing?.attributionRequiresCookieConsent === true;
 
   return (
     <html lang="vi" className={`${fontSans.variable} ${fontSerif.variable}`}>
       <body data-api-base-path={API_BASE_PATH} className="flex min-h-screen flex-col">
         <WebVitalsReporter />
-        <AnalyticsConsentProvider ga4MeasurementId={ga4MeasurementId}>
+        <AnalyticsConsentProvider
+          ga4MeasurementId={ga4MeasurementId}
+          attributionRequiresCookieConsent={attributionRequiresCookieConsent}
+        >
           <StoreCartProvider>
             <SiteHeader navigation={navigation} settings={settings} />
             <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">

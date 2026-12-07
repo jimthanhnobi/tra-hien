@@ -62,9 +62,13 @@ public sealed class ReservationsMigrationTests(CrmSalesFinanceFixture fixture) :
 
         var sql = migration.UpOperations.OfType<SqlOperation>().ToArray();
         Assert.Equal(2, sql.Length);
-        Assert.Equal(GrantsSql.Preflight, sql[0].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd());
-        Assert.Equal(GrantsSql.Reservations().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd(),
-            sql[^1].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd());
+        var frozenPre = sql[0].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        Assert.Contains("DO $preflight$", frozenPre, StringComparison.Ordinal);
+        Assert.Contains("WHERE n.nspname IN ('platform','iam','public','media','catalog','inventory','pricing','content','crm','sales','finance')", frozenPre, StringComparison.Ordinal);
+        var frozenGrants = sql[^1].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        Assert.Contains("GRANT SELECT,INSERT,UPDATE,DELETE ON inventory.reservations TO tp_app;", frozenGrants, StringComparison.Ordinal);
+        Assert.Contains("GRANT SELECT ON inventory.reservations TO tp_readonly;", frozenGrants, StringComparison.Ordinal);
+        Assert.Contains("DO $preflight$", frozenGrants, StringComparison.Ordinal);
     }
 
     [Fact]

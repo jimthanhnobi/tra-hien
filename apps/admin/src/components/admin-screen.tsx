@@ -22,6 +22,7 @@ import { ProductsScreen, type ProductsPage } from "./products/products-screen";
 import { OrdersScreen, type OrdersPage } from "./orders/orders-screen";
 import { SeoScreen } from "./seo/seo-screen";
 import { FinanceScreen } from "./finance/finance-screen";
+import { MarketingScreen } from "./marketing/marketing-screen";
 
 const icons = { home: LayoutDashboard, package: Package, warehouse: Warehouse, orders: ShoppingBag, users: Users,
   megaphone: Megaphone, file: FileText, search: SearchCheck, chart: ChartNoAxesCombined, settings: Settings, staff: UserRoundCog };
@@ -55,6 +56,7 @@ export function AdminScreen({ path, catalogSection, productsPage, inventoryPage,
       : path === "/inventory" ? <InventoryScreen page={inventoryPage ?? "stock"} user={session.data.user} />
       : path === "/orders" ? <OrdersScreen page={ordersPage ?? "list"} user={session.data.user} />
       : path === "/customers" ? <CustomersScreen page={customersPage ?? "list"} user={session.data.user} />
+      : path === "/marketing" ? <MarketingScreen user={session.data.user} />
       : path === "/content" ? <ContentScreen permissions={session.data.user.permissions} />
       : path === "/seo" ? <SeoScreen permissions={session.data.user.permissions} />
       : path === "/finance" ? <FinanceScreen user={session.data.user} />

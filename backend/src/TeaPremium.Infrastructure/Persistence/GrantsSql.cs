@@ -23,6 +23,20 @@ public static class GrantsSql
 
     public static string Reservations() => ReservationsGrants + "\n" + Preflight;
 
+    public static string Marketing() => MarketingGrants + "\n" + Preflight;
+
+    private const string MarketingGrants = """
+REVOKE ALL ON SCHEMA marketing FROM PUBLIC,tp_app,tp_readonly;
+GRANT USAGE ON SCHEMA marketing TO tp_app,tp_readonly;
+REVOKE ALL ON marketing.campaigns,marketing.campaign_products,marketing.tracking_links,marketing.link_clicks,marketing.campaign_recipients,marketing.referral_codes,marketing.referrals FROM PUBLIC,tp_app,tp_readonly;
+GRANT SELECT,INSERT,UPDATE,DELETE ON marketing.campaigns,marketing.campaign_products,marketing.tracking_links,marketing.link_clicks,marketing.campaign_recipients,marketing.referral_codes,marketing.referrals TO tp_app;
+REVOKE TRUNCATE,MAINTAIN ON marketing.campaigns,marketing.campaign_products,marketing.tracking_links,marketing.link_clicks,marketing.campaign_recipients,marketing.referral_codes,marketing.referrals FROM tp_app;
+GRANT SELECT ON marketing.campaigns,marketing.campaign_products,marketing.tracking_links,marketing.link_clicks,marketing.campaign_recipients,marketing.referral_codes,marketing.referrals TO tp_readonly;
+ALTER DEFAULT PRIVILEGES FOR ROLE tp_owner IN SCHEMA marketing GRANT SELECT ON TABLES TO tp_readonly;
+ALTER DEFAULT PRIVILEGES FOR ROLE tp_owner IN SCHEMA marketing GRANT USAGE ON SEQUENCES TO tp_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE tp_owner IN SCHEMA marketing GRANT SELECT ON SEQUENCES TO tp_readonly;
+""";
+
     private const string ReservationsGrants = """
 REVOKE ALL ON inventory.reservations FROM PUBLIC,tp_app,tp_readonly;
 GRANT SELECT,INSERT,UPDATE,DELETE ON inventory.reservations TO tp_app;

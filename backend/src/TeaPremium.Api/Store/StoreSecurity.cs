@@ -1,5 +1,8 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -46,6 +49,8 @@ public static class StoreSecurity
     public const string AccountRegisterRateLimitPolicy = "account-register";
     public const string AccountPasswordResetRateLimitPolicy = "account-password-reset";
     public const string VitalsRateLimitPolicy = "store-vitals";
+    public const string LinkClickRateLimitPolicy = "store-link-click";
+    public const string InternalClientIpHeaderName = "X-Store-Client-Ip";
 
     public static IServiceCollection AddStoreSecurity(this IServiceCollection services)
     {
@@ -143,6 +148,19 @@ public static class StoreSecurity
                     QueueLimit = 0,
                     AutoReplenishment = true
                 }));
+
+            // BR-MKT-04 / GAP-P5-04: /r/{code} click recording rate limit 60/min/IP.
+            // Trust X-Store-Client-Ip ONLY when X-Store-Internal-Secret matches via fixed-time SHA-256 comparison;
+            // otherwise fail closed to NormalizeRemoteIp so unauthenticated callers cannot spoof buckets.
+            options.AddPolicy(LinkClickRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                ResolveLinkClickPartitionKey(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
         });
         return services;
     }
@@ -193,6 +211,111 @@ public static class StoreSecurity
         }
 
         return ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4().ToString() : ip.ToString();
+    }
+
+    internal static bool FixedTimeSecretEquals(string expected, string supplied)
+    {
+        Span<byte> expectedHash = stackalloc byte[32];
+        Span<byte> suppliedHash = stackalloc byte[32];
+        SHA256.HashData(Encoding.UTF8.GetBytes(expected), expectedHash);
+        SHA256.HashData(Encoding.UTF8.GetBytes(supplied), suppliedHash);
+        return CryptographicOperations.FixedTimeEquals(expectedHash, suppliedHash);
+    }
+
+    internal static bool HasValidInternalSecret(HttpContext context)
+    {
+        var config = context.RequestServices.GetService<IConfiguration>();
+        var expected = config?[StoreNotFoundEndpoints.SecretConfigKey];
+        if (string.IsNullOrWhiteSpace(expected))
+        {
+            return false;
+        }
+
+        var suppliedValues = context.Request.Headers[StoreNotFoundEndpoints.SecretHeaderName];
+        if (suppliedValues.Count != 1)
+        {
+            return false;
+        }
+
+        var supplied = suppliedValues.ToString();
+        return !string.IsNullOrWhiteSpace(supplied) && FixedTimeSecretEquals(expected, supplied);
+    }
+
+    internal static string ResolveLinkClickPartitionKey(HttpContext context)
+    {
+        if (HasValidInternalSecret(context)
+            && TryReadNormalizedClientIp(context, out var clientIp))
+        {
+            Span<byte> ipHash = stackalloc byte[32];
+            SHA256.HashData(Encoding.UTF8.GetBytes(clientIp), ipHash);
+            return $"client:{Convert.ToHexString(ipHash)}";
+        }
+
+        return NormalizeRemoteIp(context);
+    }
+
+    private static bool TryReadNormalizedClientIp(HttpContext context, out string normalizedIp)
+    {
+        normalizedIp = string.Empty;
+        var headerValues = context.Request.Headers[InternalClientIpHeaderName];
+        if (headerValues.Count != 1)
+        {
+            return false;
+        }
+
+        var raw = headerValues.ToString().Trim();
+        if (raw.Length is 0 or > 64)
+        {
+            return false;
+        }
+
+        foreach (var ch in raw)
+        {
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch) || ch == '%')
+            {
+                return false;
+            }
+        }
+
+        if (!IPAddress.TryParse(raw, out var parsed))
+        {
+            return false;
+        }
+
+        if (parsed.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var dotCount = 0;
+            foreach (var ch in raw)
+            {
+                if (ch == '.')
+                {
+                    dotCount++;
+                }
+            }
+
+            if (dotCount != 3 || !string.Equals(parsed.ToString(), raw, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            normalizedIp = parsed.ToString();
+            return true;
+        }
+
+        if (parsed.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            if (parsed.ScopeId != 0)
+            {
+                return false;
+            }
+
+            normalizedIp = parsed.IsIPv4MappedToIPv6
+                ? parsed.MapToIPv4().ToString()
+                : parsed.ToString();
+            return true;
+        }
+
+        return false;
     }
 
     public static string SelectAuthenticationScheme(HttpContext context)

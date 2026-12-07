@@ -19,8 +19,11 @@ public sealed record PublicSiteSettings(string? Name, string? Hotline, string? Z
     string? Address, string? OpeningHours, Guid? LogoAssetId, Guid? FaviconAssetId, Guid? DefaultOgAssetId,
     string? LogoUrl = null, string? DefaultOgUrl = null);
 
+public sealed record PublicMarketingSettings(bool AttributionRequiresCookieConsent);
+
 public sealed record PublicSettings(PublicSiteSettings Site, string[] PaymentMethodsEnabled,
-    long ShippingFlatFeeVnd, long? ShippingFreeThresholdVnd, PublicSeoSettings Seo, int ReturnsWindowDays);
+    long ShippingFlatFeeVnd, long? ShippingFreeThresholdVnd, PublicSeoSettings Seo, int ReturnsWindowDays,
+    PublicMarketingSettings Marketing);
 
 public sealed record GetPublicSettings : IQuery<PublicSettings>;
 
@@ -45,12 +48,14 @@ public sealed class GetPublicSettingsHandler(ISettingsStore store, IPublicImageA
     private const string SeoHandlingDays = "seo.handling_days";
     private const string SeoTransitDays = "seo.transit_days";
     private const string SeoSoldUniqueKeepDays = "seo.sold_unique_keep_days";
+    private const string AttributionRequiresCookieConsent = "marketing.attribution_requires_cookie_consent";
 
     private static readonly string[] PublicKeys =
     [
         Name, Hotline, ZaloUrl, FacebookUrl, Address, OpeningHours, LogoAsset, FaviconAsset, DefaultOgAsset,
         PaymentMethods, FlatFee, FreeThreshold, ReturnsWindow,
-        SeoBrandName, SeoAnalytics, SeoHandlingDays, SeoTransitDays, SeoSoldUniqueKeepDays
+        SeoBrandName, SeoAnalytics, SeoHandlingDays, SeoTransitDays, SeoSoldUniqueKeepDays,
+        AttributionRequiresCookieConsent
     ];
 
     public async Task<Result<PublicSettings>> Handle(GetPublicSettings query, CancellationToken cancellationToken)
@@ -109,12 +114,15 @@ public sealed class GetPublicSettingsHandler(ISettingsStore store, IPublicImageA
             Read<int>(SeoSoldUniqueKeepDays),
             store.IsSiteIndexable);
 
+        var marketing = new PublicMarketingSettings(Read<bool>(AttributionRequiresCookieConsent));
+
         return Result.Success(new PublicSettings(
             site,
             Read<string[]>(PaymentMethods)!,
             Read<long>(FlatFee),
             Read<long?>(FreeThreshold),
             seo,
-            Read<int>(ReturnsWindow)));
+            Read<int>(ReturnsWindow),
+            marketing));
     }
 }

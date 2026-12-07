@@ -26,9 +26,13 @@ public sealed class CrmSalesFinanceDatabaseTests(CrmSalesFinanceFixture fixture)
         Assert.Equal(1000L, sequence.StartValue);
         Assert.Empty(migration.UpOperations.OfType<AddColumnOperation>());
         var sql = migration.UpOperations.OfType<SqlOperation>().ToArray();
-        Assert.Equal(GrantsSql.Preflight, sql[0].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd());
-        Assert.Equal(GrantsSql.CrmSalesFinance().Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd(),
-            sql[^1].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd());
+        var frozenPreflight = sql[0].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        Assert.Contains("DO $preflight$", frozenPreflight, StringComparison.Ordinal);
+        Assert.Contains("WHERE n.nspname IN ('platform','iam','public','media','catalog','inventory','pricing','content','crm','sales','finance')", frozenPreflight, StringComparison.Ordinal);
+        var frozenGrants = sql[^1].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        Assert.Contains("GRANT USAGE ON SCHEMA crm,sales,finance TO tp_app,tp_readonly;", frozenGrants, StringComparison.Ordinal);
+        Assert.Contains("REVOKE DELETE,TRUNCATE,MAINTAIN ON crm.customers,sales.orders,sales.order_status_history,sales.payments,sales.refunds FROM tp_app;", frozenGrants, StringComparison.Ordinal);
+        Assert.Contains("DO $preflight$", frozenGrants, StringComparison.Ordinal);
         Assert.All(migration.UpOperations.OfType<CreateTableOperation>(), table =>
         {
             Assert.DoesNotContain(table.Columns, column => column.Name == "version");

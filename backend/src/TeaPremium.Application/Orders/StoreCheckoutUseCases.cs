@@ -4,6 +4,7 @@ using TeaPremium.Application.Cart;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm.Contracts;
 using TeaPremium.Application.Inventory;
+using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Payments;
 using TeaPremium.Application.Pricing;
@@ -11,6 +12,7 @@ using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Domain.Crm;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Application.Orders;
@@ -46,7 +48,9 @@ public sealed record PlaceWebOrderHttp(
     string? DiscountCode,
     string? ReferralCode,
     string? Website,
-    string? RawUtmCookie) : ICommand<StoreOrderCreatedView>;
+    string? RawUtmCookie,
+    string? RawAttrCookie = null,
+    string? RawConsentCookie = null) : ICommand<StoreOrderCreatedView>;
 
 public sealed class QuoteWebCheckoutValidator : AbstractValidator<QuoteWebCheckout>
 {
@@ -204,6 +208,7 @@ public sealed class PlaceWebOrderHttpHandler(
     IOrderPricingRead pricingRead,
     IStorePaymentSettingsRead paymentSettingsRead,
     IPaymentProviderResolver paymentProviders,
+    IMarketingAttributionPort marketingAttribution,
     IOutboxWriter outbox,
     IClock clock) : ICommandHandler<PlaceWebOrderHttp, StoreOrderCreatedView>
 {
@@ -540,9 +545,20 @@ public sealed class PlaceWebOrderHttpHandler(
                 "Số điện thoại này đã đạt giới hạn đặt đơn trực tuyến tạm thời. Vui lòng hoàn tất đơn hiện có hoặc liên hệ cửa hàng."));
         }
 
-        // 11. BR-MKT-09 UTM & BR-CRT-07 customer resolution/creation.
-        var utmData = CheckoutUtmData.ParseCookie(command.RawUtmCookie);
-        var acquisitionSource = utmData.ResolveAcquisitionSource();
+        // 11. BR-MKT-09 / GAP-P5-03 / GAP-P5-04 Attribution (tp_attr + tp_utm + cookie consent gate) & BR-CRT-07 customer resolution/creation.
+        var requiresCookieConsent = await marketingAttribution.IsAttributionCookieConsentRequiredAsync(ct);
+        var attributionAllowed = !requiresCookieConsent || AttributionCookieData.IsCookieConsentGranted(command.RawConsentCookie);
+
+        var utmData = attributionAllowed ? CheckoutUtmData.ParseCookie(command.RawUtmCookie) : CheckoutUtmData.Empty;
+        ResolvedTrackingLinkAttribution? resolvedLink = null;
+        if (attributionAllowed && AttributionCookieData.ParseAttrCookie(command.RawAttrCookie, now) is { } attrData)
+        {
+            resolvedLink = await marketingAttribution.ResolveTrackingLinkAsync(attrData.LinkCode, ct);
+        }
+
+        var acquisitionSource = utmData.ResolveAcquisitionSource(
+            referralCode: null,
+            trackingLinkChannel: resolvedLink?.Channel);
 
         var ensuredCustomer = await customerPort.EnsureCustomerForWebCheckoutAsync(
             command.Actor.CustomerAccountId,
@@ -581,8 +597,8 @@ public sealed class PlaceWebOrderHttpHandler(
         var attributionSnapshot = new OrderAttributionSnapshot(
             acquisitionSource,
             isFirstPurchase,
-            TrackingLinkId: null,
-            CampaignId: null,
+            TrackingLinkId: resolvedLink?.TrackingLinkId,
+            CampaignId: resolvedLink?.CampaignId,
             Utm: utmData.ToCanonicalJson());
 
         var orderLines = calc.PricedLines.Select(priced => OrderLineItem.Create(

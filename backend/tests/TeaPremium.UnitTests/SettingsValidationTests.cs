@@ -13,6 +13,8 @@ public sealed class SettingsValidationTests
     [InlineData("site", "{\"site.name\":\"Trà Hiên\",\"site.zalo_url\":\"https://zalo.me/example\"}")]
     [InlineData("seo", "{\"seo.brand_name\":\"Trà Hiên\",\"seo.analytics\":{\"ga4_measurement_id\":\"G-AB12CD34EF\"},\"seo.handling_days\":{\"min\":0,\"max\":2},\"seo.transit_days\":{\"min\":1,\"max\":4},\"seo.sold_unique_keep_days\":180}")]
     [InlineData("seo", "{\"seo.brand_name\":null,\"seo.analytics\":{\"ga4_measurement_id\":null}}")]
+    [InlineData("marketing", "{\"marketing.min_days_between_messages\":14,\"marketing.attribution_requires_cookie_consent\":true}")]
+    [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":false}")]
     public void ApprovedTypesAndBoundariesAreAccepted(string group, string json)
         => Assert.True(new PutSettingsValidator().Validate(new PutSettings(group, new string('a', 64), JsonSerializer.Deserialize<JsonElement>(json), Guid.NewGuid())).IsValid);
 
@@ -35,6 +37,9 @@ public sealed class SettingsValidationTests
     [InlineData("seo", "{\"seo.analytics\":{\"ga4_measurement_id\":\"javascript:alert(1)\"}}")]
     [InlineData("seo", "{\"seo.analytics\":{\"extra\":\"bad\"}}")]
     [InlineData("seo", "{\"seo.brand_name\":\"   \"}")]
+    [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":null}")]
+    [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":\"true\"}")]
+    [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":1}")]
     public void InvalidKeysTypesShapesAndGroupsAreRejected(string group, string json)
     {
         var result = new PutSettingsValidator().Validate(new PutSettings(group, new string('a', 64), JsonSerializer.Deserialize<JsonElement>(json), Guid.NewGuid()));

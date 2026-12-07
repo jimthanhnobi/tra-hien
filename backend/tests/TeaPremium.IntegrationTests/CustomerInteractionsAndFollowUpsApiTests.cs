@@ -308,9 +308,22 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
         var baseUrl = $"{CustomersRoot}/{customer.Id}/interactions";
 
         // Seed a system campaign_message interaction at T_campaign = 12:00Z
+        var campaignId = Guid.CreateVersion7();
         var campaignOccurredAt = new DateTime(2026, 11, 25, 12, 0, 0, DateTimeKind.Utc);
         await using (var db = h.OwnerContext())
         {
+            db.Set<Campaign>().Add(new Campaign
+            {
+                Id = campaignId,
+                Code = "crm07-race",
+                Name = "Chiến dịch thử đua",
+                Kind = "new_arrival",
+                Channel = "zalo_oa",
+                Status = "active",
+                CreatedBy = h.OwnerId,
+                CreatedAt = campaignOccurredAt,
+                UpdatedAt = campaignOccurredAt
+            });
             db.Set<Interaction>().Add(new Interaction
             {
                 Id = Guid.CreateVersion7(),
@@ -320,7 +333,7 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
                 Kind = "campaign_message",
                 Content = "Tin chiến dịch trà mới",
                 OccurredAt = campaignOccurredAt,
-                CampaignId = Guid.CreateVersion7(),
+                CampaignId = campaignId,
                 CreatedAt = campaignOccurredAt
             });
             var row = await db.Set<Customer>().SingleAsync(x => x.Id == customer.Id);
@@ -598,6 +611,18 @@ public sealed class CustomerInteractionsAndFollowUpsApiTests(PlatformDatabaseFix
         var campaignFollowUpAt = new DateTime(2026, 11, 25, 14, 0, 0, DateTimeKind.Utc);
         await using (var db = h.OwnerContext())
         {
+            db.Set<Campaign>().Add(new Campaign
+            {
+                Id = campaignId,
+                Code = "crm07-immut",
+                Name = "Chiến dịch mùa thu",
+                Kind = "new_arrival",
+                Channel = "zalo_oa",
+                Status = "active",
+                CreatedBy = h.OwnerId,
+                CreatedAt = campaignOccurredAt,
+                UpdatedAt = campaignOccurredAt
+            });
             db.Set<Interaction>().Add(new Interaction
             {
                 Id = campaignInteractionId,

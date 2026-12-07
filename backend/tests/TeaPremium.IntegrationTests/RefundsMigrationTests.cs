@@ -109,9 +109,13 @@ WHERE conrelid = 'sales.refunds'::regclass AND contype = 'c')
 
         var sql = migration.UpOperations.OfType<SqlOperation>().ToArray();
         Assert.Equal(3, sql.Length);
-        Assert.Equal(GrantsSql.Preflight, sql[0].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd());
+        var frozenPre = sql[0].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        Assert.Contains("DO $preflight$", frozenPre, StringComparison.Ordinal);
+        Assert.Contains("WHERE n.nspname IN ('platform','iam','public','media','catalog','inventory','pricing','content','crm','sales','finance')", frozenPre, StringComparison.Ordinal);
         Assert.Contains("DO $p207_up$", sql[1].Sql, StringComparison.Ordinal);
-        Assert.Equal(GrantsSql.Preflight, sql[^1].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd());
+        var frozenPost = sql[^1].Sql.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        Assert.Contains("DO $preflight$", frozenPost, StringComparison.Ordinal);
+        Assert.Contains("WHERE n.nspname IN ('platform','iam','public','media','catalog','inventory','pricing','content','crm','sales','finance')", frozenPost, StringComparison.Ordinal);
 
         // Verify live PostgreSQL catalog: kind has NO default, shipping_amount_vnd defaults to 0.
         Assert.True(await ScalarAsync<bool>(c, """

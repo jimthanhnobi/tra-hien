@@ -59,6 +59,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : Ident
         CatalogInventoryModel.Configure(builder);
         ContentModel.Configure(builder);
         CrmSalesFinanceModel.Configure(builder);
+        MarketingModel.Configure(builder);
         ReservationModel.Configure(builder);
         TeaPremium.Infrastructure.AdministrativeData.AdministrativeImportModel.Configure(builder);
         builder.HasPostgresExtension("unaccent");

@@ -18,19 +18,22 @@ public sealed record DataRetentionSettings(
     int CartsDays,
     int NotificationLogsDays,
     int AbandonedUploadHours,
-    int WebVitalsDays = DataRetentionSettings.DefaultWebVitalsDays)
+    int WebVitalsDays = DataRetentionSettings.DefaultWebVitalsDays,
+    int LinkClicksDays = DataRetentionSettings.DefaultLinkClicksDays)
 {
     public const int DefaultCartsDays = 30;
     public const int DefaultNotificationLogsDays = 180;
     public const int DefaultAbandonedUploadHours = 24;
     public const int DefaultWebVitalsDays = 30;
+    public const int DefaultLinkClicksDays = 400;
 
     public static DataRetentionSettings FromRaw(IReadOnlyDictionary<string, string> values)
         => new(
             ParsePositiveInt(values, "retention.carts_days", DefaultCartsDays),
             ParsePositiveInt(values, "retention.notification_logs_days", DefaultNotificationLogsDays),
             ParsePositiveInt(values, "retention.abandoned_upload_hours", DefaultAbandonedUploadHours),
-            ParsePositiveInt(values, "retention.web_vitals_days", DefaultWebVitalsDays));
+            ParsePositiveInt(values, "retention.web_vitals_days", DefaultWebVitalsDays),
+            ParsePositiveInt(values, "retention.link_clicks_days", DefaultLinkClicksDays));
 
     private static int ParsePositiveInt(IReadOnlyDictionary<string, string> values, string key, int fallback)
     {
@@ -83,4 +86,7 @@ public sealed record DataRetentionRunSummary(
     int DeletedCarts,
     int DeletedNotificationLogs,
     int DeletedExpiredUploadSessions,
-    int DeletedWebVitalsSamples);
+    int DeletedWebVitalsSamples,
+    int LinkClicksDays = DataRetentionSettings.DefaultLinkClicksDays,
+    int EligibleLinkClicks = 0,
+    int DeletedLinkClicks = 0);

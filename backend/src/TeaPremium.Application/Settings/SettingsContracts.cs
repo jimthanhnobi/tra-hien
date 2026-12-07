@@ -46,7 +46,7 @@ public sealed class SettingsHandlers(ISettingsStore store, IClock clock, IOutbox
     IQueryHandler<GetSettings, SettingsGroup>, ICommandHandler<PutSettings, SettingsGroup>
 {
     private static readonly HashSet<string> StorefrontGroups = new(StringComparer.Ordinal)
-        { "site", "shipping", "payment", "seo", "returns" };
+        { "site", "shipping", "payment", "seo", "returns", "marketing" };
 
     public async Task<Result<SettingsGroup>> Handle(GetSettings query, CancellationToken cancellationToken)
         => Result.Success(View(query.Group, await store.ReadAsync(query.Group, false, cancellationToken)));
