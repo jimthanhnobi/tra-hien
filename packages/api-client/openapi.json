@@ -151,6 +151,100 @@
         ],
         "type": "object"
       },
+      "AccountConsentItemView": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "channel": {
+            "enum": [
+              "zalo_personal",
+              "email",
+              "sms",
+              "zalo_oa"
+            ],
+            "type": "string"
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "grantedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purpose": {
+            "enum": [
+              "marketing_new_products",
+              "marketing_promotions"
+            ],
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "enum": [
+              "checkout",
+              "account",
+              "staff",
+              "import",
+              "link"
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "enum": [
+              "granted",
+              "revoked",
+              "not_set"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "purpose",
+          "granted",
+          "status",
+          "source",
+          "capturedAt",
+          "grantedAt",
+          "revokedAt"
+        ],
+        "type": "object"
+      },
+      "AccountConsentsView": {
+        "properties": {
+          "doNotContact": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountConsentItemView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "doNotContact",
+          "items"
+        ],
+        "type": "object"
+      },
       "AccountCreateAddressRequest": {
         "additionalProperties": false,
         "properties": {
@@ -761,6 +855,48 @@
           "linkedProviders",
           "createdAt",
           "lastLoginAt"
+        ],
+        "type": "object"
+      },
+      "AccountPutConsentsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "channel": {
+                  "enum": [
+                    "zalo_personal",
+                    "email",
+                    "sms",
+                    "zalo_oa"
+                  ],
+                  "type": "string"
+                },
+                "granted": {
+                  "type": "boolean"
+                },
+                "purpose": {
+                  "enum": [
+                    "marketing_new_products",
+                    "marketing_promotions"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "channel",
+                "purpose",
+                "granted"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -19613,6 +19749,112 @@
         },
         "tags": [
           "Account authentication"
+        ]
+      }
+    },
+    "/api/v1/account/consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountConsentsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "tags": [
+          "Account"
+        ]
+      },
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPutConsentsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountConsentsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Account"
         ]
       }
     },

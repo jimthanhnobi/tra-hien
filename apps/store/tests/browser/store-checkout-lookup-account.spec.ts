@@ -23,8 +23,9 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.fill("#customer-note", "SIMULATE_PRICE_CHANGE");
     await page.check("#checkout-accept-terms");
 
-    // Verify marketingConsent defaults unchecked (BR-CRM-09)
+    // Verify marketingConsent defaults unchecked (BR-CRM-09) and links to /tai-khoan?tab=privacy (P5-06 / GAP-P5-05)
     await expect(page.locator("#checkout-marketing-consent")).not.toBeChecked();
+    await expect(page.getByTestId("checkout-manage-consents-link")).toHaveAttribute("href", "/tai-khoan?tab=privacy");
 
     await page.getByTestId("checkout-submit-btn").click();
     await expect(page.getByTestId("price-changed-banner")).toBeVisible();
@@ -95,5 +96,25 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
 
     await page.getByTestId("account-tab-orders").click();
     await expect(page.getByTestId("account-orders-list")).toBeVisible();
+
+    // P5-06 / GAP-P5-05: Privacy & Marketing Consents tab (4 channels x 2 purposes = 8 toggles)
+    await page.getByTestId("account-tab-privacy").click();
+    await expect(page.getByTestId("account-consents-form")).toBeVisible();
+    await expect(page.locator('[data-testid^="consent-"][type="checkbox"]')).toHaveCount(8);
+
+    await page.getByTestId("consent-zalo_personal-marketing_new_products").check();
+    await page.getByTestId("consent-email-marketing_promotions").check();
+    await page.getByTestId("save-consents-btn").click();
+    await expect(page.getByTestId("consent-status-zalo_personal-marketing_new_products")).toHaveText("Đang nhận");
+    await expect(page.getByTestId("consent-status-email-marketing_promotions")).toHaveText("Đang nhận");
+    await expect(page.locator("main")).toContainText("Đã lưu tùy chọn nhận tin của bạn.");
+
+    // Direct navigation to /tai-khoan?tab=privacy persists saved consents and supports withdrawal
+    await page.goto("/tai-khoan?tab=privacy");
+    await expect(page.getByTestId("consent-zalo_personal-marketing_new_products")).toBeChecked();
+    await page.getByTestId("consent-zalo_personal-marketing_new_products").uncheck();
+    await page.getByTestId("save-consents-btn").click();
+    await expect(page.getByTestId("consent-status-zalo_personal-marketing_new_products")).toHaveText("Đã rút đồng ý");
+    await expect(page.locator("main")).toContainText("rút lại đồng ý");
   });
 });

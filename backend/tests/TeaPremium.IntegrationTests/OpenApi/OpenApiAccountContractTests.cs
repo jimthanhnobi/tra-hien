@@ -9,6 +9,7 @@ public sealed class OpenApiAccountContractTests
         "GET /api/v1/account/auth/csrf",
         "GET /api/v1/account/auth/google/callback",
         "GET /api/v1/account/auth/google/start",
+        "GET /api/v1/account/consents",
         "GET /api/v1/account/orders",
         "GET /api/v1/account/orders/{code}",
         "GET /api/v1/account/profile",
@@ -24,11 +25,12 @@ public sealed class OpenApiAccountContractTests
         "POST /api/v1/account/auth/reset-password",
         "POST /api/v1/account/auth/verify-email",
         "POST /api/v1/account/orders/{code}/cancel",
-        "POST /api/v1/account/profile/send-email-verification"
+        "POST /api/v1/account/profile/send-email-verification",
+        "PUT /api/v1/account/consents"
     ];
 
     [Fact]
-    public async Task AccountPublishesTwentyOneOperationsAndStrictSchemasWithoutSecretsOrCosts()
+    public async Task AccountPublishesTwentyThreeOperationsAndStrictSchemasWithoutSecretsOrCosts()
     {
         using var document = await OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths");
@@ -91,11 +93,34 @@ public sealed class OpenApiAccountContractTests
             "AccountPatchProfileRequest",
             "AccountCreateAddressRequest",
             "AccountPatchAddressRequest",
-            "AccountCancelOrderRequest"
+            "AccountCancelOrderRequest",
+            "AccountPutConsentsRequest"
         })
         {
             Assert.False(schemas.GetProperty(reqName).GetProperty("additionalProperties").GetBoolean());
         }
+
+        // PUT /api/v1/account/consents strict request item schema & response enums (P5-06 / GAP-P5-05)
+        var putConsentsItemSchema = schemas.GetProperty("AccountPutConsentsRequest")
+            .GetProperty("properties").GetProperty("items").GetProperty("items");
+        Assert.False(putConsentsItemSchema.GetProperty("additionalProperties").GetBoolean());
+        var putConsentItemProps = putConsentsItemSchema.GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(putConsentItemProps.GetProperty("channel"), "zalo_personal", "email", "sms", "zalo_oa");
+        OpenApiContractFixture.AssertOpenApiEnum(putConsentItemProps.GetProperty("purpose"), "marketing_new_products", "marketing_promotions");
+
+        var consentItemProps = schemas.GetProperty("AccountConsentItemView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(consentItemProps.GetProperty("channel"), "zalo_personal", "email", "sms", "zalo_oa");
+        OpenApiContractFixture.AssertOpenApiEnum(consentItemProps.GetProperty("purpose"), "marketing_new_products", "marketing_promotions");
+        OpenApiContractFixture.AssertOpenApiEnum(consentItemProps.GetProperty("status"), "granted", "revoked", "not_set");
+        var sourceSchema = consentItemProps.GetProperty("source");
+        Assert.Equal(
+            ["null", "string"],
+            sourceSchema.GetProperty("type").EnumerateArray().Select(v => v.GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["checkout", "account", "staff", "import", "link"],
+            sourceSchema.GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        Assert.False(consentItemProps.TryGetProperty("evidence", out _));
+        Assert.False(consentItemProps.TryGetProperty("capturedBy", out _));
 
         // PATCH profile cannot change phone in Phase 2 (05-api.md §3)
         var patchProfileProps = schemas.GetProperty("AccountPatchProfileRequest").GetProperty("properties");
@@ -138,6 +163,8 @@ public sealed class OpenApiAccountContractTests
             "AccountProfileView",
             "AccountAuthResponse",
             "AccountAddressView",
+            "AccountConsentsView",
+            "AccountConsentItemView",
             "AccountOrderSummaryView",
             "AccountOrderDetailView",
             "AccountOrderShippingView",

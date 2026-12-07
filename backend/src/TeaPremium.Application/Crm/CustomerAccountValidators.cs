@@ -172,3 +172,53 @@ public sealed class VerifyCustomerAccountPhoneValidator : AbstractValidator<Veri
             .WithMessage("invalid_verify_note");
     }
 }
+
+public sealed class UpdateAccountConsentsValidator : AbstractValidator<UpdateAccountConsents>
+{
+    public UpdateAccountConsentsValidator()
+    {
+        RuleFor(x => x.Items)
+            .Must(items => items is { Count: >= 1 } && items.Count <= CustomerAccountRules.MaxAccountConsentMatrixSize)
+            .OverridePropertyName("items")
+            .WithMessage("invalid_consent_items");
+
+        RuleFor(x => x.Items)
+            .Must(items => items is null || items.All(item => item is not null && CustomerAccountRules.IsValidAccountConsentChannel(item.Channel)))
+            .OverridePropertyName("channel")
+            .WithMessage("invalid_consent_channel");
+
+        RuleFor(x => x.Items)
+            .Must(items => items is null || items.All(item => item is not null && CustomerAccountRules.IsValidAccountConsentPurpose(item.Purpose)))
+            .OverridePropertyName("purpose")
+            .WithMessage("invalid_consent_purpose");
+
+        RuleFor(x => x.Items)
+            .Must(HasNoDuplicatePairs)
+            .OverridePropertyName("items")
+            .WithMessage("duplicate_consent_pair");
+    }
+
+    private static bool HasNoDuplicatePairs(IReadOnlyList<AccountConsentPreferenceUpdate>? items)
+    {
+        if (items is null || items.Count <= 1)
+        {
+            return true;
+        }
+
+        var seen = new HashSet<(string Channel, string Purpose)>();
+        foreach (var item in items)
+        {
+            if (item is null)
+            {
+                return false;
+            }
+
+            if (!seen.Add((item.Channel ?? "", item.Purpose ?? "")))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

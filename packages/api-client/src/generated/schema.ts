@@ -971,6 +971,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AccountConsentsView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AccountPutConsentsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AccountConsentsView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/orders": {
         parameters: {
             query?: never;
@@ -18829,6 +18941,27 @@ export interface components {
             fullName: string;
             phone: string;
         };
+        AccountConsentItemView: {
+            /** Format: date-time */
+            capturedAt: null | string;
+            /** @enum {string} */
+            channel: "zalo_personal" | "email" | "sms" | "zalo_oa";
+            granted: boolean;
+            /** Format: date-time */
+            grantedAt: null | string;
+            /** @enum {string} */
+            purpose: "marketing_new_products" | "marketing_promotions";
+            /** Format: date-time */
+            revokedAt: null | string;
+            /** @enum {null|string} */
+            source: "checkout" | "account" | "staff" | "import" | "link" | null;
+            /** @enum {string} */
+            status: "granted" | "revoked" | "not_set";
+        };
+        AccountConsentsView: {
+            doNotContact: boolean;
+            items: components["schemas"]["AccountConsentItemView"][];
+        };
         AccountCreateAddressRequest: {
             /** @default  */
             addressLine: string;
@@ -18989,6 +19122,15 @@ export interface components {
             phoneE164: string;
             /** Format: date-time */
             phoneVerifiedAt: null | string;
+        };
+        AccountPutConsentsRequest: {
+            items: {
+                /** @enum {string} */
+                channel: "zalo_personal" | "email" | "sms" | "zalo_oa";
+                granted: boolean;
+                /** @enum {string} */
+                purpose: "marketing_new_products" | "marketing_promotions";
+            }[];
         };
         AccountRegisterRequest: {
             email?: null | string;

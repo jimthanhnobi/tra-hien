@@ -7,21 +7,33 @@ import {
   StoreApiError,
   storeApi,
   type AccountAddressView,
+  type AccountConsentItemView,
+  type AccountConsentsView,
   type AccountOrderDetailView,
   type AccountOrderSummaryView,
   type AccountProfileView
 } from "@/lib/browser-api";
+import {
+  ACCOUNT_CONSENT_CHANNELS,
+  ACCOUNT_CONSENT_PURPOSES,
+  buildConsentDraft,
+  buildConsentPutPayload,
+  consentPairKey,
+  consentSourceLabel,
+  consentStatusLabel,
+  countWithdrawnTransitions
+} from "@/lib/account-consents";
 import { formatDateTimeVn, formatVnd, paymentMethodLabel, paymentStatusLabel } from "@/lib/format";
 import { useStoreCart } from "@/components/store-cart-context";
 import { VietQrCard } from "@/components/vietqr-card";
 
-type Tab = "profile" | "addresses" | "orders" | "security";
+export type AccountTab = "profile" | "addresses" | "orders" | "privacy" | "security";
 
-export function AccountDashboardClient() {
+export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
   const { refreshCartCount } = useStoreCart();
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<AccountProfileView | null>(null);
-  const [tab, setTab] = useState<Tab>("profile");
+  const [tab, setTab] = useState<AccountTab>(initialTab);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -49,6 +61,11 @@ export function AccountDashboardClient() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
+  // Privacy & Consents (P5-06 / GAP-P5-05)
+  const [consents, setConsents] = useState<AccountConsentsView | null>(null);
+  const [consentDraft, setConsentDraft] = useState<Record<string, boolean>>(() => buildConsentDraft([]));
+  const [savingConsents, setSavingConsents] = useState(false);
+
   useEffect(() => {
     let active = true;
     async function init() {
@@ -61,15 +78,18 @@ export function AccountDashboardClient() {
         setAddrReceiver(p.fullName);
         setAddrPhone(p.phoneE164);
 
-        const [addrList, orderPage, provList] = await Promise.all([
+        const [addrList, orderPage, provList, consentView] = await Promise.all([
           storeApi.getAccountAddresses(),
           storeApi.getAccountOrders(1, 20),
-          storeApi.getProvinces()
+          storeApi.getProvinces(),
+          storeApi.getAccountConsents()
         ]);
         if (!active) return;
         setAddresses(addrList);
         setOrders(orderPage.items);
         setProvinces(provList.items);
+        setConsents(consentView);
+        setConsentDraft(buildConsentDraft(consentView.items));
         const firstProv = provList.items[0]?.code ?? "";
         if (firstProv) {
           setAddrProvince(firstProv);
@@ -196,6 +216,30 @@ export function AccountDashboardClient() {
     }
   }
 
+  async function handleSaveConsents(event: React.FormEvent) {
+    event.preventDefault();
+    setStatusMessage(null);
+    setErrorMessage(null);
+    setSavingConsents(true);
+    try {
+      const withdrawnCount = consents
+        ? countWithdrawnTransitions(consents.items, consentDraft)
+        : 0;
+      const updated = await storeApi.putAccountConsents(buildConsentPutPayload(consentDraft));
+      setConsents(updated);
+      setConsentDraft(buildConsentDraft(updated.items));
+      setStatusMessage(
+        withdrawnCount > 0
+          ? "Đã lưu tùy chọn nhận tin và ghi nhận yêu cầu rút lại đồng ý của bạn."
+          : "Đã lưu tùy chọn nhận tin của bạn."
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể cập nhật tùy chọn nhận tin.");
+    } finally {
+      setSavingConsents(false);
+    }
+  }
+
   async function handleChangePassword(event: React.FormEvent) {
     event.preventDefault();
     setStatusMessage(null);
@@ -228,15 +272,19 @@ export function AccountDashboardClient() {
   }
 
   if (!profile) {
+    const loginHref =
+      initialTab === "privacy"
+        ? "/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dprivacy"
+        : "/tai-khoan/dang-nhap";
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-[#DFD6C8] bg-white p-8 text-center space-y-4">
         <h2 className="text-xl font-bold text-[#1C1917]">Bạn chưa đăng nhập tài khoản</h2>
         <p className="text-sm text-[#57534E]">
-          Đăng nhập bằng số điện thoại hoặc Google để quản lý sổ địa chỉ và theo dõi lịch sử đơn hàng của bạn.
+          Đăng nhập bằng số điện thoại hoặc Google để quản lý sổ địa chỉ, theo dõi đơn hàng và tùy chọn nhận tin của bạn.
         </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Link
-            href="/tai-khoan/dang-nhap"
+            href={loginHref}
             data-testid="account-goto-login"
             className="rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D]"
           >
@@ -290,15 +338,22 @@ export function AccountDashboardClient() {
               ["profile", "Hồ sơ"],
               ["orders", `Đơn hàng (${orders.length})`],
               ["addresses", `Sổ địa chỉ (${addresses.length})`],
+              ["privacy", "Quyền riêng tư & Nhận tin"],
               ["security", "Mật khẩu & bảo mật"]
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
+              id={`account-tab-${id}`}
               type="button"
               role="tab"
               aria-selected={tab === id}
-              onClick={() => setTab(id)}
+              aria-controls={tab === id ? `account-panel-${id}` : undefined}
+              onClick={() => {
+                setTab(id);
+                setStatusMessage(null);
+                setErrorMessage(null);
+              }}
               data-testid={`account-tab-${id}`}
               className={`rounded-lg px-4 py-2 text-sm font-semibold ${
                 tab === id
@@ -323,6 +378,9 @@ export function AccountDashboardClient() {
 
       {tab === "profile" ? (
         <form
+          id="account-panel-profile"
+          role="tabpanel"
+          aria-labelledby="account-tab-profile"
           onSubmit={handleSaveProfile}
           className="max-w-2xl rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
         >
@@ -387,7 +445,12 @@ export function AccountDashboardClient() {
       ) : null}
 
       {tab === "addresses" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div
+          id="account-panel-addresses"
+          role="tabpanel"
+          aria-labelledby="account-tab-addresses"
+          className="grid gap-6 lg:grid-cols-2"
+        >
           <div className="space-y-3">
             <h2 className="text-xl font-bold text-[#1C1917]">Sổ địa chỉ đã lưu</h2>
             {addresses.length === 0 ? (
@@ -538,7 +601,12 @@ export function AccountDashboardClient() {
       ) : null}
 
       {tab === "orders" ? (
-        <div className="space-y-6">
+        <div
+          id="account-panel-orders"
+          role="tabpanel"
+          aria-labelledby="account-tab-orders"
+          className="space-y-6"
+        >
           <h2 className="text-xl font-bold text-[#1C1917]">Lịch sử đơn hàng</h2>
           {orders.length === 0 ? (
             <p className="rounded-xl border border-[#DFD6C8] bg-white p-6 text-sm text-[#57534E]">
@@ -618,8 +686,146 @@ export function AccountDashboardClient() {
         </div>
       ) : null}
 
+      {tab === "privacy" ? (
+        <section
+          id="account-panel-privacy"
+          role="tabpanel"
+          aria-labelledby="account-tab-privacy"
+          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-5"
+        >
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-[#1C1917]">Quyền riêng tư &amp; Nhận tin</h2>
+            <p className="text-sm text-[#57534E]">
+              Chọn kênh và loại thông tin tiếp thị bạn muốn nhận từ Trà Hiên. Bạn có thể bật, tắt hoặc rút lại sự đồng ý bất cứ lúc nào; mọi lần rút lại đồng ý sẽ được ghi nhận tự động trong hệ thống.
+            </p>
+          </div>
+
+          {consents?.doNotContact ? (
+            <div
+              role="status"
+              data-testid="consents-do-not-contact-banner"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+            >
+              Hồ sơ của bạn hiện đang bật chế độ <strong>ngừng liên hệ mọi kênh</strong>. Trà Hiên sẽ không gửi tin tiếp thị qua bất kỳ kênh nào cho tới khi bạn liên hệ trực tiếp để mở lại.
+            </div>
+          ) : null}
+
+          <form onSubmit={handleSaveConsents} className="space-y-5" data-testid="account-consents-form">
+            <div className="grid gap-4 md:grid-cols-2">
+              {ACCOUNT_CONSENT_CHANNELS.map((channel) => {
+                const itemsByKey = new Map<string, AccountConsentItemView>(
+                  (consents?.items ?? []).map((item) => [
+                    consentPairKey(item.channel, item.purpose),
+                    item
+                  ])
+                );
+
+                return (
+                  <fieldset
+                    key={channel.code}
+                    className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4 space-y-3"
+                  >
+                    <legend className="px-1 text-base font-semibold text-[#1C1917]">
+                      {channel.label}
+                    </legend>
+                    <p className="text-xs text-[#57534E]">{channel.description}</p>
+                    <div className="space-y-3">
+                      {ACCOUNT_CONSENT_PURPOSES.map((purpose) => {
+                        const key = consentPairKey(channel.code, purpose.code);
+                        const item = itemsByKey.get(key);
+                        const checked = Boolean(consentDraft[key]);
+                        const inputId = `consent-${channel.code}-${purpose.code}`;
+                        const status = item?.status ?? "not_set";
+                        const sourceText = item ? consentSourceLabel(item.source) : null;
+                        const statusBadgeClass =
+                          status === "granted"
+                            ? "bg-[#DCFCE7] text-[#14532D]"
+                            : status === "revoked"
+                              ? "bg-[#FEE2E2] text-[#991B1B]"
+                              : "bg-[#EFE7DB] text-[#57534E]";
+
+                        return (
+                          <div
+                            key={key}
+                            className="rounded-lg border border-[#DFD6C8] bg-white p-3 space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <label
+                                htmlFor={inputId}
+                                className="flex items-start gap-2.5 text-sm font-medium text-[#1C1917] cursor-pointer"
+                              >
+                                <input
+                                  id={inputId}
+                                  data-testid={inputId}
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const nextChecked = e.target.checked;
+                                    setConsentDraft((prev) => ({
+                                      ...prev,
+                                      [key]: nextChecked
+                                    }));
+                                  }}
+                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#7C2D12]"
+                                />
+                                <span>
+                                  <span className="block">{purpose.label}</span>
+                                  <span className="block text-xs font-normal text-[#57534E]">
+                                    {purpose.description}
+                                  </span>
+                                </span>
+                              </label>
+                              <span
+                                data-testid={`consent-status-${channel.code}-${purpose.code}`}
+                                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass}`}
+                              >
+                                {consentStatusLabel(status)}
+                              </span>
+                            </div>
+                            {item?.capturedAt ? (
+                              <p className="pl-6 text-xs text-[#57534E]">
+                                Cập nhật: {formatDateTimeVn(item.capturedAt)}
+                                {sourceText ? ` · Nguồn: ${sourceText}` : ""}
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE7DB] pt-4">
+              <p className="text-xs text-[#57534E]">
+                Các tùy chọn này áp dụng cho tin tiếp thị và tách biệt với tùy chọn cookie đo lường. Xem thêm{" "}
+                <Link
+                  href="/trang/chinh-sach-bao-mat"
+                  className="font-medium text-[#7C2D12] underline hover:text-[#62220D]"
+                >
+                  Chính sách bảo mật
+                </Link>
+                .
+              </p>
+              <button
+                type="submit"
+                disabled={savingConsents}
+                data-testid="save-consents-btn"
+                className="rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-60"
+              >
+                {savingConsents ? "Đang lưu..." : "Lưu tùy chọn nhận tin"}
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
       {tab === "security" ? (
         <form
+          id="account-panel-security"
+          role="tabpanel"
+          aria-labelledby="account-tab-security"
           onSubmit={handleChangePassword}
           className="max-w-lg rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
         >

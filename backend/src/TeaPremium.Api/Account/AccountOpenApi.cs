@@ -22,6 +22,15 @@ internal static class AccountOpenApi
         OrderPaymentStatus.PartiallyRefunded, OrderPaymentStatus.Refunded
     ];
     private static readonly string[] LoginProviders = [CustomerAccountRules.ProviderGoogle, CustomerAccountRules.ProviderZalo];
+    private static readonly string[] AccountConsentChannels = [.. CustomerAccountRules.AccountConsentChannels];
+    private static readonly string[] AccountConsentPurposes = [.. CustomerAccountRules.AccountConsentPurposes];
+    private static readonly string[] AccountConsentStatuses =
+    [
+        CustomerAccountRules.ConsentStatusGranted,
+        CustomerAccountRules.ConsentStatusRevoked,
+        CustomerAccountRules.ConsentStatusNotSet
+    ];
+    private static readonly string[] AccountConsentSources = ["checkout", "account", "staff", "import", "link"];
 
     public static Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken ct)
     {
@@ -39,7 +48,8 @@ internal static class AccountOpenApi
             nameof(AccountPatchProfileRequest),
             nameof(AccountCreateAddressRequest),
             nameof(AccountPatchAddressRequest),
-            nameof(AccountCancelOrderRequest)
+            nameof(AccountCancelOrderRequest),
+            nameof(AccountPutConsentsRequest)
         })
         {
             if (schemas.TryGetValue(requestName, out var raw) && raw is OpenApiSchema schema)
@@ -67,9 +77,15 @@ internal static class AccountOpenApi
             [],
             ["receiverName", "receiverPhone", "provinceCode", "wardCode", "addressLine", "isDefault"]);
         ConfigureRequired(schemas, nameof(AccountCancelOrderRequest), [], []);
+        ConfigureRequired(schemas, nameof(AccountPutConsentsRequest), ["items"], ["items"]);
+        ConfigurePutConsentsItemsSchema(schemas);
 
-        // Account profile enums
+        // Account profile & consents enums
         SetArrayItemEnum(schemas, nameof(AccountProfileView), "linkedProviders", LoginProviders);
+        SetEnum(schemas, nameof(AccountConsentItemView), "channel", AccountConsentChannels, nullable: false);
+        SetEnum(schemas, nameof(AccountConsentItemView), "purpose", AccountConsentPurposes, nullable: false);
+        SetEnum(schemas, nameof(AccountConsentItemView), "status", AccountConsentStatuses, nullable: false);
+        SetEnum(schemas, nameof(AccountConsentItemView), "source", AccountConsentSources, nullable: true);
 
         // Account order summary & detail enums + numeric types
         SetEnum(schemas, nameof(AccountOrderSummaryView), "status", OrderStatuses, nullable: false);
@@ -101,6 +117,44 @@ internal static class AccountOpenApi
         SetEnum(schemas, nameof(AccountOrderShipmentView), "status", ShipmentStatus.All, nullable: false);
 
         return Task.CompletedTask;
+    }
+
+    private static void ConfigurePutConsentsItemsSchema(IDictionary<string, IOpenApiSchema> schemas)
+    {
+        if (!schemas.TryGetValue(nameof(AccountPutConsentsRequest), out var raw)
+            || raw is not OpenApiSchema requestSchema
+            || requestSchema.Properties is null
+            || !requestSchema.Properties.TryGetValue("items", out var itemsProp))
+        {
+            return;
+        }
+
+        var itemsArray = (OpenApiSchema)itemsProp.CreateShallowCopy();
+        itemsArray.Type = JsonSchemaType.Array;
+        itemsArray.Items = new OpenApiSchema
+        {
+            Type = JsonSchemaType.Object,
+            AdditionalPropertiesAllowed = false,
+            Required = new HashSet<string>(StringComparer.Ordinal) { "channel", "purpose", "granted" },
+            Properties = new Dictionary<string, IOpenApiSchema>(StringComparer.Ordinal)
+            {
+                ["channel"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Enum = AccountConsentChannels.Select(v => (JsonNode)JsonValue.Create(v)!).ToList()
+                },
+                ["purpose"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Enum = AccountConsentPurposes.Select(v => (JsonNode)JsonValue.Create(v)!).ToList()
+                },
+                ["granted"] = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Boolean
+                }
+            }
+        };
+        requestSchema.Properties["items"] = itemsArray;
     }
 
     private static void ConfigureRequired(

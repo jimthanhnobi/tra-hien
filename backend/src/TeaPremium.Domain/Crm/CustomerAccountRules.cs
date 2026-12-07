@@ -35,6 +35,56 @@ public static class CustomerAccountRules
     public const string CompleteProfilePath = "/tai-khoan/hoan-tat-ho-so";
     public const string LoginPagePath = "/tai-khoan/dang-nhap";
 
+    // P5-06 / GAP-P5-05 (Owner-approved Option A): full 4 channels x 2 marketing purposes matrix on /api/v1/account/consents.
+    public const string ConsentStatusGranted = "granted";
+    public const string ConsentStatusRevoked = "revoked";
+    public const string ConsentStatusNotSet = "not_set";
+    public const string AccountConsentSource = "account";
+    public const string AccountConsentEvidence = "account_settings";
+    public const string WithdrawConsentRequestType = "withdraw_consent";
+    public const string WithdrawConsentRequestStatus = "completed";
+    public const string WithdrawConsentRequestChannel = "account";
+
+    public static readonly IReadOnlyList<string> AccountConsentChannels =
+    [
+        "zalo_personal", "email", "sms", "zalo_oa"
+    ];
+
+    public static readonly IReadOnlySet<string> AccountConsentChannelSet =
+        new HashSet<string>(AccountConsentChannels, StringComparer.Ordinal);
+
+    public static readonly IReadOnlyList<string> AccountConsentPurposes =
+    [
+        "marketing_new_products", "marketing_promotions"
+    ];
+
+    public static readonly IReadOnlySet<string> AccountConsentPurposeSet =
+        new HashSet<string>(AccountConsentPurposes, StringComparer.Ordinal);
+
+    public static readonly int MaxAccountConsentMatrixSize =
+        AccountConsentChannels.Count * AccountConsentPurposes.Count;
+
+    public static bool IsValidAccountConsentChannel(string? channel) =>
+        channel is not null && AccountConsentChannelSet.Contains(channel);
+
+    public static bool IsValidAccountConsentPurpose(string? purpose) =>
+        purpose is not null && AccountConsentPurposeSet.Contains(purpose);
+
+    public static string BuildWithdrawConsentNote(IReadOnlyCollection<(string Channel, string Purpose)> withdrawnPairs)
+    {
+        ArgumentNullException.ThrowIfNull(withdrawnPairs);
+        if (withdrawnPairs.Count == 0)
+        {
+            throw new ArgumentException("At least one withdrawn consent pair is required.", nameof(withdrawnPairs));
+        }
+
+        var ordered = withdrawnPairs
+            .Select(p => $"{p.Channel}:{p.Purpose}")
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(x => x, StringComparer.Ordinal);
+        return $"{AccountConsentEvidence}:{string.Join(",", ordered)}";
+    }
+
     public static readonly IReadOnlySet<string> AccountStatuses = new HashSet<string>(StringComparer.Ordinal)
     {
         StatusActive, StatusLocked, StatusDisabled

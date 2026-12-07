@@ -16,6 +16,9 @@ export type AccountOrderSummaryView = components["schemas"]["AccountOrderSummary
 export type AccountOrderDetailView = components["schemas"]["AccountOrderDetailView"];
 export type AccountCreateAddressRequest = components["schemas"]["AccountCreateAddressRequest"];
 export type AccountPatchAddressRequest = components["schemas"]["AccountPatchAddressRequest"];
+export type AccountConsentsView = components["schemas"]["AccountConsentsView"];
+export type AccountConsentItemView = components["schemas"]["AccountConsentItemView"];
+export type AccountPutConsentsRequest = components["schemas"]["AccountPutConsentsRequest"];
 export type CsrfResponse = components["schemas"]["CsrfResponse"];
 
 type Problem = components["schemas"]["ProblemDetails"];
@@ -356,6 +359,16 @@ export class StoreBrowserApi {
       params: { path: { code } },
       body: { reason: reason?.trim() || null }
     });
+    return data!;
+  }
+
+  async getAccountConsents(): Promise<AccountConsentsView> {
+    const { data } = await this.client.GET("/api/v1/account/consents");
+    return data!;
+  }
+
+  async putAccountConsents(body: AccountPutConsentsRequest): Promise<AccountConsentsView> {
+    const { data } = await this.client.PUT("/api/v1/account/consents", { body });
     return data!;
   }
 }

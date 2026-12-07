@@ -5,8 +5,18 @@ import {
   StoreApiError,
   StoreBrowserApi,
   extractPriceChangedQuote,
+  type AccountConsentsView,
   type PlaceStoreOrderRequest
 } from "../src/lib/browser-api";
+import {
+  ACCOUNT_CONSENT_CHANNELS,
+  ACCOUNT_CONSENT_PURPOSES,
+  buildConsentDraft,
+  buildConsentPutPayload,
+  consentSourceLabel,
+  consentStatusLabel,
+  countWithdrawnTransitions
+} from "../src/lib/account-consents";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -173,4 +183,103 @@ test("CheckoutOrderSubmitter enforces Idempotency-Key + replay-only on uncertain
   await assert.rejects(() => submitter.submit(sampleBody), (err) => {
     return err instanceof StoreApiError && err.code === "idempotency_reconciliation_required";
   });
+});
+
+test("StoreBrowserApi getAccountConsents and putAccountConsents enforce CSRF and no-store", async () => {
+  const calls: Array<{ url: string; method: string; csrf: string | null; body?: unknown }> = [];
+  const sampleView: AccountConsentsView = {
+    doNotContact: false,
+    items: [
+      {
+        channel: "zalo_personal",
+        purpose: "marketing_new_products",
+        granted: true,
+        status: "granted",
+        source: "account",
+        capturedAt: "2026-12-07T08:00:00Z",
+        grantedAt: "2026-12-07T08:00:00Z",
+        revokedAt: null
+      }
+    ]
+  };
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(String(input), init);
+    const url = new URL(req.url, "http://localhost");
+    const body = req.method === "PUT" ? await req.clone().json() : undefined;
+    calls.push({ url: url.pathname, method: req.method, csrf: req.headers.get("X-CSRF-TOKEN"), body });
+
+    if (url.pathname === "/api/v1/store/auth/csrf") {
+      return jsonResponse({ token: "csrf-consents-1", actorId: "22222222-2222-4222-8222-222222222201" });
+    }
+    if (url.pathname === "/api/v1/account/consents") {
+      return jsonResponse(sampleView);
+    }
+    return jsonResponse({}, 404);
+  };
+
+  const api = new StoreBrowserApi(mockFetch, "http://store.test");
+  const initial = await api.getAccountConsents();
+  assert.equal(initial.items.length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "GET");
+
+  const payload = buildConsentPutPayload(buildConsentDraft(initial.items));
+  assert.equal(payload.items.length, 8);
+  const updated = await api.putAccountConsents(payload);
+  assert.equal(updated.items[0].status, "granted");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].url, "/api/v1/store/auth/csrf");
+  assert.equal(calls[2].url, "/api/v1/account/consents");
+  assert.equal(calls[2].method, "PUT");
+  assert.equal(calls[2].csrf, "csrf-consents-1");
+});
+
+test("account-consents helpers build canonical 4x2 matrix, detect withdrawals, and map Vietnamese labels", () => {
+  assert.equal(ACCOUNT_CONSENT_CHANNELS.length, 4);
+  assert.equal(ACCOUNT_CONSENT_PURPOSES.length, 2);
+
+  const items: AccountConsentsView["items"] = [
+    {
+      channel: "zalo_personal",
+      purpose: "marketing_new_products",
+      granted: true,
+      status: "granted",
+      source: "checkout",
+      capturedAt: "2026-12-07T08:00:00Z",
+      grantedAt: "2026-12-07T08:00:00Z",
+      revokedAt: null
+    },
+    {
+      channel: "email",
+      purpose: "marketing_promotions",
+      granted: false,
+      status: "revoked",
+      source: "account",
+      capturedAt: "2026-12-07T08:05:00Z",
+      grantedAt: null,
+      revokedAt: "2026-12-07T08:05:00Z"
+    }
+  ];
+
+  const draft = buildConsentDraft(items);
+  assert.equal(Object.keys(draft).length, 8);
+  assert.equal(draft["zalo_personal:marketing_new_products"], true);
+  assert.equal(draft["email:marketing_promotions"], false);
+  assert.equal(draft["sms:marketing_new_products"], false);
+
+  assert.equal(countWithdrawnTransitions(items, draft), 0);
+  const nextDraft = {
+    ...draft,
+    "zalo_personal:marketing_new_products": false,
+    "email:marketing_promotions": true
+  };
+  assert.equal(countWithdrawnTransitions(items, nextDraft), 1);
+
+  assert.equal(consentStatusLabel("granted"), "Đang nhận");
+  assert.equal(consentStatusLabel("revoked"), "Đã rút đồng ý");
+  assert.equal(consentStatusLabel("not_set"), "Chưa đăng ký");
+  assert.equal(consentSourceLabel("checkout"), "Trang thanh toán");
+  assert.equal(consentSourceLabel("account"), "Trang tài khoản");
+  assert.equal(consentSourceLabel(null), null);
 });
