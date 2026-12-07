@@ -4,9 +4,15 @@ import { ApiError } from "../src/lib/api";
 import {
   allowedNextCampaignStatuses,
   buildCampaignFilterPayload,
+  buildCampaignFinanceWaterfallBars,
+  buildCampaignFunnelBars,
   buildTrackingLinkUrl,
   computeManualSendProgress,
   exclusionReasonLabel,
+  formatAttributionWindow,
+  formatCampaignRate,
+  formatCampaignRoi,
+  hasCostMetrics,
   isSafeZaloUrl,
   isTerminalCampaignStatus,
   isValidCampaignCode,
@@ -17,7 +23,8 @@ import {
   trackingChannelLabel,
   validateCampaignForm,
   validateSkipReason,
-  validateTrackingLinkForm
+  validateTrackingLinkForm,
+  type CampaignMetricsView
 } from "../src/lib/marketing-api";
 
 test("P5-01: isValidInternalTargetPath rejects Open Redirects and accepts internal paths", () => {
@@ -200,4 +207,80 @@ test("P5-03: isSafeZaloUrl, validateSkipReason, and computeManualSendProgress en
   const recentMsgErr = new ApiError(409, { code: "recent_campaign_message" });
   assert.equal(recentMsgErr.code, "recent_campaign_message");
   assert.match(recentMsgErr.message, /chiến dịch khác/);
+});
+
+test("P5-04: campaign metrics helpers handle costs.read gating, negative profit/ROI, null bounds, and SVG chart bars", () => {
+  const salesMetrics: CampaignMetricsView = {
+    campaignId: "00000000-0000-7000-8000-00000000c101",
+    campaignCode: "am-tu-sa-12",
+    campaignName: "Ấm Tử Sa 12",
+    kind: "new_arrival",
+    channel: "zalo_personal",
+    status: "active",
+    startsAt: null,
+    endsAt: null,
+    attributionWindowStartsAt: null,
+    attributionWindowEndsAtExclusive: null,
+    generatedAtUtc: "2026-12-20T08:00:00Z",
+    budgetVnd: 2_000_000,
+    recipientsCount: 10,
+    selectedRecipientsCount: 2,
+    sentRecipientsCount: 8,
+    skippedRecipientsCount: 0,
+    clickedRecipientsCount: 4,
+    totalNonBotClicksCount: 9,
+    clickRatePercent: 50,
+    attributedOrdersCount: 3,
+    deliveredOrdersCount: 2,
+    conversionRatePercent: 50,
+    grossMerchandiseVnd: 2_000_000,
+    shippingFeeRevenueVnd: 60_000,
+    refundsVnd: 200_000,
+    netRevenueVnd: 1_860_000,
+    marketingExpenseVnd: 1_000_000
+  };
+
+  // Without costs.read fields, hasCostMetrics MUST be false and waterfall bars MUST be empty.
+  assert.equal(hasCostMetrics(salesMetrics), false);
+  assert.deepEqual(buildCampaignFinanceWaterfallBars(salesMetrics), []);
+  assert.match(formatAttributionWindow(null, null), /Toàn thời gian/);
+  assert.match(formatAttributionWindow("2026-12-01T00:00:00Z", null), /không giới hạn kết thúc/);
+  assert.match(formatAttributionWindow(null, "2026-12-24T00:00:00Z"), /\+14 ngày/);
+  assert.equal(formatCampaignRate(50), "50,0%");
+  assert.equal(formatCampaignRate(null), "—");
+  assert.match(formatCampaignRoi(null), /chưa có chi phí M/);
+  assert.equal(formatCampaignRoi(140), "+140,0%");
+  assert.equal(formatCampaignRoi(-65.25), "-65,25%");
+
+  const funnel = buildCampaignFunnelBars(salesMetrics);
+  assert.equal(funnel.length, 5);
+  assert.equal(funnel[0]?.ratio, 1);
+  assert.equal(funnel[4]?.count, 2);
+
+  // With costs.read and negative GP / negative profitAfterMarketingVnd (no clamping < 0).
+  const ownerLossMetrics: CampaignMetricsView = {
+    ...salesMetrics,
+    soldCogsVnd: 2_400_000,
+    returnRestockCogsVnd: 100_000,
+    cogsVnd: 2_300_000,
+    grossProfitVnd: -440_000,
+    profitAfterMarketingVnd: -1_440_000,
+    roiPercent: -144,
+    missingOrderLineCostCount: 1,
+    profitDefinitionNote: "Lãi sau marketing (GP - M); chưa trừ chi phí vận hành (F) và chi phí cố định/khác (X).",
+    profitWarningMessage: "Lãi chưa chính xác"
+  };
+
+  assert.equal(hasCostMetrics(ownerLossMetrics), true);
+  const waterfall = buildCampaignFinanceWaterfallBars(ownerLossMetrics);
+  assert.equal(waterfall.length, 5);
+  assert.equal(waterfall[2]?.code, "GP");
+  assert.equal(waterfall[2]?.value, -440_000);
+  assert.equal(waterfall[2]?.tone, "negative");
+  assert.equal(waterfall[4]?.code, "GP-M");
+  assert.equal(waterfall[4]?.value, -1_440_000);
+  assert.equal(waterfall[4]?.tone, "negative");
+
+  // Query key isolation from auth.
+  assert.notEqual(marketingQueryKeys.campaignMetrics(salesMetrics.campaignId)[0], "auth");
 });

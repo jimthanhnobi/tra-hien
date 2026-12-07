@@ -36,6 +36,7 @@ import { CustomersApi, customerTagsKey } from "../../lib/customers-api";
 import { useAdmin } from "../providers";
 import { DataTable, paginationParams } from "../data-table";
 import { Feedback, FormError, Pending } from "../ui";
+import { CampaignMetricsPanel } from "./campaign-metrics-panel";
 import { ManualSendPanel } from "./manual-send-panel";
 
 const CUSTOMER_GROUP_OPTIONS = [
@@ -666,6 +667,14 @@ export function CampaignsTab({
                   <strong>{Number(activeDetail.recipientStats.skipped).toLocaleString("vi-VN")}</strong>
                 </div>
               </div>
+
+              {/* P5-04 Campaign Effectiveness Metrics (BR-MKT-10, GAP-P5-08) */}
+              <CampaignMetricsPanel
+                key={`metrics-${activeDetail.id}`}
+                campaign={activeDetail}
+                user={user}
+                marketingApi={marketingApi}
+              />
 
               {/* Campaign Products */}
               <section className="inventory-stack" aria-labelledby="campaign-products-heading">

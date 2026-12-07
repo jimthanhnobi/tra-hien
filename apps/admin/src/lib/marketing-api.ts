@@ -1,5 +1,6 @@
 import type { components } from "@teapremium/api-client";
 import { AdminApi, ApiError } from "./api";
+import type { WaterfallBar } from "./finance-utils";
 
 type Schemas = components["schemas"];
 export type TrackingLinkView = Schemas["TrackingLinkView"];
@@ -20,6 +21,7 @@ export type GenerateCampaignRecipientsResult = Schemas["GenerateCampaignRecipien
 export type CampaignRecipientItemView = Schemas["CampaignRecipientItemView"];
 export type CampaignRecipientPage = Schemas["CampaignRecipientPage"];
 export type SkipCampaignRecipientRequest = Schemas["SkipCampaignRecipientRequest"];
+export type CampaignMetricsView = Schemas["CampaignMetricsView"];
 
 export const TRACKING_CHANNELS = [
   { value: "zalo_personal", label: "Zalo cá nhân" },
@@ -420,6 +422,96 @@ export function formatVietnamDateTime(iso: string | null | undefined): string {
   }).format(parsed);
 }
 
+const rateFormatter = new Intl.NumberFormat("vi-VN", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 2
+});
+
+export function hasCostMetrics(metrics: CampaignMetricsView | null | undefined): boolean {
+  return Boolean(
+    metrics &&
+      typeof metrics.cogsVnd === "number" &&
+      typeof metrics.grossProfitVnd === "number" &&
+      typeof metrics.profitAfterMarketingVnd === "number"
+  );
+}
+
+export function formatAttributionWindow(
+  startsAt: string | null | undefined,
+  endsAtExclusive: string | null | undefined
+): string {
+  if (!startsAt && !endsAtExclusive) {
+    return "Toàn thời gian (không giới hạn bắt đầu & kết thúc)";
+  }
+  if (startsAt && !endsAtExclusive) {
+    return `Từ ${formatVietnamDateTime(startsAt)} (không giới hạn kết thúc)`;
+  }
+  if (!startsAt && endsAtExclusive) {
+    return `Đến trước ${formatVietnamDateTime(endsAtExclusive)} (đã gồm +14 ngày)`;
+  }
+  return `${formatVietnamDateTime(startsAt)} → trước ${formatVietnamDateTime(endsAtExclusive)} (+14 ngày)`;
+}
+
+export function formatCampaignRate(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return `${rateFormatter.format(value)}%`;
+}
+
+export function formatCampaignRoi(roiPercent: number | null | undefined): string {
+  if (roiPercent == null || !Number.isFinite(roiPercent)) {
+    return "— (chưa có chi phí M)";
+  }
+  const sign = roiPercent > 0 ? "+" : roiPercent < 0 ? "-" : "";
+  return `${sign}${rateFormatter.format(Math.abs(roiPercent))}%`;
+}
+
+export interface CampaignFunnelBar {
+  readonly key: string;
+  readonly label: string;
+  readonly count: number;
+  readonly ratio: number;
+  readonly tone: "primary" | "accent" | "success";
+}
+
+export function buildCampaignFunnelBars(metrics: CampaignMetricsView): CampaignFunnelBar[] {
+  const rows: { key: string; label: string; count: number; tone: CampaignFunnelBar["tone"] }[] = [
+    { key: "recipients", label: "Người nhận", count: Number(metrics.recipientsCount) || 0, tone: "primary" },
+    { key: "sent", label: "Đã gửi", count: Number(metrics.sentRecipientsCount) || 0, tone: "primary" },
+    { key: "clicked", label: "Đã click (không bot)", count: Number(metrics.clickedRecipientsCount) || 0, tone: "accent" },
+    { key: "attributed", label: "Đơn gắn chiến dịch", count: Number(metrics.attributedOrdersCount) || 0, tone: "accent" },
+    { key: "delivered", label: "Đơn đã giao", count: Number(metrics.deliveredOrdersCount) || 0, tone: "success" }
+  ];
+  const max = Math.max(1, ...rows.map(r => r.count));
+  return rows.map(row => ({
+    ...row,
+    ratio: row.count > 0 ? Math.min(1, row.count / max) : 0
+  }));
+}
+
+export function buildCampaignFinanceWaterfallBars(metrics: CampaignMetricsView): WaterfallBar[] {
+  if (!hasCostMetrics(metrics)) {
+    return [];
+  }
+  const nr = Number(metrics.netRevenueVnd) || 0;
+  const cogs = Number(metrics.cogsVnd) || 0;
+  const gp = Number(metrics.grossProfitVnd) || 0;
+  const m = Number(metrics.marketingExpenseVnd) || 0;
+  const pam = Number(metrics.profitAfterMarketingVnd) || 0;
+
+  const raw: { code: string; label: string; value: number; tone: WaterfallBar["tone"] }[] = [
+    { code: "NR", label: "Doanh thu thuần", value: nr, tone: nr < 0 ? "negative" : "revenue" },
+    { code: "COGS", label: "Giá vốn hàng bán", value: cogs, tone: cogs < 0 ? "positive" : "cost" },
+    { code: "GP", label: "Lãi gộp", value: gp, tone: gp < 0 ? "negative" : "positive" },
+    { code: "M", label: "Chi phí MKT", value: m, tone: "cost" },
+    { code: "GP-M", label: "Lãi sau MKT", value: pam, tone: pam < 0 ? "negative" : "positive" }
+  ];
+  const maxAbs = Math.max(1, ...raw.map(item => Math.abs(item.value)));
+  return raw.map(item => ({
+    ...item,
+    heightRatio: item.value === 0 ? 0 : Math.min(1, Math.abs(item.value) / maxAbs)
+  }));
+}
+
 // Query keys MUST NOT start with "auth" so AdminRuntime.clearOtherQueries() automatically purges marketing data on logout/401/permission change.
 export const marketingQueryKeys = {
   root: ["marketing"] as const,
@@ -428,6 +520,7 @@ export const marketingQueryKeys = {
   campaigns: (status: string, kind: string, channel: string, page: number, pageSize: number) =>
     ["marketing", "campaigns", status, kind, channel, page, pageSize] as const,
   campaignDetail: (id: string) => ["marketing", "campaigns", "detail", id] as const,
+  campaignMetrics: (id: string) => ["marketing", "campaigns", "metrics", id] as const,
   campaignRecipients: (id: string, status: string, page: number, pageSize: number) =>
     ["marketing", "campaigns", "recipients", id, status, page, pageSize] as const,
   campaignOptions: ["marketing", "campaigns", "options"] as const
@@ -570,6 +663,14 @@ export class MarketingApi {
     const { data } = await this.client.POST("/api/v1/admin/campaigns/{id}/recipients/{rid}/skip", {
       params: { path: { id: campaignId, rid: recipientId }, header: { "X-CSRF-TOKEN": "" } },
       body
+    });
+    return required(data);
+  }
+
+  async getCampaignMetrics(id: string, signal?: AbortSignal): Promise<CampaignMetricsView> {
+    const { data } = await this.client.GET("/api/v1/admin/campaigns/{id}/metrics", {
+      params: { path: { id } },
+      signal
     });
     return required(data);
   }

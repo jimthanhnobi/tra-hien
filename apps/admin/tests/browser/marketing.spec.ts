@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Auth } from "../../src/lib/api";
 import type {
   CampaignDetailView,
+  CampaignMetricsView,
   CampaignRecipientItemView,
   CampaignSummaryView,
   TrackingLinkView
@@ -33,12 +34,13 @@ function makeAuth(id: string, displayName: string, permissions: string[]): Auth 
 }
 
 const marketingAuth = makeAuth(STAFF_MARKETING_ID, "Hải Đăng", ["marketing.write", "catalog.read"]);
+const ownerMarketingAuth = makeAuth(STAFF_MARKETING_ID, "Chủ Quán", ["marketing.write", "catalog.read", "costs.read"]);
 const noMarketingAuth = makeAuth(STAFF_CONTENT_ID, "Linh Chi", ["content.write"]);
 
 async function mockMarketingBackend(
   page: Page,
   auth: Auth,
-  options: { includeSecondCampaign?: boolean } = {}
+  options: { includeSecondCampaign?: boolean; metricsLossScenario?: boolean } = {}
 ) {
   let linkSeq = 3;
   let campSeq = 3;
@@ -280,6 +282,65 @@ async function mockMarketingBackend(
       campaignDetails.set(id, created);
       recipientsByCampaign.set(id, []);
       await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+      return;
+    }
+
+    const campMetricsMatch = /^\/api\/v1\/admin\/campaigns\/([^/]+)\/metrics$/.exec(pathname);
+    if (campMetricsMatch && method === "GET") {
+      const id = campMetricsMatch[1];
+      const detail = campaignDetails.get(id);
+      if (!detail) {
+        await route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ code: "not_found" }) });
+        return;
+      }
+      const canReadCosts = auth.user.permissions.includes("costs.read");
+      const baseMetrics: CampaignMetricsView = {
+        campaignId: detail.id,
+        campaignCode: detail.code,
+        campaignName: detail.name,
+        kind: detail.kind,
+        channel: detail.channel,
+        status: detail.status,
+        startsAt: detail.startsAt,
+        endsAt: detail.endsAt,
+        attributionWindowStartsAt: detail.startsAt,
+        attributionWindowEndsAtExclusive: detail.endsAt ? "2027-01-14T00:00:00Z" : null,
+        generatedAtUtc: "2026-12-20T08:00:00Z",
+        budgetVnd: detail.budgetVnd,
+        recipientsCount: Math.max(detail.recipientStats.total, 4),
+        selectedRecipientsCount: detail.recipientStats.selected,
+        sentRecipientsCount: Math.max(detail.recipientStats.sent, 3),
+        skippedRecipientsCount: detail.recipientStats.skipped,
+        clickedRecipientsCount: 2,
+        totalNonBotClicksCount: 5,
+        clickRatePercent: 66.67,
+        attributedOrdersCount: 3,
+        deliveredOrdersCount: 2,
+        conversionRatePercent: 100,
+        grossMerchandiseVnd: options.metricsLossScenario ? 1_000_000 : 3_000_000,
+        shippingFeeRevenueVnd: 80_000,
+        refundsVnd: options.metricsLossScenario ? 500_000 : 200_000,
+        netRevenueVnd: options.metricsLossScenario ? 580_000 : 2_880_000,
+        marketingExpenseVnd: 1_000_000
+      };
+
+      const body: CampaignMetricsView = canReadCosts
+        ? {
+            ...baseMetrics,
+            soldCogsVnd: options.metricsLossScenario ? 1_200_000 : 1_300_000,
+            returnRestockCogsVnd: 100_000,
+            cogsVnd: options.metricsLossScenario ? 1_100_000 : 1_200_000,
+            grossProfitVnd: options.metricsLossScenario ? -520_000 : 1_680_000,
+            profitAfterMarketingVnd: options.metricsLossScenario ? -1_520_000 : 680_000,
+            roiPercent: options.metricsLossScenario ? -152 : 68,
+            missingOrderLineCostCount: options.metricsLossScenario ? 1 : 0,
+            profitDefinitionNote:
+              "Lãi sau marketing (GP - M); chưa trừ chi phí vận hành (F) và chi phí cố định/khác (X).",
+            profitWarningMessage: options.metricsLossScenario ? "Lãi chưa chính xác" : null
+          }
+        : baseMetrics;
+
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
       return;
     }
 
@@ -804,6 +865,47 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(manualSendRegion.getByRole("status")).toHaveCount(0);
     await expect(page.getByText(/Khách hàng không còn đủ điều kiện liên hệ/)).toHaveCount(0);
     await expect(page.getByText(/Không thể tự sao chép/)).toHaveCount(0);
+  });
+
+  test("P5-04: renders full Campaign Metrics (SVG funnel + waterfall, negative profit/ROI, missing-cost alert) for costs.read owner and omits cost/profit cleanly for sales", async ({
+    page
+  }) => {
+    // 1) Owner WITH costs.read -> sees full cost/profit/ROI cards (including negative values & BR-FIN-03 warning) + 0 a11y violations.
+    await mockMarketingBackend(page, ownerMarketingAuth, { metricsLossScenario: true });
+    await page.goto("/marketing");
+    await page.getByRole("button", { name: "Quản lý" }).click();
+
+    await expect(page.getByRole("heading", { name: /Hiệu quả chiến dịch \(BR-MKT-10\)/ })).toBeVisible();
+    await expect(page.getByRole("img", { name: /Biểu đồ phễu chuyển đổi chiến dịch/ })).toBeVisible();
+    await expect(page.getByRole("img", { name: /Biểu đồ cơ cấu doanh thu thuần/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Lãi chưa chính xác" })).toBeVisible();
+    await expect(page.getByText("-1.520.000 ₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("-152,0%", { exact: true })).toBeVisible();
+    await expect(page.getByText(/chưa trừ chi phí vận hành \(F\)/).first()).toBeVisible();
+
+    const ownerMetricsA11y = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(ownerMetricsA11y.violations).toEqual([]);
+
+    // 2) Sales WITHOUT costs.read -> sees funnel + NR + M, NEVER sees COGS/GP/ROI cards or fake 0đ, sees permission gate notice + 0 a11y violations.
+    await page.unroute("**/api/v1/**");
+    await mockMarketingBackend(page, marketingAuth, { metricsLossScenario: false });
+    await page.goto("/marketing");
+    await page.getByRole("button", { name: "Quản lý" }).click();
+
+    await expect(page.getByRole("heading", { name: /Hiệu quả chiến dịch \(BR-MKT-10\)/ })).toBeVisible();
+    await expect(page.getByText("2.880.000 ₫", { exact: true })).toBeVisible();
+    await expect(page.getByText("1.000.000 ₫", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Chỉ số giá vốn, lãi gộp & ROI bị giới hạn" })).toBeVisible();
+    await expect(page.getByText("Giá vốn hàng bán (COGS)")).toHaveCount(0);
+    await expect(page.getByText("Lãi sau marketing (GP − M)")).toHaveCount(0);
+    await expect(page.getByText("ROI chiến dịch ((GP − M) / M)")).toHaveCount(0);
+
+    const salesMetricsA11y = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(salesMetricsA11y.violations).toEqual([]);
   });
 
   test("blocks users without marketing.write with 403", async ({ page }) => {

@@ -12,6 +12,7 @@ public static class MarketingRegistration
         services.AddScoped<ITrackingLinkStore, EfTrackingLinkStore>();
         services.AddScoped<ITrackingLinkClickService, EfTrackingLinkClickService>();
         services.AddScoped<ICampaignStore, EfCampaignStore>();
+        services.AddScoped<ICampaignMetricsQuery, EfCampaignMetricsQuery>();
         services.AddScoped<IMarketingCampaignRead, EfMarketingCampaignRead>();
         services.AddScoped<IMarketingCustomerPrivacyPort, EfMarketingCustomerPrivacyPort>();
         services.AddScoped<ICustomerCampaignQueries, EfCustomerCampaignQueries>();

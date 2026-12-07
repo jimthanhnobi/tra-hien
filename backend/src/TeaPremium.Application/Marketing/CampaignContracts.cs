@@ -148,6 +148,113 @@ public sealed record CampaignRecipientPage(
     int PageSize,
     long TotalItems);
 
+/// <summary>
+/// BR-MKT-10 / GAP-P5-08 campaign effectiveness metrics view (full payload when caller holds costs.read).
+/// Cost/profit/ROI fields are omitted completely from raw JSON via <see cref="WithoutCostFields"/> when caller lacks costs.read.
+/// Never contains PII.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record CampaignMetricsView(
+    Guid CampaignId,
+    string CampaignCode,
+    string CampaignName,
+    string Kind,
+    string Channel,
+    string Status,
+    DateTimeOffset? StartsAt,
+    DateTimeOffset? EndsAt,
+    DateTimeOffset? AttributionWindowStartsAt,
+    DateTimeOffset? AttributionWindowEndsAtExclusive,
+    DateTimeOffset GeneratedAtUtc,
+    long? BudgetVnd,
+    long RecipientsCount,
+    long SelectedRecipientsCount,
+    long SentRecipientsCount,
+    long SkippedRecipientsCount,
+    long ClickedRecipientsCount,
+    long TotalNonBotClicksCount,
+    decimal? ClickRatePercent,
+    long AttributedOrdersCount,
+    long DeliveredOrdersCount,
+    decimal? ConversionRatePercent,
+    long GrossMerchandiseVnd,
+    long ShippingFeeRevenueVnd,
+    long RefundsVnd,
+    long NetRevenueVnd,
+    long MarketingExpenseVnd,
+    long? SoldCogsVnd = null,
+    long? ReturnRestockCogsVnd = null,
+    long? CogsVnd = null,
+    long? GrossProfitVnd = null,
+    long? ProfitAfterMarketingVnd = null,
+    decimal? RoiPercent = null,
+    long? MissingOrderLineCostCount = null,
+    string? ProfitDefinitionNote = null,
+    string? ProfitWarningMessage = null)
+{
+    public CampaignMetricsWithoutCostsView WithoutCostFields() => new(
+        CampaignId,
+        CampaignCode,
+        CampaignName,
+        Kind,
+        Channel,
+        Status,
+        StartsAt,
+        EndsAt,
+        AttributionWindowStartsAt,
+        AttributionWindowEndsAtExclusive,
+        GeneratedAtUtc,
+        BudgetVnd,
+        RecipientsCount,
+        SelectedRecipientsCount,
+        SentRecipientsCount,
+        SkippedRecipientsCount,
+        ClickedRecipientsCount,
+        TotalNonBotClicksCount,
+        ClickRatePercent,
+        AttributedOrdersCount,
+        DeliveredOrdersCount,
+        ConversionRatePercent,
+        GrossMerchandiseVnd,
+        ShippingFeeRevenueVnd,
+        RefundsVnd,
+        NetRevenueVnd,
+        MarketingExpenseVnd);
+}
+
+/// <summary>
+/// Strict JSON projection for callers lacking costs.read: physically contains ZERO cost/COGS/profit/ROI properties.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record CampaignMetricsWithoutCostsView(
+    Guid CampaignId,
+    string CampaignCode,
+    string CampaignName,
+    string Kind,
+    string Channel,
+    string Status,
+    DateTimeOffset? StartsAt,
+    DateTimeOffset? EndsAt,
+    DateTimeOffset? AttributionWindowStartsAt,
+    DateTimeOffset? AttributionWindowEndsAtExclusive,
+    DateTimeOffset GeneratedAtUtc,
+    long? BudgetVnd,
+    long RecipientsCount,
+    long SelectedRecipientsCount,
+    long SentRecipientsCount,
+    long SkippedRecipientsCount,
+    long ClickedRecipientsCount,
+    long TotalNonBotClicksCount,
+    decimal? ClickRatePercent,
+    long AttributedOrdersCount,
+    long DeliveredOrdersCount,
+    decimal? ConversionRatePercent,
+    long GrossMerchandiseVnd,
+    long ShippingFeeRevenueVnd,
+    long RefundsVnd,
+    long NetRevenueVnd,
+    long MarketingExpenseVnd);
+
 public sealed record PatchCampaignChanges(
     uint ExpectedVersion,
     bool HasName,
@@ -231,6 +338,19 @@ public sealed record SkipCampaignRecipient(
     Guid RecipientId,
     string? Reason,
     Guid ActorStaffId) : ICommand<CampaignRecipientItemView>;
+
+public sealed record GetCampaignMetrics(
+    Guid CampaignId,
+    bool CanReadCosts) : IQuery<CampaignMetricsView>;
+
+public interface ICampaignMetricsQuery
+{
+    Task<CampaignMetricsView?> GetAsync(
+        Guid campaignId,
+        bool canReadCosts,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+}
 
 public sealed record CampaignRecord(
     Guid Id,
