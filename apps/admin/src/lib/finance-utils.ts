@@ -33,6 +33,9 @@ export interface FinancePeriod {
 export interface FinancePermissions {
   readonly canReadFinance: boolean;
   readonly canWriteFinance: boolean;
+  readonly canSpendMarketing: boolean;
+  readonly canWriteMarketingCampaigns: boolean;
+  readonly canManageAnyExpense: boolean;
   readonly canReadCosts: boolean;
   /** Requires finance.read + costs.read (P&L, Channels, Products, Slow-stock) */
   readonly canViewCostReports: boolean;
@@ -96,10 +99,15 @@ export function financeChannelLabel(channel: string | null | undefined): string 
 export function resolveFinancePermissions(permissions: readonly string[]): FinancePermissions {
   const canReadFinance = permissions.includes("finance.read");
   const canWriteFinance = permissions.includes("finance.write");
+  const canSpendMarketing = permissions.includes("marketing.spend");
+  const canWriteMarketingCampaigns = permissions.includes("marketing.write");
   const canReadCosts = permissions.includes("costs.read");
   return {
     canReadFinance,
     canWriteFinance,
+    canSpendMarketing,
+    canWriteMarketingCampaigns,
+    canManageAnyExpense: canWriteFinance || canSpendMarketing,
     canReadCosts,
     canViewCostReports: canReadFinance && canReadCosts,
     canViewReadReports: canReadFinance
@@ -109,7 +117,7 @@ export function resolveFinancePermissions(permissions: readonly string[]): Finan
 export function defaultFinanceTab(perms: FinancePermissions): FinanceTabId {
   if (perms.canViewCostReports) return "pnl";
   if (perms.canReadFinance) return "pnl";
-  if (perms.canWriteFinance) return "expenses";
+  if (perms.canManageAnyExpense) return "expenses";
   return "pnl";
 }
 
@@ -490,6 +498,7 @@ export interface ExpenseFormValues {
   amountVnd: string;
   incurredOn: string;
   channel: string;
+  campaignId?: string;
   description: string;
 }
 
@@ -499,6 +508,7 @@ export interface ValidatedExpensePayload {
   amountVnd: number;
   incurredOn: string;
   channel: ExpenseChannel | null;
+  campaignId: string | null;
   description: string;
 }
 
@@ -543,6 +553,11 @@ export function validateExpenseForm(
     errors.description = `Mô tả tối đa ${EXPENSE_MAX_DESCRIPTION_LEN} ký tự.`;
   }
 
+  const trimmedCampaignId = (values.campaignId ?? "").trim();
+  if (trimmedCampaignId && values.category !== "marketing") {
+    errors.campaignId = "Chỉ chi phí nhóm Marketing mới được gắn chiến dịch.";
+  }
+
   if (Object.keys(errors).length > 0) {
     return { errors };
   }
@@ -554,6 +569,7 @@ export function validateExpenseForm(
       amountVnd: parsedAmount,
       incurredOn: values.incurredOn,
       channel: trimmedChannel ? (trimmedChannel as ExpenseChannel) : null,
+      campaignId: values.category === "marketing" && trimmedCampaignId ? trimmedCampaignId : null,
       description: trimmedDesc
     }
   };

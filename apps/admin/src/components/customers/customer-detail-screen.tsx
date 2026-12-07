@@ -8,13 +8,21 @@ import { AlertTriangle, ArrowLeft, ShieldAlert, ShieldCheck, UserCheck } from "l
 import { isConcurrencyConflict } from "../../lib/api";
 import {
   CustomersApi,
+  customerCampaignsKey,
   customerDetailKey,
   customerOrdersKey,
   customerTagsKey,
   customersRootKey,
+  type CustomerCampaignHistoryItem,
   type CustomerDetail,
   type CustomerOrderSummary
 } from "../../lib/customers-api";
+import {
+  campaignKindLabel,
+  campaignStatusLabel,
+  recipientStatusLabel,
+  trackingChannelLabel
+} from "../../lib/marketing-api";
 import {
   acquisitionSourceLabels,
   acquisitionSources,
@@ -68,7 +76,7 @@ import {
 } from "./customer-badges";
 import { CustomerInteractionsPanel } from "./customer-interactions-panel";
 
-type DetailTab = "overview" | "addresses" | "interactions" | "orders" | "preferences";
+type DetailTab = "overview" | "addresses" | "interactions" | "orders" | "campaigns" | "preferences";
 
 export function CustomerDetailScreen({ id, perms }: { id: string; perms: CustomerPermissions }) {
   const { api: admin, queries } = useAdmin();
@@ -117,6 +125,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
     { key: "addresses", label: `Sổ địa chỉ (${detail.addresses.length})` },
     { key: "interactions", label: "Tương tác & Hẹn chăm sóc" },
     { key: "orders", label: `Đơn hàng (${formatInt(detail.stats.deliveredOrdersCount)} giao)` },
+    { key: "campaigns", label: "Chiến dịch" },
     { key: "preferences", label: "Sở thích & Consent" }
   ];
 
@@ -316,6 +325,8 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
         )}
 
         {tab === "orders" && <CustomerOrdersTab api={api} customerId={detail.id} />}
+
+        {tab === "campaigns" && <CustomerCampaignsTab api={api} customerId={detail.id} />}
 
         {tab === "preferences" && <CustomerPreferencesTab detail={detail} />}
       </div>
@@ -1067,6 +1078,90 @@ function CustomerOrdersTab({ api, customerId }: { api: CustomersApi; customerId:
         error={ordersQuery.error}
         onRetry={() => void ordersQuery.refetch()}
         getRowId={row => row.id}
+      />
+    </div>
+  );
+}
+
+function CustomerCampaignsTab({ api, customerId }: { api: CustomersApi; customerId: string }) {
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
+  const pageParams = paginationParams(pagination);
+
+  const campaignsQuery = useQuery({
+    queryKey: [...customerCampaignsKey(customerId), pageParams.page, pageParams.pageSize],
+    queryFn: ({ signal }) => api.listCampaigns(customerId, pageParams, signal)
+  });
+
+  const columns: ColumnDef<CustomerCampaignHistoryItem>[] = [
+    {
+      id: "campaign",
+      header: "Chiến dịch",
+      cell: ({ row }) => (
+        <div>
+          <strong>{row.original.campaignName}</strong>
+          <div className="hint"><code>{row.original.campaignCode}</code></div>
+        </div>
+      )
+    },
+    {
+      id: "kindChannel",
+      header: "Loại / Kênh",
+      cell: ({ row }) => (
+        <div>
+          <div>{campaignKindLabel(row.original.kind)}</div>
+          <span className="section-tag">{trackingChannelLabel(row.original.channel)}</span>
+        </div>
+      )
+    },
+    {
+      id: "status",
+      header: "Trạng thái gửi",
+      cell: ({ row }) => (
+        <div>
+          <span className={`inventory-badge ${row.original.recipientStatus === "sent" ? "is-ok" : "is-muted"}`}>
+            {recipientStatusLabel(row.original.recipientStatus)}
+          </span>
+          <div className="hint">Chiến dịch: {campaignStatusLabel(row.original.campaignStatus)}</div>
+        </div>
+      )
+    },
+    {
+      id: "tracking",
+      header: "Liên kết & Lượt bấm",
+      cell: ({ row }) => (
+        <div>
+          <code>/r/{row.original.trackingLinkCode}</code>
+          <div className="hint">{formatInt(row.original.clickCount)} lượt bấm</div>
+        </div>
+      )
+    },
+    {
+      id: "sentAt",
+      header: "Thời điểm gửi",
+      cell: ({ row }) => formatVnDateTime(row.original.sentAt)
+    }
+  ];
+
+  return (
+    <div className="inventory-stack">
+      <div>
+        <h3>Lịch sử chiến dịch đã nhận</h3>
+        <p className="hint">
+          Các chiến dịch marketing mà khách hàng được chọn hoặc đã gửi tin cùng liên kết theo dõi cá nhân hóa.
+        </p>
+      </div>
+
+      <DataTable<CustomerCampaignHistoryItem>
+        caption="Danh sách chiến dịch marketing của khách hàng"
+        data={campaignsQuery.data?.items ?? []}
+        columns={columns}
+        totalItems={Number(campaignsQuery.data?.totalItems ?? 0)}
+        pagination={pagination}
+        onPaginationChange={setPagination}
+        loading={campaignsQuery.isPending}
+        error={campaignsQuery.error}
+        onRetry={() => void campaignsQuery.refetch()}
+        getRowId={row => row.recipientId}
       />
     </div>
   );

@@ -151,11 +151,30 @@ public sealed class P401ExpensesApiTests(PlatformDatabaseFixture fixture) : ICla
             await AssertProblemAsync(resp, HttpStatusCode.Forbidden, "forbidden");
         }
 
-        // 2. finance.write ONLY -> GET forbidden (403), POST (including category=marketing) allowed (201).
+        // 2. finance.write ONLY -> GET forbidden (403), POST category=marketing forbidden (403, GAP-P5-06),
+        //    POST category=other allowed (201).
         using (var getReq = new HttpRequestMessage(HttpMethod.Get, Root))
         {
             getReq.Headers.Add("X-Test-Permissions", "finance.write");
             using var resp = await app.Client.SendAsync(getReq);
+            await AssertProblemAsync(resp, HttpStatusCode.Forbidden, "forbidden");
+        }
+
+        using (var fwMarketingReq = new HttpRequestMessage(HttpMethod.Post, Root)
+        {
+            Content = JsonContent.Create(new
+            {
+                category = "marketing",
+                amountVnd = 300_000L,
+                incurredOn = "2026-11-12",
+                channel = "google_ads",
+                description = "finance.write không được ghi chi phí marketing"
+            })
+        })
+        {
+            fwMarketingReq.Headers.Add("X-Test-Permissions", "finance.write");
+            fwMarketingReq.Headers.Add("X-CSRF-TOKEN", csrf);
+            using var resp = await app.Client.SendAsync(fwMarketingReq);
             await AssertProblemAsync(resp, HttpStatusCode.Forbidden, "forbidden");
         }
 
@@ -164,11 +183,10 @@ public sealed class P401ExpensesApiTests(PlatformDatabaseFixture fixture) : ICla
         {
             Content = JsonContent.Create(new
             {
-                category = "marketing",
+                category = "other",
                 amountVnd = 300_000L,
                 incurredOn = "2026-11-12",
-                channel = "google_ads",
-                description = "Chi phí marketing bằng finance.write"
+                description = "Chi phí khác bằng finance.write"
             })
         })
         {
@@ -177,6 +195,83 @@ public sealed class P401ExpensesApiTests(PlatformDatabaseFixture fixture) : ICla
             using var resp = await app.Client.SendAsync(postReq);
             Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
             created = (await resp.Content.ReadFromJsonAsync<ExpenseView>(WebJson))!;
+        }
+
+        // 3. marketing.spend ONLY -> POST category=marketing allowed (201), category=other forbidden (403),
+        //    PATCH switching marketing -> other forbidden (403), DELETE non-marketing forbidden (403), DELETE marketing allowed (204).
+        var mktCsrf = await GetCsrfTokenAsync(app.Client, "marketing.spend");
+        using (var mktOtherReq = new HttpRequestMessage(HttpMethod.Post, Root)
+        {
+            Content = JsonContent.Create(new
+            {
+                category = "other",
+                amountVnd = 100_000L,
+                incurredOn = "2026-11-12",
+                description = "marketing.spend không được ghi chi phí khác"
+            })
+        })
+        {
+            mktOtherReq.Headers.Add("X-Test-Permissions", "marketing.spend");
+            mktOtherReq.Headers.Add("X-CSRF-TOKEN", mktCsrf);
+            using var resp = await app.Client.SendAsync(mktOtherReq);
+            await AssertProblemAsync(resp, HttpStatusCode.Forbidden, "forbidden");
+        }
+
+        ExpenseView mktCreated;
+        using (var mktPostReq = new HttpRequestMessage(HttpMethod.Post, Root)
+        {
+            Content = JsonContent.Create(new
+            {
+                category = "marketing",
+                amountVnd = 450_000L,
+                incurredOn = "2026-11-12",
+                channel = "google_ads",
+                description = "Chi phí marketing bằng marketing.spend"
+            })
+        })
+        {
+            mktPostReq.Headers.Add("X-Test-Permissions", "marketing.spend");
+            mktPostReq.Headers.Add("X-CSRF-TOKEN", mktCsrf);
+            using var resp = await app.Client.SendAsync(mktPostReq);
+            Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+            mktCreated = (await resp.Content.ReadFromJsonAsync<ExpenseView>(WebJson))!;
+        }
+
+        using (var mktSwitchReq = new HttpRequestMessage(HttpMethod.Patch, $"{Root}/{mktCreated.Id}")
+        {
+            Content = JsonContent.Create(new
+            {
+                rowVersion = mktCreated.RowVersion,
+                category = "other"
+            })
+        })
+        {
+            mktSwitchReq.Headers.Add("X-Test-Permissions", "marketing.spend");
+            mktSwitchReq.Headers.Add("X-CSRF-TOKEN", mktCsrf);
+            using var resp = await app.Client.SendAsync(mktSwitchReq);
+            await AssertProblemAsync(resp, HttpStatusCode.Forbidden, "forbidden");
+        }
+
+        using (var mktDelNonMkt = new HttpRequestMessage(HttpMethod.Delete, $"{Root}/{created.Id}")
+        {
+            Content = JsonContent.Create(new { rowVersion = created.RowVersion })
+        })
+        {
+            mktDelNonMkt.Headers.Add("X-Test-Permissions", "marketing.spend");
+            mktDelNonMkt.Headers.Add("X-CSRF-TOKEN", mktCsrf);
+            using var resp = await app.Client.SendAsync(mktDelNonMkt);
+            await AssertProblemAsync(resp, HttpStatusCode.Forbidden, "forbidden");
+        }
+
+        using (var mktDelOwn = new HttpRequestMessage(HttpMethod.Delete, $"{Root}/{mktCreated.Id}")
+        {
+            Content = JsonContent.Create(new { rowVersion = mktCreated.RowVersion })
+        })
+        {
+            mktDelOwn.Headers.Add("X-Test-Permissions", "marketing.spend");
+            mktDelOwn.Headers.Add("X-CSRF-TOKEN", mktCsrf);
+            using var resp = await app.Client.SendAsync(mktDelOwn);
+            Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
         }
 
         // finance.read can read the created expense by id; finance.write cannot.
@@ -202,7 +297,7 @@ public sealed class P401ExpensesApiTests(PlatformDatabaseFixture fixture) : ICla
         await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions { Clock = clock });
         await app.LoginAsync();
 
-        // 1. G03: campaignId != null -> 422 campaign_not_available.
+        // 1. GAP-P5-06: unknown campaignId -> 422 campaign_not_found.
         using (var campResp = await app.MutateAsync(HttpMethod.Post, Root, new
         {
             category = "marketing",
@@ -210,9 +305,9 @@ public sealed class P401ExpensesApiTests(PlatformDatabaseFixture fixture) : ICla
             incurredOn = "2026-11-01",
             channel = "zalo_oa",
             campaignId = Guid.CreateVersion7(),
-            description = "Chiến dịch chưa khả dụng"
+            description = "Chiến dịch không tồn tại"
         }))
-            await AssertProblemAsync(campResp, HttpStatusCode.UnprocessableEntity, "campaign_not_available");
+            await AssertProblemAsync(campResp, HttpStatusCode.UnprocessableEntity, "campaign_not_found");
 
         // 2. Validation failures: unknown channel, marketing missing channel, fixed day != 01, amount <= 0, blank description.
         foreach (var bad in new object[]
@@ -268,13 +363,13 @@ public sealed class P401ExpensesApiTests(PlatformDatabaseFixture fixture) : ICla
         using (var emptyRange = await app.Client.GetAsync($"{Root}?from=2026-11-01&to=2026-11-01"))
             await AssertProblemAsync(emptyRange, HttpStatusCode.BadRequest, "validation_failed");
 
-        // 4. PATCH optimistic concurrency (xmin/rowVersion) + explicit null clear + G03 check.
+        // 4. PATCH optimistic concurrency (xmin/rowVersion) + explicit null clear + GAP-P5-06 non-marketing campaign check.
         using (var patchCamp = await app.MutateAsync(HttpMethod.Patch, $"{Root}/{nov01.Id}", new
         {
             rowVersion = nov01.RowVersion,
             campaignId = Guid.CreateVersion7()
         }))
-            await AssertProblemAsync(patchCamp, HttpStatusCode.UnprocessableEntity, "campaign_not_available");
+            await AssertProblemAsync(patchCamp, HttpStatusCode.UnprocessableEntity, "invalid_campaign_expense");
 
         using var patchOk = await app.MutateAsync(HttpMethod.Patch, $"{Root}/{nov01.Id}", new
         {

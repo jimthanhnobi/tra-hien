@@ -94,6 +94,16 @@ public sealed class ListCustomerOrdersValidator : AbstractValidator<ListCustomer
     }
 }
 
+public sealed class ListCustomerCampaignsValidator : AbstractValidator<ListCustomerCampaigns>
+{
+    public ListCustomerCampaignsValidator()
+    {
+        RuleFor(x => x.CustomerId).NotEmpty();
+        RuleFor(x => x.Page).InclusiveBetween(1, int.MaxValue / 100);
+        RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
+    }
+}
+
 public sealed class CreateCustomerValidator : AbstractValidator<CreateCustomer>
 {
     public CreateCustomerValidator()

@@ -1,0 +1,40 @@
+# P5-02: Chiến dịch: tạo, chọn sản phẩm, bộ lọc người nhận + preview loại trừ (BR-MKT-01), consent gate (BR-CRM-09)
+
+- **Tier:** `A` (PII/CRM Consent Gate, quyền `marketing.spend` / `finance.write`, khớp nối `finance.expenses.campaign_id`, gộp hồ sơ khách hàng `G17` có ràng buộc `UNIQUE`).
+- **Approved BASE & Context:** `origin/main` SHA `9a8310b450ce8ac72ff4d5ea6b28f48d0218f908`, branch `feature/p5-02-campaigns-consent-gate`, worktree `D:\tra-hien-p5-02`.
+- **Scope / Out of scope:**
+  - **Trong phạm vi `P5-02`:** CRUD chiến dịch `admin/campaigns[/{id}]` (`xmin`/`rowVersion`, state machine `GAP-P5-12`, `ends_at >= starts_at`), gắn sản phẩm `PUT .../products`, lọc tập khách + preview lý do loại trừ + Consent Gate (`BR-MKT-01`, `BR-CRM-09`, `AC-P5-01`), sinh `campaign_recipients` + personalized `tracking_links`, danh sách người nhận `GET .../recipients`, gỡ chặn `expenses.campaignId` + bật `FinanceWriteOrMarketingSpend` (`GAP-P5-06`), triển khai `IMarketingCustomerPrivacyPort` (`G17` merge) & `GET admin/customers/{id}/campaigns` (`GAP-P5-07`), mở rộng Admin UI (`/marketing`, `/finance` Chi phí, `/customers/[id]`), và Spec Amendment `docs/spec/05-api.md` §4.6/§4.8.
+  - **Ngoài phạm vi (thuộc các task sau):** Màn hình gửi tay Zalo + render tin nhắn `{ten}/{link}/{san_pham}` + `mark-sent`/`skip` (`P5-03`), chỉ số ROI chiến dịch `GET .../metrics` (`P5-04`), giới thiệu bạn bè & voucher CRUD (`P5-05`), đánh giá sản phẩm (`P5-07`).
+- **Readiness & Decision References:**
+  - Audited Full G1 spec SHA: `cadce575597738bf40ad7c45689482de5a5fbc3d` (`docs/analysis/spec-inventory.md`).
+  - Dependencies đã merge trên `origin/main` (`9a8310b`): `P5-01` (PR `#90`, `a1b1e5e`, Migration `#14` schema `marketing.*` + `tracking_links`) và `P5-06` (PR `#91`, `9a8310b`, `account/consents` + `withdraw_consent`).
+  - Quyết định `OWNER_APPROVED` (Option A): `GAP-P5-06`, `GAP-P5-07`, `GAP-P5-12` (cùng biên `GAP-P5-02`: `0` DB Migration, `0` NuGet mới, `0` npm mới, làn G4 `A2`).
+  - Trạng thái pháp lý VN `G24`/`Q7` (`GAP-P5-03`): giữ nguyên `EXTERNAL_VERIFICATION` (`PENDING_EXTERNAL_LEGAL_SIGN_OFF`), không tự kết luận tuân thủ pháp lý trước khi chạy dữ liệu thật.
+- **Requirements & Spec Traceability:**
+  - `FR-MKT-01`, `FR-MKT-02`, `BR-MKT-01`, `BR-MKT-02`, `BR-CRM-09`, `BR-CRM-10`, `AC-P5-01`, `GAP-P5-12` → `CampaignRules.cs`, `CampaignContracts.cs`, `CampaignUseCases.cs`, `EfCampaignStore.cs`, `CampaignEndpoints.cs`, `MarketingOpenApi.cs`, `campaigns-tab.tsx`, `CampaignRulesTests.cs`, `CampaignsAndConsentGateTests.cs`, `marketing.spec.ts`.
+  - `GAP-P5-06` (`finance.expenses.campaignId` + `marketing.spend`) → `IMarketingCampaignRead.cs`, `EfMarketingCampaignRead.cs`, `AdminSecurity.cs`, `ExpenseContracts.cs`, `ExpenseUseCases.cs`, `EfExpenseStore.cs`, `ExpenseEndpoints.cs`, `expenses-tab.tsx`, `finance-utils.ts`, `P401ExpensesApiTests.cs`, `CampaignsAndConsentGateTests.cs`, `finance.spec.ts`.
+  - `GAP-P5-07` (`G17` merge + `GET admin/customers/{id}/campaigns` + `CrmModuleBoundaryRule`) → `IMarketingCustomerPrivacyPort.cs`, `EfMarketingCustomerPrivacyPort.cs`, `ICustomerCampaignQueries.cs`, `EfCustomerCampaignQueries.cs`, `CustomerPrivacyHandlers.cs`, `CustomerEndpoints.cs`, `customer-detail-screen.tsx`, `CampaignsAndConsentGateTests.cs`, `CompiledArchitectureTests.cs`.
+  - `NFR-04` (Audit & PII redaction) → `AuditValuePolicy.cs`, `AuditSaveChangesInterceptor.cs`.
+- **Design Decisions & Shared Contracts:**
+  - **Ranh giới module (`CrmModuleBoundaryRule`):** Mọi truy cập bảng `marketing.*` từ CRM (`MergeCustomersHandler`, `ListCustomerCampaignsHandler`) đi qua Application Contracts (`IMarketingCustomerPrivacyPort`, `ICustomerCampaignQueries`) triển khai tại `TeaPremium.Infrastructure.Marketing`; `TeaPremium.Infrastructure.Crm` không chạm bất kỳ entity nào ngoài `crm.*` và `platform.audit_logs`.
+  - **Đồng bộ & chống xung đột:** `marketing.campaigns` khóa hàng `FOR UPDATE` + kiểm `xmin` (`rowVersion`) trả `409 concurrency_conflict`; `POST .../recipients` giữ transaction advisory lock theo `campaignId` để chống trùng `UNIQUE(campaign_id, customer_id)`; `MergeCustomerMarketingAsync` khóa `campaign_recipients`/`tracking_links`/`referral_codes` theo thứ tự xác định và flush xóa bản ghi thua (`sent > selected > skipped`, hòa giữ A) trước khi gán `customer_id = targetCustomerId` (0 lỗi `23505`).
+  - **Zero-Drift Phase 4 (`GAP-P5-06`):** `expenses.campaignId != null` yêu cầu `category == 'marketing'`, campaign tồn tại và `channel == campaign.channel` (tự điền nếu bỏ trống); khóa đổi `campaign.channel` (`409 campaign_channel_locked`) khi đã có khoản chi phí liên kết.
+  - **Bảo vệ PII & Audit:** `AuditValuePolicy` bổ sung allowlist fail-closed cho `marketing.campaigns` (che `name`, `message_template`), `marketing.campaign_recipients` (che `skip_reason`), và `marketing.referral_codes`.
+- **Changed Assets:**
+  - Backend: `Domain/Marketing/CampaignRules.cs`, `Application/Marketing/*`, `Application/Finance/Expense*`, `Application/Crm/Customer*`, `Infrastructure/Marketing/*`, `Infrastructure/Finance/EfExpenseStore.cs`, `Infrastructure/Persistence/Audit*`, `Api/Marketing/*`, `Api/Finance/ExpenseEndpoints.cs`, `Api/Crm/CustomerEndpoints.cs`, `Api/Iam/AdminSecurity.cs`, `Api/Program.cs`.
+  - Generated API Contracts: `packages/api-client/openapi.json`, `packages/api-client/src/generated/schema.ts`.
+  - Frontend Admin: `apps/admin/src/lib/{api,navigation,marketing-api,finance-utils,customers-api}.ts`, `apps/admin/src/components/marketing/{campaigns-tab,marketing-screen}.tsx`, `apps/admin/src/components/finance/expenses-tab.tsx`, `apps/admin/src/components/customers/customer-detail-screen.tsx`.
+  - Tests: `CampaignRulesTests.cs`, `CustomerPrivacyRulesAndValidatorsTests.cs`, `CampaignsAndConsentGateTests.cs`, `P401ExpensesApiTests.cs`, `OpenApiCrmContractTests.cs`, `OpenApiMarketingContractTests.cs`, `apps/admin/tests/{marketing,finance}.test.tsx`, `apps/admin/tests/browser/{marketing,finance}.spec.ts`.
+  - Docs: `docs/spec/05-api.md` (§4.6 & §4.8 theo `Owner-approved Option A (GAP-P5-06/07/12)`), `docs/plans/p5-02-implementation.md`.
+- **Migration / Recovery:** `none` (0 DB migration, 0 NuGet mới, 0 npm mới — làn G4 `A2` theo `GAP-P5-02`).
+- **Pre-Freeze Evidence:**
+  - Ma trận kiểm thử:
+    - Unit: `CampaignRulesTests` (code, state machine 16 cặp, dates, Open Redirect, Consent Gate `new_arrival`/`promotion`/`care` + priority loại trừ, merge `G17` priority), `apps/admin/tests/marketing.test.tsx`, `apps/admin/tests/finance.test.tsx`.
+    - Integration PG17: `CampaignsAndConsentGateTests` (CRUD + `xmin` 409 + `ends_at < starts_at` + state machine + null payload items + audit redaction; `AC-P5-01` Consent Gate gồm rút consent P5-06 + `care` 180 ngày + `min_days_between_messages` + personalized tracking links + `GET customers/{id}/campaigns`; Merge `G17` trùng recipient + `tracking_links` + `referral_codes`; `expenses.campaignId` valid/auto-fill/mismatch/non-marketing/channel-lock), `P401ExpensesApiTests` (`marketing.spend` vs `finance.write` RBAC isolation).
+    - Architecture & OpenAPI: `CompiledArchitectureTests` (`CrmModuleBoundaryRule`), `OpenApiMarketingContractTests`, `OpenApiCrmContractTests`.
+    - Admin Browser & Accessibility: `apps/admin/tests/browser/marketing.spec.ts`, `apps/admin/tests/browser/finance.spec.ts` (Playwright + `axe-core` WCAG 2.1 AA).
+  - Kiểm chứng cuối gắn manifest (`verify-linux.ps1 -Mode full -Manifest`) và kiểm toán bằng chứng (`verify-evidence-audit.ps1`) được lưu trong báo cáo bàn giao và `artifacts/verify-linux/`.
+- **Known Limitations, Residual Risks & Follow-ups:**
+  - Gửi tay Zalo (`mark-sent`, `skip`, render `{ten}/{link}/{san_pham}`, `https://zalo.me/...`) thuộc `P5-03`; chỉ số hiệu quả chiến dịch (`GET .../metrics`) thuộc `P5-04`.
+  - Cổng xác minh pháp lý VN (`G24`/`Q7`, `GAP-P5-03`) giữ nguyên `PENDING_EXTERNAL_LEGAL_SIGN_OFF` trước khi chạy chiến dịch trên dữ liệu khách hàng thật.
+  - GitHub Actions CI và Docker regression builds là `NOT_RUN` ở bước local G3.

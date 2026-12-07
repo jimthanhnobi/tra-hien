@@ -3660,6 +3660,632 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    channel?: string;
+                    kind?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateCampaignRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignDetailView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignDetailView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PatchCampaignRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignDetailView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/campaigns/{id}/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PutCampaignProductsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignDetailView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/campaigns/{id}/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                    status?: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignRecipientPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CampaignRecipientFilterRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GenerateCampaignRecipientsResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/campaigns/{id}/recipients/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CampaignRecipientFilterRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignRecipientPreviewView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/categories": {
         parameters: {
             query?: never;
@@ -5096,6 +5722,82 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogPageOfCustomerCampaignHistoryItemView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/customers/{id}/consents": {
@@ -6653,7 +7355,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** @description Create a finance.expenses record (GAP-P4-05/06/07). Requires finance.write (including marketing until P5). Rejects campaignId != null with 422 campaign_not_available until P5-02. */
+        /** @description Create a finance.expenses record (GAP-P4-05/06/07, GAP-P5-06). Requires marketing.spend for category='marketing' and finance.write for other categories. When campaignId != null, requires category='marketing', existing campaign, and channel matching campaign.channel (auto-filled when omitted). */
         post: {
             parameters: {
                 query?: never;
@@ -6791,7 +7493,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** @description Delete an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). Writes redacted audit log atomically. */
+        /** @description Delete an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). Requires marketing.spend for marketing expenses and finance.write for other expenses. Writes redacted audit log atomically. */
         delete: {
             parameters: {
                 query?: never;
@@ -6883,7 +7585,7 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /** @description Update an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). Returns 409 concurrency_conflict on stale rowVersion, 422 expense_window_expired after 30 days, and 422 campaign_not_available if campaignId != null. */
+        /** @description Update an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). Enforces marketing.spend / finance.write separation (GAP-P5-06), returns 409 concurrency_conflict on stale rowVersion, 422 expense_window_expired after 30 days, and validates campaignId/channel alignment. */
         patch: {
             parameters: {
                 query?: never;
@@ -19815,6 +20517,167 @@ export interface components {
             /** @enum {string} */
             type: "bank_transfer" | "cod";
         };
+        CampaignDetailView: {
+            /** Format: int64 */
+            budgetVnd: null | number;
+            /** @enum {string} */
+            channel: "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other";
+            code: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            createdBy: string;
+            /** Format: date-time */
+            endsAt: null | string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "new_arrival" | "promotion" | "care" | "reactivation" | "content" | "other";
+            landingPath: null | string;
+            messageTemplate: null | string;
+            name: string;
+            products: components["schemas"]["CampaignProductView"][];
+            recipientStats: components["schemas"]["CampaignRecipientStatsView"];
+            rowVersion: string;
+            /** Format: date-time */
+            startsAt: null | string;
+            /** @enum {string} */
+            status: "draft" | "active" | "completed" | "cancelled";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CampaignPage: {
+            items: components["schemas"]["CampaignSummaryView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalItems: number;
+        };
+        CampaignProductView: {
+            name: string;
+            /** Format: uuid */
+            productId: string;
+            slug: string;
+            status: string;
+        };
+        CampaignRecipientFilterRequest: {
+            customerGroups?: null | string[];
+            interests?: null | {
+                interestType?: null | string;
+                priceBand?: null | string;
+                /** Format: uuid */
+                refId?: null | string;
+            }[];
+            isVip?: null | boolean;
+            /** Format: date-time */
+            lastDeliveredAfter?: null | string;
+            /** Format: date-time */
+            lastDeliveredBefore?: null | string;
+            /** Format: int64 */
+            maxLtvVnd?: null | number;
+            /** Format: int64 */
+            minLtvVnd?: null | number;
+            /** Format: int32 */
+            notPurchasedForDays?: null | number;
+            /** Format: int32 */
+            purchasedWithinDays?: null | number;
+            tagIds?: null | (null | string)[];
+        };
+        CampaignRecipientItemView: {
+            /** Format: int32 */
+            clickCount: number;
+            customerCode: string;
+            /** Format: uuid */
+            customerId: string;
+            fullName: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            sentAt: null | string;
+            skipReason: null | string;
+            /** @enum {string} */
+            status: "selected" | "sent" | "skipped";
+            targetPath: string;
+            trackingLinkCode: string;
+        };
+        CampaignRecipientPage: {
+            items: components["schemas"]["CampaignRecipientItemView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalItems: number;
+        };
+        CampaignRecipientPreviewSampleView: {
+            customerCode: string;
+            customerGroup: string;
+            /** Format: uuid */
+            customerId: string;
+            fullName: string;
+            hasEmail: boolean;
+            hasPhone: boolean;
+            hasZaloName: boolean;
+            isVip: boolean;
+            /** Format: date-time */
+            lastDeliveredAt: null | string;
+            /** Format: int64 */
+            lifetimeValueVnd: number;
+        };
+        CampaignRecipientPreviewView: {
+            /** Format: uuid */
+            campaignId: string;
+            /** Format: int32 */
+            eligibleCount: number;
+            excluded: {
+                [key: string]: number;
+            };
+            /** Format: int32 */
+            matchedCount: number;
+            sample: components["schemas"]["CampaignRecipientPreviewSampleView"][];
+        };
+        CampaignRecipientStatsView: {
+            /** Format: int32 */
+            selected: number;
+            /** Format: int32 */
+            sent: number;
+            /** Format: int32 */
+            skipped: number;
+            /** Format: int32 */
+            total: number;
+        };
+        CampaignSummaryView: {
+            /** Format: int64 */
+            budgetVnd: null | number;
+            /** @enum {string} */
+            channel: "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other";
+            code: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            endsAt: null | string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "new_arrival" | "promotion" | "care" | "reactivation" | "content" | "other";
+            landingPath: null | string;
+            name: string;
+            /** Format: int32 */
+            productCount: number;
+            /** Format: int32 */
+            recipientCount: number;
+            rowVersion: string;
+            /** Format: int32 */
+            sentCount: number;
+            /** Format: date-time */
+            startsAt: null | string;
+            /** @enum {string} */
+            status: "draft" | "active" | "completed" | "cancelled";
+            /** Format: date-time */
+            updatedAt: string;
+        };
         CancelAdminOrderRequest: {
             reason: string;
             rowVersion: string;
@@ -19910,6 +20773,15 @@ export interface components {
         };
         CatalogPageOfAttributeView: {
             items: components["schemas"]["AttributeView"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int64 */
+            totalItems: number | string;
+        };
+        CatalogPageOfCustomerCampaignHistoryItemView: {
+            items: components["schemas"]["CustomerCampaignHistoryItemView"][];
             /** Format: int32 */
             page: number | string;
             /** Format: int32 */
@@ -20405,6 +21277,23 @@ export interface components {
             /** Format: int64 */
             shippingFeeVnd?: null | number;
         };
+        CreateCampaignRequest: {
+            /** Format: int64 */
+            budgetVnd?: null | number;
+            /** @enum {string} */
+            channel: "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other";
+            code: string;
+            /** Format: date-time */
+            endsAt?: null | string;
+            /** @enum {string} */
+            kind: "new_arrival" | "promotion" | "care" | "reactivation" | "content" | "other";
+            landingPath?: null | string;
+            messageTemplate?: null | string;
+            name: string;
+            productIds?: null | string[];
+            /** Format: date-time */
+            startsAt?: null | string;
+        };
         CreateCodSettlementRequest: {
             carrierName: string;
             /** Format: int64 */
@@ -20612,6 +21501,28 @@ export interface components {
             wardCode: null | string;
             wardName: null | string;
             wardNameText: null | string;
+        };
+        CustomerCampaignHistoryItemView: {
+            campaignCode: string;
+            /** Format: uuid */
+            campaignId: string;
+            campaignName: string;
+            /** @enum {string} */
+            campaignStatus: "draft" | "active" | "completed" | "cancelled";
+            /** @enum {string} */
+            channel: "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other";
+            /** Format: int32 */
+            clickCount: number;
+            /** @enum {string} */
+            kind: "new_arrival" | "promotion" | "care" | "reactivation" | "content" | "other";
+            /** Format: uuid */
+            recipientId: string;
+            /** @enum {string} */
+            recipientStatus: "selected" | "sent" | "skipped";
+            /** Format: date-time */
+            sentAt: null | string;
+            skipReason: null | string;
+            trackingLinkCode: string;
         };
         CustomerConsentItemView: {
             /** Format: date-time */
@@ -21280,6 +22191,21 @@ export interface components {
             /** Format: uuid */
             staffId: string;
         };
+        GenerateCampaignRecipientsResult: {
+            /** Format: uuid */
+            campaignId: string;
+            /** Format: int32 */
+            createdCount: number;
+            /** Format: int32 */
+            eligibleCount: number;
+            excluded: {
+                [key: string]: number;
+            };
+            /** Format: int32 */
+            matchedCount: number;
+            /** Format: int32 */
+            totalRecipientsCount: number;
+        };
         /** Format: binary */
         IFormFile: string;
         InventoryAdjustmentRequest: {
@@ -21686,6 +22612,24 @@ export interface components {
             };
             /** Format: int64 */
             shippingFeeVnd?: null | number;
+        };
+        PatchCampaignRequest: {
+            /** Format: int64 */
+            budgetVnd?: null | number;
+            /** @enum {null|string} */
+            channel?: "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other" | null;
+            /** Format: date-time */
+            endsAt?: null | string;
+            /** @enum {null|string} */
+            kind?: "new_arrival" | "promotion" | "care" | "reactivation" | "content" | "other" | null;
+            landingPath?: null | string;
+            messageTemplate?: null | string;
+            name?: null | string;
+            rowVersion: string;
+            /** Format: date-time */
+            startsAt?: null | string;
+            /** @enum {null|string} */
+            status?: "draft" | "active" | "completed" | "cancelled" | null;
         };
         /** @description Omitted fields are preserved on partial updates; null clears nullable fields. */
         PatchCustomerAddressRequest: {
@@ -22348,6 +23292,10 @@ export interface components {
             name: null | string;
             openingHours: null | string;
             zaloUrl: null | string;
+        };
+        PutCampaignProductsRequest: {
+            productIds: null | string[];
+            rowVersion?: null | string;
         };
         PutCartItemRequest: {
             /** Format: int32 */

@@ -1,6 +1,7 @@
 using System.Text;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Orders.Contracts;
 using TeaPremium.Application.Pricing.Contracts;
 using TeaPremium.Application.Results;
@@ -371,7 +372,8 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         };
         var orders = new FakeOrdersPort();
         var pricing = new FakePricingPort();
-        var handler = new MergeCustomersHandler(store, orders, pricing, new FixedClock(FixedNowUtc));
+        var marketing = new FakeMarketingPort();
+        var handler = new MergeCustomersHandler(store, orders, pricing, marketing, new FixedClock(FixedNowUtc));
 
         var result = await handler.Handle(new MergeCustomers(idA, idB, rowVersion, null, OwnerActor), CancellationToken.None);
 
@@ -379,6 +381,7 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         Assert.Equal(expectedErrorCode, result.Error.Code);
         Assert.Equal(0, orders.ReassignCalls);
         Assert.Equal(0, pricing.ReassignCalls);
+        Assert.Equal(0, marketing.MergeCalls);
         Assert.Equal(0, store.CompleteMergeCalls);
     }
 
@@ -575,6 +578,16 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         {
             ReassignCalls++;
             return Task.FromResult((0, 0));
+        }
+    }
+
+    private sealed class FakeMarketingPort : IMarketingCustomerPrivacyPort
+    {
+        public int MergeCalls { get; private set; }
+        public Task<MarketingCustomerMergeResult> MergeCustomerMarketingAsync(Guid sourceCustomerId, Guid targetCustomerId, CancellationToken ct)
+        {
+            MergeCalls++;
+            return Task.FromResult(new MarketingCustomerMergeResult(0, 0, 0, false));
         }
     }
 }

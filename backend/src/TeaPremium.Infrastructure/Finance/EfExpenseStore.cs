@@ -95,6 +95,7 @@ public sealed class EfExpenseStore(AppDbContext db) : IExpenseStore
         long amountVnd,
         DateOnly incurredOn,
         string? channel,
+        Guid? campaignId,
         string description,
         CancellationToken ct)
     {
@@ -109,6 +110,7 @@ public sealed class EfExpenseStore(AppDbContext db) : IExpenseStore
         row.AmountVnd = amountVnd;
         row.IncurredOn = incurredOn;
         row.Channel = channel;
+        row.CampaignId = campaignId;
         row.Description = description;
 
         await db.SaveChangesAsync(ct);

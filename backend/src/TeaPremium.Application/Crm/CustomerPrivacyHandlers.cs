@@ -1,4 +1,5 @@
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Orders.Contracts;
 using TeaPremium.Application.Pricing.Contracts;
 using TeaPremium.Application.Results;
@@ -77,6 +78,7 @@ public sealed class MergeCustomersHandler(
     ICustomerPrivacyStore store,
     IOrderCustomerPrivacyPort ordersPort,
     IPricingCustomerMergePort pricingPort,
+    IMarketingCustomerPrivacyPort marketingPort,
     IClock clock) : ICommandHandler<MergeCustomers, CustomerDetailView>
 {
     public async Task<Result<CustomerDetailView>> Handle(MergeCustomers command, CancellationToken cancellationToken)
@@ -147,10 +149,12 @@ public sealed class MergeCustomersHandler(
         var nowUtc = InteractionTimestampParser.TruncateToMicroseconds(clock.UtcNow.UtcDateTime);
         var targetHadOrders = await ordersPort.HasOrdersAsync(command.TargetCustomerId, cancellationToken);
 
-        // Lock Hierarchy DAG: crm.customers -> crm.customer_accounts -> sales.orders -> pricing.vouchers.
+        // Lock Hierarchy DAG: crm.customers -> crm.customer_accounts -> sales.orders -> pricing.vouchers -> marketing.*.
         var movedOrders = await ordersPort.ReassignCustomerOrdersAsync(
             command.MergeCustomerId, command.TargetCustomerId, nowUtc, cancellationToken);
         var (movedVouchers, movedRedemptions) = await pricingPort.ReassignCustomerPricingAsync(
+            command.MergeCustomerId, command.TargetCustomerId, cancellationToken);
+        _ = await marketingPort.MergeCustomerMarketingAsync(
             command.MergeCustomerId, command.TargetCustomerId, cancellationToken);
         var deliveredStats = await ordersPort.ComputeDeliveredOrderStatsAsync(
             command.TargetCustomerId, cancellationToken);

@@ -50,4 +50,65 @@ public sealed class OpenApiMarketingContractTests
         var clickResSchema = schemas.GetProperty("StoreLinkClickResponse");
         Assert.False(clickResSchema.GetProperty("additionalProperties").GetBoolean());
     }
+
+    [Fact]
+    public async Task MarketingCampaignEndpointsPublishStrictSchemasStateEnumsAndNoPiiLeaks()
+    {
+        using var document = await OpenApiContractFixture.GetDocumentAsync();
+        var paths = document.RootElement.GetProperty("paths");
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+        var campaignsPath = paths.GetProperty("/api/v1/admin/campaigns");
+        Assert.True(campaignsPath.TryGetProperty("get", out _));
+        Assert.True(campaignsPath.TryGetProperty("post", out var createOp));
+        Assert.Equal("#/components/schemas/CreateCampaignRequest", createOp.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+
+        var campaignItemPath = paths.GetProperty("/api/v1/admin/campaigns/{id}");
+        Assert.True(campaignItemPath.TryGetProperty("get", out _));
+        Assert.True(campaignItemPath.TryGetProperty("patch", out _));
+
+        Assert.True(paths.GetProperty("/api/v1/admin/campaigns/{id}/products").TryGetProperty("put", out _));
+        Assert.True(paths.GetProperty("/api/v1/admin/campaigns/{id}/recipients/preview").TryGetProperty("post", out _));
+        var recipientsPath = paths.GetProperty("/api/v1/admin/campaigns/{id}/recipients");
+        Assert.True(recipientsPath.TryGetProperty("post", out _));
+        Assert.True(recipientsPath.TryGetProperty("get", out _));
+
+        foreach (var strictSchema in new[]
+        {
+            "CreateCampaignRequest",
+            "PatchCampaignRequest",
+            "PutCampaignProductsRequest",
+            "CampaignRecipientFilterRequest",
+            "CampaignSummaryView",
+            "CampaignDetailView",
+            "CampaignRecipientPreviewView",
+            "GenerateCampaignRecipientsResult",
+            "CampaignRecipientItemView",
+            "CustomerCampaignHistoryItemView"
+        })
+        {
+            Assert.False(schemas.GetProperty(strictSchema).GetProperty("additionalProperties").GetBoolean(),
+                $"{strictSchema} must disallow additionalProperties.");
+        }
+
+        var patchRequired = schemas.GetProperty("PatchCampaignRequest").GetProperty("required")
+            .EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("rowVersion", patchRequired);
+
+        var detailProps = schemas.GetProperty("CampaignDetailView").GetProperty("properties");
+        OpenApiContractFixture.AssertOpenApiEnum(detailProps.GetProperty("kind"),
+            "new_arrival", "promotion", "care", "reactivation", "content", "other");
+        OpenApiContractFixture.AssertOpenApiEnum(detailProps.GetProperty("status"),
+            "draft", "active", "completed", "cancelled");
+
+        foreach (var safeView in new[] { "CampaignSummaryView", "CampaignDetailView", "CampaignRecipientItemView", "CustomerCampaignHistoryItemView" })
+        {
+            var props = schemas.GetProperty(safeView).GetProperty("properties");
+            foreach (var forbidden in new[] { "phone", "phoneE164", "email", "password", "securityStamp" })
+            {
+                Assert.False(props.TryGetProperty(forbidden, out _), $"{safeView} must not expose {forbidden}.");
+            }
+        }
+    }
 }

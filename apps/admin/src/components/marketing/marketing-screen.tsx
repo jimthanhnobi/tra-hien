@@ -22,6 +22,9 @@ import {
 import { useAdmin } from "../providers";
 import { DataTable, paginationParams } from "../data-table";
 import { Feedback, FormError } from "../ui";
+import { CampaignsTab } from "./campaigns-tab";
+
+type MarketingTabId = "campaigns" | "tracking-links";
 
 function emptyForm(): TrackingLinkFormValues {
   return {
@@ -56,6 +59,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
   const marketingApi = useMemo(() => new MarketingApi(api, user.id), [api, user.id]);
   const queryClient = useQueryClient();
 
+  const [activeTab, setActiveTab] = useState<MarketingTabId>("campaigns");
   const [channelFilter, setChannelFilter] = useState("");
   const [includeExpired, setIncludeExpired] = useState(true);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
@@ -94,7 +98,8 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
           pageSize: pageParams.pageSize
         },
         signal
-      )
+      ),
+    enabled: activeTab === "tracking-links"
   });
 
   useEffect(() => {
@@ -230,22 +235,66 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
       <div className="page-heading">
         <div>
           <span className="eyebrow">TIẾP THỊ &amp; PHÂN BỔ NGUỒN</span>
-          <h1 id="marketing-page-title">Liên kết theo dõi &amp; mã QR</h1>
+          <h1 id="marketing-page-title">Quản lý Tiếp thị &amp; Chiến dịch</h1>
           <p className="hint">
-            Tạo liên kết rút gọn <code>/r/&#123;code&#125;</code> và mã QR in cho bài đăng, thẻ cảm ơn hoặc kênh Zalo/Facebook.
-            Hệ thống tự ghi nhận nguồn đơn hàng trong 30 ngày (không lưu IP, lọc bot và chống bấm trùng 5 phút).
+            Điều phối chiến dịch gửi khách cũ tuân thủ Consent Gate (BR-MKT-01 / BR-CRM-09) và tạo liên kết rút gọn{" "}
+            <code>/r/&#123;code&#125;</code> kèm mã QR in.
           </p>
-        </div>
-        <div className="finance-actions">
-          <button type="button" className="button" onClick={openCreateDialog}>
-            <Plus size={17} aria-hidden="true" />
-            <span>Tạo liên kết mới</span>
-          </button>
         </div>
       </div>
 
-      {notice && <Feedback>{notice}</Feedback>}
-      {linksQuery.isError && <FormError error={linksQuery.error} />}
+      <div className="finance-tabs" role="tablist" aria-label="Các mục tiếp thị">
+        <button
+          id="marketing-tab-campaigns"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "campaigns"}
+          aria-controls="marketing-panel-campaigns"
+          className={`customer-segment-button ${activeTab === "campaigns" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("campaigns")}
+        >
+          Chiến dịch tiếp thị
+        </button>
+        <button
+          id="marketing-tab-tracking-links"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "tracking-links"}
+          aria-controls="marketing-panel-tracking-links"
+          className={`customer-segment-button ${activeTab === "tracking-links" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("tracking-links")}
+        >
+          Liên kết theo dõi &amp; mã QR
+        </button>
+      </div>
+
+      {activeTab === "campaigns" ? (
+        <CampaignsTab user={user} marketingApi={marketingApi} />
+      ) : (
+        <div
+          className="inventory-stack"
+          role="tabpanel"
+          id="marketing-panel-tracking-links"
+          aria-labelledby="marketing-tab-tracking-links"
+        >
+          <div className="finance-section-head">
+            <div>
+              <h2>Liên kết theo dõi &amp; mã QR</h2>
+              <p className="hint">
+                Tạo liên kết rút gọn <code>/r/&#123;code&#125;</code> và mã QR in cho bài đăng, thẻ cảm ơn hoặc kênh Zalo/Facebook.
+                Hệ thống tự ghi nhận nguồn đơn hàng trong 30 ngày (không lưu IP, lọc bot và chống bấm trùng 5 phút).
+              </p>
+            </div>
+            <div className="finance-actions">
+              <button type="button" className="button" onClick={openCreateDialog}>
+                <Plus size={17} aria-hidden="true" />
+                <span>Tạo liên kết mới</span>
+              </button>
+            </div>
+          </div>
+
+          {notice && <Feedback>{notice}</Feedback>}
+          {linksQuery.isError && <FormError error={linksQuery.error} />}
 
       <div className="toolbar" role="search" aria-label="Lọc liên kết theo dõi">
         <div className="field">
@@ -654,6 +703,8 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+        </div>
+      )}
     </section>
   );
 }

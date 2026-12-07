@@ -6,6 +6,7 @@ using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Orders.Contracts;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
@@ -312,6 +313,22 @@ public static class CustomerEndpoints
         })
         .RequireAuthorization("customers.read")
         .Produces<CatalogPage<CustomerOrderSummaryView>>()
+        .ProducesProblem(400).ReadErrors();
+
+        // 6b. GET /api/v1/admin/customers/{id}/campaigns (GAP-P5-07 / FR-CRM-03 360°)
+        customers.MapGet("/{id:guid}/campaigns", async (
+            Guid id,
+            HttpContext http,
+            IQueryHandler<ListCustomerCampaigns, CatalogPage<CustomerCampaignHistoryItemView>> handler,
+            CancellationToken ct,
+            int page = 1,
+            int pageSize = 20) =>
+        {
+            var result = await handler.Handle(new ListCustomerCampaigns(id, page, pageSize), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .RequireAuthorization("customers.read")
+        .Produces<CatalogPage<CustomerCampaignHistoryItemView>>()
         .ProducesProblem(400).ReadErrors();
 
         // 10. PUT /api/v1/admin/customers/{id}/tags

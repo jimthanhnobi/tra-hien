@@ -2,14 +2,13 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using TeaPremium.Application.Marketing;
+using TeaPremium.Application.Marketing.Contracts;
+using TeaPremium.Domain.Marketing;
 
 namespace TeaPremium.Api.Marketing;
 
 internal static class MarketingOpenApi
 {
-    private static readonly string[] Channels =
-        ["zalo_personal", "zalo_oa", "facebook", "google_ads", "sms", "email", "offline", "other"];
-
     public static Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken ct)
     {
         var schemas = document.Components?.Schemas;
@@ -18,13 +17,14 @@ internal static class MarketingOpenApi
             return Task.CompletedTask;
         }
 
+        // Tracking Links (P5-01)
         if (schemas.TryGetValue(nameof(CreateTrackingLinkRequest), out var rawCreate)
             && rawCreate is OpenApiSchema createSchema
             && createSchema.Properties is not null)
         {
             createSchema.AdditionalPropertiesAllowed = false;
             createSchema.Required = new HashSet<string>(["targetPath"], StringComparer.Ordinal);
-            ApplyChannelEnum(createSchema.Properties, "channel", nullable: true);
+            ApplyEnum(createSchema.Properties, "channel", CampaignRules.Channels, nullable: true);
         }
 
         if (schemas.TryGetValue(nameof(UpdateTrackingLinkRequest), out var rawUpdate)
@@ -32,7 +32,7 @@ internal static class MarketingOpenApi
             && updateSchema.Properties is not null)
         {
             updateSchema.AdditionalPropertiesAllowed = false;
-            ApplyChannelEnum(updateSchema.Properties, "channel", nullable: true);
+            ApplyEnum(updateSchema.Properties, "channel", CampaignRules.Channels, nullable: true);
         }
 
         if (schemas.TryGetValue(nameof(TrackingLinkView), out var rawView)
@@ -40,13 +40,187 @@ internal static class MarketingOpenApi
             && viewSchema.Properties is not null)
         {
             viewSchema.AdditionalPropertiesAllowed = false;
-            ApplyChannelEnum(viewSchema.Properties, "channel", nullable: true);
+            ApplyEnum(viewSchema.Properties, "channel", CampaignRules.Channels, nullable: true);
+        }
+
+        // Campaigns (P5-02)
+        if (schemas.TryGetValue(nameof(CreateCampaignRequest), out var rawCreateCamp)
+            && rawCreateCamp is OpenApiSchema createCampSchema
+            && createCampSchema.Properties is not null)
+        {
+            createCampSchema.AdditionalPropertiesAllowed = false;
+            createCampSchema.Required = new HashSet<string>(["code", "name", "kind", "channel"], StringComparer.Ordinal);
+            ApplyEnum(createCampSchema.Properties, "kind", CampaignRules.Kinds, nullable: false);
+            ApplyEnum(createCampSchema.Properties, "channel", CampaignRules.Channels, nullable: false);
+            StripStringNumericType(createCampSchema.Properties, "budgetVnd");
+        }
+
+        if (schemas.TryGetValue(nameof(PatchCampaignRequest), out var rawPatchCamp)
+            && rawPatchCamp is OpenApiSchema patchCampSchema
+            && patchCampSchema.Properties is not null)
+        {
+            patchCampSchema.AdditionalPropertiesAllowed = false;
+            patchCampSchema.Required = new HashSet<string>(["rowVersion"], StringComparer.Ordinal);
+            ApplyEnum(patchCampSchema.Properties, "kind", CampaignRules.Kinds, nullable: true);
+            ApplyEnum(patchCampSchema.Properties, "channel", CampaignRules.Channels, nullable: true);
+            ApplyEnum(patchCampSchema.Properties, "status", CampaignRules.Statuses, nullable: true);
+            StripStringNumericType(patchCampSchema.Properties, "budgetVnd");
+        }
+
+        if (schemas.TryGetValue(nameof(PutCampaignProductsRequest), out var rawPutProds)
+            && rawPutProds is OpenApiSchema putProdsSchema)
+        {
+            putProdsSchema.AdditionalPropertiesAllowed = false;
+            putProdsSchema.Required = new HashSet<string>(["productIds"], StringComparer.Ordinal);
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignInterestFilterDto), out var rawInterestDto)
+            && rawInterestDto is OpenApiSchema interestDtoSchema)
+        {
+            interestDtoSchema.AdditionalPropertiesAllowed = false;
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignRecipientFilterRequest), out var rawFilterReq)
+            && rawFilterReq is OpenApiSchema filterReqSchema
+            && filterReqSchema.Properties is not null)
+        {
+            filterReqSchema.AdditionalPropertiesAllowed = false;
+            StripStringNumericType(filterReqSchema.Properties, "purchasedWithinDays", "notPurchasedForDays", "minLtvVnd", "maxLtvVnd");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignSummaryView), out var rawSummary)
+            && rawSummary is OpenApiSchema summarySchema
+            && summarySchema.Properties is not null)
+        {
+            summarySchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(summarySchema);
+            ApplyEnum(summarySchema.Properties, "kind", CampaignRules.Kinds, nullable: false);
+            ApplyEnum(summarySchema.Properties, "channel", CampaignRules.Channels, nullable: false);
+            ApplyEnum(summarySchema.Properties, "status", CampaignRules.Statuses, nullable: false);
+            StripStringNumericType(summarySchema.Properties, "budgetVnd", "productCount", "recipientCount", "sentCount");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignDetailView), out var rawDetail)
+            && rawDetail is OpenApiSchema detailSchema
+            && detailSchema.Properties is not null)
+        {
+            detailSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(detailSchema);
+            ApplyEnum(detailSchema.Properties, "kind", CampaignRules.Kinds, nullable: false);
+            ApplyEnum(detailSchema.Properties, "channel", CampaignRules.Channels, nullable: false);
+            ApplyEnum(detailSchema.Properties, "status", CampaignRules.Statuses, nullable: false);
+            StripStringNumericType(detailSchema.Properties, "budgetVnd");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignPage), out var rawPage)
+            && rawPage is OpenApiSchema pageSchema
+            && pageSchema.Properties is not null)
+        {
+            pageSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(pageSchema);
+            StripStringNumericType(pageSchema.Properties, "page", "pageSize", "totalItems");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignRecipientStatsView), out var rawStats)
+            && rawStats is OpenApiSchema statsSchema
+            && statsSchema.Properties is not null)
+        {
+            statsSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(statsSchema);
+            StripStringNumericType(statsSchema.Properties, "total", "selected", "sent", "skipped");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignRecipientPreviewSampleView), out var rawSample)
+            && rawSample is OpenApiSchema sampleSchema
+            && sampleSchema.Properties is not null)
+        {
+            sampleSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(sampleSchema);
+            StripStringNumericType(sampleSchema.Properties, "lifetimeValueVnd");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignRecipientPreviewView), out var rawPreview)
+            && rawPreview is OpenApiSchema previewSchema
+            && previewSchema.Properties is not null)
+        {
+            previewSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(previewSchema);
+            StripStringNumericType(previewSchema.Properties, "matchedCount", "eligibleCount");
+        }
+
+        if (schemas.TryGetValue(nameof(GenerateCampaignRecipientsResult), out var rawGen)
+            && rawGen is OpenApiSchema genSchema
+            && genSchema.Properties is not null)
+        {
+            genSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(genSchema);
+            StripStringNumericType(genSchema.Properties, "matchedCount", "eligibleCount", "createdCount", "totalRecipientsCount");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignRecipientItemView), out var rawRecItem)
+            && rawRecItem is OpenApiSchema recItemSchema
+            && recItemSchema.Properties is not null)
+        {
+            recItemSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(recItemSchema);
+            ApplyEnum(recItemSchema.Properties, "status", CampaignRules.RecipientStatuses, nullable: false);
+            StripStringNumericType(recItemSchema.Properties, "clickCount");
+        }
+
+        if (schemas.TryGetValue(nameof(CampaignRecipientPage), out var rawRecPage)
+            && rawRecPage is OpenApiSchema recPageSchema
+            && recPageSchema.Properties is not null)
+        {
+            recPageSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(recPageSchema);
+            StripStringNumericType(recPageSchema.Properties, "page", "pageSize", "totalItems");
+        }
+
+        if (schemas.TryGetValue(nameof(CustomerCampaignHistoryItemView), out var rawCustCamp)
+            && rawCustCamp is OpenApiSchema custCampSchema
+            && custCampSchema.Properties is not null)
+        {
+            custCampSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(custCampSchema);
+            ApplyEnum(custCampSchema.Properties, "kind", CampaignRules.Kinds, nullable: false);
+            ApplyEnum(custCampSchema.Properties, "channel", CampaignRules.Channels, nullable: false);
+            ApplyEnum(custCampSchema.Properties, "campaignStatus", CampaignRules.Statuses, nullable: false);
+            ApplyEnum(custCampSchema.Properties, "recipientStatus", CampaignRules.RecipientStatuses, nullable: false);
+            StripStringNumericType(custCampSchema.Properties, "clickCount");
         }
 
         return Task.CompletedTask;
     }
 
-    private static void ApplyChannelEnum(IDictionary<string, IOpenApiSchema> properties, string name, bool nullable)
+    private static void RequireAllProperties(OpenApiSchema schema)
+    {
+        if (schema.Properties is not null)
+        {
+            schema.Required = schema.Properties.Keys.ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
+    private static void StripStringNumericType(IDictionary<string, IOpenApiSchema> properties, params string[] fields)
+    {
+        foreach (var field in fields)
+        {
+            if (!properties.TryGetValue(field, out var raw))
+            {
+                continue;
+            }
+
+            var copy = (OpenApiSchema)raw.CreateShallowCopy();
+            copy.Type &= ~JsonSchemaType.String;
+            copy.Pattern = null;
+            properties[field] = copy;
+        }
+    }
+
+    private static void ApplyEnum(
+        IDictionary<string, IOpenApiSchema> properties,
+        string name,
+        IReadOnlyList<string> values,
+        bool nullable)
     {
         if (!properties.TryGetValue(name, out var raw))
         {
@@ -55,7 +229,7 @@ internal static class MarketingOpenApi
 
         var copy = (OpenApiSchema)raw.CreateShallowCopy();
         copy.Type = nullable ? JsonSchemaType.String | JsonSchemaType.Null : JsonSchemaType.String;
-        copy.Enum = Channels.Select(c => (JsonNode)JsonValue.Create(c)!).ToList();
+        copy.Enum = values.Select(c => (JsonNode)JsonValue.Create(c)!).ToList();
         if (nullable)
         {
             copy.Enum.Add(null!);

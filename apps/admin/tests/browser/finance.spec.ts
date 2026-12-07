@@ -36,6 +36,8 @@ function makeAuth(id: string, displayName: string, permissions: string[]): Auth 
 const fullFinanceAuth = makeAuth(STAFF_OWNER_ID, "Minh An", [
   "finance.read",
   "finance.write",
+  "marketing.spend",
+  "marketing.write",
   "costs.read",
   "orders.read"
 ]);
@@ -507,6 +509,35 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
       });
     }
 
+    if (pathname === "/api/v1/admin/campaigns" && method === "GET") {
+      if (!perms.has("marketing.write")) return json({ code: "forbidden" }, 403);
+      return json({
+        items: [
+          {
+            id: "00000000-0000-7000-8000-00000000c502",
+            code: "zalo-tet-2026",
+            name: "Chiến dịch Zalo Tết 2026",
+            kind: "new_arrival",
+            channel: "zalo_personal",
+            status: "active",
+            landingPath: "/",
+            startsAt: null,
+            endsAt: null,
+            budgetVnd: 2_000_000,
+            productCount: 1,
+            recipientCount: 10,
+            sentCount: 5,
+            createdAt: "2026-11-01T00:00:00Z",
+            updatedAt: "2026-11-01T00:00:00Z",
+            rowVersion: "camp-rv-1"
+          }
+        ],
+        page: 1,
+        pageSize: 100,
+        totalItems: 1
+      });
+    }
+
     if (pathname === "/api/v1/admin/expenses" && method === "GET") {
       if (!perms.has("finance.read")) return json({ code: "forbidden" }, 403);
       const category = url.searchParams.get("category");
@@ -553,15 +584,18 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
     }
 
     if (pathname === "/api/v1/admin/expenses" && method === "POST") {
-      if (!perms.has("finance.write")) return json({ code: "forbidden" }, 403);
       const body = req.postDataJSON() as {
         category: ExpenseView["category"];
         subcategory?: string | null;
         amountVnd: number;
         incurredOn: string;
         channel?: ExpenseView["channel"];
+        campaignId?: string | null;
         description: string;
       };
+      if (body.category === "marketing" ? !perms.has("marketing.spend") : !perms.has("finance.write")) {
+        return json({ code: "forbidden" }, 403);
+      }
       const created: ExpenseView = {
         id: `00000000-0000-7000-8000-00000000e00${nextExpenseSeq++}`,
         category: body.category,
@@ -569,7 +603,7 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
         amountVnd: body.amountVnd,
         incurredOn: body.incurredOn,
         channel: body.channel ?? null,
-        campaignId: null,
+        campaignId: body.campaignId ?? null,
         description: body.description,
         createdBy: auth.user.id,
         createdAt: "2026-11-15T05:00:00Z",
@@ -607,7 +641,6 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
         return existing ? json(existing) : json({ code: "not_found" }, 404);
       }
       if (method === "PATCH") {
-        if (!perms.has("finance.write")) return json({ code: "forbidden" }, 403);
         if (!existing) return json({ code: "not_found" }, 404);
         const body = req.postDataJSON() as {
           rowVersion: string;
@@ -617,7 +650,13 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
           subcategory?: string | null;
           incurredOn?: string;
           channel?: ExpenseView["channel"];
+          campaignId?: string | null;
         };
+        const touchesMarketing = existing.category === "marketing" || body.category === "marketing";
+        const touchesNonMarketing = existing.category !== "marketing" || (body.category !== undefined && body.category !== "marketing");
+        if ((touchesMarketing && !perms.has("marketing.spend")) || (touchesNonMarketing && !perms.has("finance.write"))) {
+          return json({ code: "forbidden" }, 403);
+        }
         if (patchConflictRemaining > 0) {
           patchConflictRemaining -= 1;
           existing.rowVersion = "rv-fresh";
@@ -641,8 +680,10 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
         return json(updated);
       }
       if (method === "DELETE") {
-        if (!perms.has("finance.write")) return json({ code: "forbidden" }, 403);
         if (!existing) return json({ code: "not_found" }, 404);
+        if (existing.category === "marketing" ? !perms.has("marketing.spend") : !perms.has("finance.write")) {
+          return json({ code: "forbidden" }, 403);
+        }
         const body = req.postDataJSON() as { rowVersion: string };
         if (body.rowVersion !== existing.rowVersion) {
           return json({ code: "concurrency_conflict" }, 409);

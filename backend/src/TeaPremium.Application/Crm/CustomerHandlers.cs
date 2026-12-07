@@ -1,6 +1,7 @@
 using System.Text.Json;
 using TeaPremium.Application.AdministrativeData;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Orders.Contracts;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
@@ -133,6 +134,20 @@ public sealed class ListCustomerOrdersHandler(ICustomerQueries customers, ICusto
         }
 
         return Result.Success(await orders.ListByCustomerAsync(query.CustomerId, query.Page, query.PageSize, cancellationToken));
+    }
+}
+
+public sealed class ListCustomerCampaignsHandler(ICustomerQueries customers, ICustomerCampaignQueries campaigns)
+    : IQueryHandler<ListCustomerCampaigns, CatalogPage<CustomerCampaignHistoryItemView>>
+{
+    public async Task<Result<CatalogPage<CustomerCampaignHistoryItemView>>> Handle(ListCustomerCampaigns query, CancellationToken cancellationToken)
+    {
+        if (!await customers.ExistsAsync(query.CustomerId, cancellationToken))
+        {
+            return Result.Failure<CatalogPage<CustomerCampaignHistoryItemView>>(CustomerErrors.NotFound());
+        }
+
+        return Result.Success(await campaigns.ListByCustomerAsync(query.CustomerId, query.Page, query.PageSize, cancellationToken));
     }
 }
 

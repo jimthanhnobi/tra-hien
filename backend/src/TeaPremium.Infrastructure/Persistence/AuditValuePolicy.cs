@@ -289,6 +289,35 @@ public static class AuditValuePolicy
             if (field is "created_at" or "expires_at" && value is DateTime) return value;
             return Redacted;
         }
+        // P5-02 / NFR-04: explicit fail-closed allowlist for marketing.campaigns; name and message_template stay redacted.
+        if (entityType == "marketing.campaigns")
+        {
+            if (field == "code" && value is string campCode && CampaignRules.IsValidCode(campCode)) return campCode;
+            if (field == "kind" && value is string campKind && CampaignRules.IsValidKind(campKind)) return campKind;
+            if (field == "channel" && value is string campChannel && CampaignRules.IsValidChannel(campChannel)) return campChannel;
+            if (field == "status" && value is string campStatus && CampaignRules.IsValidStatus(campStatus)) return campStatus;
+            if (field == "landing_path" && value is string campLanding && TrackingLinkRules.IsSafeInternalRedirectPath(campLanding)) return campLanding;
+            if (field == "budget_vnd" && value is long) return value;
+            if (field == "created_by" && value is Guid) return value;
+            if (field is "starts_at" or "ends_at" or "created_at" or "updated_at" && value is DateTime) return value;
+            return Redacted;
+        }
+        // P5-02 / GAP-P5-01 / NFR-04: explicit fail-closed allowlist for marketing.campaign_recipients; skip_reason stays redacted.
+        if (entityType == "marketing.campaign_recipients")
+        {
+            if (field is "campaign_id" or "customer_id" or "tracking_link_id" or "sent_by" && value is Guid) return value;
+            if (field == "status" && value is string recStatus && CampaignRules.IsValidRecipientStatus(recStatus)) return recStatus;
+            if (field == "sent_at" && value is DateTime) return value;
+            return Redacted;
+        }
+        // P5-02 / GAP-P5-07 / NFR-04: explicit fail-closed allowlist for marketing.referral_codes.
+        if (entityType == "marketing.referral_codes")
+        {
+            if (field == "code" && value is string refCode) return refCode;
+            if (field == "is_active" && value is bool) return value;
+            if (field == "created_at" && value is DateTime) return value;
+            return Redacted;
+        }
         // P1-04 entity/path classification. Never whitelist names/biographies/HTML globally.
         if (entityType is "catalog.categories" or "catalog.collections" or "catalog.materials" or "catalog.artisans")
         {

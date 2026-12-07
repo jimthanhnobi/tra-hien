@@ -16,6 +16,8 @@ export type CustomerInterest = Schemas["CustomerInterestView"];
 export type CustomerConsent = Schemas["CustomerConsentView"];
 export type CustomerOrderSummary = Schemas["CustomerOrderSummaryView"];
 export type CustomerOrderPage = Schemas["CatalogPageOfCustomerOrderSummaryView"];
+export type CustomerCampaignHistoryItem = Schemas["CustomerCampaignHistoryItemView"];
+export type CustomerCampaignPage = Schemas["CatalogPageOfCustomerCampaignHistoryItemView"];
 export type CustomerInteraction = Schemas["CustomerInteractionView"];
 export type CustomerInteractionPage = Schemas["CatalogPageOfCustomerInteractionView"];
 export type FollowUpItem = Schemas["FollowUpItemView"];
@@ -40,6 +42,7 @@ export type CompleteFollowUpRequest = Schemas["CompleteFollowUpRequest"];
 
 export type CustomerListQuery = NonNullable<paths["/api/v1/admin/customers"]["get"]["parameters"]["query"]>;
 export type CustomerOrdersQuery = NonNullable<paths["/api/v1/admin/customers/{id}/orders"]["get"]["parameters"]["query"]>;
+export type CustomerCampaignsQuery = NonNullable<paths["/api/v1/admin/customers/{id}/campaigns"]["get"]["parameters"]["query"]>;
 export type CustomerInteractionsQuery = NonNullable<paths["/api/v1/admin/customers/{id}/interactions"]["get"]["parameters"]["query"]>;
 export type FollowUpsQuery = NonNullable<paths["/api/v1/admin/follow-ups"]["get"]["parameters"]["query"]>;
 
@@ -47,6 +50,7 @@ export const customersRootKey = ["customers"] as const;
 export const customersListKey = [...customersRootKey, "list"] as const;
 export const customerDetailKey = (id: string) => [...customersRootKey, "detail", id] as const;
 export const customerOrdersKey = (id: string) => [...customersRootKey, "orders", id] as const;
+export const customerCampaignsKey = (id: string) => [...customersRootKey, "campaigns", id] as const;
 export const customerInteractionsKey = (id: string) => [...customersRootKey, "interactions", id] as const;
 export const customerTagsKey = [...customersRootKey, "tags"] as const;
 export const followUpsKey = [...customersRootKey, "follow-ups"] as const;
@@ -118,6 +122,14 @@ export class CustomersApi {
   async listOrders(id: string, query: CustomerOrdersQuery, signal?: AbortSignal): Promise<CustomerOrderPage> {
     assertUuid(id);
     return required((await this.admin.client.GET("/api/v1/admin/customers/{id}/orders", {
+      params: { path: { id }, query },
+      signal
+    })).data);
+  }
+
+  async listCampaigns(id: string, query: CustomerCampaignsQuery, signal?: AbortSignal): Promise<CustomerCampaignPage> {
+    assertUuid(id);
+    return required((await this.admin.client.GET("/api/v1/admin/customers/{id}/campaigns", {
       params: { path: { id }, query },
       signal
     })).data);
