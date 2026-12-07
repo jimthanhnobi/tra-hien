@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { LogOut, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, Copy, Gift, LogOut, ShieldAlert, Trash2 } from "lucide-react";
 import {
   StoreApiError,
   storeApi,
   type AccountAddressView,
+  type AccountAvailableVoucherView,
   type AccountConsentItemView,
   type AccountConsentsView,
   type AccountOrderDetailView,
   type AccountOrderSummaryView,
-  type AccountProfileView
+  type AccountProfileView,
+  type AccountReferralView
 } from "@/lib/browser-api";
 import {
   ACCOUNT_CONSENT_CHANNELS,
@@ -27,7 +29,7 @@ import { formatDateTimeVn, formatVnd, paymentMethodLabel, paymentStatusLabel } f
 import { useStoreCart } from "@/components/store-cart-context";
 import { VietQrCard } from "@/components/vietqr-card";
 
-export type AccountTab = "profile" | "addresses" | "orders" | "privacy" | "security";
+export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
 export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
   const { refreshCartCount } = useStoreCart();
@@ -66,6 +68,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [consentDraft, setConsentDraft] = useState<Record<string, boolean>>(() => buildConsentDraft([]));
   const [savingConsents, setSavingConsents] = useState(false);
 
+  // Referral & Vouchers (P5-05 / GAP-P5-09)
+  const [referral, setReferral] = useState<AccountReferralView | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
   useEffect(() => {
     let active = true;
     async function init() {
@@ -78,11 +84,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         setAddrReceiver(p.fullName);
         setAddrPhone(p.phoneE164);
 
-        const [addrList, orderPage, provList, consentView] = await Promise.all([
+        const [addrList, orderPage, provList, consentView, referralView] = await Promise.all([
           storeApi.getAccountAddresses(),
           storeApi.getAccountOrders(1, 20),
           storeApi.getProvinces(),
-          storeApi.getAccountConsents()
+          storeApi.getAccountConsents(),
+          storeApi.getAccountReferral()
         ]);
         if (!active) return;
         setAddresses(addrList);
@@ -90,6 +97,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         setProvinces(provList.items);
         setConsents(consentView);
         setConsentDraft(buildConsentDraft(consentView.items));
+        setReferral(referralView);
         const firstProv = provList.items[0]?.code ?? "";
         if (firstProv) {
           setAddrProvince(firstProv);
@@ -254,6 +262,21 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     }
   }
 
+  async function handleCopyCode(code: string) {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      }
+      setCopiedCode(code);
+      setStatusMessage(`Đã sao chép mã ${code}.`);
+      setTimeout(() => {
+        setCopiedCode((prev) => (prev === code ? null : prev));
+      }, 2000);
+    } catch {
+      setStatusMessage(`Mã của bạn: ${code}`);
+    }
+  }
+
   async function handleLogout() {
     try {
       await storeApi.logoutAccount();
@@ -275,7 +298,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     const loginHref =
       initialTab === "privacy"
         ? "/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dprivacy"
-        : "/tai-khoan/dang-nhap";
+        : initialTab === "referral"
+          ? "/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dreferral"
+          : "/tai-khoan/dang-nhap";
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-[#DFD6C8] bg-white p-8 text-center space-y-4">
         <h2 className="text-xl font-bold text-[#1C1917]">Bạn chưa đăng nhập tài khoản</h2>
@@ -338,6 +363,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               ["profile", "Hồ sơ"],
               ["orders", `Đơn hàng (${orders.length})`],
               ["addresses", `Sổ địa chỉ (${addresses.length})`],
+              ["referral", "Giới thiệu bạn bè"],
               ["privacy", "Quyền riêng tư & Nhận tin"],
               ["security", "Mật khẩu & bảo mật"]
             ] as const
@@ -818,6 +844,202 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               </button>
             </div>
           </form>
+        </section>
+      ) : null}
+
+      {tab === "referral" ? (
+        <section
+          id="account-panel-referral"
+          role="tabpanel"
+          aria-labelledby="account-tab-referral"
+          data-testid="account-referral-panel"
+          className="space-y-6"
+        >
+          <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-5">
+            <div className="space-y-1">
+              <h2 className="flex items-center gap-2 text-xl font-bold text-[#1C1917]">
+                <Gift className="h-5 w-5 text-[#7C2D12]" aria-hidden="true" />
+                <span>Giới thiệu bạn bè</span>
+              </h2>
+              <p className="text-sm text-[#57534E]">
+                Chia sẻ mã giới thiệu cho bạn bè chưa từng mua hàng tại Trà Hiên: bạn bè được giảm{" "}
+                <strong className="text-[#1C1917]">{formatVnd(referral?.welcomeDiscountVnd ?? 100_000)}</strong> cho đơn đầu tiên từ{" "}
+                <strong className="text-[#1C1917]">{formatVnd(referral?.welcomeMinOrderVnd ?? 500_000)}</strong>, và bạn nhận mã quà tặng tri ân sau{" "}
+                <strong className="text-[#1C1917]">{referral?.qualifyAfterDays ?? 7} ngày</strong> kể từ khi đơn giao thành công không đổi trả/hoàn tiền.
+              </p>
+            </div>
+
+            {referral?.referralCode ? (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#7C2D12]/30 bg-[#FAF7F2] p-5">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                    Mã giới thiệu của bạn
+                  </p>
+                  <p
+                    data-testid="account-referral-code"
+                    className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#7C2D12]"
+                  >
+                    {referral.referralCode}
+                  </p>
+                  <p className="mt-1 text-xs text-[#57534E]">
+                    {referral.isCodeActive
+                      ? "Đang hoạt động — gửi mã này cho bạn bè nhập tại trang thanh toán."
+                      : "Mã hiện đang tạm ngưng."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="copy-referral-code-btn"
+                  onClick={() => void handleCopyCode(referral.referralCode!)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D]"
+                >
+                  {copiedCode === referral.referralCode ? (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{copiedCode === referral.referralCode ? "Đã sao chép" : "Sao chép mã"}</span>
+                </button>
+              </div>
+            ) : (
+              <div
+                data-testid="account-referral-empty-code"
+                className="rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-5 text-sm text-[#57534E]"
+              >
+                Bạn chưa có mã giới thiệu. Mã giới thiệu riêng sẽ được hệ thống tự động cấp ngay sau khi đơn hàng đầu tiên của bạn được giao thành công (hoặc liên hệ cửa hàng để được hỗ trợ).
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
+                <p className="text-xs text-[#57534E]">Tổng lượt giới thiệu</p>
+                <p className="mt-1 text-2xl font-bold text-[#1C1917]" data-testid="referral-stat-total">
+                  {referral?.summary.totalReferrals ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
+                <p className="text-xs text-[#57534E]">Đang chờ xét thưởng</p>
+                <p className="mt-1 text-2xl font-bold text-amber-800" data-testid="referral-stat-pending">
+                  {referral?.summary.pendingCount ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
+                <p className="text-xs text-[#57534E]">Đã nhận quà</p>
+                <p className="mt-1 text-2xl font-bold text-[#14532D]" data-testid="referral-stat-rewarded">
+                  {referral?.summary.rewardedCount ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
+                <p className="text-xs text-[#57534E]">Hạn mức quà trong năm</p>
+                <p className="mt-1 text-2xl font-bold text-[#1C1917]" data-testid="referral-stat-cap">
+                  {referral?.rewardedThisYearCount ?? 0} / {referral?.maxRewardsPerYear ?? 20}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+            <h3 className="text-lg font-bold text-[#1C1917]">Mã giảm giá của bạn</h3>
+            {referral && referral.vouchers.length > 0 ? (
+              <ul className="grid gap-3 sm:grid-cols-2" data-testid="account-vouchers-list">
+                {referral.vouchers.map((voucher: AccountAvailableVoucherView) => {
+                  const discountLabel =
+                    voucher.discountType === "percent"
+                      ? voucher.maxDiscountVnd
+                        ? `Giảm ${voucher.discountValue}% (tối đa ${formatVnd(voucher.maxDiscountVnd)})`
+                        : `Giảm ${voucher.discountValue}%`
+                      : `Giảm ${formatVnd(voucher.discountValue)}`;
+                  return (
+                    <li
+                      key={voucher.id}
+                      className="rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-4 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <code className="font-mono text-base font-bold text-[#7C2D12]">{voucher.code}</code>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            voucher.isUsable
+                              ? "bg-[#DCFCE7] text-[#14532D]"
+                              : "bg-[#EFE7DB] text-[#57534E]"
+                          }`}
+                        >
+                          {voucher.isUsable ? "Có thể dùng" : "Đã dùng / Hết hạn"}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-[#1C1917]">{discountLabel}</p>
+                      <p className="text-xs text-[#57534E]">
+                        Đơn tối thiểu: {formatVnd(voucher.minOrderVnd)} · Hạn dùng: {formatDateTimeVn(voucher.endsAt)}
+                      </p>
+                      {voucher.isUsable ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyCode(voucher.code)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{copiedCode === voucher.code ? "Đã sao chép" : "Sao chép mã"}</span>
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-[#57534E]">Bạn chưa có mã giảm giá riêng nào.</p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+            <h3 className="text-lg font-bold text-[#1C1917]">Lịch sử giới thiệu</h3>
+            {referral && referral.referrals.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm" data-testid="account-referral-history">
+                  <thead>
+                    <tr className="border-b border-[#EFE7DB] text-xs uppercase text-[#57534E]">
+                      <th className="py-2 pr-4">Người được giới thiệu</th>
+                      <th className="py-2 pr-4">Ngày đặt</th>
+                      <th className="py-2 pr-4">Trạng thái</th>
+                      <th className="py-2">Quà tặng</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFE7DB]">
+                    {referral.referrals.map((item) => {
+                      const statusText =
+                        item.status === "rewarded"
+                          ? "Đã nhận quà"
+                          : item.status === "qualified"
+                            ? "Đủ điều kiện (đạt hạn mức năm)"
+                            : item.status === "rejected"
+                              ? "Không đạt điều kiện"
+                              : "Đang chờ xét";
+                      const badgeClass =
+                        item.status === "rewarded"
+                          ? "bg-[#DCFCE7] text-[#14532D]"
+                          : item.status === "rejected"
+                            ? "bg-[#FEE2E2] text-[#991B1B]"
+                            : "bg-amber-100 text-amber-900";
+                      return (
+                        <tr key={item.id}>
+                          <td className="py-3 pr-4 font-medium text-[#1C1917]">{item.refereeDisplayName}</td>
+                          <td className="py-3 pr-4 text-[#57534E]">{formatDateTimeVn(item.createdAt)}</td>
+                          <td className="py-3 pr-4">
+                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}>
+                              {statusText}
+                            </span>
+                          </td>
+                          <td className="py-3 font-mono text-xs text-[#7C2D12]">
+                            {item.rewardVoucherCode ?? "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-[#57534E]">Chưa có lượt giới thiệu nào được ghi nhận.</p>
+            )}
+          </div>
         </section>
       ) : null}
 

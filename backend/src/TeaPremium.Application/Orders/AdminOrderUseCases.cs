@@ -3,6 +3,7 @@ using TeaPremium.Application.AdministrativeData;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm.Contracts;
 using TeaPremium.Application.Inventory;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Payments;
 using TeaPremium.Application.Pricing;
@@ -10,6 +11,7 @@ using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Domain.Crm;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Application.Orders;
@@ -427,6 +429,7 @@ public sealed class AdminOrderCommandHandlers(
     IAdministrativeReferenceData adminRef,
     IInventoryReservationService reservations,
     IVoucherRedemptionPort vouchers,
+    IReferralOrderRejectionPort referralRejection,
     IOrderPricingRead pricingRead,
     IOrderPaymentLedgerReader paymentLedger,
     IOutboxWriter outbox,
@@ -1055,6 +1058,7 @@ public sealed class AdminOrderCommandHandlers(
         await RecalculateOrderPaymentStatusAsync(order, now, ct);
         await reservations.ReleaseForOrderAsync(order.Id, ReservationCloseReason.OrderCancelled, ct);
         await vouchers.RevertForOrderAsync(order.Id, ct);
+        await referralRejection.RejectPendingReferralForOrderAsync(order.Id, ReferralRules.RejectReasonOrderCancelled, ct);
 
         await orders.SaveUpdatedOrderAsync(order, null, ct);
         EnqueueEvents(order);

@@ -13,6 +13,7 @@ public sealed class OpenApiAccountContractTests
         "GET /api/v1/account/orders",
         "GET /api/v1/account/orders/{code}",
         "GET /api/v1/account/profile",
+        "GET /api/v1/account/referral",
         "PATCH /api/v1/account/addresses/{id}",
         "PATCH /api/v1/account/profile",
         "POST /api/v1/account/addresses",

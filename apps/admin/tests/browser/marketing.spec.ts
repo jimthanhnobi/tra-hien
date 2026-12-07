@@ -2,11 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { Auth } from "../../src/lib/api";
 import type {
+  AdminReferralItemView,
   CampaignDetailView,
   CampaignMetricsView,
   CampaignRecipientItemView,
   CampaignSummaryView,
-  TrackingLinkView
+  TrackingLinkView,
+  VoucherView
 } from "../../src/lib/marketing-api";
 
 const STAFF_MARKETING_ID = "00000000-0000-7000-8000-000000000501";
@@ -34,7 +36,12 @@ function makeAuth(id: string, displayName: string, permissions: string[]): Auth 
 }
 
 const marketingAuth = makeAuth(STAFF_MARKETING_ID, "Hải Đăng", ["marketing.write", "catalog.read"]);
-const ownerMarketingAuth = makeAuth(STAFF_MARKETING_ID, "Chủ Quán", ["marketing.write", "catalog.read", "costs.read"]);
+const ownerMarketingAuth = makeAuth(STAFF_MARKETING_ID, "Chủ Quán", [
+  "marketing.write",
+  "catalog.read",
+  "costs.read",
+  "pricing.write"
+]);
 const noMarketingAuth = makeAuth(STAFF_CONTENT_ID, "Linh Chi", ["content.write"]);
 
 async function mockMarketingBackend(
@@ -58,6 +65,53 @@ async function mockMarketingBackend(
       createdAt: "2026-12-01T08:00:00Z",
       expiresAt: null,
       isExpired: false
+    }
+  ];
+
+  const referrals: AdminReferralItemView[] = [
+    {
+      id: "00000000-0000-7000-8000-00000000rf01",
+      referrerCustomerId: "00000000-0000-7000-8000-000000009001",
+      referrerCustomerCode: "KH001001",
+      referrerFullName: "Nguyễn Thị Trà",
+      refereeCustomerId: "00000000-0000-7000-8000-000000009002",
+      refereeCustomerCode: "KH001002",
+      refereeFullName: "Trần Minh Đạo",
+      firstOrderId: "00000000-0000-7000-8000-00000000d001",
+      firstOrderCode: "TH261205-0001",
+      firstOrderStatus: "delivered",
+      status: "rewarded",
+      welcomeDiscountVnd: 100000,
+      rewardVoucherId: "00000000-0000-7000-8000-00000000v001",
+      rewardVoucherCode: "THGT98AB",
+      rejectReason: null,
+      createdAt: "2026-12-01T08:00:00Z",
+      qualifiedAt: "2026-12-09T08:00:00Z"
+    }
+  ];
+
+  let voucherSeq = 2;
+  let vouchers: VoucherView[] = [
+    {
+      id: "00000000-0000-7000-8000-00000000v001",
+      code: "THGT98AB",
+      kind: "referral_reward",
+      discountType: "fixed",
+      discountValue: 150000,
+      maxDiscountVnd: null,
+      minOrderVnd: 700000,
+      usageLimit: 1,
+      usedCount: 0,
+      perCustomerLimit: 1,
+      boundCustomerId: "00000000-0000-7000-8000-000000009001",
+      boundCustomerCode: "KH001001",
+      boundCustomerName: "Nguyễn Thị Trà",
+      startsAt: "2026-12-01T00:00:00Z",
+      endsAt: "2027-01-30T00:00:00Z",
+      status: "active",
+      createdBy: null,
+      createdAt: "2026-12-09T08:00:00Z",
+      rowVersion: "v-rv-1"
     }
   ];
 
@@ -650,6 +704,124 @@ async function mockMarketingBackend(
       return;
     }
 
+    if (pathname === "/api/v1/admin/referrals" && method === "GET") {
+      const status = url.searchParams.get("status") ?? "";
+      const filtered = status ? referrals.filter(item => item.status === status) : referrals;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: filtered, page: 1, pageSize: 20, totalItems: filtered.length })
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/admin/vouchers" && method === "GET") {
+      if (!auth.user.permissions.includes("pricing.write")) {
+        await route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ code: "forbidden" }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ items: vouchers, page: 1, pageSize: 20, totalItems: vouchers.length })
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/admin/vouchers" && method === "POST") {
+      if (!auth.user.permissions.includes("pricing.write")) {
+        await route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ code: "forbidden" }) });
+        return;
+      }
+      const body = req.postDataJSON() as {
+        code: string;
+        discountType: "fixed" | "percent";
+        discountValue: number;
+        maxDiscountVnd?: number | null;
+        minOrderVnd: number;
+        usageLimit?: number | null;
+        perCustomerLimit: number;
+        boundCustomerId?: string | null;
+        startsAt: string;
+        endsAt: string;
+        status?: "active" | "disabled" | null;
+      };
+      if (body.discountType === "fixed" && body.maxDiscountVnd != null) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/problem+json",
+          body: JSON.stringify({ code: "validation_failed", errors: { maxDiscountVnd: ["max_discount_only_for_percent"] } })
+        });
+        return;
+      }
+      const created: VoucherView = {
+        id: `00000000-0000-7000-8000-00000000v00${voucherSeq++}`,
+        code: body.code.toUpperCase(),
+        kind: "manual",
+        discountType: body.discountType,
+        discountValue: body.discountValue,
+        maxDiscountVnd: body.maxDiscountVnd ?? null,
+        minOrderVnd: body.minOrderVnd,
+        usageLimit: body.usageLimit ?? null,
+        usedCount: 0,
+        perCustomerLimit: body.perCustomerLimit,
+        boundCustomerId: body.boundCustomerId ?? null,
+        boundCustomerCode: null,
+        boundCustomerName: null,
+        startsAt: body.startsAt,
+        endsAt: body.endsAt,
+        status: body.status ?? "active",
+        createdBy: auth.user.id,
+        createdAt: "2026-12-10T08:00:00Z",
+        rowVersion: "v-rv-1"
+      };
+      vouchers = [created, ...vouchers];
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+      return;
+    }
+
+    const voucherMatch = /^\/api\/v1\/admin\/vouchers\/([^/]+)$/.exec(pathname);
+    if (voucherMatch && method === "PATCH") {
+      if (!auth.user.permissions.includes("pricing.write")) {
+        await route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ code: "forbidden" }) });
+        return;
+      }
+      const id = voucherMatch[1];
+      const existing = vouchers.find(x => x.id === id);
+      if (!existing) {
+        await route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ code: "not_found" }) });
+        return;
+      }
+      const body = req.postDataJSON() as Partial<VoucherView> & { rowVersion: string };
+      if (body.rowVersion !== existing.rowVersion) {
+        await route.fulfill({ status: 409, contentType: "application/problem+json", body: JSON.stringify({ code: "concurrency_conflict" }) });
+        return;
+      }
+      const effectiveType = body.discountType ?? existing.discountType;
+      if (effectiveType === "fixed" && body.maxDiscountVnd != null) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/problem+json",
+          body: JSON.stringify({ code: "validation_failed", errors: { maxDiscountVnd: ["max_discount_only_for_percent"] } })
+        });
+        return;
+      }
+      const updated: VoucherView = {
+        ...existing,
+        discountType: body.discountType ?? existing.discountType,
+        discountValue: body.discountValue ?? existing.discountValue,
+        maxDiscountVnd: body.maxDiscountVnd !== undefined ? body.maxDiscountVnd : existing.maxDiscountVnd,
+        minOrderVnd: body.minOrderVnd ?? existing.minOrderVnd,
+        usageLimit: body.usageLimit !== undefined ? body.usageLimit : existing.usageLimit,
+        perCustomerLimit: body.perCustomerLimit ?? existing.perCustomerLimit,
+        status: body.status ?? existing.status,
+        rowVersion: `${existing.rowVersion}-next`
+      };
+      vouchers = vouchers.map(x => (x.id === id ? updated : x));
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(updated) });
+      return;
+    }
+
     await route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ code: "not_found" }) });
   });
 }
@@ -906,6 +1078,55 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
     expect(salesMetricsA11y.violations).toEqual([]);
+  });
+
+  test("P5-05: hides Voucher tab without pricing.write, manages Referrals & Vouchers CRUD with pricing.write, and passes WCAG 2.1 AA", async ({
+    page
+  }) => {
+    // 1) Sales WITHOUT pricing.write -> sees Referrals tab, MUST NOT see Voucher tab.
+    await mockMarketingBackend(page, marketingAuth);
+    await page.goto("/marketing");
+    await expect(page.getByRole("tab", { name: "Giới thiệu bạn bè" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Mã giảm giá (Voucher)" })).toHaveCount(0);
+
+    await page.getByRole("tab", { name: "Giới thiệu bạn bè" }).click();
+    await expect(page.getByText("TH261205-0001")).toBeVisible();
+    await expect(page.getByText("THGT98AB")).toBeVisible();
+
+    const refA11y = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(refA11y.violations).toEqual([]);
+
+    // 2) Owner WITH pricing.write -> sees Voucher tab, creates a new manual voucher, toggles status, passes WCAG 2.1 AA.
+    await page.unroute("**/api/v1/**");
+    await mockMarketingBackend(page, ownerMarketingAuth);
+    await page.goto("/marketing");
+    await page.getByRole("tab", { name: "Mã giảm giá (Voucher)" }).click();
+
+    await expect(page.getByText("THGT98AB")).toBeVisible();
+    await page.getByRole("button", { name: "Tạo voucher mới" }).click();
+    await page.fill("#voucher-code", "TET2026");
+    // Exercise switching percent (with maxDiscountVnd) -> fixed: must clear maxDiscountVnd and NOT fail backend 400 validation.
+    await page.selectOption("#voucher-discount-type", "percent");
+    await page.fill("#voucher-discount-value", "20");
+    await page.fill("#voucher-max-discount", "300000");
+    await page.selectOption("#voucher-discount-type", "fixed");
+    await expect(page.locator("#voucher-max-discount")).toHaveCount(0);
+    await page.fill("#voucher-discount-value", "200000");
+    await page.fill("#voucher-min-order", "1000000");
+    await page.getByRole("button", { name: "Tạo voucher" }).click();
+
+    await expect(page.getByText("Đã tạo mã giảm giá TET2026.")).toBeVisible();
+    await expect(page.getByText("TET2026", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Tạm tắt voucher TET2026" }).click();
+    await expect(page.getByText("Đã tạm tắt mã giảm giá TET2026.")).toBeVisible();
+
+    const voucherA11y = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(voucherA11y.violations).toEqual([]);
   });
 
   test("blocks users without marketing.write with 403", async ({ page }) => {

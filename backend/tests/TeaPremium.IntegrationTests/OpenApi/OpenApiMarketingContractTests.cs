@@ -174,5 +174,42 @@ public sealed class OpenApiMarketingContractTests
             Assert.True(metricsProps.TryGetProperty(costField, out _), $"CampaignMetricsView missing cost-gated property {costField}.");
             Assert.DoesNotContain(costField, metricsRequired);
         }
+
+        // P5-05: Referrals & Admin Vouchers CRUD strict schemas + zero PII on customer referral view
+        Assert.True(paths.GetProperty("/api/v1/admin/referrals").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/api/v1/admin/customers/{id}/referral-code").TryGetProperty("post", out _));
+        var vouchersPath = paths.GetProperty("/api/v1/admin/vouchers");
+        Assert.True(vouchersPath.TryGetProperty("get", out _));
+        Assert.True(vouchersPath.TryGetProperty("post", out _));
+        var voucherItemPath = paths.GetProperty("/api/v1/admin/vouchers/{id}");
+        Assert.True(voucherItemPath.TryGetProperty("get", out _));
+        Assert.True(voucherItemPath.TryGetProperty("patch", out _));
+
+        foreach (var strictSchema in new[]
+        {
+            "AdminReferralItemView",
+            "CustomerReferralCodeView",
+            "VoucherView",
+            "CreateVoucherRequest",
+            "PatchVoucherRequest"
+        })
+        {
+            Assert.False(schemas.GetProperty(strictSchema).GetProperty("additionalProperties").GetBoolean(),
+                $"{strictSchema} must disallow additionalProperties.");
+        }
+
+        Assert.True(schemas.TryGetProperty("AccountReferralView", out _));
+        Assert.True(schemas.TryGetProperty("AccountAvailableVoucherView", out _));
+
+        var patchVoucherReq = schemas.GetProperty("PatchVoucherRequest").GetProperty("required")
+            .EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("rowVersion", patchVoucherReq);
+
+        var accountHistoryProps = schemas.GetProperty("AccountReferralHistoryItemView").GetProperty("properties");
+        foreach (var forbidden in new[] { "phone", "phoneE164", "email", "fullName", "refereeName", "refereePhone" })
+        {
+            Assert.False(accountHistoryProps.TryGetProperty(forbidden, out _),
+                $"AccountReferralHistoryItemView must not expose PII {forbidden}.");
+        }
     }
 }

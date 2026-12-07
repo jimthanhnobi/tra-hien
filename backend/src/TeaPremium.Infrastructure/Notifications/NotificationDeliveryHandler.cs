@@ -33,6 +33,7 @@ public sealed partial class NotificationDeliveryHandler(
 
         var customer = delivery.CustomerOrder;
         var accountDelivery = delivery.CustomerAccount;
+        var referralReward = delivery.ReferralReward;
         if (customer is not null
             && (messageId != NotificationContracts.CustomerOrderDeliveryId(delivery.RefId, delivery.Template)
                 || !options.CanSendCustomerEmail(customer.OccurredAt, clock.UtcNow)))
@@ -51,7 +52,9 @@ public sealed partial class NotificationDeliveryHandler(
             ? await ResolveCustomerEmailAsync(delivery, cancellationToken)
             : accountDelivery is not null
                 ? await ResolveCustomerAccountEmailAsync(delivery, accountDelivery, cancellationToken)
-                : await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken);
+                : referralReward is not null
+                    ? await ResolveReferralRewardEmailAsync(delivery, referralReward, cancellationToken)
+                    : await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken);
         if (recipient is null)
         {
             LogSkippedRecipientDisabled(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
@@ -65,7 +68,9 @@ public sealed partial class NotificationDeliveryHandler(
             ? await RenderCustomerEmailAsync(delivery, customer, cancellationToken)
             : accountDelivery is not null
                 ? NotificationTemplates.RenderCustomerAccountEmail(delivery.Template, accountDelivery.ProtectedToken, options.StoreBaseUrl)
-                : null;
+                : referralReward is not null
+                    ? await RenderReferralRewardEmailAsync(referralReward, cancellationToken)
+                    : null;
         var (alreadySent, logId) = await BeginDeliveryLogAsync(delivery, cancellationToken);
         if (alreadySent)
         {
@@ -75,12 +80,14 @@ public sealed partial class NotificationDeliveryHandler(
 
         try
         {
-            if (customer is not null || accountDelivery is not null)
+            if (customer is not null || accountDelivery is not null || referralReward is not null)
             {
                 // Perform the final read after the independent log transaction, immediately before SMTP.
                 recipient = customer is not null
                     ? await ResolveCustomerEmailAsync(delivery, cancellationToken)
-                    : await ResolveCustomerAccountEmailAsync(delivery, accountDelivery!, cancellationToken);
+                    : accountDelivery is not null
+                        ? await ResolveCustomerAccountEmailAsync(delivery, accountDelivery, cancellationToken)
+                        : await ResolveReferralRewardEmailAsync(delivery, referralReward!, cancellationToken);
                 if (recipient is null)
                 {
                     await MarkFailedAsync(logId, "customer_delivery_suppressed");
@@ -158,6 +165,53 @@ public sealed partial class NotificationDeliveryHandler(
             && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
             ? email
             : null;
+    }
+
+    // P5-05 / BR-MKT-07 / BR-PLT-03: resolve live referrer email from crm.customers (skip erased/merged/changed).
+    private async Task<string?> ResolveReferralRewardEmailAsync(
+        NotificationDeliveryPayload delivery,
+        ReferralRewardDelivery reward,
+        CancellationToken ct)
+    {
+        var email = await db.Set<Customer>().AsNoTracking()
+            .Where(c => c.Id == reward.ReferrerCustomerId
+                && c.ContactStatus != "erased"
+                && c.MergedIntoCustomerId == null)
+            .Select(c => c.Email)
+            .SingleOrDefaultAsync(ct);
+
+        return EmailSecurity.IsValidEmailAddress(email)
+            && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
+            ? email
+            : null;
+    }
+
+    private async Task<RenderedCustomerEmail> RenderReferralRewardEmailAsync(
+        ReferralRewardDelivery reward,
+        CancellationToken ct)
+    {
+        var voucher = await db.Set<Voucher>().AsNoTracking()
+            .Where(v => v.Id == reward.VoucherId)
+            .Select(v => new
+            {
+                v.Code,
+                v.DiscountType,
+                v.DiscountValue,
+                v.MaxDiscountVnd,
+                v.MinOrderVnd,
+                v.EndsAt
+            })
+            .SingleOrDefaultAsync(ct)
+            ?? throw new NotificationDeliveryException("referral_reward_voucher_unavailable");
+
+        return NotificationTemplates.RenderReferralRewardCustomer(
+            voucher.Code,
+            voucher.DiscountType,
+            voucher.DiscountValue,
+            voucher.MaxDiscountVnd,
+            voucher.MinOrderVnd,
+            new DateTimeOffset(DateTime.SpecifyKind(voucher.EndsAt, DateTimeKind.Utc)),
+            options.StoreBaseUrl);
     }
 
     private async Task<RenderedCustomerEmail> RenderCustomerEmailAsync(

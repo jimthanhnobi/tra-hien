@@ -151,6 +151,7 @@ public sealed class DataRequest
     public Guid? HandledBy { get; set; }
 }
 
+[Audited]
 public sealed class Voucher
 {
     public Guid Id { get; set; }

@@ -2,12 +2,14 @@ using FluentValidation;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm;
 using TeaPremium.Application.Inventory;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Payments;
 using TeaPremium.Application.Pricing;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Application.Orders;
@@ -178,6 +180,7 @@ public sealed class CancelAccountOrderHandler(
     IAccountOrderQueries orderQueries,
     IInventoryReservationService reservations,
     IVoucherRedemptionPort vouchers,
+    IReferralOrderRejectionPort referralRejection,
     IOrderPaymentLedgerReader paymentLedger,
     IOutboxWriter outbox,
     IClock clock) : ICommandHandler<CancelAccountOrder, AccountOrderDetailView>
@@ -269,6 +272,7 @@ public sealed class CancelAccountOrderHandler(
 
         await reservations.ReleaseForOrderAsync(order.Id, ReservationCloseReason.OrderCancelled, ct);
         await vouchers.RevertForOrderAsync(order.Id, ct);
+        await referralRejection.RejectPendingReferralForOrderAsync(order.Id, ReferralRules.RejectReasonOrderCancelled, ct);
         await orders.SaveUpdatedOrderAsync(order, null, ct);
 
         foreach (var evt in order.DrainEvents())

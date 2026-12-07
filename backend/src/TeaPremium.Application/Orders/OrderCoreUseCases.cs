@@ -1,11 +1,13 @@
 using FluentValidation;
 using TeaPremium.Application.Inventory;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Payments;
 using TeaPremium.Application.Pricing;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Application.Orders;
@@ -195,7 +197,8 @@ public sealed class OrderFulfillmentTransitions(
     IInventoryReservationService reservations,
     IOrderPaymentLedgerReader paymentLedger,
     IOutboxWriter outbox,
-    IEnumerable<IOrderDeliveredHook> deliveredHooks) : IOrderFulfillmentTransitions
+    IEnumerable<IOrderDeliveredHook> deliveredHooks,
+    IReferralOrderRejectionPort referralRejection) : IOrderFulfillmentTransitions
 {
     public async Task<Result<OrderSummary>> TransitionLoadedOrderToShippingAsync(
         Order order,
@@ -273,6 +276,7 @@ public sealed class OrderFulfillmentTransitions(
         order.ApplyPaymentCalculation(paymentCalc, now);
 
         await orders.SaveUpdatedOrderAsync(order, null, ct);
+        await referralRejection.RejectPendingReferralForOrderAsync(order.Id, ReferralRules.RejectReasonOrderDeliveryFailed, ct);
         EnqueueEvents(order);
         return Result.Success(OrderSummary.From(order));
     }
@@ -291,6 +295,7 @@ public sealed class OrderCoreHandlers(
     IOrderRepository orders,
     IInventoryReservationService reservations,
     IVoucherRedemptionPort vouchers,
+    IReferralOrderRejectionPort referralRejection,
     IOrderPricingRead pricingRead,
     IOrderPaymentLedgerReader paymentLedger,
     IOrderFulfillmentTransitions fulfillment,
@@ -525,6 +530,7 @@ public sealed class OrderCoreHandlers(
 
         await reservations.ReleaseForOrderAsync(order.Id, closeReason, ct);
         await vouchers.RevertForOrderAsync(order.Id, ct);
+        await referralRejection.RejectPendingReferralForOrderAsync(order.Id, ReferralRules.RejectReasonOrderCancelled, ct);
 
         await orders.SaveUpdatedOrderAsync(order, null, ct);
         EnqueueEvents(order);

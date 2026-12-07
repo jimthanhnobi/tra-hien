@@ -5,6 +5,7 @@ using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm.Contracts;
 using TeaPremium.Application.Inventory;
 using TeaPremium.Application.Marketing;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Payments;
 using TeaPremium.Application.Pricing;
@@ -76,6 +77,7 @@ public sealed class QuoteWebCheckoutHandler(
     IStoreCheckoutCustomerPort customerPort,
     IAdministrativeReferenceData adminRef,
     IVoucherRedemptionPort vouchers,
+    IReferralCheckoutPort referralCheckout,
     IOrderPricingRead pricingRead,
     IClock clock) : IQueryHandler<QuoteWebCheckout, StoreCheckoutQuoteView>
 {
@@ -127,6 +129,49 @@ public sealed class QuoteWebCheckoutHandler(
             voucherInput = new VoucherDiscountInput(voucherCode, snapshot, customerId, customerApplied);
         }
 
+        // BR-MKT-05 / G10: Quote never receives phone; validate format/existence/active/min_order,
+        // and check eligibility/self-referral only when authenticated CustomerCookie is present.
+        ReferralDiscountInput? referralInput = null;
+        if (discountCheck.NormalizedReferralCode is { } referralCode)
+        {
+            var referralSettings = await referralCheckout.GetReferralSettingsAsync(ct);
+            var lookup = ReferralRules.IsValidCodeFormat(referralCode)
+                ? await referralCheckout.LookupReferralCodeAsync(referralCode, ct)
+                : null;
+
+            var codeExists = lookup is not null;
+            var codeIsActive = lookup is not null && lookup.IsActive && !lookup.ReferrerUnavailable;
+            var isSelfReferral = false;
+            var isEligible = true;
+
+            if (lookup is not null && customerId is { } cid)
+            {
+                var eligibility = await customerPort.GetCustomerReferralEligibilityAsync(cid, ct);
+                var hasPriorReferral = await referralCheckout.HasExistingReferralForRefereeAsync(cid, ct);
+                isSelfReferral = ReferralRules.IsSelfReferral(
+                    lookup.ReferrerCustomerId,
+                    lookup.ReferrerPhoneE164,
+                    cid,
+                    eligibility?.PhoneE164,
+                    contactPhoneE164: null,
+                    receiverPhoneE164: null);
+                isEligible = eligibility is not null && ReferralRules.IsEligibleReferee(
+                    eligibility.Origin,
+                    eligibility.HadLegacyPurchase,
+                    eligibility.DeliveredOrdersCount,
+                    hasPriorReferral);
+            }
+
+            referralInput = new ReferralDiscountInput(
+                referralCode,
+                codeExists,
+                codeIsActive,
+                isSelfReferral,
+                isEligible,
+                referralSettings.WelcomeDiscountVnd,
+                referralSettings.WelcomeMinOrderVnd);
+        }
+
         var calcLines = cartLines.Select(line => new CheckoutLineInput(
             line.VariantId,
             line.ProductId,
@@ -145,7 +190,7 @@ public sealed class QuoteWebCheckoutHandler(
             CheckoutMode.WebQuote,
             now,
             calcLines,
-            new CheckoutDiscountInput(voucherInput),
+            new CheckoutDiscountInput(voucherInput, Referral: referralInput),
             new ShippingRuleInput(settings.ShippingFlatFeeVnd, settings.ShippingFreeThresholdVnd),
             new CheckoutLimits(settings.MaxQuantityPerLineWeb, settings.MaxStaffDiscountPercent)));
 
@@ -205,6 +250,7 @@ public sealed class PlaceWebOrderHttpHandler(
     IOrderRepository orders,
     IInventoryReservationService reservations,
     IVoucherRedemptionPort vouchers,
+    IReferralCheckoutPort referralCheckout,
     IOrderPricingRead pricingRead,
     IStorePaymentSettingsRead paymentSettingsRead,
     IPaymentProviderResolver paymentProviders,
@@ -214,6 +260,17 @@ public sealed class PlaceWebOrderHttpHandler(
 {
     public const int MaxPendingUnpaidBankTransferOrdersPerPhone = 3;
     public const int MaxWebOrdersPerPhonePerDay = 5;
+
+    public static bool RequiresCustomerMutationLock(
+        bool marketingConsent,
+        Guid? customerAccountId,
+        bool saveAddress,
+        string? normalizedEmail,
+        string? normalizedReferralCode) =>
+        marketingConsent
+        || (customerAccountId is not null && saveAddress)
+        || normalizedEmail is not null
+        || normalizedReferralCode is not null;
 
     public async Task<Result<StoreOrderCreatedView>> Handle(PlaceWebOrderHttp command, CancellationToken cancellationToken)
     {
@@ -390,9 +447,12 @@ public sealed class PlaceWebOrderHttpHandler(
         await antiAbuse.AcquirePhoneLockAsync(contactPhoneE164, ct);
 
         // 5. Lock existing CRM customer row BEFORE L2..L5 to preserve global acyclic lock order.
-        var needsCustomerMutation = command.MarketingConsent
-            || (command.Actor.CustomerAccountId is not null && command.SaveAddress)
-            || normalizedEmail is not null;
+        var needsCustomerMutation = RequiresCustomerMutationLock(
+            command.MarketingConsent,
+            command.Actor.CustomerAccountId,
+            command.SaveAddress,
+            normalizedEmail,
+            discountCheck.NormalizedReferralCode);
 
         ResolvedOrderCustomer? existingCustomer;
         if (command.Actor.CustomerAccountId is { } accountId)
@@ -440,7 +500,7 @@ public sealed class PlaceWebOrderHttpHandler(
                 cartLine.RequestedQuantity));
         }
 
-        // 7. Lock pricing.vouchers (L5) and evaluate voucher against resolved customer (G10).
+        // 7. Lock pricing.vouchers (L5) and evaluate voucher or referral against resolved customer (BR-PRC-04, BR-MKT-05, GAP-P5-09).
         var settings = await pricingRead.GetOrderSettingsAsync(ct);
         VoucherDiscountInput? voucherInput = null;
         if (discountCheck.NormalizedDiscountCode is { } voucherCode)
@@ -452,11 +512,63 @@ public sealed class PlaceWebOrderHttpHandler(
             voucherInput = new VoucherDiscountInput(voucherCode, snapshot, existingCustomer?.CustomerId, appliedByCustomer);
         }
 
+        ReferralDiscountInput? referralInput = null;
+        ResolvedReferralCode? referralLookup = null;
+        if (discountCheck.NormalizedReferralCode is { } referralCode)
+        {
+            var referralSettings = await referralCheckout.GetReferralSettingsAsync(ct);
+            referralLookup = ReferralRules.IsValidCodeFormat(referralCode)
+                ? await referralCheckout.LookupReferralCodeAsync(referralCode, ct)
+                : null;
+
+            var codeExists = referralLookup is not null;
+            var codeIsActive = referralLookup is not null && referralLookup.IsActive && !referralLookup.ReferrerUnavailable;
+            var isSelfReferral = referralLookup is not null && ReferralRules.IsSelfReferral(
+                referralLookup.ReferrerCustomerId,
+                referralLookup.ReferrerPhoneE164,
+                existingCustomer?.CustomerId,
+                existingCustomer?.PhoneE164,
+                contactPhoneE164,
+                receiverPhoneE164);
+
+            bool isEligible;
+            if (existingCustomer is not null)
+            {
+                var hasPriorReferral = await referralCheckout.HasExistingReferralForRefereeAsync(existingCustomer.CustomerId, ct);
+                isEligible = ReferralRules.IsEligibleReferee(
+                    existingCustomer.Origin,
+                    existingCustomer.HadLegacyPurchase,
+                    existingCustomer.DeliveredOrdersCount,
+                    hasPriorReferral);
+
+                if (isEligible
+                    && command.Actor.CustomerAccountId is not null
+                    && !string.Equals(existingCustomer.PhoneE164, contactPhoneE164, StringComparison.Ordinal)
+                    && await customerPort.HasIneligibleCustomerByPhoneAsync(contactPhoneE164, ct))
+                {
+                    isEligible = false;
+                }
+            }
+            else
+            {
+                isEligible = true;
+            }
+
+            referralInput = new ReferralDiscountInput(
+                referralCode,
+                codeExists,
+                codeIsActive,
+                isSelfReferral,
+                isEligible,
+                referralSettings.WelcomeDiscountVnd,
+                referralSettings.WelcomeMinOrderVnd);
+        }
+
         var calc = CheckoutCalculator.Calculate(new CheckoutCalculationInput(
             CheckoutMode.WebPlaceOrder,
             now,
             calcLines,
-            new CheckoutDiscountInput(voucherInput),
+            new CheckoutDiscountInput(voucherInput, Referral: referralInput),
             new ShippingRuleInput(settings.ShippingFlatFeeVnd, settings.ShippingFreeThresholdVnd),
             new CheckoutLimits(settings.MaxQuantityPerLineWeb, settings.MaxStaffDiscountPercent)));
 
@@ -557,16 +669,18 @@ public sealed class PlaceWebOrderHttpHandler(
         }
 
         var acquisitionSource = utmData.ResolveAcquisitionSource(
-            referralCode: null,
+            referralCode: calc.AppliedReferralCode,
             trackingLinkChannel: resolvedLink?.Channel);
 
+        var referredByCustomerId = calc.AppliedReferralCode is not null ? referralLookup?.ReferrerCustomerId : null;
         var ensuredCustomer = await customerPort.EnsureCustomerForWebCheckoutAsync(
             command.Actor.CustomerAccountId,
             contactName!,
             contactPhoneE164,
             normalizedEmail,
             acquisitionSource,
-            ct);
+            ct,
+            referredByCustomerId);
         if (!ensuredCustomer.IsSuccess)
         {
             return Result.Failure<StoreOrderCreatedView>(ensuredCustomer.Error);
@@ -631,7 +745,8 @@ public sealed class PlaceWebOrderHttpHandler(
             discountNote: null,
             attributionSnapshot,
             customerNote,
-            now);
+            now,
+            referralCode: calc.AppliedReferralCode);
 
         var assignedCode = await orders.InsertAsync(order, vietnamDate, ct);
         if (assignedCode is null)
@@ -661,13 +776,27 @@ public sealed class PlaceWebOrderHttpHandler(
             return Result.Failure<StoreOrderCreatedView>(StoreCheckoutValidation.MapReservationError(reserveResult));
         }
 
-        // 14. Apply voucher redemption (BR-PRC-05).
+        // 14. Apply voucher redemption (BR-PRC-05) or record pending referral (BR-MKT-05).
         if (calc.AppliedVoucherId is { } voucherId)
         {
             var applied = await vouchers.UpsertApplyAsync(voucherId, order.Id, order.CustomerId, calc.DiscountVnd, ct);
             if (!applied.IsSuccess)
             {
                 return Result.Failure<StoreOrderCreatedView>(Error.BusinessRule(applied.ErrorCode!, applied.ErrorMessage!));
+            }
+        }
+        else if (calc.AppliedReferralCode is not null && referralLookup is not null)
+        {
+            var recorded = await referralCheckout.RecordPendingReferralAsync(
+                referralLookup.ReferrerCustomerId,
+                customer.CustomerId,
+                order.Id,
+                calc.DiscountVnd,
+                now,
+                ct);
+            if (!recorded.IsSuccess)
+            {
+                return Result.Failure<StoreOrderCreatedView>(recorded.Error);
             }
         }
 
@@ -785,14 +914,14 @@ public sealed class PlaceWebOrderHttpHandler(
 
 internal static class StoreCheckoutValidation
 {
-    public static (string? NormalizedDiscountCode, Error? Error) ValidateDiscountAndReferral(
+    public static (string? NormalizedDiscountCode, string? NormalizedReferralCode, Error? Error) ValidateDiscountAndReferral(
         string? rawDiscountCode,
         string? rawReferralCode)
     {
         if ((rawDiscountCode is not null && !CatalogInput.WithoutNul(rawDiscountCode))
             || (rawReferralCode is not null && !CatalogInput.WithoutNul(rawReferralCode)))
         {
-            return (null, new Error("validation_failed", "Mã ưu đãi chứa ký tự không hợp lệ.", ErrorType.Validation));
+            return (null, null, new Error("validation_failed", "Mã ưu đãi chứa ký tự không hợp lệ.", ErrorType.Validation));
         }
 
         var discountCode = string.IsNullOrWhiteSpace(rawDiscountCode) ? null : rawDiscountCode.Trim();
@@ -800,7 +929,7 @@ internal static class StoreCheckoutValidation
 
         if (discountCode is not null && discountCode.Length > 40)
         {
-            return (null, new Error(
+            return (null, null, new Error(
                 "validation_failed",
                 "Mã giảm giá không hợp lệ.",
                 ErrorType.Validation,
@@ -809,17 +938,17 @@ internal static class StoreCheckoutValidation
 
         if (referralCode is not null && referralCode.Length > 40)
         {
-            return (null, new Error(
+            return (null, null, new Error(
                 "validation_failed",
                 "Mã giới thiệu không hợp lệ.",
                 ErrorType.Validation,
                 new Dictionary<string, string[]>(StringComparer.Ordinal) { ["referralCode"] = ["invalid_referral_code"] }));
         }
 
-        // G10: sending both discountCode and referralCode simultaneously -> 400 validation_failed.
+        // G10 / BR-PRC-04: sending both discountCode and referralCode simultaneously -> 400 validation_failed.
         if (discountCode is not null && referralCode is not null)
         {
-            return (null, new Error(
+            return (null, null, new Error(
                 "validation_failed",
                 "Không thể áp dụng đồng thời mã giảm giá và mã giới thiệu.",
                 ErrorType.Validation,
@@ -830,15 +959,7 @@ internal static class StoreCheckoutValidation
                 }));
         }
 
-        // G10: referralCode placeholder -> 422 referral_not_available until P5.
-        if (referralCode is not null)
-        {
-            return (null, Error.BusinessRule(
-                "referral_not_available",
-                "Mã giới thiệu chưa khả dụng ở giai đoạn hiện tại."));
-        }
-
-        return (discountCode?.ToUpperInvariant(), null);
+        return (discountCode?.ToUpperInvariant(), referralCode?.ToUpperInvariant(), null);
     }
 
     public static Error MapCalculationError(CheckoutCalculationResult calc)

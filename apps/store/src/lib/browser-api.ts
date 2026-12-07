@@ -19,6 +19,10 @@ export type AccountPatchAddressRequest = components["schemas"]["AccountPatchAddr
 export type AccountConsentsView = components["schemas"]["AccountConsentsView"];
 export type AccountConsentItemView = components["schemas"]["AccountConsentItemView"];
 export type AccountPutConsentsRequest = components["schemas"]["AccountPutConsentsRequest"];
+export type AccountReferralView = components["schemas"]["AccountReferralView"];
+export type AccountReferralSummaryView = components["schemas"]["AccountReferralSummaryView"];
+export type AccountReferralHistoryItemView = components["schemas"]["AccountReferralHistoryItemView"];
+export type AccountAvailableVoucherView = components["schemas"]["AccountAvailableVoucherView"];
 export type CsrfResponse = components["schemas"]["CsrfResponse"];
 
 type Problem = components["schemas"]["ProblemDetails"];
@@ -44,7 +48,12 @@ const ERROR_MESSAGES: Record<string, string> = {
   cart_empty: "Giỏ hàng của bạn đang trống.",
   too_many_pending_orders: "Bạn đang có quá nhiều đơn hàng chờ thanh toán hoặc đặt trong ngày. Vui lòng hoàn tất hoặc liên hệ shop.",
   payment_method_unavailable: "Phương thức thanh toán này hiện tạm ngưng. Vui lòng chọn phương thức khác.",
-  referral_not_available: "Chương trình mã giới thiệu sẽ sớm được mở. Vui lòng bỏ trống ô mã giới thiệu.",
+  referral_not_available: "Mã giới thiệu chỉ áp dụng cho đơn đặt hàng trực tuyến.",
+  referral_not_found: "Mã giới thiệu không tồn tại. Vui lòng kiểm tra lại.",
+  referral_disabled: "Mã giới thiệu này hiện không còn hiệu lực.",
+  referral_self_not_allowed: "Không thể tự sử dụng mã giới thiệu của chính mình.",
+  referral_not_eligible: "Mã giới thiệu chỉ áp dụng cho đơn hàng đầu tiên của khách hàng mới.",
+  referral_min_order: "Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giới thiệu.",
   voucher_not_found: "Mã giảm giá không tồn tại.",
   voucher_disabled: "Mã giảm giá hiện đang tạm ngưng.",
   voucher_not_started: "Mã giảm giá chưa đến thời gian áp dụng.",
@@ -369,6 +378,11 @@ export class StoreBrowserApi {
 
   async putAccountConsents(body: AccountPutConsentsRequest): Promise<AccountConsentsView> {
     const { data } = await this.client.PUT("/api/v1/account/consents", { body });
+    return data!;
+  }
+
+  async getAccountReferral(): Promise<AccountReferralView> {
+    const { data } = await this.client.GET("/api/v1/account/referral");
     return data!;
   }
 }

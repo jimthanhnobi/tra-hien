@@ -23,6 +23,15 @@ export type CampaignRecipientPage = Schemas["CampaignRecipientPage"];
 export type SkipCampaignRecipientRequest = Schemas["SkipCampaignRecipientRequest"];
 export type CampaignMetricsView = Schemas["CampaignMetricsView"];
 
+export type AdminReferralItemView = Schemas["AdminReferralItemView"];
+export type AdminReferralPage = Schemas["AdminReferralPage"];
+export type CustomerReferralCodeView = Schemas["CustomerReferralCodeView"];
+
+export type VoucherView = Schemas["VoucherView"];
+export type VoucherPage = Schemas["VoucherPage"];
+export type CreateVoucherRequest = Schemas["CreateVoucherRequest"];
+export type PatchVoucherRequest = Schemas["PatchVoucherRequest"];
+
 export const TRACKING_CHANNELS = [
   { value: "zalo_personal", label: "Zalo cá nhân" },
   { value: "zalo_oa", label: "Zalo OA" },
@@ -55,6 +64,45 @@ export const CAMPAIGN_STATUSES = [
 ] as const;
 
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number]["value"];
+
+export const REFERRAL_STATUSES = [
+  { value: "pending", label: "Đang chờ đủ điều kiện" },
+  { value: "qualified", label: "Đạt điều kiện (chưa cấp mã)" },
+  { value: "rewarded", label: "Đã phát hành thưởng" },
+  { value: "rejected", label: "Bị từ chối" }
+] as const;
+
+export type ReferralStatus = (typeof REFERRAL_STATUSES)[number]["value"];
+
+export const REFERRAL_REJECT_REASON_LABELS: Record<string, string> = {
+  order_cancelled: "Đơn hàng đã bị hủy",
+  order_delivery_failed: "Giao hàng thất bại",
+  commercial_refund: "Phát sinh hoàn tiền thương mại (trả hàng / điều chỉnh)",
+  referrer_erased: "Hồ sơ người giới thiệu đã xóa dữ liệu",
+  return_request_open: "Có yêu cầu trả hàng chưa đóng",
+  yearly_reward_cap_reached: "Người giới thiệu đã đạt trần 20 lượt thưởng/năm"
+};
+
+export const VOUCHER_STATUSES = [
+  { value: "active", label: "Đang hoạt động" },
+  { value: "disabled", label: "Đã tạm tắt" }
+] as const;
+
+export type VoucherStatus = (typeof VOUCHER_STATUSES)[number]["value"];
+
+export const VOUCHER_KINDS = [
+  { value: "manual", label: "Thủ công (Admin)" },
+  { value: "referral_reward", label: "Thưởng giới thiệu" }
+] as const;
+
+export type VoucherKind = (typeof VOUCHER_KINDS)[number]["value"];
+
+export const VOUCHER_DISCOUNT_TYPES = [
+  { value: "fixed", label: "Giảm cố định (VND)" },
+  { value: "percent", label: "Giảm theo % (tối đa 50%)" }
+] as const;
+
+export type VoucherDiscountType = (typeof VOUCHER_DISCOUNT_TYPES)[number]["value"];
 
 export const RECIPIENT_STATUS_LABELS: Record<string, string> = {
   selected: "Chờ gửi",
@@ -161,6 +209,203 @@ export function recipientStatusLabel(status: string | null | undefined): string 
 
 export function exclusionReasonLabel(reason: string): string {
   return EXCLUSION_REASON_LABELS[reason] ?? reason;
+}
+
+const REFERRAL_STATUS_LABELS: Record<string, string> = Object.fromEntries(
+  REFERRAL_STATUSES.map(item => [item.value, item.label])
+);
+
+const VOUCHER_STATUS_LABELS: Record<string, string> = Object.fromEntries(
+  VOUCHER_STATUSES.map(item => [item.value, item.label])
+);
+
+const VOUCHER_KIND_LABELS: Record<string, string> = Object.fromEntries(
+  VOUCHER_KINDS.map(item => [item.value, item.label])
+);
+
+export function referralStatusLabel(status: string | null | undefined): string {
+  if (!status) return "—";
+  return REFERRAL_STATUS_LABELS[status] ?? status;
+}
+
+export function referralRejectReasonLabel(reason: string | null | undefined): string {
+  if (!reason) return "—";
+  return REFERRAL_REJECT_REASON_LABELS[reason] ?? reason;
+}
+
+export function voucherStatusLabel(status: string | null | undefined): string {
+  if (!status) return "—";
+  return VOUCHER_STATUS_LABELS[status] ?? status;
+}
+
+export function voucherKindLabel(kind: string | null | undefined): string {
+  if (!kind) return "—";
+  return VOUCHER_KIND_LABELS[kind] ?? kind;
+}
+
+export function formatVoucherDiscount(voucher: Pick<VoucherView, "discountType" | "discountValue" | "maxDiscountVnd">): string {
+  if (voucher.discountType === "percent") {
+    const base = `${voucher.discountValue}%`;
+    return voucher.maxDiscountVnd != null
+      ? `${base} (tối đa ${Number(voucher.maxDiscountVnd).toLocaleString("vi-VN")} ₫)`
+      : base;
+  }
+  return `${Number(voucher.discountValue).toLocaleString("vi-VN")} ₫`;
+}
+
+export function isValidVoucherCode(code: string): boolean {
+  return /^[A-Z0-9]{4,20}$/.test(code);
+}
+
+export interface VoucherFormValues {
+  code: string;
+  discountType: VoucherDiscountType;
+  discountValue: string;
+  maxDiscountVnd: string;
+  minOrderVnd: string;
+  usageLimit: string;
+  perCustomerLimit: string;
+  boundCustomerId: string;
+  startsAt: string;
+  endsAt: string;
+  status: VoucherStatus;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function validateVoucherForm(
+  values: VoucherFormValues,
+  mode: "create" | "edit"
+): { ok: true } | { ok: false; errors: Partial<Record<keyof VoucherFormValues, string>> } {
+  const errors: Partial<Record<keyof VoucherFormValues, string>> = {};
+
+  if (mode === "create") {
+    const normalizedCode = values.code.trim().toUpperCase();
+    if (!isValidVoucherCode(normalizedCode)) {
+      errors.code = "Mã voucher phải gồm 4–20 ký tự chữ in hoa hoặc số (A-Z, 0-9).";
+    }
+  }
+
+  if (values.discountType !== "fixed" && values.discountType !== "percent") {
+    errors.discountType = "Loại giảm giá không hợp lệ.";
+  }
+
+  const rawDiscount = values.discountValue.trim();
+  const discountVal = /^\d+$/.test(rawDiscount) ? Number(rawDiscount) : Number.NaN;
+  if (!Number.isSafeInteger(discountVal) || discountVal <= 0) {
+    errors.discountValue = "Giá trị giảm phải là số nguyên dương.";
+  } else if (values.discountType === "percent" && (discountVal < 1 || discountVal > 50)) {
+    errors.discountValue = "Voucher giảm theo phần trăm chỉ cho phép từ 1% đến 50%.";
+  }
+
+  const rawMax = values.maxDiscountVnd.trim();
+  if (values.discountType === "percent") {
+    if (rawMax) {
+      const maxVal = /^\d+$/.test(rawMax) ? Number(rawMax) : Number.NaN;
+      if (!Number.isSafeInteger(maxVal) || maxVal <= 0) {
+        errors.maxDiscountVnd = "Mức giảm tối đa phải là số nguyên dương (VND).";
+      }
+    }
+  } else if (rawMax) {
+    errors.maxDiscountVnd = "Mức giảm tối đa chỉ áp dụng cho voucher giảm theo phần trăm.";
+  }
+
+  const rawMin = values.minOrderVnd.trim();
+  const minVal = rawMin === "" ? 0 : (/^\d+$/.test(rawMin) ? Number(rawMin) : Number.NaN);
+  if (!Number.isSafeInteger(minVal) || minVal < 0) {
+    errors.minOrderVnd = "Đơn tối thiểu phải là số nguyên không âm (VND).";
+  }
+
+  const rawUsage = values.usageLimit.trim();
+  if (rawUsage) {
+    const usageVal = /^\d+$/.test(rawUsage) ? Number(rawUsage) : Number.NaN;
+    if (!Number.isSafeInteger(usageVal) || usageVal <= 0) {
+      errors.usageLimit = "Giới hạn tổng lượt dùng phải là số nguyên dương hoặc để trống.";
+    }
+  }
+
+  const rawPerCustomer = values.perCustomerLimit.trim();
+  const perCustVal = /^\d+$/.test(rawPerCustomer) ? Number(rawPerCustomer) : Number.NaN;
+  if (!Number.isSafeInteger(perCustVal) || perCustVal <= 0) {
+    errors.perCustomerLimit = "Số lượt dùng mỗi khách phải là số nguyên dương.";
+  }
+
+  const rawBound = values.boundCustomerId.trim();
+  if (rawBound && !UUID_REGEX.test(rawBound)) {
+    errors.boundCustomerId = "ID khách hàng gắn mã phải là UUID hợp lệ (hoặc để trống).";
+  }
+
+  const startsTrimmed = values.startsAt.trim();
+  const endsTrimmed = values.endsAt.trim();
+  const startsMs = startsTrimmed ? Date.parse(startsTrimmed) : Number.NaN;
+  const endsMs = endsTrimmed ? Date.parse(endsTrimmed) : Number.NaN;
+  if (!startsTrimmed || Number.isNaN(startsMs)) {
+    errors.startsAt = "Vui lòng chọn thời điểm bắt đầu hợp lệ.";
+  }
+  if (!endsTrimmed || Number.isNaN(endsMs)) {
+    errors.endsAt = "Vui lòng chọn thời điểm kết thúc hợp lệ.";
+  }
+  if (!Number.isNaN(startsMs) && !Number.isNaN(endsMs) && endsMs <= startsMs) {
+    errors.endsAt = "Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu.";
+  }
+
+  if (values.status !== "active" && values.status !== "disabled") {
+    errors.status = "Trạng thái voucher không hợp lệ.";
+  }
+
+  return Object.keys(errors).length === 0 ? { ok: true } : { ok: false, errors };
+}
+
+export function setVoucherDiscountType(
+  values: VoucherFormValues,
+  discountType: VoucherDiscountType
+): VoucherFormValues {
+  return {
+    ...values,
+    discountType,
+    maxDiscountVnd: discountType === "percent" ? values.maxDiscountVnd : ""
+  };
+}
+
+export function buildCreateVoucherPayload(values: VoucherFormValues): CreateVoucherRequest {
+  return {
+    code: values.code.trim().toUpperCase(),
+    discountType: values.discountType,
+    discountValue: Number(values.discountValue.trim()),
+    maxDiscountVnd:
+      values.discountType === "percent" && values.maxDiscountVnd.trim()
+        ? Number(values.maxDiscountVnd.trim())
+        : null,
+    minOrderVnd: values.minOrderVnd.trim() ? Number(values.minOrderVnd.trim()) : 0,
+    usageLimit: values.usageLimit.trim() ? Number(values.usageLimit.trim()) : null,
+    perCustomerLimit: Number(values.perCustomerLimit.trim()),
+    boundCustomerId: values.boundCustomerId.trim() || null,
+    startsAt: new Date(values.startsAt.trim()).toISOString(),
+    endsAt: new Date(values.endsAt.trim()).toISOString(),
+    status: values.status
+  };
+}
+
+export function buildPatchVoucherPayload(
+  rowVersion: string,
+  values: VoucherFormValues
+): PatchVoucherRequest {
+  return {
+    rowVersion,
+    discountType: values.discountType,
+    discountValue: Number(values.discountValue.trim()),
+    maxDiscountVnd:
+      values.discountType === "percent" && values.maxDiscountVnd.trim()
+        ? Number(values.maxDiscountVnd.trim())
+        : null,
+    minOrderVnd: values.minOrderVnd.trim() ? Number(values.minOrderVnd.trim()) : 0,
+    usageLimit: values.usageLimit.trim() ? Number(values.usageLimit.trim()) : null,
+    perCustomerLimit: Number(values.perCustomerLimit.trim()),
+    boundCustomerId: values.boundCustomerId.trim() || null,
+    startsAt: new Date(values.startsAt.trim()).toISOString(),
+    endsAt: new Date(values.endsAt.trim()).toISOString(),
+    status: values.status
+  };
 }
 
 export function allowedNextCampaignStatuses(current: CampaignStatus): readonly CampaignStatus[] {
@@ -523,7 +768,11 @@ export const marketingQueryKeys = {
   campaignMetrics: (id: string) => ["marketing", "campaigns", "metrics", id] as const,
   campaignRecipients: (id: string, status: string, page: number, pageSize: number) =>
     ["marketing", "campaigns", "recipients", id, status, page, pageSize] as const,
-  campaignOptions: ["marketing", "campaigns", "options"] as const
+  campaignOptions: ["marketing", "campaigns", "options"] as const,
+  referrals: (status: string, page: number, pageSize: number) =>
+    ["marketing", "referrals", status, page, pageSize] as const,
+  vouchers: (status: string, kind: string, q: string, page: number, pageSize: number) =>
+    ["marketing", "vouchers", status, kind, q, page, pageSize] as const
 };
 
 function required<T>(data: T | undefined): T {
@@ -671,6 +920,59 @@ export class MarketingApi {
     const { data } = await this.client.GET("/api/v1/admin/campaigns/{id}/metrics", {
       params: { path: { id } },
       signal
+    });
+    return required(data);
+  }
+
+  async listReferrals(
+    query: { status?: string; page: number; pageSize: number },
+    signal?: AbortSignal
+  ): Promise<AdminReferralPage> {
+    const { data } = await this.client.GET("/api/v1/admin/referrals", {
+      params: { query },
+      signal
+    });
+    return required(data);
+  }
+
+  async issueCustomerReferralCode(customerId: string): Promise<CustomerReferralCodeView> {
+    const { data } = await this.client.POST("/api/v1/admin/customers/{id}/referral-code", {
+      params: { path: { id: customerId }, header: { "X-CSRF-TOKEN": "" } }
+    });
+    return required(data);
+  }
+
+  async listVouchers(
+    query: { status?: string; kind?: string; q?: string; page: number; pageSize: number },
+    signal?: AbortSignal
+  ): Promise<VoucherPage> {
+    const { data } = await this.client.GET("/api/v1/admin/vouchers", {
+      params: { query },
+      signal
+    });
+    return required(data);
+  }
+
+  async getVoucher(id: string, signal?: AbortSignal): Promise<VoucherView> {
+    const { data } = await this.client.GET("/api/v1/admin/vouchers/{id}", {
+      params: { path: { id } },
+      signal
+    });
+    return required(data);
+  }
+
+  async createVoucher(body: CreateVoucherRequest): Promise<VoucherView> {
+    const { data } = await this.client.POST("/api/v1/admin/vouchers", {
+      body,
+      params: { header: { "X-CSRF-TOKEN": "" } }
+    });
+    return required(data);
+  }
+
+  async patchVoucher(id: string, body: PatchVoucherRequest): Promise<VoucherView> {
+    const { data } = await this.client.PATCH("/api/v1/admin/vouchers/{id}", {
+      params: { path: { id }, header: { "X-CSRF-TOKEN": "" } },
+      body
     });
     return required(data);
   }

@@ -116,5 +116,30 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.getByTestId("save-consents-btn").click();
     await expect(page.getByTestId("consent-status-zalo_personal-marketing_new_products")).toHaveText("Đã rút đồng ý");
     await expect(page.locator("main")).toContainText("rút lại đồng ý");
+
+    // P5-05: Referral tab on /tai-khoan displays code, cap stats, bound reward vouchers, and zero-PII history
+    await page.getByTestId("account-tab-referral").click();
+    await expect(page.getByTestId("account-referral-panel")).toBeVisible();
+    await expect(page.getByTestId("account-referral-code")).toHaveText("REF234");
+    await expect(page.getByTestId("account-referral-panel")).toContainText("THGT98AB");
+    await expect(page.getByTestId("referral-stat-cap")).toHaveText("2 / 20");
+  });
+
+  test("P5-05: checkout quote applies valid referral code and shows Vietnamese error for invalid code", async ({
+    page
+  }) => {
+    await page.goto("/san-pham/am-van-lo-chu-ne");
+    await page.getByTestId("pdp-add-to-cart").click();
+    await expect(page.getByTestId("pdp-cart-feedback")).toBeVisible();
+    await page.goto("/thanh-toan");
+
+    await page.fill("#checkout-referral-code", "REF234");
+    await page.getByTestId("checkout-apply-referral-btn").click();
+    await expect(page.locator("main")).toContainText("Mã giới thiệu REF234");
+    await expect(page.locator("main")).toContainText("100.000");
+
+    await page.fill("#checkout-referral-code", "BADCODE");
+    await page.getByTestId("checkout-apply-referral-btn").click();
+    await expect(page.locator("main")).toContainText("Mã giới thiệu không tồn tại");
   });
 });

@@ -52,6 +52,8 @@ export interface CustomerPermissions {
   // phone correction requires `customers.write`; origin/acquisitionSource/hadLegacyPurchase additionally require `owner` role.
   canCorrectPhone: boolean;
   canCorrectOwnerIdentity: boolean;
+  // P5-05 (BR-MKT-06): manual issuance of customer referral code requires `marketing.write`.
+  canWriteMarketing: boolean;
 }
 
 export function customerPermissions(
@@ -69,7 +71,8 @@ export function customerPermissions(
     canManageTags: canRead && canWrite,
     canManageAddresses: canRead && canWrite,
     canCorrectPhone: canRead && canWrite,
-    canCorrectOwnerIdentity: canRead && canWrite && isOwner
+    canCorrectOwnerIdentity: canRead && canWrite && isOwner,
+    canWriteMarketing: permissions.includes("marketing.write")
   };
 }
 

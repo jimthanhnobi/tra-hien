@@ -1729,12 +1729,25 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { code: "validation_failed", detail: "Chỉ dùng tối đa 1 mã.", status: 400 });
       return;
     }
-    if (body.referralCode) {
-      sendJson(res, 422, { code: "referral_not_available", status: 422 });
-      return;
-    }
     const cart = buildCartResponse(cartId);
-    const shippingFeeVnd = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
+    let discountVnd = 0;
+    let discountLabel: string | null = null;
+    if (body.referralCode) {
+      const code = String(body.referralCode).trim().toUpperCase();
+      if (code === "REF234") {
+        if (cart.merchandiseVnd < 500000) {
+          sendJson(res, 422, { code: "referral_min_order", status: 422 });
+          return;
+        }
+        discountVnd = 100000;
+        discountLabel = `Mã giới thiệu ${code}`;
+      } else {
+        sendJson(res, 422, { code: "referral_not_found", status: 422 });
+        return;
+      }
+    }
+    const afterDiscount = Math.max(0, cart.merchandiseVnd - discountVnd);
+    const shippingFeeVnd = afterDiscount >= 2000000 ? 0 : 35000;
     sendJson(res, 200, {
       lines: cart.items.map((i) => ({
         variantId: i.variantId,
@@ -1753,10 +1766,10 @@ const server = http.createServer(async (req, res) => {
         unavailableReason: i.unavailableReason
       })),
       merchandiseVnd: cart.merchandiseVnd,
-      discountVnd: 0,
-      discountLabel: null,
+      discountVnd,
+      discountLabel,
       shippingFeeVnd,
-      totalVnd: cart.merchandiseVnd + shippingFeeVnd,
+      totalVnd: afterDiscount + shippingFeeVnd,
       hasUnavailableItems: cart.hasUnavailableItems,
       warnings: []
     });
@@ -2020,6 +2033,56 @@ const server = http.createServer(async (req, res) => {
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
       sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return;
+    }
+    if (pathname === "/api/v1/account/referral" && method === "GET") {
+      sendJson(res, 200, {
+        referralCode: "REF234",
+        isCodeActive: true,
+        codeCreatedAt: "2026-12-01T08:00:00Z",
+        welcomeDiscountVnd: 100000,
+        welcomeMinOrderVnd: 500000,
+        qualifyAfterDays: 7,
+        maxRewardsPerYear: 20,
+        rewardedThisYearCount: 2,
+        summary: {
+          totalReferrals: 3,
+          pendingCount: 1,
+          qualifiedCount: 0,
+          rewardedCount: 2,
+          rejectedCount: 0
+        },
+        vouchers: [
+          {
+            id: "00000000-0000-7000-8000-00000000v001",
+            code: "THGT98AB",
+            kind: "referral_reward",
+            discountType: "fixed",
+            discountValue: 150000,
+            maxDiscountVnd: null,
+            minOrderVnd: 700000,
+            startsAt: "2026-12-01T00:00:00Z",
+            endsAt: "2027-01-30T00:00:00Z",
+            usageLimit: 1,
+            usedCount: 0,
+            perCustomerLimit: 1,
+            customerUsedCount: 0,
+            status: "active",
+            isUsable: true
+          }
+        ],
+        referrals: [
+          {
+            id: "00000000-0000-7000-8000-00000000rf01",
+            refereeDisplayName: "Nguyễn***",
+            status: "rewarded",
+            welcomeDiscountVnd: 100000,
+            rewardVoucherCode: "THGT98AB",
+            createdAt: "2026-11-15T08:00:00Z",
+            qualifiedAt: "2026-11-23T08:00:00Z"
+          }
+        ]
+      });
       return;
     }
     if (pathname === "/api/v1/account/consents" && method === "GET") {

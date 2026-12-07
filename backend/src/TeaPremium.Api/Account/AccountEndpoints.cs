@@ -11,6 +11,7 @@ using TeaPremium.Api.Store;
 using TeaPremium.Application.Cart;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm;
+using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
@@ -752,6 +753,19 @@ public static class AccountEndpoints
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+
+        // 24. GET /api/v1/account/referral (P5-05 / GAP-P5-09, BR-MKT-05..08, 05-api.md:101)
+        account.MapGet("/referral", async (
+            HttpContext http,
+            IQueryHandler<GetAccountReferral, AccountReferralView> handler,
+            CancellationToken ct) =>
+        {
+            var result = await handler.Handle(new GetAccountReferral(RequireCustomerId(http)), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .Produces<AccountReferralView>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static Guid RequireCustomerId(HttpContext http) =>

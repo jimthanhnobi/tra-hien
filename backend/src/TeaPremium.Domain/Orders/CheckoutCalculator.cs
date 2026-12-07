@@ -47,6 +47,15 @@ public sealed record VoucherDiscountInput(
     Guid? CustomerId,
     int CustomerAppliedCount);
 
+public sealed record ReferralDiscountInput(
+    string Code,
+    bool CodeExists,
+    bool CodeIsActive,
+    bool IsSelfReferral,
+    bool IsEligibleReferee,
+    long WelcomeDiscountVnd,
+    long WelcomeMinOrderVnd);
+
 public sealed record AdminManualDiscountInput(
     long DiscountVnd,
     string? DiscountNote,
@@ -55,7 +64,8 @@ public sealed record AdminManualDiscountInput(
 public sealed record CheckoutDiscountInput(
     VoucherDiscountInput? Voucher = null,
     string? ReferralCode = null,
-    AdminManualDiscountInput? Manual = null)
+    AdminManualDiscountInput? Manual = null,
+    ReferralDiscountInput? Referral = null)
 {
     public static CheckoutDiscountInput None { get; } = new();
 }
@@ -109,13 +119,14 @@ public sealed record CheckoutCalculationResult(
     long ShippingFeeVnd,
     long TotalVnd,
     IReadOnlyList<CheckoutWarning> Warnings,
-    IReadOnlyList<OutOfStockDetail> OutOfStockItems)
+    IReadOnlyList<OutOfStockDetail> OutOfStockItems,
+    string? AppliedReferralCode = null)
 {
     public static CheckoutCalculationResult Failure(
         string code,
         string message,
         IReadOnlyList<OutOfStockDetail>? outOfStockItems = null) =>
-        new(false, code, message, [], [], 0, 0, null, null, 0, 0, [], outOfStockItems ?? []);
+        new(false, code, message, [], [], 0, 0, null, null, 0, 0, [], outOfStockItems ?? [], null);
 }
 
 // BR-CRT-05, BR-PRC-01/02/04/06/07, BR-SHP-01, BR-CAT-15, GAP-P205-01=A, ASSUMPTION-P205-02=A.
@@ -136,8 +147,9 @@ public static class CheckoutCalculator
         if (input.Shipping.AdminOverrideShippingFeeVnd is not null && input.Mode != CheckoutMode.AdminOrder)
             return CheckoutCalculationResult.Failure("validation_failed", "Chỉ đơn quản trị mới được sửa phí vận chuyển.");
 
+        var hasReferral = input.Discount.Referral is not null || !string.IsNullOrWhiteSpace(input.Discount.ReferralCode);
         var discountMechanisms = (input.Discount.Voucher is not null ? 1 : 0)
-            + (!string.IsNullOrWhiteSpace(input.Discount.ReferralCode) ? 1 : 0)
+            + (hasReferral ? 1 : 0)
             + (input.Discount.Manual is not null ? 1 : 0);
         if (discountMechanisms > 1)
             return CheckoutCalculationResult.Failure("validation_failed", "Mỗi đơn hàng chỉ được áp dụng tối đa một cơ chế giảm giá.");
@@ -290,10 +302,26 @@ public static class CheckoutCalculator
 
         long discountVnd = 0;
         Guid? appliedVoucherId = null;
+        string? appliedReferralCode = null;
         string? discountLabel = null;
 
-        if (!string.IsNullOrWhiteSpace(input.Discount.ReferralCode))
-            return CheckoutCalculationResult.Failure("referral_not_available", "Mã giới thiệu chưa khả dụng ở giai đoạn hiện tại.");
+        if (input.Discount.Referral is { } referralInput)
+        {
+            if (input.Mode == CheckoutMode.AdminOrder)
+                return CheckoutCalculationResult.Failure("referral_not_available", "Mã giới thiệu chỉ áp dụng cho đơn đặt hàng trực tuyến.");
+
+            var referralResult = EvaluateReferral(referralInput, subtotalVnd);
+            if (!referralResult.IsSuccess)
+                return CheckoutCalculationResult.Failure(referralResult.ErrorCode!, referralResult.ErrorMessage!);
+
+            discountVnd = referralResult.DiscountVnd;
+            appliedReferralCode = referralResult.AppliedCode;
+            discountLabel = referralResult.Label;
+        }
+        else if (!string.IsNullOrWhiteSpace(input.Discount.ReferralCode))
+        {
+            return CheckoutCalculationResult.Failure("referral_not_available", "Mã giới thiệu chỉ áp dụng cho đơn đặt hàng trực tuyến.");
+        }
 
         if (input.Discount.Voucher is { } voucherInput)
         {
@@ -341,7 +369,31 @@ public static class CheckoutCalculator
             shippingFeeVnd,
             totalVnd,
             warnings,
-            []);
+            [],
+            appliedReferralCode);
+    }
+
+    private static (bool IsSuccess, string? ErrorCode, string? ErrorMessage, long DiscountVnd, string? AppliedCode, string? Label) EvaluateReferral(
+        ReferralDiscountInput input,
+        long subtotalVnd)
+    {
+        // BR-MKT-05 + GAP-P5-09 precedence:
+        // 1. referral_not_found -> 2. referral_disabled -> 3. referral_self_not_allowed
+        // -> 4. referral_not_eligible -> 5. referral_min_order
+        if (!input.CodeExists)
+            return (false, "referral_not_found", "Không tìm thấy mã giới thiệu.", 0, null, null);
+        if (!input.CodeIsActive)
+            return (false, "referral_disabled", "Mã giới thiệu hiện không còn hiệu lực.", 0, null, null);
+        if (input.IsSelfReferral)
+            return (false, "referral_self_not_allowed", "Không thể tự sử dụng mã giới thiệu của chính mình.", 0, null, null);
+        if (!input.IsEligibleReferee)
+            return (false, "referral_not_eligible", "Mã giới thiệu chỉ áp dụng cho đơn hàng đầu tiên của khách hàng mới.", 0, null, null);
+        if (subtotalVnd < input.WelcomeMinOrderVnd)
+            return (false, "referral_min_order", "Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giới thiệu.", 0, null, null);
+
+        var welcomeDiscount = Math.Max(0L, input.WelcomeDiscountVnd);
+        var discountVnd = Math.Min(welcomeDiscount, subtotalVnd);
+        return (true, null, null, discountVnd, input.Code, $"Giới thiệu {input.Code}");
     }
 
     private static (bool IsSuccess, string? ErrorCode, string? ErrorMessage, long DiscountVnd, Guid? VoucherId, string? Label) EvaluateVoucher(

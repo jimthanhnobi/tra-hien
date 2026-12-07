@@ -6,25 +6,36 @@ import {
   buildCampaignFilterPayload,
   buildCampaignFinanceWaterfallBars,
   buildCampaignFunnelBars,
+  buildCreateVoucherPayload,
+  buildPatchVoucherPayload,
   buildTrackingLinkUrl,
   computeManualSendProgress,
   exclusionReasonLabel,
   formatAttributionWindow,
   formatCampaignRate,
   formatCampaignRoi,
+  formatVoucherDiscount,
   hasCostMetrics,
   isSafeZaloUrl,
   isTerminalCampaignStatus,
   isValidCampaignCode,
   isValidInternalTargetPath,
   isValidTrackingCodeFormat,
+  isValidVoucherCode,
   marketingQueryKeys,
   MAX_SKIP_REASON_LENGTH,
+  referralRejectReasonLabel,
+  referralStatusLabel,
+  setVoucherDiscountType,
   trackingChannelLabel,
   validateCampaignForm,
   validateSkipReason,
   validateTrackingLinkForm,
-  type CampaignMetricsView
+  validateVoucherForm,
+  voucherKindLabel,
+  voucherStatusLabel,
+  type CampaignMetricsView,
+  type VoucherFormValues
 } from "../src/lib/marketing-api";
 
 test("P5-01: isValidInternalTargetPath rejects Open Redirects and accepts internal paths", () => {
@@ -283,4 +294,100 @@ test("P5-04: campaign metrics helpers handle costs.read gating, negative profit/
 
   // Query key isolation from auth.
   assert.notEqual(marketingQueryKeys.campaignMetrics(salesMetrics.campaignId)[0], "auth");
+});
+
+test("P5-05: voucher validation, formatting, referral labels, and query key isolation", () => {
+  assert.equal(isValidVoucherCode("TET2026"), true);
+  assert.equal(isValidVoucherCode("ab"), false);
+  assert.equal(isValidVoucherCode("BAD-CODE"), false);
+
+  assert.equal(
+    formatVoucherDiscount({ discountType: "fixed", discountValue: 150000, maxDiscountVnd: null }),
+    "150.000 ₫"
+  );
+  assert.equal(
+    formatVoucherDiscount({ discountType: "percent", discountValue: 15, maxDiscountVnd: 300000 }),
+    "15% (tối đa 300.000 ₫)"
+  );
+
+  assert.equal(referralStatusLabel("rewarded"), "Đã phát hành thưởng");
+  assert.match(referralRejectReasonLabel("order_cancelled"), /hủy/);
+  assert.match(referralRejectReasonLabel("order_delivery_failed"), /thất bại/);
+  assert.match(referralRejectReasonLabel("commercial_refund"), /hoàn tiền thương mại/);
+  assert.match(referralRejectReasonLabel("referrer_erased"), /xóa dữ liệu/);
+  assert.match(referralRejectReasonLabel("yearly_reward_cap_reached"), /20 lượt thưởng\/năm/);
+  assert.equal(voucherKindLabel("referral_reward"), "Thưởng giới thiệu");
+  assert.equal(voucherStatusLabel("disabled"), "Đã tạm tắt");
+
+  const percentForm: VoucherFormValues = {
+    code: "TET2026",
+    discountType: "percent",
+    discountValue: "20",
+    maxDiscountVnd: "300000",
+    minOrderVnd: "500000",
+    usageLimit: "100",
+    perCustomerLimit: "1",
+    boundCustomerId: "",
+    startsAt: "2026-12-10T00:00",
+    endsAt: "2026-12-31T23:59",
+    status: "active"
+  };
+  assert.equal(validateVoucherForm(percentForm, "create").ok, true);
+  assert.equal(buildCreateVoucherPayload(percentForm).maxDiscountVnd, 300000);
+  assert.equal(buildPatchVoucherPayload("rv-1", percentForm).maxDiscountVnd, 300000);
+
+  // Switching discountType from percent -> fixed MUST clear maxDiscountVnd and send null to backend.
+  const staleFixedForm: VoucherFormValues = {
+    ...percentForm,
+    discountType: "fixed",
+    discountValue: "150000"
+  };
+  const staleFixedValidation = validateVoucherForm(staleFixedForm, "create");
+  assert.equal(staleFixedValidation.ok, false);
+  if (!staleFixedValidation.ok) {
+    assert.ok(staleFixedValidation.errors.maxDiscountVnd);
+  }
+  assert.equal(buildCreateVoucherPayload(staleFixedForm).maxDiscountVnd, null);
+  assert.equal(buildPatchVoucherPayload("rv-1", staleFixedForm).maxDiscountVnd, null);
+
+  const switchedToFixed = setVoucherDiscountType(
+    { ...percentForm, discountValue: "150000" },
+    "fixed"
+  );
+  assert.equal(switchedToFixed.discountType, "fixed");
+  assert.equal(switchedToFixed.maxDiscountVnd, "");
+  assert.equal(validateVoucherForm(switchedToFixed, "create").ok, true);
+  assert.equal(buildCreateVoucherPayload(switchedToFixed).maxDiscountVnd, null);
+  assert.equal(buildPatchVoucherPayload("rv-1", switchedToFixed).maxDiscountVnd, null);
+
+  const invalidVoucher = validateVoucherForm(
+    {
+      code: "X",
+      discountType: "percent",
+      discountValue: "60",
+      maxDiscountVnd: "0",
+      minOrderVnd: "-1",
+      usageLimit: "0",
+      perCustomerLimit: "0",
+      boundCustomerId: "not-a-uuid",
+      startsAt: "2026-12-20T00:00",
+      endsAt: "2026-12-10T00:00",
+      status: "active"
+    },
+    "create"
+  );
+  assert.equal(invalidVoucher.ok, false);
+  if (!invalidVoucher.ok) {
+    assert.ok(invalidVoucher.errors.code);
+    assert.ok(invalidVoucher.errors.discountValue);
+    assert.ok(invalidVoucher.errors.maxDiscountVnd);
+    assert.ok(invalidVoucher.errors.minOrderVnd);
+    assert.ok(invalidVoucher.errors.usageLimit);
+    assert.ok(invalidVoucher.errors.perCustomerLimit);
+    assert.ok(invalidVoucher.errors.boundCustomerId);
+    assert.ok(invalidVoucher.errors.endsAt);
+  }
+
+  assert.notEqual(marketingQueryKeys.referrals("", 1, 20)[0], "auth");
+  assert.notEqual(marketingQueryKeys.vouchers("", "", "", 1, 20)[0], "auth");
 });

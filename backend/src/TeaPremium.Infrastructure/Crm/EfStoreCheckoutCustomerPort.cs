@@ -29,6 +29,29 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
         return row;
     }
 
+    public async Task<CheckoutCustomerReferralEligibility?> GetCustomerReferralEligibilityAsync(
+        Guid customerId,
+        CancellationToken ct)
+    {
+        var row = await db.Set<Customer>().AsNoTracking()
+            .Where(x => x.Id == customerId && x.MergedIntoCustomerId == null && x.ContactStatus != "erased")
+            .Select(x => new CheckoutCustomerReferralEligibility(
+                x.Id,
+                x.Origin,
+                x.HadLegacyPurchase,
+                x.DeliveredOrdersCount,
+                x.PhoneE164))
+            .SingleOrDefaultAsync(ct);
+
+        return row;
+    }
+
+    public Task<bool> HasIneligibleCustomerByPhoneAsync(string phoneE164, CancellationToken ct) =>
+        db.Set<Customer>().AsNoTracking()
+            .AnyAsync(x => x.PhoneE164 == phoneE164
+                && x.MergedIntoCustomerId == null
+                && (x.Origin == "legacy_import" || x.HadLegacyPurchase || x.DeliveredOrdersCount > 0), ct);
+
     public async Task<Result<ResolvedOrderCustomer>> LockAccountCustomerForCheckoutAsync(
         Guid customerAccountId,
         bool forUpdate,
@@ -109,7 +132,8 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
         string phoneE164,
         string? email,
         string acquisitionSource,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? referredByCustomerId = null)
     {
         var tx = RequireTransaction();
         var nowUtc = clock.UtcNow.UtcDateTime;
@@ -138,6 +162,12 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
             }
 
             await FillMissingEmailIfProvidedAsync(tracked, email, nowUtc, ct);
+            if (referredByCustomerId is { } refId && tracked.ReferredByCustomerId is null && refId != tracked.Id)
+            {
+                tracked.ReferredByCustomerId = refId;
+                tracked.UpdatedAt = nowUtc;
+                await db.SaveChangesAsync(ct);
+            }
             return Result.Success(ToResolved(tracked, isNewlyCreated: false));
         }
 
@@ -155,6 +185,12 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
                 && !string.Equals(existing.ContactStatus, "erased", StringComparison.Ordinal))
             {
                 await FillMissingEmailIfProvidedAsync(existing, email, nowUtc, ct);
+                if (referredByCustomerId is { } refId && existing.ReferredByCustomerId is null && refId != existing.Id)
+                {
+                    existing.ReferredByCustomerId = refId;
+                    existing.UpdatedAt = nowUtc;
+                    await db.SaveChangesAsync(ct);
+                }
                 return Result.Success(ToResolved(existing, isNewlyCreated: false));
             }
         }
@@ -186,7 +222,7 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
             IsVip = false,
             Origin = "web",
             AcquisitionSource = normalizedSource,
-            ReferredByCustomerId = null,
+            ReferredByCustomerId = referredByCustomerId,
             ContactStatus = "active",
             NoteSummary = null,
             HadLegacyPurchase = false,
@@ -402,5 +438,6 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
         row.AcquisitionSource,
         row.HadLegacyPurchase,
         row.DeliveredOrdersCount,
-        isNewlyCreated);
+        isNewlyCreated,
+        row.Origin);
 }
