@@ -546,6 +546,49 @@ test("BR-SEO-70..76 JSON-LD builders emit valid ProductGroup, Product SoldOut, O
   const emptyVar = buildProductJsonLd(SITE_URL, { ...MULTI_VARIANT_PRODUCT, variants: [] }, SAMPLE_SETTINGS);
   assert.equal(emptyVar["@type"], "Product");
   assert.equal("offers" in emptyVar, false);
+  assert.equal("aggregateRating" in emptyVar, false);
+  assert.equal("review" in emptyVar, false);
+
+  // BR-SEO-90/91: aggregateRating & review emitted ONLY when approved count >= 1
+  const noReviewsGroup = buildProductJsonLd(SITE_URL, MULTI_VARIANT_PRODUCT, SAMPLE_SETTINGS, {
+    aggregate: { count: 0, average: null },
+    items: [],
+    page: 1,
+    pageSize: 10,
+    totalItems: 0
+  });
+  assert.equal("aggregateRating" in noReviewsGroup, false);
+  assert.equal("review" in noReviewsGroup, false);
+
+  const withReviewsGroup = buildProductJsonLd(SITE_URL, MULTI_VARIANT_PRODUCT, SAMPLE_SETTINGS, {
+    aggregate: { count: 2, average: 4.5 },
+    items: [
+      {
+        id: "rev-1",
+        rating: 5,
+        content: "Ấm tử sa đất chu nê rót rất êm, nắp khít và giữ hương trà ô long cực kỳ tốt.",
+        displayName: "Anh T.",
+        verifiedPurchase: true,
+        createdAt: "2026-12-08T08:00:00Z",
+        media: []
+      }
+    ],
+    page: 1,
+    pageSize: 10,
+    totalItems: 2
+  });
+  assert.deepEqual(withReviewsGroup.aggregateRating, {
+    "@type": "AggregateRating",
+    ratingValue: "4.5",
+    reviewCount: "2",
+    bestRating: "5",
+    worstRating: "1"
+  });
+  const jsonLdReviews = withReviewsGroup.review as Array<Record<string, unknown>>;
+  assert.equal(jsonLdReviews.length, 1);
+  assert.equal((jsonLdReviews[0].author as Record<string, unknown>).name, "Anh T.");
+  assert.equal(jsonLdReviews[0].datePublished, "2026-12-08");
+  assert.equal((jsonLdReviews[0].reviewRating as Record<string, unknown>).ratingValue, "5");
 
   // Organization & WebSite (no SearchAction per BR-SEO-75)
   const org = buildOrganizationJsonLd(SITE_URL, SAMPLE_SETTINGS);

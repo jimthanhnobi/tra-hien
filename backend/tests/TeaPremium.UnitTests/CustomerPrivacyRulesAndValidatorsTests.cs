@@ -373,7 +373,8 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         var orders = new FakeOrdersPort();
         var pricing = new FakePricingPort();
         var marketing = new FakeMarketingPort();
-        var handler = new MergeCustomersHandler(store, orders, pricing, marketing, new FixedClock(FixedNowUtc));
+        var reviews = new FakeReviewsPort();
+        var handler = new MergeCustomersHandler(store, orders, pricing, marketing, reviews, new FixedClock(FixedNowUtc));
 
         var result = await handler.Handle(new MergeCustomers(idA, idB, rowVersion, null, OwnerActor), CancellationToken.None);
 
@@ -382,6 +383,7 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         Assert.Equal(0, orders.ReassignCalls);
         Assert.Equal(0, pricing.ReassignCalls);
         Assert.Equal(0, marketing.MergeCalls);
+        Assert.Equal(0, reviews.ReassignCalls);
         Assert.Equal(0, store.CompleteMergeCalls);
     }
 
@@ -415,7 +417,8 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
             EraseLockResult = new CustomerEraseLock(record, record is null ? [] : [customerId], [])
         };
         var orders = new FakeOrdersPort { EraseBlockers = blockers };
-        var handler = new EraseCustomerHandler(store, orders, new FixedClock(FixedNowUtc));
+        var reviews = new FakeReviewsPort();
+        var handler = new EraseCustomerHandler(store, orders, reviews, new FixedClock(FixedNowUtc));
 
         var result = await handler.Handle(
             new EraseCustomer(customerId, "Khách yêu cầu xóa dữ liệu", "zalo_personal", rowVersion, OwnerActor),
@@ -425,6 +428,7 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         Assert.Equal(expectedErrorCode, result.Error.Code);
         Assert.Equal(0, orders.DeleteCartsCalls);
         Assert.Equal(0, orders.AnonymizeOrdersCalls);
+        Assert.Equal(0, reviews.AnonymizeCalls);
         Assert.Equal(0, store.CompleteEraseCalls);
 
         if (scenario == "merged_stub")
@@ -588,6 +592,22 @@ public sealed class CustomerPrivacyRulesAndValidatorsTests
         {
             MergeCalls++;
             return Task.FromResult(new MarketingCustomerMergeResult(0, 0, 0, false));
+        }
+    }
+
+    private sealed class FakeReviewsPort : IReviewCustomerPrivacyPort
+    {
+        public int ReassignCalls { get; private set; }
+        public int AnonymizeCalls { get; private set; }
+        public Task<int> ReassignCustomerReviewsAsync(Guid sourceCustomerId, Guid targetCustomerId, CancellationToken ct)
+        {
+            ReassignCalls++;
+            return Task.FromResult(0);
+        }
+        public Task<ReviewCustomerEraseResult> AnonymizeCustomerReviewsAsync(IReadOnlyList<Guid> customerIds, CancellationToken ct)
+        {
+            AnonymizeCalls++;
+            return Task.FromResult(new ReviewCustomerEraseResult(0, 0, 0));
         }
     }
 }

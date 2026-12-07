@@ -6,6 +6,7 @@ import {
   assertFoundOrThrow,
   getPublicSettings,
   getStoreProductDetail,
+  getStoreProductReviews,
   getStoreProducts
 } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
@@ -17,6 +18,7 @@ import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 import { ProductDetailClient } from "@/components/product-detail-client";
 import { ProductListTracker } from "@/components/product-list-tracker";
+import { ProductReviewsSection } from "@/components/product-reviews-section";
 import { RelatedArticles } from "@/components/related-articles";
 import { RichHtml } from "@/components/rich-html";
 
@@ -73,13 +75,20 @@ export default async function ProductDetailPage({
   const query = await searchParams;
   const rawSku = query["bien-the"];
   const initialSku = typeof rawSku === "string" ? rawSku : Array.isArray(rawSku) ? rawSku[0] : undefined;
+  const rawReviewPage = query["trang-danh-gia"];
+  const parsedReviewPage = Number(
+    typeof rawReviewPage === "string" ? rawReviewPage : Array.isArray(rawReviewPage) ? rawReviewPage[0] : "1"
+  );
+  const reviewPage = Number.isInteger(parsedReviewPage) && parsedReviewPage >= 1 ? parsedReviewPage : 1;
 
-  const [productRes, settings] = await Promise.all([
+  const [productRes, settings, reviewsRes] = await Promise.all([
     getStoreProductDetail(slug),
-    getPublicSettings()
+    getPublicSettings(),
+    getStoreProductReviews(slug, reviewPage, 10)
   ]);
 
   const product = assertFoundOrThrow(productRes, `sản phẩm ${slug}`, notFound);
+  const reviews = reviewsRes.status === 200 ? reviewsRes.data : null;
   const allSold =
     product.variants.length > 0 && product.variants.every((v) => v.availability === "sold");
 
@@ -128,7 +137,7 @@ export default async function ProductDetailPage({
     ...breadcrumbCategories.map((cat) => ({ name: cat.name, path: `/danh-muc/${cat.slug}` })),
     { name: product.name, path: `/san-pham/${product.slug}` }
   ]);
-  const productJsonLd = buildProductJsonLd(siteUrl, product, settings);
+  const productJsonLd = buildProductJsonLd(siteUrl, product, settings, reviews);
 
   // BR-SEO-84 & BR-SEO-86: Pre-compute Next Image optimization props on the server so PDP
   // delivers AVIF/WebP /_next/image srcSet + priority without shipping next/image client JS.
@@ -471,6 +480,12 @@ export default async function ProductDetailPage({
           ) : null}
         </div>
       ) : null}
+
+      <ProductReviewsSection
+        reviews={reviews}
+        productSlug={product.slug}
+        currentPage={reviewPage}
+      />
 
       <RelatedArticles
         articles={product.relatedArticles}

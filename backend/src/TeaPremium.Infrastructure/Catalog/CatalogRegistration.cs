@@ -29,6 +29,9 @@ public static class CatalogRegistration
         services.AddScoped<ICatalogInterestReferenceRead, EfCatalogInterestReferenceRead>();
         services.AddScoped<IStoreSitemapRead, EfStoreSitemapRead>();
         services.AddScoped<IStoreMerchantFeedRead, EfStoreMerchantFeedRead>();
+        services.AddSingleton<IReviewRequestTokenService, ReviewRequestTokenService>();
+        services.AddScoped<IProductReviewStore, EfProductReviewStore>();
+        services.AddScoped<IReviewCustomerPrivacyPort, EfReviewCustomerPrivacyPort>();
         return services;
     }
 }

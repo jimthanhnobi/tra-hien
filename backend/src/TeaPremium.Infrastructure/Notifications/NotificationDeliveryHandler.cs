@@ -9,6 +9,7 @@ using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Domain.Orders;
 using TeaPremium.Infrastructure.Persistence;
+using OrderRow = TeaPremium.Infrastructure.Persistence.Order;
 using ShipmentRow = TeaPremium.Infrastructure.Persistence.Shipment;
 
 namespace TeaPremium.Infrastructure.Notifications;
@@ -34,6 +35,7 @@ public sealed partial class NotificationDeliveryHandler(
         var customer = delivery.CustomerOrder;
         var accountDelivery = delivery.CustomerAccount;
         var referralReward = delivery.ReferralReward;
+        var reviewRequest = delivery.ReviewRequest;
         if (customer is not null
             && (messageId != NotificationContracts.CustomerOrderDeliveryId(delivery.RefId, delivery.Template)
                 || !options.CanSendCustomerEmail(customer.OccurredAt, clock.UtcNow)))
@@ -54,7 +56,9 @@ public sealed partial class NotificationDeliveryHandler(
                 ? await ResolveCustomerAccountEmailAsync(delivery, accountDelivery, cancellationToken)
                 : referralReward is not null
                     ? await ResolveReferralRewardEmailAsync(delivery, referralReward, cancellationToken)
-                    : await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken);
+                    : reviewRequest is not null
+                        ? await ResolveReviewRequestEmailAsync(delivery, reviewRequest, cancellationToken)
+                        : await ResolveRecipientAsync(delivery.Channel, delivery.RecipientHash, cancellationToken);
         if (recipient is null)
         {
             LogSkippedRecipientDisabled(logger, messageId, delivery.Channel, delivery.Template, delivery.RefType, delivery.RefId);
@@ -70,7 +74,9 @@ public sealed partial class NotificationDeliveryHandler(
                 ? NotificationTemplates.RenderCustomerAccountEmail(delivery.Template, accountDelivery.ProtectedToken, options.StoreBaseUrl)
                 : referralReward is not null
                     ? await RenderReferralRewardEmailAsync(referralReward, cancellationToken)
-                    : null;
+                    : reviewRequest is not null
+                        ? await RenderReviewRequestEmailAsync(reviewRequest, cancellationToken)
+                        : null;
         var (alreadySent, logId) = await BeginDeliveryLogAsync(delivery, cancellationToken);
         if (alreadySent)
         {
@@ -80,14 +86,16 @@ public sealed partial class NotificationDeliveryHandler(
 
         try
         {
-            if (customer is not null || accountDelivery is not null || referralReward is not null)
+            if (customer is not null || accountDelivery is not null || referralReward is not null || reviewRequest is not null)
             {
                 // Perform the final read after the independent log transaction, immediately before SMTP.
                 recipient = customer is not null
                     ? await ResolveCustomerEmailAsync(delivery, cancellationToken)
                     : accountDelivery is not null
                         ? await ResolveCustomerAccountEmailAsync(delivery, accountDelivery, cancellationToken)
-                        : await ResolveReferralRewardEmailAsync(delivery, referralReward!, cancellationToken);
+                        : referralReward is not null
+                            ? await ResolveReferralRewardEmailAsync(delivery, referralReward, cancellationToken)
+                            : await ResolveReviewRequestEmailAsync(delivery, reviewRequest!, cancellationToken);
                 if (recipient is null)
                 {
                     await MarkFailedAsync(logId, "customer_delivery_suppressed");
@@ -211,6 +219,53 @@ public sealed partial class NotificationDeliveryHandler(
             voucher.MaxDiscountVnd,
             voucher.MinOrderVnd,
             new DateTimeOffset(DateTime.SpecifyKind(voucher.EndsAt, DateTimeKind.Utc)),
+            options.StoreBaseUrl);
+    }
+
+    // P5-07 / BR-SEO-90 / GAP-P5-11: resolve live contact_email for eligible delivered web order line (skip returned/erased/already reviewed).
+    private async Task<string?> ResolveReviewRequestEmailAsync(
+        NotificationDeliveryPayload delivery,
+        ReviewRequestDelivery request,
+        CancellationToken ct)
+    {
+        var email = await (
+            from ol in db.Set<OrderLine>().AsNoTracking()
+            join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
+            join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
+            where ol.Id == request.OrderLineId
+                && o.Id == request.OrderId
+                && o.Origin == OrderOrigin.Web
+                && !o.IsBackfilled
+                && o.Status == OrderStatus.Delivered
+                && ol.ReturnedQuantity < ol.Quantity
+                && c.ContactStatus != "erased"
+                && c.MergedIntoCustomerId == null
+                && !db.Set<ProductReview>().AsNoTracking().Any(r => r.OrderLineId == ol.Id)
+            select o.ContactEmail)
+            .SingleOrDefaultAsync(ct);
+
+        return EmailSecurity.IsValidEmailAddress(email)
+            && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
+            ? email
+            : null;
+    }
+
+    private async Task<RenderedCustomerEmail> RenderReviewRequestEmailAsync(
+        ReviewRequestDelivery request,
+        CancellationToken ct)
+    {
+        var row = await (
+            from ol in db.Set<OrderLine>().AsNoTracking()
+            join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
+            where ol.Id == request.OrderLineId && o.Id == request.OrderId
+            select new { o.Code, ol.ProductName })
+            .SingleOrDefaultAsync(ct)
+            ?? throw new NotificationDeliveryException("review_request_order_line_unavailable");
+
+        return NotificationTemplates.RenderReviewRequestCustomer(
+            row.Code,
+            row.ProductName,
+            request.ProtectedToken,
             options.StoreBaseUrl);
     }
 

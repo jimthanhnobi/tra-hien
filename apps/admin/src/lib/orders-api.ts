@@ -70,6 +70,12 @@ export class OrdersApi {
     return required((await this.client.POST("/api/v1/admin/orders/{id}/extend-payment", { params: { path: { id } }, body })).data);
   }
 
+  async createReviewLink(orderLineId: string) {
+    return required((await this.client.POST("/api/v1/admin/order-lines/{id}/review-link", {
+      params: { path: { id: orderLineId } }
+    })).data);
+  }
+
   async reorder(id: string, body: OrderSchemas["ReorderAdminOrderRequest"], key: string, dispatch: OrderDispatch) {
     const { data, response } = await this.client.POST("/api/v1/admin/orders/{id}/reorder", {
       params: { path: { id }, header: idempotent(key, dispatch.mode) }, body, middleware: guardWrite(dispatch.beforeDispatch)

@@ -52,6 +52,7 @@ function OrderContent(props: OrderPanelProps & { warnings: Order["warnings"]; se
   const [showAudit, setShowAudit] = useState(false);
   const [hidePrices, setHidePrices] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [reviewLinks, setReviewLinks] = useState<Record<string, { url?: string; error?: string; loading?: boolean; copied?: boolean }>>({});
   const writable = user.permissions.includes("orders.write");
   const canEdit = writable && !order.isBackfilled && ["pending", "confirmed"].includes(order.status);
   const canConfirm = writable && !order.isBackfilled && order.status === "pending"
@@ -138,14 +139,55 @@ function OrderContent(props: OrderPanelProps & { warnings: Order["warnings"]; se
     </section>
     <section className="panel order-panel">
       <h2>Hàng và tổng tiền</h2>
-      <ul className="order-list">{order.lines.map(line => <li className="order-detail-line" key={line.id}>
-        <div><strong>{line.productName}{line.variantName ? " · " + line.variantName : ""}</strong>
-          <p>{line.sku} · {line.quantity} × {vnd(line.unitPriceVnd)}</p>
-          {line.priceOverrideReason && <p>{line.priceOverrideReason}</p>}
-          {user.permissions.includes("costs.read") && line.unitCostVnd != null && <p>Giá vốn {vnd(line.unitCostVnd)}</p>}
-        </div>
-        <strong>{vnd(line.lineTotalVnd)}</strong>
-      </li>)}</ul>
+      <ul className="order-list">{order.lines.map(line => {
+        const canIssueReviewLink = writable && !order.isBackfilled && order.status === "delivered" && line.returnedQuantity < line.quantity;
+        const linkState = reviewLinks[line.id];
+        return <li className="order-detail-line" key={line.id}>
+          <div><strong>{line.productName}{line.variantName ? " · " + line.variantName : ""}</strong>
+            <p>{line.sku} · {line.quantity} × {vnd(line.unitPriceVnd)}</p>
+            {line.priceOverrideReason && <p>{line.priceOverrideReason}</p>}
+            {user.permissions.includes("costs.read") && line.unitCostVnd != null && <p>Giá vốn {vnd(line.unitCostVnd)}</p>}
+            {canIssueReviewLink && <div className="order-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={linkState?.loading}
+                onClick={async () => {
+                  setReviewLinks(prev => ({ ...prev, [line.id]: { ...prev[line.id], loading: true, error: undefined, copied: false } }));
+                  try {
+                    const issued = await api.createReviewLink(line.id);
+                    setReviewLinks(prev => ({ ...prev, [line.id]: { url: issued.reviewUrl, loading: false } }));
+                  } catch (err) {
+                    const message = err instanceof Error ? err.message : "Không thể tạo link đánh giá.";
+                    setReviewLinks(prev => ({ ...prev, [line.id]: { error: message, loading: false } }));
+                  }
+                }}
+              >
+                {linkState?.loading ? "Đang tạo link…" : "Lấy link đánh giá"}
+              </button>
+              {linkState?.url && <>
+                <input type="text" readOnly value={linkState.url} aria-label={"Link đánh giá " + line.productName} />
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(linkState.url!);
+                      setReviewLinks(prev => ({ ...prev, [line.id]: { ...prev[line.id], copied: true } }));
+                    } catch {
+                      // Fallback: readonly input remains selectable.
+                    }
+                  }}
+                >
+                  {linkState.copied ? "Đã sao chép" : "Sao chép link"}
+                </button>
+              </>}
+              {linkState?.error && <span role="alert">{linkState.error}</span>}
+            </div>}
+          </div>
+          <strong>{vnd(line.lineTotalVnd)}</strong>
+        </li>;
+      })}</ul>
       <dl className="order-totals">
         <div><dt>Tiền hàng</dt><dd>{vnd(order.subtotalVnd)}</dd></div>
         <div><dt>Giảm giá</dt><dd>{vnd(order.discountVnd)}</dd></div>

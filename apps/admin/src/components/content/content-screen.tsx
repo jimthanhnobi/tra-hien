@@ -9,11 +9,13 @@ import { FormError, Pending } from "../ui";
 import { AuthorPanel } from "./author-form";
 import { DocumentForm } from "./document-form";
 import { LandingPagePanel } from "./landing-page-form";
+import { ReviewsPanel } from "./reviews-panel";
 import { field, required, states } from "./content-utils";
 import { EditorialSession, EditorialWarning, useEditorialReload, versionConflict } from "./editorial-session";
 
 type Schema = components["schemas"];
-type Section = "articles" | "pages" | "landing-pages" | "authors" | "article-categories" | "redirects";
+type CrudSection = "articles" | "pages" | "landing-pages" | "authors" | "article-categories" | "redirects";
+type Section = CrudSection | "reviews";
 type Named = Schema["NamedContent"];
 const sections: Record<Section, string> = {
   articles: "Bài viết",
@@ -21,7 +23,8 @@ const sections: Record<Section, string> = {
   "landing-pages": "Trang chủ đề",
   authors: "Tác giả",
   "article-categories": "Chuyên mục",
-  redirects: "Chuyển hướng"
+  redirects: "Chuyển hướng",
+  reviews: "Đánh giá"
 };
 const size = 20;
 
@@ -32,17 +35,21 @@ export function ContentScreen({ permissions }: { permissions: readonly string[] 
     <nav className="catalog-actions" aria-label="Quản lý nội dung">{Object.entries(sections).map(([key, label]) =>
       <button type="button" key={key} className={"button " + (section === key ? "" : "secondary")} aria-pressed={section === key}
         onClick={() => setSection(key as Section)}>{label}</button>)}</nav>
-    <ContentSection
-      key={section}
-      section={section}
-      canPublish={permissions.includes("content.publish")}
-      canReadCatalog={permissions.includes("catalog.read")}
-      canManageStaff={permissions.includes("staff.manage")} />
+    {section === "reviews" ? (
+      <ReviewsPanel />
+    ) : (
+      <ContentSection
+        key={section}
+        section={section}
+        canPublish={permissions.includes("content.publish")}
+        canReadCatalog={permissions.includes("catalog.read")}
+        canManageStaff={permissions.includes("staff.manage")} />
+    )}
   </div>;
 }
 
 function ContentSection({ section, canPublish, canReadCatalog, canManageStaff }: {
-  section: Section; canPublish: boolean; canReadCatalog: boolean; canManageStaff: boolean;
+  section: CrudSection; canPublish: boolean; canReadCatalog: boolean; canManageStaff: boolean;
 }) {
   const { api } = useAdmin();
   const cache = useQueryClient();

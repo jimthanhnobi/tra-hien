@@ -50,6 +50,7 @@ public static class StoreSecurity
     public const string AccountPasswordResetRateLimitPolicy = "account-password-reset";
     public const string VitalsRateLimitPolicy = "store-vitals";
     public const string LinkClickRateLimitPolicy = "store-link-click";
+    public const string ReviewRateLimitPolicy = "store-review";
     public const string InternalClientIpHeaderName = "X-Store-Client-Ip";
 
     public static IServiceCollection AddStoreSecurity(this IServiceCollection services)
@@ -157,6 +158,17 @@ public static class StoreSecurity
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+
+            // GAP-P5-10: customer review upload & submission rate limit 10/min/IP.
+            options.AddPolicy(ReviewRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                NormalizeRemoteIp(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                     AutoReplenishment = true

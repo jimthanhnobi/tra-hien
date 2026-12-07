@@ -278,6 +278,54 @@ public static class NotificationTemplates
         return new(subject, subject + "\n\n" + string.Join('\n', lines), html.ToString());
     }
 
+    // P5-07 / BR-SEO-90 / GAP-P5-11: Vietnamese review invitation email (zero customer PII; only orderCode, productName, protected link).
+    public static RenderedCustomerEmail RenderReviewRequestCustomer(
+        string orderCode,
+        string productName,
+        string protectedToken,
+        string? storeBaseUrl)
+    {
+        var safeCode = SanitizeSingleLine(orderCode);
+        var safeProduct = SanitizeSingleLine(productName);
+        if (string.IsNullOrWhiteSpace(safeCode)
+            || string.IsNullOrWhiteSpace(safeProduct)
+            || string.IsNullOrWhiteSpace(protectedToken)
+            || protectedToken.Any(char.IsControl))
+        {
+            throw new NotificationDeliveryException("invalid_notification_payload");
+        }
+
+        var encodedToken = Uri.EscapeDataString(protectedToken);
+        var reviewLink = BuildSafeStoreLink(storeBaseUrl, $"/danh-gia/{encodedToken}");
+        var subject = EmailSecurity.ValidateHeaderValue($"Trà Hiên — Mời bạn đánh giá sản phẩm trong đơn #{safeCode}");
+
+        var lines = new List<string>
+        {
+            $"Cảm ơn bạn đã tin chọn {safeProduct} tại Trà Hiên (đơn hàng #{safeCode}).",
+            "Chia sẻ trải nghiệm thực tế của bạn sẽ giúp cộng đồng yêu trà chọn được trà cụ phù hợp hơn."
+        };
+        if (reviewLink is not null)
+        {
+            lines.Add($"Gửi đánh giá tại: {reviewLink}");
+        }
+        lines.Add("Liên kết đánh giá có hiệu lực trong 60 ngày và áp dụng cho một lần gửi.");
+
+        var encoder = VietnameseHtmlEncoder;
+        var html = new StringBuilder(640);
+        html.Append("<!DOCTYPE html><html lang=\"vi\"><body>");
+        html.Append("<h2>").Append(encoder.Encode(subject)).Append("</h2>");
+        html.Append("<p>").Append(encoder.Encode(lines[0])).Append("</p>");
+        html.Append("<p>").Append(encoder.Encode(lines[1])).Append("</p>");
+        if (reviewLink is not null)
+        {
+            html.Append("<p><a href=\"").Append(encoder.Encode(reviewLink)).Append("\">Viết đánh giá sản phẩm</a></p>");
+        }
+        html.Append("<p>").Append(encoder.Encode(lines[^1])).Append("</p>");
+        html.Append("</body></html>");
+
+        return new(subject, subject + "\n\n" + string.Join("\n\n", lines), html.ToString());
+    }
+
     public static string PaymentMethodLabel(string paymentMethod) => paymentMethod switch
     {
         "cod" => "COD (thu hộ)",

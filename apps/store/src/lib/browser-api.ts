@@ -24,6 +24,10 @@ export type AccountReferralSummaryView = components["schemas"]["AccountReferralS
 export type AccountReferralHistoryItemView = components["schemas"]["AccountReferralHistoryItemView"];
 export type AccountAvailableVoucherView = components["schemas"]["AccountAvailableVoucherView"];
 export type CsrfResponse = components["schemas"]["CsrfResponse"];
+export type ReviewUploadIntent = components["schemas"]["UploadIntent"];
+export type ReviewAssetView = components["schemas"]["AssetView"];
+export type SubmittedProductReviewView = components["schemas"]["SubmittedProductReviewView"];
+export type SubmitProductReviewRequest = components["schemas"]["SubmitProductReviewRequest"];
 
 type Problem = components["schemas"]["ProblemDetails"];
 
@@ -67,6 +71,15 @@ const ERROR_MESSAGES: Record<string, string> = {
   idempotency_key_reused: "Yêu cầu đặt đơn bị trùng mã giao dịch với nội dung khác. Vui lòng kiểm tra lại.",
   idempotency_reconciliation_required:
     "Không thể xác nhận trạng thái lần đặt đơn trước. Vui lòng kiểm tra tại trang Tra cứu đơn trước khi đặt lại.",
+  review_token_invalid: "Liên kết đánh giá không hợp lệ hoặc đã hết hạn.",
+  review_not_eligible: "Đơn hàng này không đủ điều kiện đánh giá.",
+  review_already_submitted: "Bạn đã gửi đánh giá cho sản phẩm trong đơn hàng này.",
+  review_media_invalid: "Chỉ chấp nhận ảnh JPEG, PNG, WebP hoặc AVIF có dung lượng tối đa 5 MiB.",
+  review_media_limit_exceeded: "Mỗi đánh giá chỉ được đính kèm tối đa 3 ảnh.",
+  invalid_review_media: "Ảnh đính kèm không hợp lệ hoặc không thuộc phiên đánh giá này.",
+  upload_expired: "Phiên tải ảnh đã hết hạn. Vui lòng thử tải lại.",
+  upload_content_invalid: "Tệp tải lên không phải ảnh hợp lệ.",
+  upload_content_mismatch: "Tệp tải lên không khớp với kích thước hoặc định dạng đã khai báo.",
   rate_limited: "Bạn thao tác quá nhanh. Vui lòng chờ ít phút rồi thử lại."
 };
 
@@ -383,6 +396,31 @@ export class StoreBrowserApi {
 
   async getAccountReferral(): Promise<AccountReferralView> {
     const { data } = await this.client.GET("/api/v1/account/referral");
+    return data!;
+  }
+
+  async createReviewUploadIntent(body: {
+    token: string;
+    fileName: string;
+    mimeType: string;
+    byteSize: number;
+  }): Promise<ReviewUploadIntent> {
+    const { data } = await this.client.POST("/api/v1/store/reviews/upload-intents", {
+      body
+    });
+    return data!;
+  }
+
+  async completeReviewUploadIntent(id: string, token: string): Promise<ReviewAssetView> {
+    const { data } = await this.client.POST("/api/v1/store/reviews/upload-intents/{id}/complete", {
+      params: { path: { id } },
+      body: { token }
+    });
+    return data!;
+  }
+
+  async submitProductReview(body: SubmitProductReviewRequest): Promise<SubmittedProductReviewView> {
+    const { data } = await this.client.POST("/api/v1/store/reviews", { body });
     return data!;
   }
 }

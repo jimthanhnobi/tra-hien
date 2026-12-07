@@ -1,4 +1,9 @@
-import type { PublicSettings, StoreProductDetail, StoreVariant } from "@/lib/server-api";
+import type {
+  PublicSettings,
+  StoreProductDetail,
+  StoreProductReviewsView,
+  StoreVariant
+} from "@/lib/server-api";
 import { resolveBrandName } from "@/lib/seo/config";
 import { stripHtmlToText, trimWordsToLimit } from "@/lib/seo/metadata";
 import { formatAttributeValue, toNumber } from "@/lib/format";
@@ -235,17 +240,58 @@ function resolveVariesBy(
   return axes;
 }
 
+function buildReviewsJsonLd(reviews?: StoreProductReviewsView | null): {
+  aggregateRating?: Record<string, unknown>;
+  review?: Array<Record<string, unknown>>;
+} {
+  if (!reviews) return {};
+  const count = toNumber(reviews.aggregate.count);
+  if (count < 1 || reviews.aggregate.average == null) return {};
+  const average = toNumber(reviews.aggregate.average);
+  if (!Number.isFinite(average) || average < 1 || average > 5) return {};
+
+  const aggregateRating = {
+    "@type": "AggregateRating" as const,
+    ratingValue: String(Number(average.toFixed(2))),
+    reviewCount: String(count),
+    bestRating: "5",
+    worstRating: "1"
+  };
+
+  const reviewList = reviews.items.map((item) => ({
+    "@type": "Review" as const,
+    author: {
+      "@type": "Person" as const,
+      name: item.displayName
+    },
+    datePublished: item.createdAt.slice(0, 10),
+    reviewBody: item.content,
+    reviewRating: {
+      "@type": "Rating" as const,
+      ratingValue: String(toNumber(item.rating)),
+      bestRating: "5",
+      worstRating: "1"
+    }
+  }));
+
+  return {
+    aggregateRating,
+    ...(reviewList.length > 0 ? { review: reviewList } : {})
+  };
+}
+
 /**
- * BR-SEO-71, AC-P3-06, AC-P3-11:
+ * BR-SEO-71, BR-SEO-91, AC-P3-06, AC-P3-11:
  * - 0 variants: Product without Offer (never invents variant/price/SKU).
  * - 1 variant: Product with single Offer matching displayed effective price & availability.
  * - >1 variants: ProductGroup with productGroupID, variesBy (Google-supported axes only), and hasVariant[Product + Offer].
- * - Never emits fake brand, gtin, or aggregateRating.
+ * - Never emits fake brand, gtin, or aggregateRating. Emits aggregateRating & review[] ONLY when approved count >= 1.
  */
 export function buildProductJsonLd(
   siteUrl: string,
   product: StoreProductDetail,
-  settings?: PublicSettings | null
+  settings?: PublicSettings | null,
+  reviews?: StoreProductReviewsView | null
 ): Record<string, unknown> {
   const cleanOrigin = siteUrl.replace(/\/+$/, "");
   const productUrl = `${cleanOrigin}/san-pham/${product.slug}`;
@@ -256,6 +302,7 @@ export function buildProductJsonLd(
   const allImages = product.images.map((item) => item.image.url).filter(Boolean);
   const productProperties = buildAdditionalProperties(product.attributes);
   const productMaterial = product.material?.name?.trim() || undefined;
+  const reviewFields = buildReviewsJsonLd(reviews);
 
   if (product.variants.length === 0) {
     return {
@@ -266,7 +313,8 @@ export function buildProductJsonLd(
       ...(description ? { description } : {}),
       ...(allImages.length > 0 ? { image: allImages } : {}),
       ...(productMaterial ? { material: productMaterial } : {}),
-      ...(productProperties.length > 0 ? { additionalProperty: productProperties } : {})
+      ...(productProperties.length > 0 ? { additionalProperty: productProperties } : {}),
+      ...reviewFields
     };
   }
 
@@ -288,7 +336,8 @@ export function buildProductJsonLd(
       ...(resolvedMaterial ? { material: resolvedMaterial } : {}),
       ...(schemaProps.pattern ? { pattern: schemaProps.pattern } : {}),
       ...(combinedProps.length > 0 ? { additionalProperty: combinedProps } : {}),
-      offers: buildOfferJsonLd(cleanOrigin, product.slug, variant, false, settings)
+      offers: buildOfferJsonLd(cleanOrigin, product.slug, variant, false, settings),
+      ...reviewFields
     };
   }
 
@@ -338,6 +387,7 @@ export function buildProductJsonLd(
     ...(allImages.length > 0 ? { image: allImages } : {}),
     ...(productMaterial ? { material: productMaterial } : {}),
     ...(variesBy.length > 0 ? { variesBy: variesBy.length === 1 ? variesBy[0] : variesBy } : {}),
-    hasVariant
+    hasVariant,
+    ...reviewFields
   };
 }

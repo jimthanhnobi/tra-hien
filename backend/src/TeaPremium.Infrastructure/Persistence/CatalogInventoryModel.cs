@@ -12,8 +12,8 @@ internal static class CatalogInventoryModel
             b.ToTable("assets", "media", t =>
             {
                 t.HasCheckConstraint("ck_assets_mime_type", "mime_type IN ('image/jpeg','image/png','image/webp','image/avif','video/mp4','video/quicktime')");
-                t.HasCheckConstraint("ck_assets_purpose", "purpose IN ('catalog','content','evidence','branding')");
-                t.HasCheckConstraint("ck_assets_size_by_kind", "(mime_type IN ('image/jpeg','image/png','image/webp','image/avif') AND byte_size > 0 AND byte_size <= 15728640) OR\n    (purpose = 'evidence' AND mime_type IN ('video/mp4','video/quicktime') AND byte_size > 0 AND byte_size <= 52428800)");
+                t.HasCheckConstraint("ck_assets_purpose", "purpose IN ('catalog','content','evidence','branding','review')");
+                t.HasCheckConstraint("ck_assets_size_by_kind", "(mime_type IN ('image/jpeg','image/png','image/webp','image/avif') AND byte_size > 0 AND ((purpose = 'review' AND byte_size <= 5242880) OR (purpose <> 'review' AND byte_size <= 15728640))) OR\n    (purpose = 'evidence' AND mime_type IN ('video/mp4','video/quicktime') AND byte_size > 0 AND byte_size <= 52428800)");
             });
             b.HasKey(x => x.Id).HasName("pk_assets");
             b.Property(x => x.Id).HasColumnName("id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
@@ -34,7 +34,7 @@ internal static class CatalogInventoryModel
             b.ToTable("upload_sessions", "media", t =>
             {
                 t.HasCheckConstraint("ck_upload_sessions_status", "status IN ('pending','completed','expired','failed')");
-                t.HasCheckConstraint("ck_upload_size_by_kind", "purpose IN ('catalog','content','evidence','branding') AND (\n      (mime_type IN ('image/jpeg','image/png','image/webp','image/avif') AND expected_bytes > 0 AND expected_bytes <= 15728640) OR\n      (purpose = 'evidence' AND mime_type IN ('video/mp4','video/quicktime') AND expected_bytes > 0 AND expected_bytes <= 52428800))");
+                t.HasCheckConstraint("ck_upload_size_by_kind", "purpose IN ('catalog','content','evidence','branding','review') AND (\n      (mime_type IN ('image/jpeg','image/png','image/webp','image/avif') AND expected_bytes > 0 AND ((purpose = 'review' AND expected_bytes <= 5242880) OR (purpose <> 'review' AND expected_bytes <= 15728640))) OR\n      (purpose = 'evidence' AND mime_type IN ('video/mp4','video/quicktime') AND expected_bytes > 0 AND expected_bytes <= 52428800))");
             });
             b.HasKey(x => x.Id).HasName("pk_upload_sessions");
             b.Property(x => x.Id).HasColumnName("id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
@@ -583,6 +583,43 @@ internal static class CatalogInventoryModel
             b.Property(x => x.TargetPath).HasColumnName("target_path").HasColumnType("text").IsRequired();
             b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired().HasDefaultValueSql("now()");
             b.Property(x => x.HitCount).HasColumnName("hit_count").HasColumnType("bigint").IsRequired().HasDefaultValueSql("0");
+        });
+        builder.Entity<ProductReview>(b =>
+        {
+            b.ToTable("product_reviews", "catalog", t =>
+            {
+                t.HasCheckConstraint("ck_product_reviews_rating", "rating BETWEEN 1 AND 5");
+                t.HasCheckConstraint("ck_product_reviews_content", "length(trim(content)) >= 20 AND length(content) <= 3000");
+                t.HasCheckConstraint("ck_product_reviews_status", "status IN ('pending','approved','rejected')");
+                t.HasCheckConstraint("ck_product_reviews_reject_reason", "status <> 'rejected' OR reject_reason IS NOT NULL");
+            });
+            b.HasKey(x => x.Id).HasName("pk_product_reviews");
+            b.Property(x => x.Id).HasColumnName("id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
+            b.Property(x => x.ProductId).HasColumnName("product_id").HasColumnType("uuid").IsRequired();
+            b.Property(x => x.OrderLineId).HasColumnName("order_line_id").HasColumnType("uuid").IsRequired();
+            b.Property(x => x.CustomerId).HasColumnName("customer_id").HasColumnType("uuid").IsRequired();
+            b.Property(x => x.Rating).HasColumnName("rating").HasColumnType("smallint").IsRequired();
+            b.Property(x => x.Content).HasColumnName("content").HasColumnType("text").IsRequired();
+            b.Property(x => x.DisplayName).HasColumnName("display_name").HasColumnType("text").IsRequired();
+            b.Property(x => x.Status).HasColumnName("status").HasColumnType("text").IsRequired().HasDefaultValueSql("'pending'");
+            b.Property(x => x.RejectReason).HasColumnName("reject_reason").HasColumnType("text").IsRequired(false);
+            b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired().HasDefaultValueSql("now()");
+            b.Property(x => x.ModeratedBy).HasColumnName("moderated_by").HasColumnType("uuid").IsRequired(false);
+            b.Property(x => x.ModeratedAt).HasColumnName("moderated_at").HasColumnType("timestamp with time zone").IsRequired(false);
+            b.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId).HasConstraintName("fk_product_reviews_product_id").OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<OrderLine>().WithMany().HasForeignKey(x => x.OrderLineId).HasConstraintName("fk_product_reviews_order_line_id").OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).HasConstraintName("fk_product_reviews_customer_id").OnDelete(DeleteBehavior.NoAction);
+            b.HasIndex(x => x.OrderLineId).IsUnique().HasDatabaseName("ux_product_reviews_order_line_id").HasAnnotation("TeaPremium:UniqueConstraint", true);
+            b.HasIndex(x => new { x.ProductId, x.CreatedAt }).HasDatabaseName("ix_reviews_product").IsDescending(false, true).HasFilter("status = 'approved'");
+        });
+        builder.Entity<ReviewMedia>(b =>
+        {
+            b.ToTable("review_media", "catalog");
+            b.HasKey(x => new { x.ReviewId, x.AssetId }).HasName("pk_review_media");
+            b.Property(x => x.ReviewId).HasColumnName("review_id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
+            b.Property(x => x.AssetId).HasColumnName("asset_id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
+            b.HasOne<ProductReview>().WithMany().HasForeignKey(x => x.ReviewId).HasConstraintName("fk_review_media_review_id").OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<MediaAsset>().WithMany().HasForeignKey(x => x.AssetId).HasConstraintName("fk_review_media_asset_id").OnDelete(DeleteBehavior.NoAction);
         });
 
     }

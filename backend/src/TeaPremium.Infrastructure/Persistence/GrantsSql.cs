@@ -25,6 +25,15 @@ public static class GrantsSql
 
     public static string Marketing() => MarketingGrants + "\n" + Preflight;
 
+    public static string ProductReviews() => ProductReviewsGrants + "\n" + Preflight;
+
+    private const string ProductReviewsGrants = """
+REVOKE ALL ON catalog.product_reviews,catalog.review_media FROM PUBLIC,tp_app,tp_readonly;
+GRANT SELECT,INSERT,UPDATE,DELETE ON catalog.product_reviews,catalog.review_media TO tp_app;
+REVOKE TRUNCATE,MAINTAIN ON catalog.product_reviews,catalog.review_media FROM tp_app;
+GRANT SELECT ON catalog.product_reviews,catalog.review_media TO tp_readonly;
+""";
+
     private const string MarketingGrants = """
 REVOKE ALL ON SCHEMA marketing FROM PUBLIC,tp_app,tp_readonly;
 GRANT USAGE ON SCHEMA marketing TO tp_app,tp_readonly;
