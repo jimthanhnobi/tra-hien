@@ -1,9 +1,12 @@
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using TeaPremium.Api.Pricing;
 using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Marketing.Contracts;
+using TeaPremium.Application.Pricing;
 using TeaPremium.Domain.Marketing;
+using TeaPremium.Domain.Pricing;
 
 namespace TeaPremium.Api.Marketing;
 
@@ -267,6 +270,77 @@ internal static class MarketingOpenApi
                 "profitAfterMarketingVnd",
                 "missingOrderLineCostCount",
                 "profitDefinitionNote");
+        }
+
+        // Referrals & Vouchers CRUD (P5-05 / GAP-P5-09)
+        if (schemas.TryGetValue(nameof(AdminReferralItemView), out var rawRefItem)
+            && rawRefItem is OpenApiSchema refItemSchema
+            && refItemSchema.Properties is not null)
+        {
+            refItemSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(refItemSchema);
+            ApplyEnum(refItemSchema.Properties, "status", ReferralRules.Statuses, nullable: false);
+            StripStringNumericType(refItemSchema.Properties, "welcomeDiscountVnd");
+        }
+
+        if (schemas.TryGetValue(nameof(AdminReferralPage), out var rawRefPage)
+            && rawRefPage is OpenApiSchema refPageSchema
+            && refPageSchema.Properties is not null)
+        {
+            refPageSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(refPageSchema);
+            StripStringNumericType(refPageSchema.Properties, "page", "pageSize", "totalItems");
+        }
+
+        if (schemas.TryGetValue(nameof(CustomerReferralCodeView), out var rawRefCode)
+            && rawRefCode is OpenApiSchema refCodeSchema
+            && refCodeSchema.Properties is not null)
+        {
+            refCodeSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(refCodeSchema);
+        }
+
+        if (schemas.TryGetValue(nameof(CreateVoucherRequest), out var rawCreateVoucher)
+            && rawCreateVoucher is OpenApiSchema createVoucherSchema
+            && createVoucherSchema.Properties is not null)
+        {
+            createVoucherSchema.AdditionalPropertiesAllowed = false;
+            createVoucherSchema.Required = new HashSet<string>(["code", "discountType", "discountValue", "startsAt", "endsAt"], StringComparer.Ordinal);
+            ApplyEnum(createVoucherSchema.Properties, "discountType", VoucherRules.DiscountTypes, nullable: false);
+            ApplyEnum(createVoucherSchema.Properties, "status", VoucherRules.Statuses, nullable: true);
+            StripStringNumericType(createVoucherSchema.Properties, "discountValue", "maxDiscountVnd", "minOrderVnd", "usageLimit", "perCustomerLimit");
+        }
+
+        if (schemas.TryGetValue(nameof(PatchVoucherRequest), out var rawPatchVoucher)
+            && rawPatchVoucher is OpenApiSchema patchVoucherSchema
+            && patchVoucherSchema.Properties is not null)
+        {
+            patchVoucherSchema.AdditionalPropertiesAllowed = false;
+            patchVoucherSchema.Required = new HashSet<string>(["rowVersion"], StringComparer.Ordinal);
+            ApplyEnum(patchVoucherSchema.Properties, "discountType", VoucherRules.DiscountTypes, nullable: true);
+            ApplyEnum(patchVoucherSchema.Properties, "status", VoucherRules.Statuses, nullable: true);
+            StripStringNumericType(patchVoucherSchema.Properties, "discountValue", "maxDiscountVnd", "minOrderVnd", "usageLimit", "perCustomerLimit");
+        }
+
+        if (schemas.TryGetValue(nameof(VoucherView), out var rawVoucher)
+            && rawVoucher is OpenApiSchema voucherSchema
+            && voucherSchema.Properties is not null)
+        {
+            voucherSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(voucherSchema);
+            ApplyEnum(voucherSchema.Properties, "kind", VoucherRules.Kinds, nullable: false);
+            ApplyEnum(voucherSchema.Properties, "discountType", VoucherRules.DiscountTypes, nullable: false);
+            ApplyEnum(voucherSchema.Properties, "status", VoucherRules.Statuses, nullable: false);
+            StripStringNumericType(voucherSchema.Properties, "discountValue", "maxDiscountVnd", "minOrderVnd", "usageLimit", "perCustomerLimit", "usedCount");
+        }
+
+        if (schemas.TryGetValue(nameof(VoucherPage), out var rawVoucherPage)
+            && rawVoucherPage is OpenApiSchema voucherPageSchema
+            && voucherPageSchema.Properties is not null)
+        {
+            voucherPageSchema.AdditionalPropertiesAllowed = false;
+            RequireAllProperties(voucherPageSchema);
+            StripStringNumericType(voucherPageSchema.Properties, "page", "pageSize", "totalItems");
         }
 
         return Task.CompletedTask;

@@ -11,7 +11,8 @@ public sealed record ResolvedOrderCustomer(
     string AcquisitionSource,
     bool HadLegacyPurchase,
     int DeliveredOrdersCount,
-    bool IsNewlyCreated);
+    bool IsNewlyCreated,
+    string Origin = "web");
 
 // 02-architecture.md §3: cross-module port published by CRM so Orders never reads/writes DbSet<Customer> directly.
 public interface ICustomerOrderResolver

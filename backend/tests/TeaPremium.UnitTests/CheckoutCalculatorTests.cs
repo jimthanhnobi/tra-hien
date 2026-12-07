@@ -205,9 +205,17 @@ public sealed class CheckoutCalculatorTests
     [Fact]
     public void ReferralCodeAndAdminManualDiscountEnforceRulesAndStaffCap()
     {
-        var referral = CheckoutCalculator.Calculate(new(
-            CheckoutMode.WebPlaceOrder, Now, [Line()], new(ReferralCode: "REF123"), DefaultShipping));
-        Assert.Equal("referral_not_available", referral.ErrorCode);
+        var adminReferral = CheckoutCalculator.Calculate(new(
+            CheckoutMode.AdminOrder, Now, [Line()], new(ReferralCode: "REF123"), DefaultShipping));
+        Assert.Equal("referral_not_available", adminReferral.ErrorCode);
+
+        var webReferral = CheckoutCalculator.Calculate(new(
+            CheckoutMode.WebPlaceOrder, Now, [Line(basePrice: 600_000L)],
+            new(Referral: new("REF234", true, true, false, true, 100_000L, 500_000L)),
+            DefaultShipping));
+        Assert.True(webReferral.IsSuccess);
+        Assert.Equal(100_000L, webReferral.DiscountVnd);
+        Assert.Equal("REF234", webReferral.AppliedReferralCode);
 
         var twoDiscounts = CheckoutCalculator.Calculate(new(
             CheckoutMode.AdminOrder, Now, [Line()],

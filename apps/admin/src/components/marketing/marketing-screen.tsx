@@ -23,8 +23,10 @@ import { useAdmin } from "../providers";
 import { DataTable, paginationParams } from "../data-table";
 import { Feedback, FormError } from "../ui";
 import { CampaignsTab } from "./campaigns-tab";
+import { ReferralsTab } from "./referrals-tab";
+import { VouchersTab } from "./vouchers-tab";
 
-type MarketingTabId = "campaigns" | "tracking-links";
+type MarketingTabId = "campaigns" | "tracking-links" | "referrals" | "vouchers";
 
 function emptyForm(): TrackingLinkFormValues {
   return {
@@ -57,6 +59,7 @@ function formFromLink(link: TrackingLinkView): TrackingLinkFormValues {
 export function MarketingScreen({ user }: { user: Auth["user"] }) {
   const { api } = useAdmin();
   const marketingApi = useMemo(() => new MarketingApi(api, user.id), [api, user.id]);
+  const canManageVouchers = user.permissions.includes("pricing.write");
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<MarketingTabId>("campaigns");
@@ -266,10 +269,38 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         >
           Liên kết theo dõi &amp; mã QR
         </button>
+        <button
+          id="marketing-tab-referrals"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "referrals"}
+          aria-controls="marketing-panel-referrals"
+          className={`customer-segment-button ${activeTab === "referrals" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("referrals")}
+        >
+          Giới thiệu bạn bè
+        </button>
+        {canManageVouchers && (
+          <button
+            id="marketing-tab-vouchers"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "vouchers"}
+            aria-controls="marketing-panel-vouchers"
+            className={`customer-segment-button ${activeTab === "vouchers" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("vouchers")}
+          >
+            Mã giảm giá (Voucher)
+          </button>
+        )}
       </div>
 
       {activeTab === "campaigns" ? (
         <CampaignsTab user={user} marketingApi={marketingApi} />
+      ) : activeTab === "referrals" ? (
+        <ReferralsTab marketingApi={marketingApi} />
+      ) : activeTab === "vouchers" && canManageVouchers ? (
+        <VouchersTab marketingApi={marketingApi} />
       ) : (
         <div
           className="inventory-stack"

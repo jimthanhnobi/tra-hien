@@ -2,9 +2,9 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
-import { AlertTriangle, ArrowLeft, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Gift, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
 import { isConcurrencyConflict } from "../../lib/api";
 import {
   CustomersApi,
@@ -85,10 +85,23 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
   const [tab, setTab] = useState<DetailTab>("overview");
   const [conflictStale, setConflictStale] = useState(false);
   const [detailNotice, setDetailNotice] = useState("");
+  const [issuedReferralCode, setIssuedReferralCode] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: customerDetailKey(id),
     queryFn: ({ signal }) => api.getCustomer(id, signal)
+  });
+
+  const issueReferralMutation = useMutation({
+    mutationFn: () => api.issueReferralCode(id),
+    onSuccess: result => {
+      setIssuedReferralCode(result.code);
+      setDetailNotice(
+        result.created
+          ? `Đã cấp mã giới thiệu mới cho khách hàng: ${result.code}`
+          : `Khách hàng đã có mã giới thiệu: ${result.code}`
+      );
+    }
   });
 
   async function refreshAll(message?: string) {
@@ -148,6 +161,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
       )}
 
       {detailNotice && <Feedback>{detailNotice}</Feedback>}
+      {issueReferralMutation.isError && <FormError error={issueReferralMutation.error} />}
 
       {immutable && (
         <div className="alert" role="status">
@@ -205,8 +219,30 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
               {detail.stats.hadLegacyPurchase && (
                 <span className="inventory-badge is-muted">Khách đã mua trước hệ thống</span>
               )}
+              {issuedReferralCode && (
+                <span className="inventory-badge is-ok">
+                  <Gift size={14} aria-hidden="true" />
+                  <span>Mã giới thiệu: <code>{issuedReferralCode}</code></span>
+                </span>
+              )}
             </div>
           </div>
+          {perms.canWriteMarketing && !immutable && (
+            <div className="finance-actions">
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={issueReferralMutation.isPending}
+                onClick={() => {
+                  setDetailNotice("");
+                  issueReferralMutation.mutate();
+                }}
+              >
+                <Gift size={15} aria-hidden="true" />
+                <span>{issueReferralMutation.isPending ? "Đang cấp mã…" : "Cấp mã giới thiệu"}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <QuickContactStrip phoneE164={detail.phoneE164} zaloName={detail.zaloName} email={detail.email} />

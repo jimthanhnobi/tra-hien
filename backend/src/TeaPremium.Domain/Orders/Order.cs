@@ -260,7 +260,8 @@ public sealed partial class Order
         string? discountNote,
         OrderAttributionSnapshot attribution,
         string? customerNote,
-        DateTimeOffset placedAt)
+        DateTimeOffset placedAt,
+        string? referralCode = null)
     {
         var initialPayment = OrderPaymentStatusCalculator.Calculate(
             confirmedPaidVnd: 0L,
@@ -301,7 +302,7 @@ public sealed partial class Order
             totalVnd,
             NormalizeOptional(discountNote),
             voucherId,
-            null,
+            NormalizeOptional(referralCode),
             attribution,
             NormalizeOptional(customerNote),
             null,

@@ -28,6 +28,7 @@ using TeaPremium.Api.Payments;
 using TeaPremium.Infrastructure.Payments;
 using TeaPremium.Api.Finance;
 using TeaPremium.Api.Marketing;
+using TeaPremium.Api.Pricing;
 using TeaPremium.Api.Reports;
 using TeaPremium.Infrastructure.Finance;
 using TeaPremium.Infrastructure.Marketing;
@@ -132,6 +133,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<ArchiveSoldUniqueProductsJob>());
     builder.Services.AddSingleton<SeoAuditJob>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<SeoAuditJob>());
+    builder.Services.AddSingleton<QualifyReferralsJob>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<QualifyReferralsJob>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();
@@ -237,6 +240,8 @@ app.MapReturns();
 app.MapExpenses();
 app.MapAdminTrackingLinks();
 app.MapAdminCampaigns();
+app.MapAdminReferrals();
+app.MapAdminVouchers();
 app.MapFinanceReports();
 app.MapDashboard();
 

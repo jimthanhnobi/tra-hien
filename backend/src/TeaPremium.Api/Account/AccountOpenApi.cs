@@ -2,9 +2,13 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using TeaPremium.Application.Crm;
+using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Orders;
+using TeaPremium.Application.Pricing.Contracts;
 using TeaPremium.Domain.Crm;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
+using TeaPremium.Domain.Pricing;
 
 namespace TeaPremium.Api.Account;
 
@@ -115,6 +119,39 @@ internal static class AccountOpenApi
 
         SetEnum(schemas, nameof(AccountOrderShipmentView), "purpose", ShipmentPurpose.All, nullable: false);
         SetEnum(schemas, nameof(AccountOrderShipmentView), "status", ShipmentStatus.All, nullable: false);
+
+        // Account referral & customer-bound vouchers (P5-05 / GAP-P5-09)
+        StripStringNumericType(
+            schemas,
+            nameof(AccountReferralView),
+            "welcomeDiscountVnd",
+            "welcomeMinOrderVnd",
+            "qualifyAfterDays",
+            "maxRewardsPerYear",
+            "rewardedThisYearCount");
+        StripStringNumericType(
+            schemas,
+            nameof(AccountReferralSummaryView),
+            "totalReferrals",
+            "pendingCount",
+            "qualifiedCount",
+            "rewardedCount",
+            "rejectedCount");
+        SetEnum(schemas, nameof(AccountReferralHistoryItemView), "status", [.. ReferralRules.Statuses], nullable: false);
+        StripStringNumericType(schemas, nameof(AccountReferralHistoryItemView), "welcomeDiscountVnd");
+        SetEnum(schemas, nameof(AccountAvailableVoucherView), "kind", [.. VoucherRules.Kinds], nullable: false);
+        SetEnum(schemas, nameof(AccountAvailableVoucherView), "discountType", [.. VoucherRules.DiscountTypes], nullable: false);
+        SetEnum(schemas, nameof(AccountAvailableVoucherView), "status", [.. VoucherRules.Statuses], nullable: false);
+        StripStringNumericType(
+            schemas,
+            nameof(AccountAvailableVoucherView),
+            "discountValue",
+            "maxDiscountVnd",
+            "minOrderVnd",
+            "usageLimit",
+            "usedCount",
+            "perCustomerLimit",
+            "customerUsedCount");
 
         return Task.CompletedTask;
     }

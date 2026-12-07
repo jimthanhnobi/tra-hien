@@ -17,6 +17,7 @@ export type CustomerConsent = Schemas["CustomerConsentView"];
 export type CustomerOrderSummary = Schemas["CustomerOrderSummaryView"];
 export type CustomerOrderPage = Schemas["CatalogPageOfCustomerOrderSummaryView"];
 export type CustomerCampaignHistoryItem = Schemas["CustomerCampaignHistoryItemView"];
+export type CustomerReferralCodeView = Schemas["CustomerReferralCodeView"];
 export type CustomerCampaignPage = Schemas["CatalogPageOfCustomerCampaignHistoryItemView"];
 export type CustomerInteraction = Schemas["CustomerInteractionView"];
 export type CustomerInteractionPage = Schemas["CatalogPageOfCustomerInteractionView"];
@@ -251,6 +252,13 @@ export class CustomersApi {
     return required((await this.admin.client.GET("/api/v1/admin/follow-ups", {
       params: { query },
       signal
+    })).data);
+  }
+
+  async issueReferralCode(id: string): Promise<CustomerReferralCodeView> {
+    assertUuid(id);
+    return required((await this.admin.client.POST("/api/v1/admin/customers/{id}/referral-code", {
+      params: { path: { id }, header: { "X-CSRF-TOKEN": "" } }
     })).data);
   }
 }

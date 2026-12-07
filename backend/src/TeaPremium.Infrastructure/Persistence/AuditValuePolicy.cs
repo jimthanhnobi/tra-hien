@@ -3,6 +3,7 @@ using TeaPremium.Domain.Crm;
 using TeaPremium.Domain.Finance;
 using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
+using TeaPremium.Domain.Pricing;
 
 namespace TeaPremium.Infrastructure.Persistence;
 
@@ -179,6 +180,19 @@ public static class AuditValuePolicy
             if (field == "variant_id" && value is Guid) return value;
             return Redacted;
         }
+        // P5-05 / GAP-P5-09 / NFR-04: explicit fail-closed allowlist for pricing.vouchers (zero PII).
+        if (entityType == "pricing.vouchers")
+        {
+            if (field == "code" && value is string voucherCode && VoucherRules.IsValidCode(voucherCode)) return voucherCode;
+            if (field == "kind" && value is string voucherKind && VoucherRules.IsValidKind(voucherKind)) return voucherKind;
+            if (field == "discount_type" && value is string discountType && VoucherRules.IsValidDiscountType(discountType)) return discountType;
+            if (field is "discount_value" or "max_discount_vnd" or "min_order_vnd" && value is long) return value;
+            if (field is "usage_limit" or "per_customer_limit" or "used_count" && value is int) return value;
+            if (field is "bound_customer_id" or "created_by" && value is Guid) return value;
+            if (field == "status" && value is string voucherStatus && VoucherRules.IsValidStatus(voucherStatus)) return voucherStatus;
+            if (field is "starts_at" or "ends_at" or "created_at" && value is DateTime) return value;
+            return Redacted;
+        }
         if (entityType is "inventory.receipts" or "inventory.stocktakes")
         {
             if (field == "status" && value is "draft" or "posted" or "counting" or "submitted" or "approved" or "cancelled") return value;
@@ -316,6 +330,17 @@ public static class AuditValuePolicy
             if (field == "code" && value is string refCode) return refCode;
             if (field == "is_active" && value is bool) return value;
             if (field == "created_at" && value is DateTime) return value;
+            return Redacted;
+        }
+        // P5-05 / GAP-P5-09 / NFR-04: explicit fail-closed allowlist for marketing.referrals.
+        if (entityType == "marketing.referrals")
+        {
+            if (field is "referrer_customer_id" or "referee_customer_id" or "first_order_id" or "reward_voucher_id" && value is Guid) return value;
+            if (field == "welcome_discount_vnd" && value is long) return value;
+            if (field == "status" && value is string referralStatus && ReferralRules.IsValidStatus(referralStatus)) return referralStatus;
+            if (field == "reject_reason" && value is ReferralRules.RejectReasonOrderCancelled or ReferralRules.RejectReasonOrderDeliveryFailed
+                or ReferralRules.RejectReasonCommercialRefund or ReferralRules.RejectReasonReferrerErased or ReferralRules.CapReachedReason) return value;
+            if (field is "created_at" or "qualified_at" && value is DateTime) return value;
             return Redacted;
         }
         // P1-04 entity/path classification. Never whitelist names/biographies/HTML globally.

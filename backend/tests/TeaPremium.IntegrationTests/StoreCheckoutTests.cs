@@ -82,14 +82,14 @@ public sealed class StoreCheckoutTests(PlatformDatabaseFixture fixture) : IClass
             Assert.True(oracleRes.Headers.CacheControl?.NoStore);
         }
 
-        // 3. G10: both discountCode & referralCode -> 400 validation_failed; referralCode alone -> 422 referral_not_available.
+        // 3. G10: both discountCode & referralCode -> 400 validation_failed; unknown referralCode -> 422 referral_not_found.
         using (var bothReq = CreatePostJson("/api/v1/store/checkout/quote", csrf, new { provinceCode = "79", discountCode = "TEA50K", referralCode = "REF123" }))
         using (var bothRes = await client.SendAsync(bothReq))
             await AssertProblemAsync(bothRes, HttpStatusCode.BadRequest, "validation_failed");
 
         using (var refReq = CreatePostJson("/api/v1/store/checkout/quote", csrf, new { provinceCode = "79", referralCode = "REF123" }))
         using (var refRes = await client.SendAsync(refReq))
-            await AssertProblemAsync(refRes, HttpStatusCode.UnprocessableEntity, "referral_not_available");
+            await AssertProblemAsync(refRes, HttpStatusCode.UnprocessableEntity, "referral_not_found");
 
         // 4. Add active sale-priced item (qty=2, sale=420k, list=500k) and an item that later becomes inactive.
         await PutCartItemAsync(client, csrf, seeded.RegularVariantId, 2);
@@ -623,7 +623,7 @@ public sealed class StoreCheckoutTests(PlatformDatabaseFixture fixture) : IClass
         var refBody = BuildPlaceOrderPayload(phone: "0906111222", email: null, paymentMethod: "cod", expectedTotalVnd: 450_000L, marketingConsent: false, referralCode: "REF123");
         using (var req = CreatePostJson("/api/v1/store/checkout/orders", csrf, refBody, Guid.NewGuid().ToString("D")))
         using (var res = await client.SendAsync(req))
-            await AssertProblemAsync(res, HttpStatusCode.UnprocessableEntity, "referral_not_available");
+            await AssertProblemAsync(res, HttpStatusCode.UnprocessableEntity, "referral_not_found");
 
         var bothBody = BuildPlaceOrderPayload(phone: "0906111222", email: null, paymentMethod: "cod", expectedTotalVnd: 450_000L, marketingConsent: false, discountCode: "CODE1", referralCode: "REF123");
         using (var req = CreatePostJson("/api/v1/store/checkout/orders", csrf, bothBody, Guid.NewGuid().ToString("D")))

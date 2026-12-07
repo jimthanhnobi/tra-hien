@@ -833,16 +833,26 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
           <div>
             <label htmlFor="checkout-referral-code" className="block text-xs font-medium text-[#57534E]">
-              Mã giới thiệu (để sẵn, mở ở giai đoạn sau)
+              Mã giới thiệu từ bạn bè (chỉ dùng 1 trong 2 mã)
             </label>
-            <input
-              id="checkout-referral-code"
-              type="text"
-              value={referralCode}
-              onChange={(e) => setReferralCode(e.target.value)}
-              placeholder="Không bắt buộc"
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-1.5 text-sm"
-            />
+            <div className="mt-1 flex gap-2">
+              <input
+                id="checkout-referral-code"
+                type="text"
+                value={referralCode}
+                onChange={(e) => setReferralCode(e.target.value)}
+                placeholder="Nhập mã giới thiệu (không bắt buộc)"
+                className="w-full rounded-lg border border-[#DFD6C8] px-3 py-1.5 text-sm"
+              />
+              <button
+                type="button"
+                data-testid="checkout-apply-referral-btn"
+                onClick={handleApplyCodes}
+                className="rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+              >
+                Áp dụng
+              </button>
+            </div>
           </div>
 
           {quoteError ? (

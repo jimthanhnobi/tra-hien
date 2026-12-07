@@ -111,6 +111,53 @@ public sealed class EfCrmCampaignInteractionPort(AppDbContext db) : ICrmCampaign
         return interactionId;
     }
 
+    public Task<Guid> RecordSystemFollowUpAsync(
+        Guid customerId,
+        string interactionChannel,
+        string content,
+        DateTime occurredAtUtc,
+        DateTime followUpAtUtc,
+        Guid? orderId,
+        CancellationToken ct)
+    {
+        RequireAndSyncTransaction();
+
+        if (!CustomerRules.InteractionChannels.Contains(interactionChannel))
+        {
+            throw new ArgumentException("Unsupported interaction channel.", nameof(interactionChannel));
+        }
+
+        if (!InteractionRules.IsValidText(content))
+        {
+            throw new ArgumentException("Interaction content must be 1..4000 valid Unicode scalar values.", nameof(content));
+        }
+
+        if (followUpAtUtc <= occurredAtUtc)
+        {
+            throw new ArgumentException("Follow-up timestamp must be strictly after occurred_at.", nameof(followUpAtUtc));
+        }
+
+        var interactionId = Guid.CreateVersion7();
+        db.Set<Interaction>().Add(new Interaction
+        {
+            Id = interactionId,
+            CustomerId = customerId,
+            StaffId = Guid.Empty,
+            Channel = interactionChannel,
+            Kind = "follow_up",
+            Content = content.Trim(),
+            OccurredAt = occurredAtUtc,
+            OrderId = orderId,
+            CampaignId = null,
+            FollowUpAt = followUpAtUtc,
+            FollowUpDoneAt = null,
+            FollowUpResult = null,
+            CreatedAt = occurredAtUtc
+        });
+
+        return Task.FromResult(interactionId);
+    }
+
     private async Task<Customer?> LockFreshCustomerRowAsync(Guid customerId, CancellationToken ct)
     {
         var tracked = db.Set<Customer>().Local.FirstOrDefault(c => c.Id == customerId);

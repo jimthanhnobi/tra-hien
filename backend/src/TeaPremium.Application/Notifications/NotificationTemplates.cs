@@ -219,6 +219,65 @@ public static class NotificationTemplates
     public static string? BuildSafeStoreLink(string? storeBaseUrl, string relativePath) =>
         BuildSafeAdminLink(storeBaseUrl, relativePath);
 
+    // P5-05 / BR-MKT-07 / BR-PLT-03: Vietnamese reward email for referral_reward_customer (zero customer PII).
+    public static RenderedCustomerEmail RenderReferralRewardCustomer(
+        string voucherCode,
+        string discountType,
+        long discountValue,
+        long? maxDiscountVnd,
+        long minOrderVnd,
+        DateTimeOffset endsAtUtc,
+        string? storeBaseUrl)
+    {
+        var safeCode = SanitizeSingleLine(voucherCode);
+        if (string.IsNullOrWhiteSpace(safeCode))
+            throw new NotificationDeliveryException("invalid_notification_payload");
+
+        var discountSummary = string.Equals(discountType, "percent", StringComparison.Ordinal)
+            ? maxDiscountVnd is { } maxCap
+                ? $"Giảm {discountValue}% (tối đa {FormatVnd(maxCap)})"
+                : $"Giảm {discountValue}%"
+            : $"Giảm {FormatVnd(discountValue)}";
+
+        var vietnamExpiry = TeaPremium.Application.Time.BusinessCalendar.ToVietnamDate(endsAtUtc)
+            .ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+        var subject = EmailSecurity.ValidateHeaderValue($"Trà Hiên — Quà cảm ơn giới thiệu bạn bè ({safeCode})");
+        var accountLink = BuildSafeStoreLink(storeBaseUrl, "/tai-khoan?tab=referral");
+
+        var lines = new List<string>
+        {
+            "Cảm ơn bạn đã giới thiệu bạn bè đến với Trà Hiên. Đơn hàng của bạn bè bạn đã hoàn tất và bạn vừa nhận được một mã quà tặng tri ân:",
+            $"Mã giảm giá của bạn: {safeCode}",
+            $"Mức ưu đãi: {discountSummary}",
+            $"Áp dụng cho đơn hàng từ: {FormatVnd(minOrderVnd)}",
+            $"Hạn sử dụng đến hết ngày: {vietnamExpiry} (giờ Việt Nam)"
+        };
+        if (accountLink is not null)
+        {
+            lines.Add($"Xem mã quà tặng trong tài khoản: {accountLink}");
+        }
+
+        var encoder = VietnameseHtmlEncoder;
+        var html = new StringBuilder(640);
+        html.Append("<!DOCTYPE html><html lang=\"vi\"><body>");
+        html.Append("<h2>").Append(encoder.Encode(subject)).Append("</h2>");
+        html.Append("<p>").Append(encoder.Encode(lines[0])).Append("</p>");
+        html.Append("<ul>");
+        html.Append("<li><strong>Mã giảm giá:</strong> <code>").Append(encoder.Encode(safeCode)).Append("</code></li>");
+        html.Append("<li><strong>Mức ưu đãi:</strong> ").Append(encoder.Encode(discountSummary)).Append("</li>");
+        html.Append("<li><strong>Đơn tối thiểu:</strong> ").Append(encoder.Encode(FormatVnd(minOrderVnd))).Append("</li>");
+        html.Append("<li><strong>Hạn sử dụng:</strong> ").Append(encoder.Encode(vietnamExpiry)).Append("</li>");
+        html.Append("</ul>");
+        if (accountLink is not null)
+        {
+            html.Append("<p><a href=\"").Append(encoder.Encode(accountLink)).Append("\">Xem ưu đãi tại Tài khoản Trà Hiên</a></p>");
+        }
+        html.Append("</body></html>");
+
+        return new(subject, subject + "\n\n" + string.Join('\n', lines), html.ToString());
+    }
+
     public static string PaymentMethodLabel(string paymentMethod) => paymentMethod switch
     {
         "cod" => "COD (thu hộ)",

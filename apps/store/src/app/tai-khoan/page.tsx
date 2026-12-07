@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false }
 };
 
-const VALID_TABS = new Set<AccountTab>(["profile", "orders", "addresses", "privacy", "security"]);
+const VALID_TABS = new Set<AccountTab>(["profile", "orders", "addresses", "referral", "privacy", "security"]);
 
 export default async function AccountPage({
   searchParams

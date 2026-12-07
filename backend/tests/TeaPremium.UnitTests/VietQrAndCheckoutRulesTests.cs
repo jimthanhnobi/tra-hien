@@ -212,10 +212,10 @@ public sealed class VietQrAndCheckoutRulesTests
             CheckoutMode.WebQuote,
             new DateTimeOffset(2026, 12, 5, 8, 0, 0, TimeSpan.Zero),
             [],
-            new CheckoutDiscountInput(ReferralCode: "REF123"),
+            new CheckoutDiscountInput(Referral: new("REF123", false, false, false, true, 100_000L, 500_000L)),
             new ShippingRuleInput(30_000L, 1_000_000L)));
         Assert.False(referralOnly.IsSuccess);
-        Assert.Equal("referral_not_available", referralOnly.ErrorCode);
+        Assert.Equal("referral_not_found", referralOnly.ErrorCode);
     }
 
     private static Dictionary<string, string> ParseTlv(string input)

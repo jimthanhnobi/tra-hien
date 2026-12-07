@@ -40,4 +40,18 @@ public interface ICrmCampaignInteractionPort
         string content,
         DateTime occurredAtUtc,
         CancellationToken ct);
+
+    /// <summary>
+    /// P5-05 / GAP-P5-09 (BR-MKT-07):
+    /// Inserts one automated crm.interactions(kind='follow_up', staff_id=Guid.Empty) row with
+    /// follow_up_at = occurredAtUtc + 1 month inside the active transaction (0 DDL migration).
+    /// </summary>
+    Task<Guid> RecordSystemFollowUpAsync(
+        Guid customerId,
+        string interactionChannel,
+        string content,
+        DateTime occurredAtUtc,
+        DateTime followUpAtUtc,
+        Guid? orderId,
+        CancellationToken ct);
 }

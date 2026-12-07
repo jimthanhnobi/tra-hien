@@ -1517,6 +1517,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/referral": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AccountReferralView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/article-categories": {
         parameters: {
             query?: never;
@@ -7107,6 +7160,99 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/customers/{id}/referral-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CustomerReferralCodeView"];
+                    };
+                };
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CustomerReferralCodeView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -14502,6 +14648,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminReferralPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reports/cashflow": {
         parameters: {
             query?: never;
@@ -17957,6 +18169,307 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/vouchers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    kind?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    q?: string;
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VoucherPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateVoucherRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VoucherView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/vouchers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VoucherView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-TOKEN": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PatchVoucherRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VoucherView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/v1/store/articles": {
         parameters: {
             query?: never;
@@ -19880,6 +20393,36 @@ export interface components {
             account: components["schemas"]["AccountProfileView"];
             returnUrl?: null | string;
         };
+        AccountAvailableVoucherView: {
+            code: string;
+            /** Format: int32 */
+            customerUsedCount: number;
+            /** @enum {string} */
+            discountType: "fixed" | "percent";
+            /** Format: int64 */
+            discountValue: number;
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: uuid */
+            id: string;
+            isUsable: boolean;
+            /** @enum {string} */
+            kind: "manual" | "referral_reward";
+            /** Format: int64 */
+            maxDiscountVnd: null | number;
+            /** Format: int64 */
+            minOrderVnd: number;
+            /** Format: int32 */
+            perCustomerLimit: number;
+            /** Format: date-time */
+            startsAt: string;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            /** Format: int32 */
+            usageLimit: null | number;
+            /** Format: int32 */
+            usedCount: number;
+        };
         AccountCancelOrderRequest: {
             reason?: null | string;
         };
@@ -20081,6 +20624,51 @@ export interface components {
                 /** @enum {string} */
                 purpose: "marketing_new_products" | "marketing_promotions";
             }[];
+        };
+        AccountReferralHistoryItemView: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            qualifiedAt: null | string;
+            refereeDisplayName: string;
+            rewardVoucherCode: null | string;
+            /** @enum {string} */
+            status: "pending" | "qualified" | "rewarded" | "rejected";
+            /** Format: int64 */
+            welcomeDiscountVnd: number;
+        };
+        AccountReferralSummaryView: {
+            /** Format: int32 */
+            pendingCount: number;
+            /** Format: int32 */
+            qualifiedCount: number;
+            /** Format: int32 */
+            rejectedCount: number;
+            /** Format: int32 */
+            rewardedCount: number;
+            /** Format: int32 */
+            totalReferrals: number;
+        };
+        AccountReferralView: {
+            /** Format: date-time */
+            codeCreatedAt: null | string;
+            isCodeActive: boolean;
+            /** Format: int32 */
+            maxRewardsPerYear: number;
+            /** Format: int32 */
+            qualifyAfterDays: number;
+            referralCode: null | string;
+            referrals: components["schemas"]["AccountReferralHistoryItemView"][];
+            /** Format: int32 */
+            rewardedThisYearCount: number;
+            summary: components["schemas"]["AccountReferralSummaryView"];
+            vouchers: components["schemas"]["AccountAvailableVoucherView"][];
+            /** Format: int64 */
+            welcomeDiscountVnd: number;
+            /** Format: int64 */
+            welcomeMinOrderVnd: number;
         };
         AccountRegisterRequest: {
             email?: null | string;
@@ -20497,6 +21085,43 @@ export interface components {
         AdminOrderWarningView: {
             code: string;
             message: string;
+        };
+        AdminReferralItemView: {
+            /** Format: date-time */
+            createdAt: string;
+            firstOrderCode: string;
+            /** Format: uuid */
+            firstOrderId: string;
+            firstOrderStatus: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            qualifiedAt: null | string;
+            refereeCustomerCode: string;
+            /** Format: uuid */
+            refereeCustomerId: string;
+            refereeFullName: string;
+            referrerCustomerCode: string;
+            /** Format: uuid */
+            referrerCustomerId: string;
+            referrerFullName: string;
+            rejectReason: null | string;
+            rewardVoucherCode: null | string;
+            /** Format: uuid */
+            rewardVoucherId: null | string;
+            /** @enum {string} */
+            status: "pending" | "qualified" | "rewarded" | "rejected";
+            /** Format: int64 */
+            welcomeDiscountVnd: number;
+        };
+        AdminReferralPage: {
+            items: components["schemas"]["AdminReferralItemView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalItems: number;
         };
         ApproveReturnRequest: {
             lines: {
@@ -21788,6 +22413,35 @@ export interface components {
             label?: null | string;
             targetPath: string;
         };
+        CreateVoucherRequest: {
+            /** Format: uuid */
+            boundCustomerId?: null | string;
+            code: string;
+            /** @enum {string} */
+            discountType: "fixed" | "percent";
+            /** Format: int64 */
+            discountValue: number;
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: int64 */
+            maxDiscountVnd?: null | number;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            minOrderVnd: number;
+            /**
+             * Format: int32
+             * @default 1
+             */
+            perCustomerLimit: number;
+            /** Format: date-time */
+            startsAt: string;
+            /** @enum {null|string} */
+            status?: "active" | "disabled" | null;
+            /** Format: int32 */
+            usageLimit?: null | number;
+        };
         CsrfResponse: {
             /** Format: uuid */
             actorId: null | string;
@@ -22232,6 +22886,15 @@ export interface components {
             subtotalVnd: number | string;
             /** Format: int64 */
             totalVnd: number | string;
+        };
+        CustomerReferralCodeView: {
+            code: string;
+            created: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            customerId: string;
+            isActive: boolean;
         };
         CustomerReportView: {
             /** Format: int64 */
@@ -23030,6 +23693,29 @@ export interface components {
         PatchTagRequest: {
             color?: null | string;
             name?: string;
+        };
+        PatchVoucherRequest: {
+            /** Format: uuid */
+            boundCustomerId?: null | string;
+            /** @enum {null|string} */
+            discountType?: "fixed" | "percent" | null;
+            /** Format: int64 */
+            discountValue?: null | number;
+            /** Format: date-time */
+            endsAt?: null | string;
+            /** Format: int64 */
+            maxDiscountVnd?: null | number;
+            /** Format: int64 */
+            minOrderVnd?: null | number;
+            /** Format: int32 */
+            perCustomerLimit?: null | number;
+            rowVersion: string;
+            /** Format: date-time */
+            startsAt?: null | string;
+            /** @enum {null|string} */
+            status?: "active" | "disabled" | null;
+            /** Format: int32 */
+            usageLimit?: null | number;
         };
         PaymentRecordedView: {
             /** Format: int64 */
@@ -24844,6 +25530,51 @@ export interface components {
         };
         VoidPaymentRequest: {
             reason: string;
+        };
+        VoucherPage: {
+            items: components["schemas"]["VoucherView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalItems: number;
+        };
+        VoucherView: {
+            boundCustomerCode: null | string;
+            /** Format: uuid */
+            boundCustomerId: null | string;
+            boundCustomerName: null | string;
+            code: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            createdBy: null | string;
+            /** @enum {string} */
+            discountType: "fixed" | "percent";
+            /** Format: int64 */
+            discountValue: number;
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "manual" | "referral_reward";
+            /** Format: int64 */
+            maxDiscountVnd: null | number;
+            /** Format: int64 */
+            minOrderVnd: number;
+            /** Format: int32 */
+            perCustomerLimit: number;
+            rowVersion: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            /** Format: int32 */
+            usageLimit: null | number;
+            /** Format: int32 */
+            usedCount: number;
         };
     };
     responses: never;

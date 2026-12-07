@@ -37,12 +37,16 @@ public static class NotificationTemplateNames
 
     public static bool IsCustomerAccountTemplate(string template) => template is
         AccountPasswordReset or AccountEmailVerification;
+
+    public static bool IsReferralRewardTemplate(string template) =>
+        string.Equals(template, ReferralRewardCustomer, StringComparison.Ordinal);
 }
 
 public static class NotificationRefTypes
 {
     public const string Order = "order";
     public const string CustomerAccount = "customer_account";
+    public const string Referral = "referral";
     public const string DailyDigest = "daily_digest";
     public const string InventoryReconciliation = "inventory_reconciliation";
     public const string OutboxDead = "outbox_dead";
@@ -99,6 +103,9 @@ public static class NotificationContracts
 
     public static Guid CustomerOrderDeliveryId(Guid orderId, string template) =>
         DeterministicGuid($"TeaPremium.NotificationDelivery:{NotificationChannels.Email}:{orderId:D}:{template}");
+
+    public static Guid ReferralRewardDeliveryId(Guid referralId) =>
+        DeterministicGuid($"TeaPremium.NotificationDelivery:{NotificationChannels.Email}:{referralId:D}:{NotificationTemplateNames.ReferralRewardCustomer}");
 
     private static Guid DeterministicGuid(string input)
     {
@@ -166,6 +173,9 @@ public sealed record CustomerOrderDelivery(DateTimeOffset OccurredAt, bool Payme
 // GAP-P305-01: outbox carries only ciphertext ProtectedToken from ITimeLimitedDataProtector (zero plaintext email/password/secret).
 public sealed record CustomerAccountDelivery(Guid AccountId, string ProtectedToken);
 
+// P5-05 / BR-MKT-07 / BR-PLT-03: outbox carries only non-PII IDs; live email and reward voucher details are loaded at delivery time.
+public sealed record ReferralRewardDelivery(Guid ReferrerCustomerId, Guid VoucherId);
+
 // Customer content is rendered at delivery time. The payload carries no plaintext recipient or tracking data.
 public sealed record NotificationDeliveryPayload(
     string Channel,
@@ -177,7 +187,8 @@ public sealed record NotificationDeliveryPayload(
     string TextBody,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HtmlBody,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustomerOrderDelivery? CustomerOrder = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustomerAccountDelivery? CustomerAccount = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustomerAccountDelivery? CustomerAccount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReferralRewardDelivery? ReferralReward = null)
 {
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions ReadOptions = new(JsonSerializerDefaults.Web)
@@ -229,6 +240,7 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.RefType == NotificationRefTypes.Order
                 && delivery.CustomerOrder is { } order
                 && delivery.CustomerAccount is null
+                && delivery.ReferralReward is null
                 && order.OccurredAt != default
                 && (!order.PaymentExpired || delivery.Template == NotificationTemplateNames.OrderCancelledCustomer)
                 && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
@@ -239,6 +251,7 @@ public sealed record NotificationDeliveryPayload(
             return delivery.Channel == NotificationChannels.Email
                 && delivery.RefType == NotificationRefTypes.CustomerAccount
                 && delivery.CustomerOrder is null
+                && delivery.ReferralReward is null
                 && delivery.CustomerAccount is { } account
                 && account.AccountId != Guid.Empty
                 && !string.IsNullOrWhiteSpace(account.ProtectedToken)
@@ -247,8 +260,21 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
         }
 
+        if (NotificationTemplateNames.IsReferralRewardTemplate(delivery.Template))
+        {
+            return delivery.Channel == NotificationChannels.Email
+                && delivery.RefType == NotificationRefTypes.Referral
+                && delivery.CustomerOrder is null
+                && delivery.CustomerAccount is null
+                && delivery.ReferralReward is { } reward
+                && reward.ReferrerCustomerId != Guid.Empty
+                && reward.VoucherId != Guid.Empty
+                && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
+        }
+
         return delivery.CustomerOrder is null
             && delivery.CustomerAccount is null
+            && delivery.ReferralReward is null
             && !string.IsNullOrWhiteSpace(delivery.TextBody);
     }
 

@@ -2,6 +2,13 @@ using TeaPremium.Application.Results;
 
 namespace TeaPremium.Application.Crm.Contracts;
 
+public sealed record CheckoutCustomerReferralEligibility(
+    Guid CustomerId,
+    string Origin,
+    bool HadLegacyPurchase,
+    int DeliveredOrdersCount,
+    string? PhoneE164);
+
 /// <summary>
 /// 02-architecture.md §3 / CrmModuleBoundaryRule:
 /// Cross-module port owned by CRM so Store Checkout / Sales never touches crm.* tables directly.
@@ -9,6 +16,12 @@ namespace TeaPremium.Application.Crm.Contracts;
 public interface IStoreCheckoutCustomerPort
 {
     Task<Guid?> ResolveAccountCustomerIdAsync(Guid customerAccountId, CancellationToken ct);
+
+    Task<CheckoutCustomerReferralEligibility?> GetCustomerReferralEligibilityAsync(
+        Guid customerId,
+        CancellationToken ct);
+
+    Task<bool> HasIneligibleCustomerByPhoneAsync(string phoneE164, CancellationToken ct);
 
     Task<Result<ResolvedOrderCustomer>> LockAccountCustomerForCheckoutAsync(
         Guid customerAccountId,
@@ -26,7 +39,8 @@ public interface IStoreCheckoutCustomerPort
         string phoneE164,
         string? email,
         string acquisitionSource,
-        CancellationToken ct);
+        CancellationToken ct,
+        Guid? referredByCustomerId = null);
 
     Task GrantCheckoutMarketingConsentAsync(
         Guid customerId,

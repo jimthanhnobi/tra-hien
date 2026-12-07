@@ -48,7 +48,8 @@ public sealed class EfCustomerOrderResolver(AppDbContext db, IClock clock) : ICu
             row.AcquisitionSource,
             row.HadLegacyPurchase,
             row.DeliveredOrdersCount,
-            IsNewlyCreated: false));
+            IsNewlyCreated: false,
+            row.Origin));
     }
 
     public async Task<Result<ResolvedOrderCustomer>> CreateQuickAdminCustomerAsync(
@@ -161,7 +162,8 @@ public sealed class EfCustomerOrderResolver(AppDbContext db, IClock clock) : ICu
             entity.AcquisitionSource,
             entity.HadLegacyPurchase,
             entity.DeliveredOrdersCount,
-            IsNewlyCreated: true));
+            IsNewlyCreated: true,
+            entity.Origin));
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> ResolveCustomerCodesAsync(
