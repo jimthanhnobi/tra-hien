@@ -205,7 +205,9 @@ for doc_or_suite in \
     docs/plans/p0-closure-acceptance.md \
     tests/e2e/run-e2e.mjs \
     apps/store/tests/lighthouse/run-lighthouse.mjs \
-    .github/workflows/ci.yml
+    infra/Dockerfile.release-web \
+    .github/workflows/ci.yml \
+    .github/workflows/release-images.yml
 do
     require_file "$doc_or_suite"
 done
@@ -221,7 +223,23 @@ for marker in \
 do
     grep -Fq "$marker" "$ci_yml" || fail "CI workflow missing required marker: $marker"
 done
-pass '6/7 Required runbooks, E2E/Lighthouse suites, and CI 4+1 workflow contract verified.'
+
+release_web="$root/infra/Dockerfile.release-web"
+grep -Eq '^[[:space:]]*ARG[[:space:]]+MEDIA_PUBLIC_BASE_URL(=|$)' "$release_web" ||
+    fail 'infra/Dockerfile.release-web missing ARG MEDIA_PUBLIC_BASE_URL.'
+if grep -Eq '^[[:space:]]*ENV[[:space:]]+.*MEDIA_PUBLIC_BASE_URL' "$release_web"; then
+    fail 'infra/Dockerfile.release-web must not set ENV MEDIA_PUBLIC_BASE_URL.'
+fi
+
+release_yml="$root/.github/workflows/release-images.yml"
+for marker in \
+    'vars.MEDIA_PUBLIC_BASE_URL' \
+    '--build-arg "MEDIA_PUBLIC_BASE_URL=$MEDIA_PUBLIC_BASE_URL"' \
+    "env.TP_BUILT_IMAGE != ''"
+do
+    grep -Fq -- "$marker" "$release_yml" || fail "Release images workflow missing required marker: $marker"
+done
+pass '6/7 Required runbooks, E2E/Lighthouse suites, CI 4+1 contract, and store MEDIA_PUBLIC_BASE_URL release wiring verified.'
 
 # ---------------------------------------------------------------------------
 # 7. Automated deploy rollback tests & Markdown docs validation
