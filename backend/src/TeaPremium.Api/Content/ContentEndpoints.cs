@@ -105,7 +105,7 @@ public static class ContentEndpoints
             .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
 
         var store = endpoints.MapGroup(Store).WithTags("Store content").AllowAnonymous();
-        Read<ContentList<StoreArticleSummary>>(store.MapGet("/articles", async (ContentReader reader, HttpContext http, CancellationToken ct,
+        Read<StoreArticleList>(store.MapGet("/articles", async (ContentReader reader, HttpContext http, CancellationToken ct,
             string? category = null, string? relatedTo = null, int page = 1, int pageSize = 20) =>
             Reply(await reader.PublicArticles(category, relatedTo, page, pageSize, ct), http)));
         Read<StoreArticle>(store.MapGet("/articles/{slug}", async (string slug, ContentReader reader, HttpContext http, CancellationToken ct) =>

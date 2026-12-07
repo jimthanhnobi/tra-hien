@@ -10,6 +10,7 @@ import { isSiteIndexable, resolveSiteUrl } from "@/lib/seo/config";
 const XML_HEADER = '<?xml version="1.0" encoding="UTF-8"?>';
 const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
 const IMAGE_NS = "http://www.google.com/schemas/sitemap-image/1.1";
+const STATIC_HUB_PATHS = ["/", "/chat-lieu", "/nghe-nhan", "/kien-thuc"] as const;
 
 export function escapeXml(value: string): string {
   return value
@@ -43,11 +44,33 @@ export function renderChildSitemapXml(
     ? `<urlset xmlns="${SITEMAP_NS}" xmlns:image="${IMAGE_NS}">`
     : `<urlset xmlns="${SITEMAP_NS}">`;
 
-  if (!siteIndexable || entries.length === 0) {
+  if (!siteIndexable) {
     return `${XML_HEADER}\n${openTag}</urlset>\n`;
   }
 
-  const urls = entries
+  let effectiveEntries: StoreSitemapEntry[] = entries;
+  if (type === "pages") {
+    const merged: StoreSitemapEntry[] = [];
+    const seenPaths = new Set<string>();
+    for (const hubPath of STATIC_HUB_PATHS) {
+      seenPaths.add(hubPath);
+      merged.push({ path: hubPath, lastModified: "", images: [] });
+    }
+    for (const entry of entries) {
+      const normalized = entry.path.startsWith("/") ? entry.path : `/${entry.path}`;
+      if (!seenPaths.has(normalized)) {
+        seenPaths.add(normalized);
+        merged.push(entry);
+      }
+    }
+    effectiveEntries = merged;
+  }
+
+  if (effectiveEntries.length === 0) {
+    return `${XML_HEADER}\n${openTag}</urlset>\n`;
+  }
+
+  const urls = effectiveEntries
     .slice(0, 50_000)
     .map((entry) => {
       const loc = `${cleanOrigin}${entry.path.startsWith("/") ? entry.path : `/${entry.path}`}`;

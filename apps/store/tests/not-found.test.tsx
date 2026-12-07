@@ -163,14 +163,17 @@ test("GAP-P317-01: proxy strips spoofed x-tp-request-path on every branch and se
   const apiRes = await proxy(apiReq);
   assert.equal(apiRes.headers.get("x-middleware-request-" + STORE_REQUEST_PATH_HEADER), null);
 
-  // 3. /favicon.ico MUST match proxy config and strip client-spoofed x-tp-request-path (no bypass)
+  // 3. /favicon.ico and static PNG icons MUST match proxy config and strip client-spoofed x-tp-request-path (no bypass)
   assert.equal(proxyConfig.matcher.some((m) => m.includes("favicon")), false);
-  const faviconReq = new NextRequest("https://shop.trahien.vn/favicon.ico", {
-    method: "GET",
-    headers: { [STORE_REQUEST_PATH_HEADER]: "/spoofed-via-favicon" }
-  });
-  const faviconRes = await proxy(faviconReq);
-  assert.equal(faviconRes.headers.get("x-middleware-request-" + STORE_REQUEST_PATH_HEADER), null);
+  for (const iconPath of ["/favicon.ico", "/icon-96.png", "/icon-192.png", "/apple-touch-icon.png"]) {
+    const iconReq = new NextRequest(`https://shop.trahien.vn${iconPath}`, {
+      method: "GET",
+      headers: { [STORE_REQUEST_PATH_HEADER]: "/spoofed-via-icon" }
+    });
+    const iconRes = await proxy(iconReq);
+    assert.equal(iconRes.headers.get("x-middleware-request-" + STORE_REQUEST_PATH_HEADER), null);
+    assert.equal(shouldIgnoreNotFoundPath(iconPath), true);
+  }
 
   // 4. Normal GET pass-through -> overwrites spoofed header with normalized pathname (0 query/PII)
   const getReq = new NextRequest("https://shop.trahien.vn/san-pham/khong-ton-tai?email=pii@example.com&phone=0909", {

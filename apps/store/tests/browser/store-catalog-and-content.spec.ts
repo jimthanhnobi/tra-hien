@@ -19,6 +19,9 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
     await expect(page.getByTestId("related-landing-links")).toContainText(
       "Ấm tử sa chu nê nguyên khoáng"
     );
+    await expect(page.getByTestId("related-articles")).toContainText(
+      "Cách khai ấm tử sa đúng chuẩn cho người mới"
+    );
     await expect(page.getByTestId("facet-category-am-tu-sa")).toHaveCount(0);
 
     await page.getByTestId("filter-in-stock").click();
@@ -53,6 +56,11 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
   }) => {
     await page.goto("/san-pham/am-van-lo-chu-ne");
     await expect(page.locator("h1")).toHaveText("Ấm Văn Lộ Chu Nê");
+    await expect(page.getByTestId("pdp-material-summary")).toContainText("Về chất liệu Chu Nê");
+    await expect(page.getByTestId("pdp-artisan-summary")).toContainText("Về nghệ nhân Chu Bân");
+    await expect(page.getByTestId("related-articles")).toContainText(
+      "Cách khai ấm tử sa đúng chuẩn cho người mới"
+    );
     await expect(page.getByTestId("pdp-selected-sku")).toContainText("ATS-CN-0001-180ML");
     await expect(page.getByTestId("pdp-effective-price")).toContainText("3.500.000");
 
@@ -101,11 +109,17 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
     await expect(page.locator("h1")).toContainText("Chất liệu");
     await page.goto("/chat-lieu/chu-ne");
     await expect(page.locator("h1")).toHaveText("Chu Nê");
+    await expect(page.getByTestId("related-articles")).toContainText(
+      "Cách khai ấm tử sa đúng chuẩn cho người mới"
+    );
 
     await page.goto("/nghe-nhan");
     await expect(page.locator("h1")).toContainText("Nghệ nhân");
     await page.goto("/nghe-nhan/chu-ban");
     await expect(page.locator("h1")).toHaveText("Chu Bân");
+    await expect(page.getByTestId("related-articles")).toContainText(
+      "Cách khai ấm tử sa đúng chuẩn cho người mới"
+    );
 
     await page.goto("/chu-de/am-tu-sa-chu-ne");
     await expect(page.locator("h1")).toHaveText("Ấm tử sa chu nê nguyên khoáng");

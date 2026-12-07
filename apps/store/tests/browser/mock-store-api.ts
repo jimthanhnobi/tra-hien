@@ -1056,8 +1056,20 @@ const server = http.createServer(async (req, res) => {
       careHtml: "<p>Tráng ấm bằng nước sôi trước khi pha, không dùng xà phòng rửa ấm tử sa.</p>",
       originNote: "Nghi Hưng, Giang Tô",
       type: { name: "Ấm tử sa", slug: "am-tu-sa" },
-      material: { name: "Chu Nê", slug: "chu-ne" },
-      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      material: {
+        name: "Chu Nê",
+        slug: "chu-ne",
+        summary: "Đất chu nê nguyên khoáng giúp nâng hương trà ô long và thiết quan âm.",
+        excerpt: "Chu Nê là dòng khoáng liệu quý của Nghi Hưng với tỷ lệ sắt cao, sau khi nung cho âm thanh thanh trong.",
+        image: { url: `${imgBase}/teapot-1.webp`, alt: "Chất đất Chu Nê", width: 640, height: 480 }
+      },
+      artisan: {
+        name: "Chu Bân",
+        slug: "chu-ban",
+        summary: "Hơn 20 năm gắn bó với các dáng ấm Văn Lộ và Tây Thi cổ điển.",
+        excerpt: "Nghệ nhân Chu Bân nổi tiếng với kỹ nghệ tạo hình cân đối và nắp ấm khít nước.",
+        image: { url: `${imgBase}/teapot-3.webp`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 }
+      },
       categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
       categoryBreadcrumb: [
         { name: "Trà cụ", slug: "tra-cu" },
@@ -1094,7 +1106,52 @@ const server = http.createServer(async (req, res) => {
         }
       ],
       relatedProducts: [{ name: "Chén Khải Tử Nê 120ml", slug: "chen-tra-tu-ne" }],
+      relatedArticles: [
+        {
+          slug: "cach-khai-am-tu-sa",
+          title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+          excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
+          publishedAt: "2026-12-01T08:00:00Z",
+          cover: { url: `${imgBase}/teapot-1.webp`, alt: "Khai ấm tử sa", width: 800, height: 600 }
+        }
+      ],
       seo: { title: "Ấm Văn Lộ Chu Nê", description: "Ấm tử sa chu nê thủ công", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 180, ogImage: null, canonicalUrl: null }
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/products/am-khong-anh-og-test") {
+    sendJson(res, 200, {
+      slug: "am-khong-anh-og-test",
+      name: "Ấm Không Ảnh Kiểm Chứng OG",
+      subtitle: "Kiểm chứng fallback sang /og khi sản phẩm chưa có ảnh",
+      shortDescription: "Sản phẩm thử nghiệm chưa có ảnh bìa và chưa có ảnh OG riêng.",
+      descriptionHtml: "<p>Sản phẩm dùng để kiểm chứng fallback og:image về route động /og khi không có ảnh bìa.</p>",
+      careHtml: null,
+      originNote: null,
+      type: { name: "Ấm tử sa", slug: "am-tu-sa" },
+      material: null,
+      artisan: null,
+      categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      categoryBreadcrumb: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
+      collections: [],
+      attributes: [],
+      images: [],
+      variants: [
+        {
+          id: "11111111-1111-4111-8111-111111111198",
+          sku: "ATS-NOIMG-01",
+          name: "160ml",
+          price: { effectivePriceVnd: 2800000, originalPriceVnd: null },
+          saleEndsAt: null,
+          availability: "in_stock",
+          lowStock: false,
+          attributes: []
+        }
+      ],
+      relatedProducts: [],
+      relatedArticles: [],
+      seo: { title: "Ấm Không Ảnh Kiểm Chứng OG", description: "Fallback OG động", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null, canonicalUrl: null }
     });
     return;
   }
@@ -1109,8 +1166,20 @@ const server = http.createServer(async (req, res) => {
       careHtml: null,
       originNote: null,
       type: { name: "Ấm tử sa", slug: "am-tu-sa" },
-      material: { name: "Chu Nê", slug: "chu-ne" },
-      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      material: {
+        name: "Chu Nê",
+        slug: "chu-ne",
+        summary: "Đất chu nê nguyên khoáng giúp nâng hương trà ô long và thiết quan âm.",
+        excerpt: "Chu Nê là dòng khoáng liệu quý của Nghi Hưng với tỷ lệ sắt cao, sau khi nung cho âm thanh thanh trong.",
+        image: { url: `${imgBase}/teapot-1.webp`, alt: "Chất đất Chu Nê", width: 640, height: 480 }
+      },
+      artisan: {
+        name: "Chu Bân",
+        slug: "chu-ban",
+        summary: "Hơn 20 năm gắn bó với các dáng ấm Văn Lộ và Tây Thi cổ điển.",
+        excerpt: "Nghệ nhân Chu Bân nổi tiếng với kỹ nghệ tạo hình cân đối và nắp ấm khít nước.",
+        image: { url: `${imgBase}/teapot-3.webp`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 }
+      },
       categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
       categoryBreadcrumb: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
       collections: [],
@@ -1131,6 +1200,7 @@ const server = http.createServer(async (req, res) => {
         }
       ],
       relatedProducts: [],
+      relatedArticles: [],
       seo: { title: "Ấm Kiểm Chứng Cache", description: "Kiểm chứng cache theo tag", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 180, ogImage: null, canonicalUrl: null }
     });
     return;
@@ -1146,8 +1216,20 @@ const server = http.createServer(async (req, res) => {
       careHtml: null,
       originNote: "Nghi Hưng",
       type: { name: "Ấm tử sa", slug: "am-tu-sa" },
-      material: { name: "Chu Nê", slug: "chu-ne" },
-      artisan: { name: "Chu Bân", slug: "chu-ban" },
+      material: {
+        name: "Chu Nê",
+        slug: "chu-ne",
+        summary: "Đất chu nê nguyên khoáng giúp nâng hương trà ô long và thiết quan âm.",
+        excerpt: "Chu Nê là dòng khoáng liệu quý của Nghi Hưng với tỷ lệ sắt cao, sau khi nung cho âm thanh thanh trong.",
+        image: { url: `${imgBase}/teapot-1.webp`, alt: "Chất đất Chu Nê", width: 640, height: 480 }
+      },
+      artisan: {
+        name: "Chu Bân",
+        slug: "chu-ban",
+        summary: "Hơn 20 năm gắn bó với các dáng ấm Văn Lộ và Tây Thi cổ điển.",
+        excerpt: "Nghệ nhân Chu Bân nổi tiếng với kỹ nghệ tạo hình cân đối và nắp ấm khít nước.",
+        image: { url: `${imgBase}/teapot-3.webp`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 }
+      },
       categories: [{ name: "Ấm tử sa", slug: "am-tu-sa" }],
       categoryBreadcrumb: [
         { name: "Trà cụ", slug: "tra-cu" },
@@ -1171,6 +1253,7 @@ const server = http.createServer(async (req, res) => {
         }
       ],
       relatedProducts: [],
+      relatedArticles: [],
       seo: { title: "Ấm Tây Thi Độc Bản", description: "Tác phẩm độc bản", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null, canonicalUrl: null }
     });
     return;
@@ -1215,6 +1298,7 @@ const server = http.createServer(async (req, res) => {
         }
       ],
       relatedProducts: [],
+      relatedArticles: [],
       seo: { title: "Ấm Thạch Biều Độc Bản", description: "Tác phẩm độc bản đã bán", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 165, ogImage: null, canonicalUrl: null }
     });
     return;
@@ -1252,6 +1336,7 @@ const server = http.createServer(async (req, res) => {
         }
       ],
       relatedProducts: [],
+      relatedArticles: [],
       seo: { title: "Ấm Độc Bản Fallback", description: "Kiểm chứng bù tác phẩm tương tự", indexable: seoState.siteIndexable, manualNoindex: false, thinDescription: false, descriptionWordCount: 160, ogImage: null, canonicalUrl: null }
     });
     return;
@@ -1277,6 +1362,15 @@ const server = http.createServer(async (req, res) => {
       image: null,
       kind: null,
       ancestors: [{ name: "Trà cụ", slug: "tra-cu" }],
+      relatedArticles: [
+        {
+          slug: "cach-khai-am-tu-sa",
+          title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+          excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
+          publishedAt: "2026-12-01T08:00:00Z",
+          cover: null
+        }
+      ],
       seo: { title: "Ấm tử sa", description: "Ấm tử sa nguyên khoáng", indexable: seoState.siteIndexable }
     });
     return;
@@ -1292,6 +1386,7 @@ const server = http.createServer(async (req, res) => {
       image: null,
       kind: null,
       ancestors: [],
+      relatedArticles: [],
       seo: { title: "Quà tặng cao cấp", description: "Bộ quà tặng trà cụ", indexable: seoState.siteIndexable }
     });
     return;
@@ -1315,6 +1410,15 @@ const server = http.createServer(async (req, res) => {
       image: { url: `${imgBase}/teapot-1.webp`, alt: "Chất đất Chu Nê", width: 640, height: 480 },
       kind: "clay",
       ancestors: [],
+      relatedArticles: [
+        {
+          slug: "cach-khai-am-tu-sa",
+          title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+          excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
+          publishedAt: "2026-12-01T08:00:00Z",
+          cover: null
+        }
+      ],
       seo: { title: "Chu Nê", description: "Tìm hiểu chất đất Chu Nê", indexable: seoState.siteIndexable }
     });
     return;
@@ -1337,6 +1441,15 @@ const server = http.createServer(async (req, res) => {
       image: { url: `${imgBase}/teapot-3.webp`, alt: "Nghệ nhân Chu Bân", width: 200, height: 200 },
       kind: null,
       ancestors: [],
+      relatedArticles: [
+        {
+          slug: "cach-khai-am-tu-sa",
+          title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+          excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
+          publishedAt: "2026-12-01T08:00:00Z",
+          cover: null
+        }
+      ],
       seo: { title: "Nghệ nhân Chu Bân", description: "Hồ sơ nghệ nhân Chu Bân", indexable: seoState.siteIndexable }
     });
     return;
@@ -1412,20 +1525,58 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/v1/store/articles") {
+    const categoryParam = url.searchParams.get("category");
+    const sampleArticle = {
+      slug: "cach-khai-am-tu-sa",
+      title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
+      excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
+      publishedAt: "2026-12-01T08:00:00Z",
+      category: { name: "Kinh nghiệm dùng ấm", slug: "kinh-nghiem-dung-am" },
+      author: { name: "Minh Trà", slug: "minh-tra" }
+    };
+    if (categoryParam !== null) {
+      if (categoryParam.length === 0 || categoryParam.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(categoryParam)) {
+        sendJson(res, 400, { code: "validation_failed", status: 400 });
+        return;
+      }
+      if (categoryParam === "kinh-nghiem-dung-am") {
+        sendJson(res, 200, {
+          items: [sampleArticle],
+          page: 1,
+          pageSize: 12,
+          totalItems: 1,
+          category: {
+            slug: "kinh-nghiem-dung-am",
+            name: "Kinh nghiệm dùng ấm",
+            description: "Chia sẻ kinh nghiệm khai ấm, dưỡng ấm và bảo quản ấm tử sa."
+          }
+        });
+        return;
+      }
+      if (categoryParam === "chuyen-muc-trong") {
+        sendJson(res, 200, {
+          items: [],
+          page: 1,
+          pageSize: 12,
+          totalItems: 0,
+          category: {
+            slug: "chuyen-muc-trong",
+            name: "Chuyên mục trống",
+            description: "Chuyên mục hợp lệ hiện chưa có bài viết nào."
+          }
+        });
+        return;
+      }
+      sendJson(res, 404, { code: "not_found", status: 404 });
+      return;
+    }
+
     sendJson(res, 200, {
-      items: [
-        {
-          slug: "cach-khai-am-tu-sa",
-          title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
-          excerpt: "Hướng dẫn chi tiết 4 bước làm sạch và khai ấm tử sa nguyên khoáng an toàn.",
-          publishedAt: "2026-12-01T08:00:00Z",
-          category: { name: "Kinh nghiệm dùng ấm", slug: "kinh-nghiem-dung-am" },
-          author: { name: "Minh Trà", slug: "minh-tra" }
-        }
-      ],
+      items: [sampleArticle],
       page: 1,
       pageSize: 12,
-      totalItems: 1
+      totalItems: 1,
+      category: null
     });
     return;
   }

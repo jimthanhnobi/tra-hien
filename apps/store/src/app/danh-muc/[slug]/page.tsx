@@ -20,6 +20,7 @@ import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
 import { JsonLdScript } from "@/components/json-ld";
+import { RelatedArticles } from "@/components/related-articles";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -133,6 +134,12 @@ export default async function CategoryPage({
           <RichHtml html={category.bodyHtml} />
         </section>
       ) : null}
+
+      <RelatedArticles
+        articles={category.relatedArticles}
+        heading={`Bài viết liên quan về ${category.name}`}
+        headingId="category-related-articles-heading"
+      />
     </div>
   );
 }

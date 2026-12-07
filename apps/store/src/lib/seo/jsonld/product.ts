@@ -51,7 +51,6 @@ function buildOfferJsonLd(
   const handlingMax = settings?.seo?.handlingDays ? toNumber(settings.seo.handlingDays.max) : 1;
   const transitMin = settings?.seo?.transitDays ? toNumber(settings.seo.transitDays.min) : 1;
   const transitMax = settings?.seo?.transitDays ? toNumber(settings.seo.transitDays.max) : 5;
-  const returnDays = settings?.returnsWindowDays ? toNumber(settings.returnsWindowDays) : 7;
   const brandName = resolveBrandName(settings);
 
   const offerUrl = isMultiVariant
@@ -100,10 +99,8 @@ function buildOfferJsonLd(
     hasMerchantReturnPolicy: {
       "@type": "MerchantReturnPolicy" as const,
       applicableCountry: "VN" as const,
-      returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow" as const,
-      merchantReturnDays: returnDays,
-      returnMethod: "https://schema.org/ReturnByMail" as const,
-      returnFees: "https://schema.org/FreeReturn" as const
+      returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted" as const,
+      merchantReturnLink: `${cleanOrigin}/trang/chinh-sach-doi-tra`
     },
     seller: {
       "@type": "Organization" as const,
@@ -113,34 +110,136 @@ function buildOfferJsonLd(
   };
 }
 
-function resolveVariesBy(variants: StoreVariant[]): string[] {
-  const axes = new Set<string>();
-  for (const variant of variants) {
-    for (const attr of variant.attributes) {
-      if (attr.isVariantAxis || attr.code === "capacity_ml" || attr.code === "capacity") {
-        if (attr.code === "capacity_ml" || attr.code === "capacity" || attr.code === "size") {
-          axes.add("https://schema.org/size");
-        } else if (attr.code === "color" || attr.code === "mau_sac") {
-          axes.add("https://schema.org/color");
-        } else if (attr.code === "material") {
-          axes.add("https://schema.org/material");
-        } else {
-          axes.add(attr.name);
-        }
+const SIZE_CODES = new Set(["capacity_ml", "capacity_g", "capacity", "size", "kich_thuoc", "set_size"]);
+const COLOR_CODES = new Set(["color", "mau_sac", "clay_color", "glaze_color", "mau_men", "mau_dat"]);
+const MATERIAL_CODES = new Set(["material", "chat_lieu"]);
+const PATTERN_CODES = new Set(["pattern", "hoa_van", "kieu_dang"]);
+
+export type VariantSchemaProps = {
+  size?: string;
+  color?: string;
+  material?: string;
+  pattern?: string;
+  axisFlags: {
+    size: boolean;
+    color: boolean;
+    material: boolean;
+    pattern: boolean;
+  };
+};
+
+function extractTextAttr(attr: StoreVariant["attributes"][number]): string | undefined {
+  const value = attr.optionLabel?.trim() || attr.text?.trim() || "";
+  return value || undefined;
+}
+
+function extractSizeAttr(attr: StoreVariant["attributes"][number]): string | undefined {
+  const rawNumber = attr.number;
+  if (rawNumber !== null && rawNumber !== undefined && String(rawNumber).trim() !== "") {
+    const parsed = toNumber(rawNumber);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return undefined;
+    }
+    const defaultUnit =
+      attr.code === "capacity_ml" || attr.code === "capacity"
+        ? "ml"
+        : attr.code === "capacity_g"
+          ? "g"
+          : "";
+    const unit = attr.unit?.trim() || defaultUnit;
+    return `${parsed}${unit}`;
+  }
+  return extractTextAttr(attr);
+}
+
+export function extractVariantSchemaProps(variant: StoreVariant): VariantSchemaProps {
+  let size: string | undefined;
+  let color: string | undefined;
+  let material: string | undefined;
+  let pattern: string | undefined;
+  const axisFlags = { size: false, color: false, material: false, pattern: false };
+
+  for (const attr of variant.attributes) {
+    const code = attr.code.trim().toLowerCase();
+    if (SIZE_CODES.has(code)) {
+      const value = extractSizeAttr(attr);
+      if (value) {
+        size ??= value;
+        if (attr.isVariantAxis) axisFlags.size = true;
+      }
+    } else if (COLOR_CODES.has(code)) {
+      const value = extractTextAttr(attr);
+      if (value) {
+        color ??= value;
+        if (attr.isVariantAxis) axisFlags.color = true;
+      }
+    } else if (MATERIAL_CODES.has(code)) {
+      const value = extractTextAttr(attr);
+      if (value) {
+        material ??= value;
+        if (attr.isVariantAxis) axisFlags.material = true;
+      }
+    } else if (PATTERN_CODES.has(code)) {
+      const value = extractTextAttr(attr);
+      if (value) {
+        pattern ??= value;
+        if (attr.isVariantAxis) axisFlags.pattern = true;
       }
     }
   }
-  if (axes.size === 0) {
-    axes.add("https://schema.org/size");
+
+  return {
+    ...(size ? { size } : {}),
+    ...(color ? { color } : {}),
+    ...(material ? { material } : {}),
+    ...(pattern ? { pattern } : {}),
+    axisFlags
+  };
+}
+
+function resolveVariesBy(
+  variantPropsList: Array<VariantSchemaProps & { resolvedMaterial?: string }>
+): string[] {
+  const specs: Array<{
+    key: "size" | "color" | "material" | "pattern";
+    schemaUrl: string;
+    getValue: (item: VariantSchemaProps & { resolvedMaterial?: string }) => string | undefined;
+  }> = [
+    { key: "size", schemaUrl: "https://schema.org/size", getValue: (item) => item.size },
+    { key: "color", schemaUrl: "https://schema.org/color", getValue: (item) => item.color },
+    {
+      key: "material",
+      schemaUrl: "https://schema.org/material",
+      getValue: (item) => item.resolvedMaterial
+    },
+    { key: "pattern", schemaUrl: "https://schema.org/pattern", getValue: (item) => item.pattern }
+  ];
+
+  const axes: string[] = [];
+  for (const spec of specs) {
+    const presentValues = new Set<string>();
+    let hasVariantAxis = false;
+    for (const item of variantPropsList) {
+      const val = spec.getValue(item);
+      if (val) {
+        presentValues.add(val);
+      }
+      if (item.axisFlags[spec.key]) {
+        hasVariantAxis = true;
+      }
+    }
+    if (presentValues.size > 0 && (hasVariantAxis || presentValues.size >= 2)) {
+      axes.push(spec.schemaUrl);
+    }
   }
-  return Array.from(axes);
+  return axes;
 }
 
 /**
  * BR-SEO-71, AC-P3-06, AC-P3-11:
  * - 0 variants: Product without Offer (never invents variant/price/SKU).
  * - 1 variant: Product with single Offer matching displayed effective price & availability.
- * - >1 variants: ProductGroup with productGroupID, variesBy, and hasVariant[Product + Offer].
+ * - >1 variants: ProductGroup with productGroupID, variesBy (Google-supported axes only), and hasVariant[Product + Offer].
  * - Never emits fake brand, gtin, or aggregateRating.
  */
 export function buildProductJsonLd(
@@ -156,6 +255,7 @@ export function buildProductJsonLd(
   );
   const allImages = product.images.map((item) => item.image.url).filter(Boolean);
   const productProperties = buildAdditionalProperties(product.attributes);
+  const productMaterial = product.material?.name?.trim() || undefined;
 
   if (product.variants.length === 0) {
     return {
@@ -165,13 +265,15 @@ export function buildProductJsonLd(
       url: productUrl,
       ...(description ? { description } : {}),
       ...(allImages.length > 0 ? { image: allImages } : {}),
-      ...(product.material?.name ? { material: product.material.name } : {}),
+      ...(productMaterial ? { material: productMaterial } : {}),
       ...(productProperties.length > 0 ? { additionalProperty: productProperties } : {})
     };
   }
 
   if (product.variants.length === 1) {
     const variant = product.variants[0];
+    const schemaProps = extractVariantSchemaProps(variant);
+    const resolvedMaterial = schemaProps.material ?? productMaterial;
     const combinedProps = buildAdditionalProperties([...product.attributes, ...variant.attributes]);
     return {
       "@context": "https://schema.org",
@@ -181,14 +283,29 @@ export function buildProductJsonLd(
       sku: variant.sku,
       ...(description ? { description } : {}),
       ...(allImages.length > 0 ? { image: allImages } : {}),
-      ...(product.material?.name ? { material: product.material.name } : {}),
+      ...(schemaProps.size ? { size: schemaProps.size } : {}),
+      ...(schemaProps.color ? { color: schemaProps.color } : {}),
+      ...(resolvedMaterial ? { material: resolvedMaterial } : {}),
+      ...(schemaProps.pattern ? { pattern: schemaProps.pattern } : {}),
       ...(combinedProps.length > 0 ? { additionalProperty: combinedProps } : {}),
       offers: buildOfferJsonLd(cleanOrigin, product.slug, variant, false, settings)
     };
   }
 
-  const variesBy = resolveVariesBy(product.variants);
-  const hasVariant = product.variants.map((variant) => {
+  const variantEntries = product.variants.map((variant) => {
+    const schemaProps = extractVariantSchemaProps(variant);
+    const resolvedMaterial = schemaProps.material ?? productMaterial;
+    return { variant, schemaProps, resolvedMaterial };
+  });
+
+  const variesBy = resolveVariesBy(
+    variantEntries.map(({ schemaProps, resolvedMaterial }) => ({
+      ...schemaProps,
+      resolvedMaterial
+    }))
+  );
+
+  const hasVariant = variantEntries.map(({ variant, schemaProps, resolvedMaterial }) => {
     const variantImages = product.images
       .filter((img) => img.variantId === variant.id)
       .map((img) => img.image.url);
@@ -202,7 +319,10 @@ export function buildProductJsonLd(
       url: `${productUrl}?bien-the=${encodeURIComponent(variant.sku)}`,
       ...(description ? { description } : {}),
       ...(imagesForVariant.length > 0 ? { image: imagesForVariant } : {}),
-      ...(product.material?.name ? { material: product.material.name } : {}),
+      ...(schemaProps.size ? { size: schemaProps.size } : {}),
+      ...(schemaProps.color ? { color: schemaProps.color } : {}),
+      ...(resolvedMaterial ? { material: resolvedMaterial } : {}),
+      ...(schemaProps.pattern ? { pattern: schemaProps.pattern } : {}),
       ...(variantProps.length > 0 ? { additionalProperty: variantProps } : {}),
       offers: buildOfferJsonLd(cleanOrigin, product.slug, variant, true, settings)
     };
@@ -216,8 +336,8 @@ export function buildProductJsonLd(
     url: productUrl,
     ...(description ? { description } : {}),
     ...(allImages.length > 0 ? { image: allImages } : {}),
-    ...(product.material?.name ? { material: product.material.name } : {}),
-    variesBy: variesBy.length === 1 ? variesBy[0] : variesBy,
+    ...(productMaterial ? { material: productMaterial } : {}),
+    ...(variesBy.length > 0 ? { variesBy: variesBy.length === 1 ? variesBy[0] : variesBy } : {}),
     hasVariant
   };
 }

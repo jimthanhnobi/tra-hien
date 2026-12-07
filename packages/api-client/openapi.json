@@ -16957,6 +16957,79 @@
         ],
         "type": "object"
       },
+      "StoreArticleCategory": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "description"
+        ],
+        "type": "object"
+      },
+      "StoreArticleList": {
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StoreArticleCategory"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoreArticleSummary"
+            },
+            "type": "array"
+          },
+          "page": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "totalItems": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems"
+        ],
+        "type": "object"
+      },
       "StoreArticleSummary": {
         "properties": {
           "author": {
@@ -18704,7 +18777,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/StoreReference"
+                "$ref": "#/components/schemas/StoreProductTaxonomySummary"
               }
             ]
           },
@@ -18756,7 +18829,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/StoreReference"
+                "$ref": "#/components/schemas/StoreProductTaxonomySummary"
               }
             ]
           },
@@ -18768,6 +18841,12 @@
               "null",
               "string"
             ]
+          },
+          "relatedArticles": {
+            "items": {
+              "$ref": "#/components/schemas/StoreRelatedArticle"
+            },
+            "type": "array"
           },
           "relatedProducts": {
             "items": {
@@ -18821,7 +18900,8 @@
           "seo",
           "relatedProducts",
           "categoryBreadcrumb",
-          "collections"
+          "collections",
+          "relatedArticles"
         ],
         "type": "object"
       },
@@ -18955,6 +19035,43 @@
         ],
         "type": "object"
       },
+      "StoreProductTaxonomySummary": {
+        "properties": {
+          "excerpt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StoreImage"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
       "StoreProvinceListView": {
         "properties": {
           "items": {
@@ -18981,6 +19098,43 @@
         "required": [
           "slug",
           "name"
+        ],
+        "type": "object"
+      },
+      "StoreRelatedArticle": {
+        "properties": {
+          "cover": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StoreImage"
+              }
+            ]
+          },
+          "excerpt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "excerpt",
+          "publishedAt"
         ],
         "type": "object"
       },
@@ -19089,6 +19243,12 @@
           "name": {
             "type": "string"
           },
+          "relatedArticles": {
+            "items": {
+              "$ref": "#/components/schemas/StoreRelatedArticle"
+            },
+            "type": "array"
+          },
           "seo": {
             "$ref": "#/components/schemas/StoreSeo"
           },
@@ -19111,7 +19271,8 @@
           "kind",
           "image",
           "seo",
-          "ancestors"
+          "ancestors",
+          "relatedArticles"
         ],
         "type": "object"
       },
@@ -39962,7 +40123,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContentListOfStoreArticleSummary"
+                  "$ref": "#/components/schemas/StoreArticleList"
                 }
               }
             },

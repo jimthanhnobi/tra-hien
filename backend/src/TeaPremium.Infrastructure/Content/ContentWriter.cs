@@ -47,7 +47,9 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
         if (id is null) db.Add(row);
         await db.SaveChangesAsync(token);
         if (old != row.Slug) await routing.Change(old is null ? null : CategoryPrefix + old, CategoryPrefix + row.Slug, token);
-        routing.Invalidate(["articles", "sitemap"]);
+        List<string> categoryTags = ["articles", "sitemap", "article-category:" + row.Slug];
+        if (old is not null && old != row.Slug) categoryTags.Add("article-category:" + old);
+        routing.Invalidate(categoryTags);
         return Result.Success(ContentViews.Category(row));
     }, ct);
 
@@ -378,11 +380,12 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
             : await db.Set<Article>().FindAsync([id.Value], token);
         if (row is null) return Result.Failure<AdminArticle>(ContentRules.Missing);
         if (row.Status == "published" && !canPublish) return Result.Failure<AdminArticle>(ContentRules.Forbidden);
+        var previousLinks = id is null ? [] : await ContentViews.Links(db, row.Id, token);
         var before = id is null ? null : new ArticleRequest(row.Slug, row.Title,
             JsonSerializer.Deserialize<JsonElement>(row.ContentJson), row.AuthorId, Excerpt: row.Excerpt, CategoryId: row.CategoryId,
             CoverMediaId: row.CoverMediaId, CoverAlt: row.CoverAlt, FocusKeyword: row.FocusKeyword, SeoTitle: row.SeoTitle,
             SeoDescription: row.SeoDescription, CanonicalUrl: row.CanonicalUrl, RobotsNoindex: row.RobotsNoindex, OgMediaId: row.OgMediaId,
-            Links: (await ContentViews.Links(db, row.Id, token)).Where(x => x.TargetType != "product").ToArray());
+            Links: previousLinks.Where(x => x.TargetType != "product").ToArray());
         var request = ContentPatch.Read(body, before);
         if (request is null) return Fail<AdminArticle>("fields");
         if (id is not null && ContentRules.CheckVersion(request.RowVersion, row.Version) is { } error)
@@ -466,7 +469,7 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
         if (row.Status == "published")
         {
             if (previousSlug != row.Slug) await routing.Change(ArticlePrefix + previousSlug, ArticlePrefix + row.Slug, token);
-            InvalidateArticle(previousSlug, row.Slug, oldCategory, row.CategoryId);
+            await InvalidateArticleAsync(previousSlug, row.Slug, oldCategory, row.CategoryId, previousLinks, links, token);
         }
         return Result.Success(ContentViews.Article(row, links));
     }, ct);
@@ -502,7 +505,8 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
             await routing.Change(null, ArticlePrefix + row.Slug, token);
         if (transition == ContentTransition.Archive)
             await routing.Change(ArticlePrefix + row.Slug, "/kien-thuc", token);
-        if (transition != ContentTransition.SubmitReview) InvalidateArticle(row.Slug, row.Slug, row.CategoryId, row.CategoryId);
+        if (transition != ContentTransition.SubmitReview)
+            await InvalidateArticleAsync(row.Slug, row.Slug, row.CategoryId, row.CategoryId, links, links, token);
         return Result.Success(ContentViews.Article(row, links));
     }, ct);
 
@@ -813,10 +817,39 @@ public sealed class ContentWriter(AppDbContext db, IUnitOfWork work, IClock cloc
         db.RemoveRange(old.Values);
     }
 
-    private void InvalidateArticle(string previous, string current, Guid? oldCategory, Guid? newCategory)
+    private async Task InvalidateArticleAsync(string previous, string current, Guid? oldCategory, Guid? newCategory,
+        ArticleReference[] previousLinks, ArticleReference[] currentLinks, CancellationToken ct)
     {
         List<string> tags = ["article:" + previous, "article:" + current, "articles", "sitemap"];
-        foreach (var category in new[] { oldCategory, newCategory }.OfType<Guid>()) tags.Add("article-category:" + category);
+        var articleCategoryIds = new[] { oldCategory, newCategory }.OfType<Guid>().Distinct().ToArray();
+        if (articleCategoryIds.Length > 0)
+        {
+            foreach (var categoryId in articleCategoryIds) tags.Add("article-category:" + categoryId);
+            var articleCategorySlugs = await db.Set<ArticleCategory>().AsNoTracking()
+                .Where(x => articleCategoryIds.Contains(x.Id))
+                .Select(x => x.Slug).ToArrayAsync(ct);
+            foreach (var slug in articleCategorySlugs) tags.Add("article-category:" + slug);
+        }
+
+        var combinedLinks = previousLinks.Concat(currentLinks).Distinct().ToArray();
+        var productIds = combinedLinks.Where(x => x.TargetType == "product").Select(x => x.TargetId).Distinct().ToArray();
+        var materialIds = combinedLinks.Where(x => x.TargetType == "material").Select(x => x.TargetId).Distinct().ToArray();
+        var artisanIds = combinedLinks.Where(x => x.TargetType == "artisan").Select(x => x.TargetId).Distinct().ToArray();
+        var categoryIds = combinedLinks.Where(x => x.TargetType == "category").Select(x => x.TargetId).Distinct().ToArray();
+
+        if (productIds.Length > 0)
+            foreach (var slug in await db.Set<Product>().AsNoTracking().Where(x => productIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct))
+                tags.Add("product:" + slug);
+        if (materialIds.Length > 0)
+            foreach (var slug in await db.Set<Material>().AsNoTracking().Where(x => materialIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct))
+                tags.Add("material:" + slug);
+        if (artisanIds.Length > 0)
+            foreach (var slug in await db.Set<Artisan>().AsNoTracking().Where(x => artisanIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct))
+                tags.Add("artisan:" + slug);
+        if (categoryIds.Length > 0)
+            foreach (var slug in await db.Set<Category>().AsNoTracking().Where(x => categoryIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct))
+                tags.Add("category:" + slug);
+
         routing.Invalidate(tags);
     }
 
