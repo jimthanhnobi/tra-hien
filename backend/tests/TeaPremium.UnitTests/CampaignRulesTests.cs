@@ -126,4 +126,77 @@ public sealed class CampaignRulesTests
         string sourceStatus,
         bool targetWins)
         => Assert.Equal(targetWins, CampaignRules.TargetRecipientWinsOnMerge(targetStatus, sourceStatus));
+
+    [Fact]
+    public void P503GapP501RenderMessageTemplateIsSinglePassNonRecursiveAgainstInjection()
+    {
+        // Customer name contains "{link}" and "{san_pham}"; product name contains "{ten}" and "{link}".
+        // 1-pass rendering must NEVER re-expand placeholders injected through values.
+        const string template = "Chào {ten}, Trà Hiên vừa về {san_pham}. Xem tại {link} (kính gửi {ten}) — {unknown}";
+        var rendered = CampaignRules.RenderMessageTemplate(
+            template,
+            "Anh {link} {san_pham}",
+            "https://shop.trahien.vn/r/AbCd1234",
+            ["Ấm {ten}", "Trà {link}"]);
+
+        Assert.Equal(
+            "Chào Anh {link} {san_pham}, Trà Hiên vừa về Ấm {ten}, Trà {link}. Xem tại https://shop.trahien.vn/r/AbCd1234 (kính gửi Anh {link} {san_pham}) — {unknown}",
+            rendered);
+
+        Assert.Equal(string.Empty, CampaignRules.RenderMessageTemplate(null, "An", "https://shop.trahien.vn/r/A1B2C3D4", ["Ấm"]));
+        Assert.Equal(string.Empty, CampaignRules.RenderMessageTemplate("   ", "An", "https://shop.trahien.vn/r/A1B2C3D4", ["Ấm"]));
+        Assert.Equal(
+            "Chào An, xem  tại https://shop.trahien.vn/r/A1B2C3D4",
+            CampaignRules.RenderMessageTemplate("Chào {ten}, xem {san_pham} tại {link}", " An ", "https://shop.trahien.vn/r/A1B2C3D4", []));
+    }
+
+    [Theory]
+    [InlineData("+84901234567", "https://zalo.me/0901234567")]
+    [InlineData("+84381234567", "https://zalo.me/0381234567")]
+    [InlineData("0901 234 567", "https://zalo.me/0901234567")]
+    [InlineData("84791234567", "https://zalo.me/0791234567")]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("+84000000000", null)]
+    [InlineData("+842812345678", null)]
+    [InlineData("+14155551234", null)]
+    [InlineData("090123456", null)]
+    [InlineData("javascript:alert(1)", null)]
+    public void P503GapP501BuildZaloUrlEmitsNormalizedLinkOnlyForValidVietnameseMobilePhones(string? rawPhone, string? expectedUrl)
+        => Assert.Equal(expectedUrl, CampaignRules.BuildZaloUrl(rawPhone));
+
+    [Fact]
+    public void P503SkipReasonInteractionContentChannelMappingAndActiveStatusRulesWorkCorrectly()
+    {
+        Assert.True(CampaignRules.CanSendOrSkipInCampaignStatus("active"));
+        Assert.False(CampaignRules.CanSendOrSkipInCampaignStatus("draft"));
+        Assert.False(CampaignRules.CanSendOrSkipInCampaignStatus("completed"));
+        Assert.False(CampaignRules.CanSendOrSkipInCampaignStatus("cancelled"));
+
+        Assert.True(CampaignRules.TryNormalizeSkipReason("  Khách đã rút đồng ý  ", out var reason) && reason == "Khách đã rút đồng ý");
+        Assert.False(CampaignRules.TryNormalizeSkipReason(null, out _));
+        Assert.False(CampaignRules.TryNormalizeSkipReason("   ", out _));
+        Assert.False(CampaignRules.TryNormalizeSkipReason("bad\0reason", out _));
+        Assert.True(CampaignRules.TryNormalizeSkipReason(new string('a', CampaignRules.MaxSkipReasonLength), out _));
+        Assert.False(CampaignRules.TryNormalizeSkipReason(new string('a', CampaignRules.MaxSkipReasonLength + 1), out _));
+
+        // Interaction content fallback & 4000-rune ceiling.
+        var fallback = CampaignRules.BuildInteractionContent("", "tet-2026", "https://shop.trahien.vn/r/AbCd1234");
+        Assert.Contains("tet-2026", fallback, StringComparison.Ordinal);
+        Assert.Contains("https://shop.trahien.vn/r/AbCd1234", fallback, StringComparison.Ordinal);
+
+        var oversized = new string('é', 4500);
+        var clamped = CampaignRules.BuildInteractionContent(oversized, "tet-2026", "https://shop.trahien.vn/r/AbCd1234");
+        Assert.Equal(4000, clamped.EnumerateRunes().Count());
+
+        // Interaction channel mapping stays strictly inside crm.interactions CHECK constraint.
+        Assert.Equal("zalo_personal", CampaignRules.MapCampaignChannelToInteractionChannel("zalo_personal"));
+        Assert.Equal("zalo_oa", CampaignRules.MapCampaignChannelToInteractionChannel("zalo_oa"));
+        Assert.Equal("facebook", CampaignRules.MapCampaignChannelToInteractionChannel("facebook"));
+        Assert.Equal("email", CampaignRules.MapCampaignChannelToInteractionChannel("email"));
+        Assert.Equal("in_person", CampaignRules.MapCampaignChannelToInteractionChannel("offline"));
+        Assert.Equal("other", CampaignRules.MapCampaignChannelToInteractionChannel("sms"));
+        Assert.Equal("other", CampaignRules.MapCampaignChannelToInteractionChannel("google_ads"));
+    }
 }

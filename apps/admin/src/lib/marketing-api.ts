@@ -19,6 +19,7 @@ export type CampaignRecipientPreviewView = Schemas["CampaignRecipientPreviewView
 export type GenerateCampaignRecipientsResult = Schemas["GenerateCampaignRecipientsResult"];
 export type CampaignRecipientItemView = Schemas["CampaignRecipientItemView"];
 export type CampaignRecipientPage = Schemas["CampaignRecipientPage"];
+export type SkipCampaignRecipientRequest = Schemas["SkipCampaignRecipientRequest"];
 
 export const TRACKING_CHANNELS = [
   { value: "zalo_personal", label: "Zalo cá nhân" },
@@ -69,6 +70,60 @@ export const EXCLUSION_REASON_LABELS: Record<string, string> = {
   missing_contact_channel: "Thiếu thông tin liên hệ phù hợp với kênh chiến dịch",
   already_in_campaign: "Đã có sẵn trong danh sách người nhận chiến dịch này"
 };
+
+export const MANUAL_SEND_SKIP_PRESETS = [
+  "Khách đã rút đồng ý nhận tin",
+  "Không tìm thấy tài khoản Zalo",
+  "Khách vừa đặt hàng gần đây",
+  "Tạm hoãn gửi theo ghi chú chăm sóc"
+] as const;
+
+export const MAX_SKIP_REASON_LENGTH = 500;
+
+export function isSafeZaloUrl(url: string | null | undefined): url is string {
+  return typeof url === "string" && /^https:\/\/zalo\.me\/0[35789]\d{8}$/.test(url);
+}
+
+export function validateSkipReason(
+  raw: string
+): { ok: true; reason: string } | { ok: false; error: string } {
+  if (raw.includes("\u0000")) {
+    return { ok: false, error: "Lý do bỏ qua chứa ký tự không hợp lệ." };
+  }
+  const trimmed = raw.trim();
+  const runeCount = Array.from(trimmed).length;
+  if (runeCount === 0) {
+    return { ok: false, error: "Vui lòng nhập lý do bỏ qua người nhận." };
+  }
+  if (runeCount > MAX_SKIP_REASON_LENGTH) {
+    return { ok: false, error: `Lý do bỏ qua tối đa ${MAX_SKIP_REASON_LENGTH} ký tự.` };
+  }
+  return { ok: true, reason: trimmed };
+}
+
+export interface ManualSendProgress {
+  total: number;
+  selected: number;
+  sent: number;
+  skipped: number;
+  processed: number;
+  percent: number;
+}
+
+export function computeManualSendProgress(stats: {
+  total: number;
+  selected: number;
+  sent: number;
+  skipped: number;
+}): ManualSendProgress {
+  const total = Math.max(0, Number(stats.total) || 0);
+  const selected = Math.max(0, Number(stats.selected) || 0);
+  const sent = Math.max(0, Number(stats.sent) || 0);
+  const skipped = Math.max(0, Number(stats.skipped) || 0);
+  const processed = Math.min(total, sent + skipped);
+  const percent = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+  return { total, selected, sent, skipped, processed, percent };
+}
 
 const CHANNEL_LABELS: Record<string, string> = Object.fromEntries(
   TRACKING_CHANNELS.map(item => [item.value, item.label])
@@ -493,6 +548,28 @@ export class MarketingApi {
     const { data } = await this.client.GET("/api/v1/admin/campaigns/{id}/recipients", {
       params: { path: { id }, query },
       signal
+    });
+    return required(data);
+  }
+
+  async markRecipientSent(
+    campaignId: string,
+    recipientId: string
+  ): Promise<CampaignRecipientItemView> {
+    const { data } = await this.client.POST("/api/v1/admin/campaigns/{id}/recipients/{rid}/mark-sent", {
+      params: { path: { id: campaignId, rid: recipientId }, header: { "X-CSRF-TOKEN": "" } }
+    });
+    return required(data);
+  }
+
+  async skipRecipient(
+    campaignId: string,
+    recipientId: string,
+    body: SkipCampaignRecipientRequest
+  ): Promise<CampaignRecipientItemView> {
+    const { data } = await this.client.POST("/api/v1/admin/campaigns/{id}/recipients/{rid}/skip", {
+      params: { path: { id: campaignId, rid: recipientId }, header: { "X-CSRF-TOKEN": "" } },
+      body
     });
     return required(data);
   }

@@ -66,6 +66,9 @@ public sealed record CampaignRecipientFilterRequest(
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? MinLtvVnd = null,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? MaxLtvVnd = null);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SkipCampaignRecipientRequest(string? Reason = null);
+
 public static class CampaignEndpoints
 {
     private const string Root = "/api/v1/admin/campaigns";
@@ -307,6 +310,62 @@ public static class CampaignEndpoints
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/recipients/{rid:guid}/mark-sent", async (
+            Guid id,
+            Guid rid,
+            HttpContext http,
+            ICommandHandler<MarkCampaignRecipientSent, CampaignRecipientItemView> handler,
+            CancellationToken ct) =>
+        {
+            if (!TryActor(http, out var staffId))
+            {
+                return AdminSecurity.Problem(http, StatusCodes.Status401Unauthorized, "unauthenticated");
+            }
+
+            var result = await handler.Handle(new MarkCampaignRecipientSent(id, rid, staffId), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .WithCsrfHeader()
+        .Produces<CampaignRecipientItemView>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/{id:guid}/recipients/{rid:guid}/skip", async (
+            Guid id,
+            Guid rid,
+            HttpContext http,
+            ICommandHandler<SkipCampaignRecipient, CampaignRecipientItemView> handler,
+            CancellationToken ct) =>
+        {
+            var (body, error) = await ReadStrictJsonAsync<SkipCampaignRecipientRequest>(http, ct);
+            if (error is not null) return error;
+
+            if (body?.Reason is null)
+            {
+                return InvalidBody(http);
+            }
+
+            if (!TryActor(http, out var staffId))
+            {
+                return AdminSecurity.Problem(http, StatusCodes.Status401Unauthorized, "unauthenticated");
+            }
+
+            var result = await handler.Handle(new SkipCampaignRecipient(id, rid, body.Reason, staffId), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .WithCsrfHeader()
+        .WithJsonRequest<SkipCampaignRecipientRequest>()
+        .Produces<CampaignRecipientItemView>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
     }
 
     private static async ValueTask<object?> EnsureNoStoreFilter(

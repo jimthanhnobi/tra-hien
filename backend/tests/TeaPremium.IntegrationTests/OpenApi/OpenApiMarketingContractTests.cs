@@ -74,12 +74,29 @@ public sealed class OpenApiMarketingContractTests
         Assert.True(recipientsPath.TryGetProperty("post", out _));
         Assert.True(recipientsPath.TryGetProperty("get", out _));
 
+        // P5-03 manual send endpoints: mark-sent (no required requestBody) & skip (strict SkipCampaignRecipientRequest)
+        var markSentOp = paths.GetProperty("/api/v1/admin/campaigns/{id}/recipients/{rid}/mark-sent").GetProperty("post");
+        Assert.False(markSentOp.TryGetProperty("requestBody", out _));
+        foreach (var status in new[] { "200", "400", "401", "403", "404", "409" })
+        {
+            Assert.True(markSentOp.GetProperty("responses").TryGetProperty(status, out _), $"Missing status {status} on mark-sent.");
+        }
+
+        var skipOp = paths.GetProperty("/api/v1/admin/campaigns/{id}/recipients/{rid}/skip").GetProperty("post");
+        Assert.Equal("#/components/schemas/SkipCampaignRecipientRequest", skipOp.GetProperty("requestBody")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        foreach (var status in new[] { "200", "400", "401", "403", "404", "409", "415" })
+        {
+            Assert.True(skipOp.GetProperty("responses").TryGetProperty(status, out _), $"Missing status {status} on skip.");
+        }
+
         foreach (var strictSchema in new[]
         {
             "CreateCampaignRequest",
             "PatchCampaignRequest",
             "PutCampaignProductsRequest",
             "CampaignRecipientFilterRequest",
+            "SkipCampaignRecipientRequest",
             "CampaignSummaryView",
             "CampaignDetailView",
             "CampaignRecipientPreviewView",
@@ -90,6 +107,16 @@ public sealed class OpenApiMarketingContractTests
         {
             Assert.False(schemas.GetProperty(strictSchema).GetProperty("additionalProperties").GetBoolean(),
                 $"{strictSchema} must disallow additionalProperties.");
+        }
+
+        var skipRequired = schemas.GetProperty("SkipCampaignRecipientRequest").GetProperty("required")
+            .EnumerateArray().Select(x => x.GetString()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("reason", skipRequired);
+
+        var recipientProps = schemas.GetProperty("CampaignRecipientItemView").GetProperty("properties");
+        foreach (var requiredProp in new[] { "renderedMessage", "trackingUrl", "zaloUrl", "zaloName", "sentBy" })
+        {
+            Assert.True(recipientProps.TryGetProperty(requiredProp, out _), $"CampaignRecipientItemView missing P5-03 property {requiredProp}.");
         }
 
         var patchRequired = schemas.GetProperty("PatchCampaignRequest").GetProperty("required")

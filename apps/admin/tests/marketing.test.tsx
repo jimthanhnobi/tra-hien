@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ApiError } from "../src/lib/api";
 import {
   allowedNextCampaignStatuses,
   buildCampaignFilterPayload,
   buildTrackingLinkUrl,
+  computeManualSendProgress,
   exclusionReasonLabel,
+  isSafeZaloUrl,
   isTerminalCampaignStatus,
   isValidCampaignCode,
   isValidInternalTargetPath,
   isValidTrackingCodeFormat,
   marketingQueryKeys,
+  MAX_SKIP_REASON_LENGTH,
   trackingChannelLabel,
   validateCampaignForm,
+  validateSkipReason,
   validateTrackingLinkForm
 } from "../src/lib/marketing-api";
 
@@ -152,4 +157,47 @@ test("P5-02: campaign validation, state machine (GAP-P5-12), filter builder, and
   assert.match(exclusionReasonLabel("no_consent"), /Consent Gate/);
   assert.match(exclusionReasonLabel("care_cooldown_180d"), /180 ngày/);
   assert.notEqual(marketingQueryKeys.campaigns("", "", "", 1, 20)[0], "auth");
+});
+
+test("P5-03: isSafeZaloUrl, validateSkipReason, and computeManualSendProgress enforce DEC-17 safety rules", () => {
+  assert.equal(isSafeZaloUrl("https://zalo.me/0901234567"), true);
+  assert.equal(isSafeZaloUrl("https://zalo.me/0381234567"), true);
+  for (const unsafe of [
+    null,
+    undefined,
+    "",
+    "https://zalo.me/0000000000",
+    "https://zalo.me/+84901234567",
+    "https://zalo.me/090123456",
+    "http://zalo.me/0901234567",
+    "https://evil.example/0901234567",
+    "javascript:alert(1)"
+  ]) {
+    assert.equal(isSafeZaloUrl(unsafe), false, `Expected unsafe Zalo URL to be rejected: ${String(unsafe)}`);
+  }
+
+  const okReason = validateSkipReason("  Khách đã rút đồng ý  ");
+  assert.equal(okReason.ok, true);
+  if (okReason.ok) assert.equal(okReason.reason, "Khách đã rút đồng ý");
+
+  assert.equal(validateSkipReason("   ").ok, false);
+  assert.equal(validateSkipReason("bad\u0000text").ok, false);
+  assert.equal(validateSkipReason("a".repeat(MAX_SKIP_REASON_LENGTH)).ok, true);
+  assert.equal(validateSkipReason("a".repeat(MAX_SKIP_REASON_LENGTH + 1)).ok, false);
+
+  const emptyProgress = computeManualSendProgress({ total: 0, selected: 0, sent: 0, skipped: 0 });
+  assert.equal(emptyProgress.processed, 0);
+  assert.equal(emptyProgress.percent, 0);
+
+  const partial = computeManualSendProgress({ total: 4, selected: 1, sent: 2, skipped: 1 });
+  assert.equal(partial.processed, 3);
+  assert.equal(partial.percent, 75);
+
+  const careCooldownErr = new ApiError(409, { code: "care_cooldown_180d" });
+  assert.equal(careCooldownErr.code, "care_cooldown_180d");
+  assert.match(careCooldownErr.message, /180 ngày/);
+
+  const recentMsgErr = new ApiError(409, { code: "recent_campaign_message" });
+  assert.equal(recentMsgErr.code, "recent_campaign_message");
+  assert.match(recentMsgErr.message, /chiến dịch khác/);
 });

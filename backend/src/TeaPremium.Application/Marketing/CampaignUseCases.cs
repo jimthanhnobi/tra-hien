@@ -470,6 +470,70 @@ public sealed class ListCampaignRecipientsHandler(ICampaignStore store)
     }
 }
 
+public sealed class MarkCampaignRecipientSentHandler(
+    ICampaignStore store,
+    IClock clock)
+    : ICommandHandler<MarkCampaignRecipientSent, CampaignRecipientItemView>
+{
+    public async Task<Result<CampaignRecipientItemView>> Handle(
+        MarkCampaignRecipientSent command,
+        CancellationToken cancellationToken)
+    {
+        if (command.ActorStaffId == Guid.Empty)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("forbidden", "Không có định danh nhân viên hợp lệ.", ErrorType.Forbidden));
+        }
+
+        if (command.CampaignId == Guid.Empty || command.RecipientId == Guid.Empty)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("not_found", "Không tìm thấy người nhận chiến dịch.", ErrorType.NotFound));
+        }
+
+        return await store.MarkRecipientSentAsync(
+            command.CampaignId,
+            command.RecipientId,
+            command.ActorStaffId,
+            clock.UtcNow,
+            cancellationToken);
+    }
+}
+
+public sealed class SkipCampaignRecipientHandler(
+    ICampaignStore store,
+    IClock clock)
+    : ICommandHandler<SkipCampaignRecipient, CampaignRecipientItemView>
+{
+    public async Task<Result<CampaignRecipientItemView>> Handle(
+        SkipCampaignRecipient command,
+        CancellationToken cancellationToken)
+    {
+        if (command.ActorStaffId == Guid.Empty)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("forbidden", "Không có định danh nhân viên hợp lệ.", ErrorType.Forbidden));
+        }
+
+        if (command.CampaignId == Guid.Empty || command.RecipientId == Guid.Empty)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("not_found", "Không tìm thấy người nhận chiến dịch.", ErrorType.NotFound));
+        }
+
+        if (!CampaignRules.TryNormalizeSkipReason(command.Reason, out var normalizedReason))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "validation_failed",
+                "Lý do bỏ qua không được để trống và tối đa 500 ký tự.",
+                ErrorType.Validation));
+        }
+
+        return await store.SkipRecipientAsync(
+            command.CampaignId,
+            command.RecipientId,
+            normalizedReason,
+            clock.UtcNow,
+            cancellationToken);
+    }
+}
+
 internal static class CampaignFilterValidation
 {
     internal static Result<NormalizedCampaignRecipientFilter> Normalize(CampaignRecipientFilterInput? input)

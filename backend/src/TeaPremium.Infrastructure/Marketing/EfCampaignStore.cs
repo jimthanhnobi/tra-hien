@@ -3,17 +3,24 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Crm.Contracts;
 using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Results;
 using TeaPremium.Domain.Crm;
 using TeaPremium.Domain.Marketing;
+using TeaPremium.Infrastructure.Notifications;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Marketing;
 
-public sealed class EfCampaignStore(AppDbContext db) : ICampaignStore
+public sealed partial class EfCampaignStore(
+    AppDbContext db,
+    ICrmCampaignInteractionPort crmInteractionPort,
+    NotificationOptions notificationOptions,
+    ILogger<EfCampaignStore> logger) : ICampaignStore
 {
     private const int MaxGeneratedCodeAttempts = 12;
 
@@ -438,9 +445,11 @@ public sealed class EfCampaignStore(AppDbContext db) : ICampaignStore
         int pageSize,
         CancellationToken ct)
     {
-        var campaignExists = await db.Set<Campaign>().AsNoTracking()
-            .AnyAsync(c => c.Id == campaignId, ct);
-        if (!campaignExists)
+        var campaign = await db.Set<Campaign>().AsNoTracking()
+            .Where(c => c.Id == campaignId)
+            .Select(c => new { c.Id, c.MessageTemplate })
+            .SingleOrDefaultAsync(ct);
+        if (campaign is null)
         {
             return null;
         }
@@ -463,6 +472,8 @@ public sealed class EfCampaignStore(AppDbContext db) : ICampaignStore
             return new CampaignRecipientPage([], page, pageSize, 0L);
         }
 
+        var productNames = await LoadCampaignProductNamesAsync(campaignId, ct);
+
         var rows = await query
             .OrderByDescending(x => x.r.Status == "selected")
             .ThenByDescending(x => x.r.SentAt)
@@ -476,29 +487,371 @@ public sealed class EfCampaignStore(AppDbContext db) : ICampaignStore
                 x.r.CustomerId,
                 CustomerCode = x.c.Code,
                 x.c.FullName,
+                x.c.ZaloName,
+                x.c.PhoneE164,
                 x.r.Status,
                 TrackingLinkCode = x.l.Code,
                 x.l.TargetPath,
                 x.l.ClickCount,
                 x.r.SentAt,
+                x.r.SentBy,
                 x.r.SkipReason
             })
             .ToArrayAsync(ct);
 
-        var items = rows.Select(x => new CampaignRecipientItemView(
-            x.Id,
-            x.CustomerId,
-            x.CustomerCode,
-            x.FullName,
-            x.Status,
-            x.TrackingLinkCode,
-            x.TargetPath,
-            x.ClickCount,
-            ToOffset(x.SentAt),
-            x.SkipReason)).ToArray();
+        var items = rows.Select(x =>
+        {
+            var trackingUrl = CampaignRules.BuildTrackingUrl(notificationOptions.StoreBaseUrl, x.TrackingLinkCode);
+            var renderedMessage = CampaignRules.RenderMessageTemplate(
+                campaign.MessageTemplate,
+                x.FullName,
+                trackingUrl,
+                productNames);
+            var zaloUrl = CampaignRules.BuildZaloUrl(x.PhoneE164);
+
+            return new CampaignRecipientItemView(
+                x.Id,
+                x.CustomerId,
+                x.CustomerCode,
+                x.FullName,
+                x.ZaloName,
+                x.Status,
+                x.TrackingLinkCode,
+                trackingUrl,
+                x.TargetPath,
+                x.ClickCount,
+                renderedMessage,
+                zaloUrl,
+                ToOffset(x.SentAt),
+                x.SentBy,
+                x.SkipReason);
+        }).ToArray();
 
         return new CampaignRecipientPage(items, page, pageSize, total);
     }
+
+    public async Task<Result<CampaignRecipientItemView>> MarkRecipientSentAsync(
+        Guid campaignId,
+        Guid recipientId,
+        Guid actorStaffId,
+        DateTimeOffset nowUtc,
+        CancellationToken ct)
+    {
+        RequireTransaction();
+
+        var campaign = (await db.Set<Campaign>().FromSqlInterpolated(
+            $"SELECT *, xmin FROM marketing.campaigns WHERE id = {campaignId} FOR SHARE")
+            .ToArrayAsync(ct)).SingleOrDefault();
+        if (campaign is null)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("not_found", "Không tìm thấy chiến dịch.", ErrorType.NotFound));
+        }
+
+        var recipient = (await db.Set<CampaignRecipient>().FromSqlInterpolated(
+            $"SELECT * FROM marketing.campaign_recipients WHERE id = {recipientId} AND campaign_id = {campaignId} FOR UPDATE")
+            .ToArrayAsync(ct)).SingleOrDefault();
+        if (recipient is null)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("not_found", "Không tìm thấy người nhận trong chiến dịch.", ErrorType.NotFound));
+        }
+
+        if (CampaignRules.IsTerminalStatus(campaign.Status))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "campaign_closed",
+                "Chiến dịch đã hoàn tất hoặc đã hủy, không thể đánh dấu đã gửi.",
+                ErrorType.Conflict));
+        }
+
+        if (!CampaignRules.CanSendOrSkipInCampaignStatus(campaign.Status))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "campaign_not_active",
+                "Chỉ có thể đánh dấu đã gửi khi chiến dịch đang ở trạng thái Đang chạy (active).",
+                ErrorType.Conflict));
+        }
+
+        if (!string.Equals(recipient.Status, "selected", StringComparison.Ordinal))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "invalid_status_transition",
+                "Người nhận không còn ở trạng thái chờ gửi (đã gửi hoặc đã bỏ qua trước đó).",
+                ErrorType.Conflict));
+        }
+
+        // GAP-P5-01 / BR-MKT-01 / BR-CRM-09 / BR-CRM-10: live check under customer row lock via CRM port.
+        var liveCustomer = await crmInteractionPort.LockCustomerLiveStateAsync(recipient.CustomerId, campaign.Channel, ct);
+        if (liveCustomer is null
+            || liveCustomer.MergedIntoCustomerId is not null
+            || !string.Equals(liveCustomer.ContactStatus, "active", StringComparison.Ordinal))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "customer_not_contactable",
+                "Khách hàng không còn ở trạng thái cho phép liên hệ (đã chuyển không liên hệ, bị gộp hoặc đã xóa dữ liệu).",
+                ErrorType.Conflict));
+        }
+
+        if (!CampaignRules.HasRequiredContactForChannel(
+            campaign.Channel,
+            liveCustomer.PhoneE164,
+            liveCustomer.ZaloName,
+            liveCustomer.Email))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "customer_not_contactable",
+                "Khách hàng không còn thông tin liên hệ phù hợp với kênh của chiến dịch.",
+                ErrorType.Conflict));
+        }
+
+        if (!CampaignRules.SatisfiesConsentGate(campaign.Kind, campaign.Channel, liveCustomer.ConsentsForChannel))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "customer_not_contactable",
+                "Khách hàng đã rút đồng ý nhận tin hoặc không còn thỏa mãn cổng Consent Gate.",
+                ErrorType.Conflict));
+        }
+
+        var now = nowUtc.UtcDateTime;
+
+        if (string.Equals(campaign.Kind, "care", StringComparison.Ordinal))
+        {
+            var careCutoff = now.AddDays(-CampaignRules.CareCooldownDays);
+            if (await HasCareMessageSinceAsync(recipient.CustomerId, careCutoff, ct))
+            {
+                return Result.Failure<CampaignRecipientItemView>(new Error(
+                    "care_cooldown_180d",
+                    $"Khách hàng đã nhận chiến dịch chăm sóc trong vòng {CampaignRules.CareCooldownDays} ngày qua (BR-CRM-09).",
+                    ErrorType.Conflict));
+            }
+        }
+
+        var minDays = await ReadMinDaysBetweenMessagesAsync(ct);
+        if (minDays > 0)
+        {
+            var recentCutoff = now.AddDays(-minDays);
+            if (await HasOtherCampaignMessageSinceAsync(campaign.Id, recipient.CustomerId, recentCutoff, ct))
+            {
+                return Result.Failure<CampaignRecipientItemView>(new Error(
+                    "recent_campaign_message",
+                    $"Khách hàng đã nhận tin từ chiến dịch khác trong vòng {minDays} ngày gần đây (BR-MKT-01).",
+                    ErrorType.Conflict));
+            }
+        }
+
+        var link = await db.Set<TrackingLink>().AsNoTracking()
+            .Where(l => l.Id == recipient.TrackingLinkId)
+            .Select(l => new { l.Code, l.TargetPath, l.ClickCount })
+            .SingleAsync(ct);
+
+        var productNames = await LoadCampaignProductNamesAsync(campaignId, ct);
+        var trackingUrl = CampaignRules.BuildTrackingUrl(notificationOptions.StoreBaseUrl, link.Code);
+        var renderedMessage = CampaignRules.RenderMessageTemplate(
+            campaign.MessageTemplate,
+            liveCustomer.FullName,
+            trackingUrl,
+            productNames);
+        var interactionContent = CampaignRules.BuildInteractionContent(renderedMessage, campaign.Code, trackingUrl);
+        var interactionChannel = CampaignRules.MapCampaignChannelToInteractionChannel(campaign.Channel);
+
+        recipient.Status = "sent";
+        recipient.SentAt = now;
+        recipient.SentBy = actorStaffId;
+        recipient.SkipReason = null;
+
+        await crmInteractionPort.RecordCampaignMessageAsync(
+            recipient.CustomerId,
+            actorStaffId,
+            interactionChannel,
+            campaign.Id,
+            interactionContent,
+            now,
+            ct);
+
+        await db.SaveChangesAsync(ct);
+
+        // GAP-P5-01 / NFR-04: log identifiers and status only — zero phone, zero customer name, zero message content.
+        LogRecipientStatusUpdated(logger, campaignId, recipientId, recipient.Status);
+
+        return Result.Success(new CampaignRecipientItemView(
+            recipient.Id,
+            recipient.CustomerId,
+            liveCustomer.CustomerCode,
+            liveCustomer.FullName,
+            liveCustomer.ZaloName,
+            recipient.Status,
+            link.Code,
+            trackingUrl,
+            link.TargetPath,
+            link.ClickCount,
+            renderedMessage,
+            CampaignRules.BuildZaloUrl(liveCustomer.PhoneE164),
+            ToOffset(recipient.SentAt),
+            recipient.SentBy,
+            recipient.SkipReason));
+    }
+
+    public async Task<Result<CampaignRecipientItemView>> SkipRecipientAsync(
+        Guid campaignId,
+        Guid recipientId,
+        string reason,
+        DateTimeOffset nowUtc,
+        CancellationToken ct)
+    {
+        RequireTransaction();
+
+        var campaign = (await db.Set<Campaign>().FromSqlInterpolated(
+            $"SELECT *, xmin FROM marketing.campaigns WHERE id = {campaignId} FOR SHARE")
+            .ToArrayAsync(ct)).SingleOrDefault();
+        if (campaign is null)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("not_found", "Không tìm thấy chiến dịch.", ErrorType.NotFound));
+        }
+
+        var recipient = (await db.Set<CampaignRecipient>().FromSqlInterpolated(
+            $"SELECT * FROM marketing.campaign_recipients WHERE id = {recipientId} AND campaign_id = {campaignId} FOR UPDATE")
+            .ToArrayAsync(ct)).SingleOrDefault();
+        if (recipient is null)
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error("not_found", "Không tìm thấy người nhận trong chiến dịch.", ErrorType.NotFound));
+        }
+
+        if (CampaignRules.IsTerminalStatus(campaign.Status))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "campaign_closed",
+                "Chiến dịch đã hoàn tất hoặc đã hủy, không thể bỏ qua người nhận.",
+                ErrorType.Conflict));
+        }
+
+        if (!CampaignRules.CanSendOrSkipInCampaignStatus(campaign.Status))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "campaign_not_active",
+                "Chỉ có thể bỏ qua người nhận khi chiến dịch đang ở trạng thái Đang chạy (active).",
+                ErrorType.Conflict));
+        }
+
+        if (!string.Equals(recipient.Status, "selected", StringComparison.Ordinal))
+        {
+            return Result.Failure<CampaignRecipientItemView>(new Error(
+                "invalid_status_transition",
+                "Người nhận không còn ở trạng thái chờ gửi (đã gửi hoặc đã bỏ qua trước đó).",
+                ErrorType.Conflict));
+        }
+
+        recipient.Status = "skipped";
+        recipient.SentAt = null;
+        recipient.SentBy = null;
+        recipient.SkipReason = reason;
+
+        await db.SaveChangesAsync(ct);
+
+        // GAP-P5-01 / NFR-04: log identifiers and status only — zero skip_reason, zero customer PII.
+        LogRecipientStatusUpdated(logger, campaignId, recipientId, recipient.Status);
+
+        var detail = await (
+            from c in db.Set<Customer>().AsNoTracking()
+            join l in db.Set<TrackingLink>().AsNoTracking() on recipient.TrackingLinkId equals l.Id
+            where c.Id == recipient.CustomerId
+            select new
+            {
+                CustomerCode = c.Code,
+                c.FullName,
+                c.ZaloName,
+                c.PhoneE164,
+                TrackingLinkCode = l.Code,
+                l.TargetPath,
+                l.ClickCount
+            }).SingleAsync(ct);
+
+        var productNames = await LoadCampaignProductNamesAsync(campaignId, ct);
+        var trackingUrl = CampaignRules.BuildTrackingUrl(notificationOptions.StoreBaseUrl, detail.TrackingLinkCode);
+        var renderedMessage = CampaignRules.RenderMessageTemplate(
+            campaign.MessageTemplate,
+            detail.FullName,
+            trackingUrl,
+            productNames);
+
+        return Result.Success(new CampaignRecipientItemView(
+            recipient.Id,
+            recipient.CustomerId,
+            detail.CustomerCode,
+            detail.FullName,
+            detail.ZaloName,
+            recipient.Status,
+            detail.TrackingLinkCode,
+            trackingUrl,
+            detail.TargetPath,
+            detail.ClickCount,
+            renderedMessage,
+            CampaignRules.BuildZaloUrl(detail.PhoneE164),
+            ToOffset(recipient.SentAt),
+            recipient.SentBy,
+            recipient.SkipReason));
+    }
+
+    private async Task<bool> HasCareMessageSinceAsync(Guid customerId, DateTime careCutoff, CancellationToken ct)
+    {
+        var fromRecipients = await (
+            from r in db.Set<CampaignRecipient>().AsNoTracking()
+            join c in db.Set<Campaign>().AsNoTracking() on r.CampaignId equals c.Id
+            where r.CustomerId == customerId
+                && c.Kind == "care"
+                && r.Status == "sent"
+                && r.SentAt != null
+                && r.SentAt >= careCutoff
+            select r.Id)
+            .AnyAsync(ct);
+
+        if (fromRecipients)
+        {
+            return true;
+        }
+
+        return await (
+            from i in db.Set<Interaction>().AsNoTracking()
+            join c in db.Set<Campaign>().AsNoTracking() on i.CampaignId equals c.Id
+            where i.CustomerId == customerId
+                && i.Kind == "campaign_message"
+                && c.Kind == "care"
+                && i.OccurredAt >= careCutoff
+            select i.Id)
+            .AnyAsync(ct);
+    }
+
+    private async Task<bool> HasOtherCampaignMessageSinceAsync(
+        Guid campaignId,
+        Guid customerId,
+        DateTime recentCutoff,
+        CancellationToken ct)
+    {
+        var fromRecipients = await db.Set<CampaignRecipient>().AsNoTracking()
+            .AnyAsync(r => r.CustomerId == customerId
+                && r.CampaignId != campaignId
+                && r.Status == "sent"
+                && r.SentAt != null
+                && r.SentAt >= recentCutoff, ct);
+
+        if (fromRecipients)
+        {
+            return true;
+        }
+
+        return await db.Set<Interaction>().AsNoTracking()
+            .AnyAsync(i => i.CustomerId == customerId
+                && i.Kind == "campaign_message"
+                && i.CampaignId != null
+                && i.CampaignId != campaignId
+                && i.OccurredAt >= recentCutoff, ct);
+    }
+
+    private Task<string[]> LoadCampaignProductNamesAsync(Guid campaignId, CancellationToken ct)
+        => (from cp in db.Set<CampaignProduct>().AsNoTracking()
+            join p in db.Set<Product>().AsNoTracking() on cp.ProductId equals p.Id
+            where cp.CampaignId == campaignId
+            orderby p.Name, p.Id
+            select p.Name)
+            .ToArrayAsync(ct);
 
     private async Task<AudienceEvaluation> EvaluateAudienceAsync(
         Campaign campaign,
@@ -955,4 +1308,13 @@ public sealed class EfCampaignStore(AppDbContext db) : ICampaignStore
         int MatchedCount,
         IReadOnlyList<CandidateCustomerRow> Eligible,
         IReadOnlyDictionary<string, int> Excluded);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Campaign recipient status updated. CampaignId={CampaignId} RecipientId={RecipientId} Status={Status}")]
+    private static partial void LogRecipientStatusUpdated(
+        ILogger logger,
+        Guid campaignId,
+        Guid recipientId,
+        string status);
 }
