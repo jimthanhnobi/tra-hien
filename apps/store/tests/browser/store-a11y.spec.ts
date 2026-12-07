@@ -48,5 +48,35 @@ for (const vp of VIEWPORTS) {
         )}`
       ).toEqual([]);
     }
+
+    // P5-06: Authenticated /tai-khoan?tab=privacy WCAG 2.1 AA + zero horizontal overflow across all 3 viewports
+    await page.goto("/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dprivacy", { waitUntil: "networkidle" });
+    await page.fill("#auth-phone", "0912345678");
+    await page.fill("#auth-password", "Secret1234");
+    await page.getByTestId("auth-submit-btn").click();
+    await expect(page.getByTestId("account-consents-form")).toBeVisible();
+    await expect(page.locator("h1")).toHaveCount(1);
+
+    const privacyOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(
+      privacyOverflow,
+      `Unexpected horizontal overflow on /tai-khoan?tab=privacy at ${vp.name}`
+    ).toBe(false);
+
+    const privacyAxe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(
+      privacyAxe.violations,
+      `Accessibility violations on /tai-khoan?tab=privacy at ${vp.name}: ${JSON.stringify(
+        privacyAxe.violations.map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          nodes: v.nodes.map((n) => n.html)
+        }))
+      )}`
+    ).toEqual([]);
   });
 }

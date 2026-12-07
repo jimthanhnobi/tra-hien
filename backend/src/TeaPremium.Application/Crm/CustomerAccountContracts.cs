@@ -44,6 +44,26 @@ public sealed record AccountAddressView(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+// P5-06 / GAP-P5-05: customer-facing consent matrix (zero internal evidence/staff IDs/rowVersion).
+public sealed record AccountConsentItemView(
+    string Channel,
+    string Purpose,
+    bool Granted,
+    string Status,
+    string? Source,
+    DateTimeOffset? CapturedAt,
+    DateTimeOffset? GrantedAt,
+    DateTimeOffset? RevokedAt);
+
+public sealed record AccountConsentsView(
+    bool DoNotContact,
+    IReadOnlyList<AccountConsentItemView> Items);
+
+public sealed record AccountConsentPreferenceUpdate(
+    string Channel,
+    string Purpose,
+    bool Granted);
+
 // Internal application/endpoint coordination types (never exposed directly in OpenAPI).
 public sealed record CustomerSessionCredentials(Guid AccountId, string SecurityStamp);
 
@@ -179,6 +199,12 @@ public sealed record PatchAccountAddress(
 
 public sealed record DeleteAccountAddress(Guid AccountId, Guid AddressId) : ICommand<bool>;
 
+public sealed record GetAccountConsents(Guid AccountId) : IQuery<AccountConsentsView>;
+
+public sealed record UpdateAccountConsents(
+    Guid AccountId,
+    IReadOnlyList<AccountConsentPreferenceUpdate> Items) : ICommand<AccountConsentsView>;
+
 public sealed record VerifyCustomerAccountPhone(
     Guid CustomerId,
     string Note,
@@ -221,6 +247,7 @@ public interface ICustomerAccountQueries
     Task<AccountProfileView?> GetProfileAsync(Guid accountId, CancellationToken ct);
     Task<CustomerAccountScope?> GetActiveScopeAsync(Guid accountId, CancellationToken ct);
     Task<IReadOnlyList<AccountAddressView>> ListAddressesAsync(Guid accountId, CancellationToken ct);
+    Task<AccountConsentsView?> GetConsentsAsync(Guid accountId, CancellationToken ct);
 }
 
 public interface ICustomerAccountStore
@@ -277,6 +304,11 @@ public interface ICustomerAccountStore
     Task<Result<AccountAddressView>> CreateAccountAddressAsync(Guid accountId, CustomerAddressRecord address, DateTime nowUtc, CancellationToken ct);
     Task<Result<AccountAddressView>> UpdateAccountAddressAsync(Guid accountId, CustomerAddressRecord address, DateTime nowUtc, CancellationToken ct);
     Task<Result<bool>> DeleteAccountAddressAsync(Guid accountId, Guid addressId, CancellationToken ct);
+    Task<Result<AccountConsentsView>> UpdateConsentsAsync(
+        Guid accountId,
+        IReadOnlyList<AccountConsentPreferenceUpdate> items,
+        DateTime nowUtc,
+        CancellationToken ct);
 
     Task<Result<CustomerDetailView>> VerifyAccountPhoneByStaffAsync(
         Guid customerId,

@@ -779,7 +779,15 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               className="mt-0.5 h-4 w-4 accent-[#7C2D12]"
             />
             <span>
-              Tôi đồng ý nhận thông tin tác phẩm mới qua Zalo cá nhân từ Trà Hiên (tùy chọn, có thể hủy bất cứ lúc nào).
+              Tôi đồng ý nhận thông tin tác phẩm mới qua Zalo cá nhân từ Trà Hiên (tùy chọn, có thể thay đổi hoặc rút lại bất cứ lúc nào tại{" "}
+              <Link
+                href="/tai-khoan?tab=privacy"
+                data-testid="checkout-manage-consents-link"
+                className="font-medium text-[#7C2D12] underline hover:text-[#62220D]"
+              >
+                Quản lý tùy chọn nhận tin
+              </Link>
+              ).
             </span>
           </label>
         </section>

@@ -377,6 +377,81 @@ public sealed class EfCustomerAccountQueries(
         }).ToArray();
     }
 
+    public async Task<AccountConsentsView?> GetConsentsAsync(Guid accountId, CancellationToken ct)
+    {
+        var row = await (
+            from account in db.Set<CustomerAccount>().AsNoTracking()
+            join customer in db.Set<Customer>().AsNoTracking() on account.CustomerId equals customer.Id
+            where account.Id == accountId
+                && account.Status == CustomerAccountRules.StatusActive
+                && customer.ContactStatus != "erased"
+                && customer.MergedIntoCustomerId == null
+            select new
+            {
+                account.CustomerId,
+                customer.ContactStatus
+            })
+            .SingleOrDefaultAsync(ct);
+
+        if (row is null)
+        {
+            return null;
+        }
+
+        var consents = await db.Set<Consent>().AsNoTracking()
+            .Where(x => x.CustomerId == row.CustomerId)
+            .ToArrayAsync(ct);
+
+        return BuildConsentsView(
+            doNotContact: string.Equals(row.ContactStatus, "do_not_contact", StringComparison.Ordinal),
+            consents);
+    }
+
+    internal static AccountConsentsView BuildConsentsView(bool doNotContact, IReadOnlyList<Consent> rows)
+    {
+        var byPair = new Dictionary<(string Channel, string Purpose), Consent>(rows.Count);
+        foreach (var consent in rows)
+        {
+            byPair[(consent.Channel, consent.Purpose)] = consent;
+        }
+
+        var items = new List<AccountConsentItemView>(CustomerAccountRules.MaxAccountConsentMatrixSize);
+        foreach (var channel in CustomerAccountRules.AccountConsentChannels)
+        {
+            foreach (var purpose in CustomerAccountRules.AccountConsentPurposes)
+            {
+                if (byPair.TryGetValue((channel, purpose), out var existing))
+                {
+                    var granted = string.Equals(existing.Status, CustomerAccountRules.ConsentStatusGranted, StringComparison.Ordinal);
+                    var capturedAt = ToOffset(existing.CapturedAt);
+                    items.Add(new AccountConsentItemView(
+                        Channel: channel,
+                        Purpose: purpose,
+                        Granted: granted,
+                        Status: existing.Status,
+                        Source: existing.Source,
+                        CapturedAt: capturedAt,
+                        GrantedAt: granted ? capturedAt : null,
+                        RevokedAt: granted ? null : capturedAt));
+                }
+                else
+                {
+                    items.Add(new AccountConsentItemView(
+                        Channel: channel,
+                        Purpose: purpose,
+                        Granted: false,
+                        Status: CustomerAccountRules.ConsentStatusNotSet,
+                        Source: null,
+                        CapturedAt: null,
+                        GrantedAt: null,
+                        RevokedAt: null));
+                }
+            }
+        }
+
+        return new AccountConsentsView(doNotContact, items);
+    }
+
     private static DateTimeOffset ToOffset(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
@@ -987,6 +1062,104 @@ public sealed class EfCustomerAccountStore(
         db.Remove(entity);
         await db.SaveChangesAsync(ct);
         return Result.Success(true);
+    }
+
+    public async Task<Result<AccountConsentsView>> UpdateConsentsAsync(
+        Guid accountId,
+        IReadOnlyList<AccountConsentPreferenceUpdate> items,
+        DateTime nowUtc,
+        CancellationToken ct)
+    {
+        RequireTransaction();
+        var locked = await LockActiveCustomerAndAccountAsync(accountId, ct);
+        if (!locked.IsSuccess)
+        {
+            return Result.Failure<AccountConsentsView>(locked.Error);
+        }
+
+        var (customer, account) = locked.Value;
+        var existingRows = await db.Set<Consent>()
+            .Where(x => x.CustomerId == customer.Id)
+            .ToListAsync(ct);
+
+        var byPair = existingRows.ToDictionary(x => (x.Channel, x.Purpose));
+        var withdrawnPairs = new List<(string Channel, string Purpose)>();
+        var changed = false;
+
+        foreach (var update in items)
+        {
+            var key = (update.Channel, update.Purpose);
+            if (byPair.TryGetValue(key, out var existing))
+            {
+                var currentlyGranted = string.Equals(
+                    existing.Status,
+                    CustomerAccountRules.ConsentStatusGranted,
+                    StringComparison.Ordinal);
+
+                if (currentlyGranted == update.Granted)
+                {
+                    continue;
+                }
+
+                existing.Status = update.Granted
+                    ? CustomerAccountRules.ConsentStatusGranted
+                    : CustomerAccountRules.ConsentStatusRevoked;
+                existing.Source = CustomerAccountRules.AccountConsentSource;
+                existing.Evidence = CustomerAccountRules.AccountConsentEvidence;
+                existing.CapturedAt = nowUtc;
+                existing.CapturedBy = account.Id;
+                changed = true;
+
+                if (currentlyGranted && !update.Granted)
+                {
+                    withdrawnPairs.Add(key);
+                }
+            }
+            else if (update.Granted)
+            {
+                var created = new Consent
+                {
+                    Id = Guid.CreateVersion7(),
+                    CustomerId = customer.Id,
+                    Channel = update.Channel,
+                    Purpose = update.Purpose,
+                    Status = CustomerAccountRules.ConsentStatusGranted,
+                    Source = CustomerAccountRules.AccountConsentSource,
+                    Evidence = CustomerAccountRules.AccountConsentEvidence,
+                    CapturedAt = nowUtc,
+                    CapturedBy = account.Id
+                };
+                db.Set<Consent>().Add(created);
+                existingRows.Add(created);
+                byPair[key] = created;
+                changed = true;
+            }
+        }
+
+        if (withdrawnPairs.Count > 0)
+        {
+            db.Set<DataRequest>().Add(new DataRequest
+            {
+                Id = Guid.CreateVersion7(),
+                CustomerId = customer.Id,
+                RequestType = CustomerAccountRules.WithdrawConsentRequestType,
+                Status = CustomerAccountRules.WithdrawConsentRequestStatus,
+                Channel = CustomerAccountRules.WithdrawConsentRequestChannel,
+                Note = CustomerAccountRules.BuildWithdrawConsentNote(withdrawnPairs),
+                RequestedAt = nowUtc,
+                CompletedAt = nowUtc,
+                HandledBy = null
+            });
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Result.Success(EfCustomerAccountQueries.BuildConsentsView(
+            doNotContact: string.Equals(customer.ContactStatus, "do_not_contact", StringComparison.Ordinal),
+            existingRows));
     }
 
     public async Task<Result<CustomerDetailView>> VerifyAccountPhoneByStaffAsync(

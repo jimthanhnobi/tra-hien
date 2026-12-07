@@ -182,4 +182,71 @@ public sealed class CustomerAccountRulesAndTemplatesTests
         Assert.Equal(accountId, parsed.CustomerAccount.AccountId);
         Assert.Equal(protectedToken, parsed.CustomerAccount.ProtectedToken);
     }
+
+    [Fact]
+    public void AccountConsentMatrixRulesAndWithdrawNoteAreCanonicalAndDeterministic()
+    {
+        Assert.Equal(["zalo_personal", "email", "sms", "zalo_oa"], CustomerAccountRules.AccountConsentChannels);
+        Assert.Equal(["marketing_new_products", "marketing_promotions"], CustomerAccountRules.AccountConsentPurposes);
+        Assert.Equal(8, CustomerAccountRules.MaxAccountConsentMatrixSize);
+
+        foreach (var ch in CustomerAccountRules.AccountConsentChannels)
+        {
+            Assert.True(CustomerAccountRules.IsValidAccountConsentChannel(ch));
+        }
+
+        Assert.False(CustomerAccountRules.IsValidAccountConsentChannel("phone"));
+        Assert.False(CustomerAccountRules.IsValidAccountConsentChannel("facebook"));
+        Assert.False(CustomerAccountRules.IsValidAccountConsentChannel("ZALO_PERSONAL"));
+        Assert.False(CustomerAccountRules.IsValidAccountConsentChannel(null));
+
+        foreach (var purpose in CustomerAccountRules.AccountConsentPurposes)
+        {
+            Assert.True(CustomerAccountRules.IsValidAccountConsentPurpose(purpose));
+        }
+
+        Assert.False(CustomerAccountRules.IsValidAccountConsentPurpose("customer_care"));
+        Assert.False(CustomerAccountRules.IsValidAccountConsentPurpose(""));
+        Assert.False(CustomerAccountRules.IsValidAccountConsentPurpose(null));
+
+        var note = CustomerAccountRules.BuildWithdrawConsentNote(
+        [
+            ("zalo_personal", "marketing_new_products"),
+            ("email", "marketing_promotions"),
+            ("zalo_personal", "marketing_new_products")
+        ]);
+        Assert.Equal("account_settings:email:marketing_promotions,zalo_personal:marketing_new_products", note);
+        Assert.Throws<ArgumentException>(() => CustomerAccountRules.BuildWithdrawConsentNote([]));
+    }
+
+    [Fact]
+    public void UpdateAccountConsentsValidatorEnforcesMatrixBoundsPairsAndUniqueness()
+    {
+        var validator = new UpdateAccountConsentsValidator();
+        var accountId = Guid.CreateVersion7();
+
+        var fullMatrix = CustomerAccountRules.AccountConsentChannels
+            .SelectMany(ch => CustomerAccountRules.AccountConsentPurposes.Select(p => new AccountConsentPreferenceUpdate(ch, p, true)))
+            .ToArray();
+        Assert.True(validator.Validate(new UpdateAccountConsents(accountId, fullMatrix)).IsValid);
+        Assert.True(validator.Validate(new UpdateAccountConsents(accountId, [new("zalo_personal", "marketing_new_products", false)])).IsValid);
+
+        // Empty list rejected
+        Assert.False(validator.Validate(new UpdateAccountConsents(accountId, [])).IsValid);
+
+        // Unsupported channel or purpose rejected
+        Assert.False(validator.Validate(new UpdateAccountConsents(accountId, [new("phone", "marketing_new_products", true)])).IsValid);
+        Assert.False(validator.Validate(new UpdateAccountConsents(accountId, [new("zalo_personal", "customer_care", true)])).IsValid);
+
+        // Duplicate pairs rejected
+        Assert.False(validator.Validate(new UpdateAccountConsents(accountId,
+        [
+            new("email", "marketing_promotions", true),
+            new("email", "marketing_promotions", false)
+        ])).IsValid);
+
+        // Exceeding matrix size rejected
+        var nineItems = fullMatrix.Append(new AccountConsentPreferenceUpdate("email", "marketing_promotions", false)).ToArray();
+        Assert.False(validator.Validate(new UpdateAccountConsents(accountId, nineItems)).IsValid);
+    }
 }

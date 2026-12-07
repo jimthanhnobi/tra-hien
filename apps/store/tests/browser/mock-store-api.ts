@@ -239,6 +239,39 @@ const PRODUCT_CARDS = [
 
 const carts = new Map<string, CartLine[]>();
 const orders = new Map<string, OrderRecord>();
+const CONSENT_CHANNELS = ["zalo_personal", "email", "sms", "zalo_oa"] as const;
+const CONSENT_PURPOSES = ["marketing_new_products", "marketing_promotions"] as const;
+
+type MockConsentItem = {
+  channel: (typeof CONSENT_CHANNELS)[number];
+  purpose: (typeof CONSENT_PURPOSES)[number];
+  granted: boolean;
+  status: "granted" | "revoked" | "not_set";
+  source: "checkout" | "account" | "staff" | "import" | "link" | null;
+  capturedAt: string | null;
+  grantedAt: string | null;
+  revokedAt: string | null;
+};
+
+function createInitialConsents(): MockConsentItem[] {
+  const items: MockConsentItem[] = [];
+  for (const channel of CONSENT_CHANNELS) {
+    for (const purpose of CONSENT_PURPOSES) {
+      items.push({
+        channel,
+        purpose,
+        granted: false,
+        status: "not_set",
+        source: null,
+        capturedAt: null,
+        grantedAt: null,
+        revokedAt: null
+      });
+    }
+  }
+  return items;
+}
+
 const sessions = new Map<
   string,
   {
@@ -273,6 +306,10 @@ const sessions = new Map<
       createdAt: string;
       updatedAt: string;
     }>;
+    consents: {
+      doNotContact: boolean;
+      items: MockConsentItem[];
+    };
   }
 >();
 
@@ -1737,7 +1774,11 @@ const server = http.createServer(async (req, res) => {
         createdAt: "2026-12-01T00:00:00Z",
         lastLoginAt: new Date().toISOString()
       },
-      addresses: []
+      addresses: [],
+      consents: {
+        doNotContact: false,
+        items: createInitialConsents()
+      }
     });
     sendJson(
       res,
@@ -1828,6 +1869,44 @@ const server = http.createServer(async (req, res) => {
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
       sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return;
+    }
+    if (pathname === "/api/v1/account/consents" && method === "GET") {
+      sendJson(res, 200, session.consents);
+      return;
+    }
+    if (pathname === "/api/v1/account/consents" && method === "PUT") {
+      const body = await readJsonBody(req);
+      const rawItems = Array.isArray(body.items) ? body.items : null;
+      if (!rawItems || rawItems.length === 0) {
+        sendJson(res, 400, { code: "validation_failed", status: 400 });
+        return;
+      }
+      const now = new Date().toISOString();
+      for (const entry of rawItems) {
+        if (!entry || typeof entry !== "object") continue;
+        const rec = entry as Record<string, unknown>;
+        const target = session.consents.items.find(
+          (item) => item.channel === rec.channel && item.purpose === rec.purpose
+        );
+        if (!target || typeof rec.granted !== "boolean") {
+          sendJson(res, 400, { code: "validation_failed", status: 400 });
+          return;
+        }
+        if (target.status === "not_set" && !rec.granted) {
+          continue;
+        }
+        if (target.granted === rec.granted) {
+          continue;
+        }
+        target.granted = rec.granted;
+        target.status = rec.granted ? "granted" : "revoked";
+        target.source = "account";
+        target.capturedAt = now;
+        target.grantedAt = rec.granted ? now : null;
+        target.revokedAt = rec.granted ? null : now;
+      }
+      sendJson(res, 200, session.consents);
       return;
     }
   }

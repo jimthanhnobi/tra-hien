@@ -921,6 +921,29 @@ public sealed class DeleteAccountAddressHandler(ICustomerAccountStore store)
         store.DeleteAccountAddressAsync(command.AccountId, command.AddressId, cancellationToken);
 }
 
+public sealed class GetAccountConsentsHandler(ICustomerAccountQueries queries)
+    : IQueryHandler<GetAccountConsents, AccountConsentsView>
+{
+    public async Task<Result<AccountConsentsView>> Handle(GetAccountConsents query, CancellationToken cancellationToken)
+    {
+        var consents = await queries.GetConsentsAsync(query.AccountId, cancellationToken);
+        return consents is null
+            ? Result.Failure<AccountConsentsView>(new Error("not_found", "Không tìm thấy tài khoản.", ErrorType.NotFound))
+            : Result.Success(consents);
+    }
+}
+
+public sealed class UpdateAccountConsentsHandler(
+    ICustomerAccountStore store,
+    IClock clock) : ICommandHandler<UpdateAccountConsents, AccountConsentsView>
+{
+    public Task<Result<AccountConsentsView>> Handle(UpdateAccountConsents command, CancellationToken cancellationToken)
+    {
+        var nowUtc = CustomerAccountRules.TruncateToMicrosecondsUtc(clock.UtcNow.UtcDateTime);
+        return store.UpdateConsentsAsync(command.AccountId, command.Items, nowUtc, cancellationToken);
+    }
+}
+
 public sealed class VerifyCustomerAccountPhoneHandler(
     ICustomerAccountStore store,
     IClock clock) : ICommandHandler<VerifyCustomerAccountPhone, CustomerDetailView>

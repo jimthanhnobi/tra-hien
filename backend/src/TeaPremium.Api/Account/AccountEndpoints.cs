@@ -73,6 +73,14 @@ public sealed class AccountPatchAddressRequest
 
 public sealed record AccountCancelOrderRequest(string? Reason = null);
 
+public sealed record AccountConsentUpdateItemRequest(
+    string Channel,
+    string Purpose,
+    bool Granted);
+
+public sealed record AccountPutConsentsRequest(
+    IReadOnlyList<AccountConsentUpdateItemRequest> Items);
+
 public static class AccountEndpoints
 {
     private const string AccountRoot = "/api/v1/account";
@@ -703,6 +711,46 @@ public static class AccountEndpoints
         .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+
+        // 22. GET /api/v1/account/consents (P5-06 / GAP-P5-05, BR-CRM-09)
+        account.MapGet("/consents", async (
+            HttpContext http,
+            IQueryHandler<GetAccountConsents, AccountConsentsView> handler,
+            CancellationToken ct) =>
+        {
+            var result = await handler.Handle(new GetAccountConsents(RequireCustomerId(http)), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .Produces<AccountConsentsView>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // 23. PUT /api/v1/account/consents (P5-06 / GAP-P5-05, BR-CRM-09)
+        account.MapPut("/consents", async (
+            HttpContext http,
+            ICommandHandler<UpdateAccountConsents, AccountConsentsView> handler,
+            CancellationToken ct) =>
+        {
+            var (body, parseError) = await ReadTypedBodyAsync<AccountPutConsentsRequest>(http, ct);
+            if (parseError is not null) return parseError;
+
+            if (body!.Items is null || body.Items.Any(item => item is null))
+            {
+                return InvalidBody(http);
+            }
+
+            var updates = body.Items
+                .Select(item => new AccountConsentPreferenceUpdate(item.Channel, item.Purpose, item.Granted))
+                .ToArray();
+            var result = await handler.Handle(new UpdateAccountConsents(RequireCustomerId(http), updates), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        })
+        .WithJsonRequest<AccountPutConsentsRequest>()
+        .Produces<AccountConsentsView>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
     }
 
