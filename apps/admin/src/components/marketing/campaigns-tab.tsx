@@ -17,7 +17,6 @@ import {
   isTerminalCampaignStatus,
   MarketingApi,
   marketingQueryKeys,
-  recipientStatusLabel,
   TRACKING_CHANNELS,
   trackingChannelLabel,
   validateCampaignForm,
@@ -26,7 +25,6 @@ import {
   type CampaignFormValues,
   type CampaignKind,
   type CampaignPage,
-  type CampaignRecipientItemView,
   type CampaignRecipientPage,
   type CampaignRecipientPreviewView,
   type CampaignStatus,
@@ -38,6 +36,7 @@ import { CustomersApi, customerTagsKey } from "../../lib/customers-api";
 import { useAdmin } from "../providers";
 import { DataTable, paginationParams } from "../data-table";
 import { Feedback, FormError, Pending } from "../ui";
+import { ManualSendPanel } from "./manual-send-panel";
 
 const CUSTOMER_GROUP_OPTIONS = [
   { value: "retail", label: "Khách lẻ" },
@@ -947,81 +946,18 @@ export function CampaignsTab({
                 )}
               </section>
 
-              {/* Generated Recipients & Tracking Links */}
-              <section className="inventory-stack" aria-labelledby="campaign-recipients-heading">
-                <div className="inventory-section-header">
-                  <h4 id="campaign-recipients-heading">Danh sách người nhận &amp; Liên kết cá nhân hóa</h4>
-                  <div className="field">
-                    <label htmlFor="campaign-recipient-status-filter">Lọc trạng thái người nhận</label>
-                    <select
-                      id="campaign-recipient-status-filter"
-                      value={recipientStatusFilter}
-                      onChange={event => {
-                        setRecipientStatusFilter(event.target.value);
-                        setRecipientPagination(prev => ({ ...prev, pageIndex: 0 }));
-                      }}
-                    >
-                      <option value="">Tất cả</option>
-                      <option value="selected">Chờ gửi</option>
-                      <option value="sent">Đã gửi</option>
-                      <option value="skipped">Đã bỏ qua</option>
-                    </select>
-                  </div>
-                </div>
-
-                <DataTable<CampaignRecipientItemView>
-                  caption="Danh sách người nhận chiến dịch"
-                  data={recipientsQuery.data?.items ?? []}
-                  totalItems={Number(recipientsQuery.data?.totalItems ?? 0)}
-                  pagination={recipientPagination}
-                  onPaginationChange={setRecipientPagination}
-                  loading={recipientsQuery.isPending}
-                  error={recipientsQuery.error}
-                  onRetry={() => void recipientsQuery.refetch()}
-                  getRowId={row => row.id}
-                  columns={[
-                    {
-                      id: "customer",
-                      header: "Khách hàng",
-                      cell: ({ row }) => (
-                        <div>
-                          <strong>{row.original.fullName}</strong>
-                          <div className="hint"><code>{row.original.customerCode}</code></div>
-                        </div>
-                      )
-                    },
-                    {
-                      id: "link",
-                      header: "Liên kết cá nhân hóa",
-                      cell: ({ row }) => (
-                        <div>
-                          <code>/r/{row.original.trackingLinkCode}</code>
-                          <div className="hint">Đích: <code>{row.original.targetPath}</code></div>
-                        </div>
-                      )
-                    },
-                    {
-                      id: "clicks",
-                      header: "Lượt bấm",
-                      cell: ({ row }) => Number(row.original.clickCount).toLocaleString("vi-VN")
-                    },
-                    {
-                      id: "status",
-                      header: "Trạng thái",
-                      cell: ({ row }) => (
-                        <span className={`badge ${row.original.status === "sent" ? "success" : "muted"}`}>
-                          {recipientStatusLabel(row.original.status)}
-                        </span>
-                      )
-                    },
-                    {
-                      id: "sentAt",
-                      header: "Thời điểm gửi",
-                      cell: ({ row }) => formatVietnamDateTime(row.original.sentAt)
-                    }
-                  ]}
-                />
-              </section>
+              {/* P5-03 Manual Send Screen & Personalized Tracking Links */}
+              <ManualSendPanel
+                key={activeDetail.id}
+                campaign={activeDetail}
+                marketingApi={marketingApi}
+                recipientsQuery={recipientsQuery}
+                statusFilter={recipientStatusFilter}
+                onStatusFilterChange={setRecipientStatusFilter}
+                pagination={recipientPagination}
+                onPaginationChange={setRecipientPagination}
+                onMutated={invalidateMarketing}
+              />
             </div>
           )}
         </section>

@@ -129,11 +129,16 @@ public sealed record CampaignRecipientItemView(
     Guid CustomerId,
     string CustomerCode,
     string FullName,
+    string? ZaloName,
     string Status,
     string TrackingLinkCode,
+    string TrackingUrl,
     string TargetPath,
     int ClickCount,
+    string RenderedMessage,
+    string? ZaloUrl,
     DateTimeOffset? SentAt,
+    Guid? SentBy,
     string? SkipReason);
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
@@ -215,6 +220,17 @@ public sealed record ListCampaignRecipients(
     string? Status,
     int Page,
     int PageSize) : IQuery<CampaignRecipientPage>;
+
+public sealed record MarkCampaignRecipientSent(
+    Guid CampaignId,
+    Guid RecipientId,
+    Guid ActorStaffId) : ICommand<CampaignRecipientItemView>;
+
+public sealed record SkipCampaignRecipient(
+    Guid CampaignId,
+    Guid RecipientId,
+    string? Reason,
+    Guid ActorStaffId) : ICommand<CampaignRecipientItemView>;
 
 public sealed record CampaignRecord(
     Guid Id,
@@ -305,5 +321,19 @@ public interface ICampaignStore
         string? status,
         int page,
         int pageSize,
+        CancellationToken ct);
+
+    Task<Result<CampaignRecipientItemView>> MarkRecipientSentAsync(
+        Guid campaignId,
+        Guid recipientId,
+        Guid actorStaffId,
+        DateTimeOffset nowUtc,
+        CancellationToken ct);
+
+    Task<Result<CampaignRecipientItemView>> SkipRecipientAsync(
+        Guid campaignId,
+        Guid recipientId,
+        string reason,
+        DateTimeOffset nowUtc,
         CancellationToken ct);
 }

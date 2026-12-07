@@ -22,6 +22,7 @@ public static class CrmRegistration
         services.AddScoped<ICustomerInterestStore, EfCustomerInterestStore>();
         services.AddScoped<IInteractionQueries, EfInteractionQueries>();
         services.AddScoped<IInteractionStore, EfInteractionStore>();
+        services.AddScoped<ICrmCampaignInteractionPort, EfCrmCampaignInteractionPort>();
         services.AddScoped<ICustomerImportStore>(sp => new EfCustomerImportStore(
             sp.GetRequiredService<AppDbContext>(),
             sp.GetService<ICustomerImportSaveHook>()));

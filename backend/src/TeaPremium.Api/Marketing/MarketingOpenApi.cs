@@ -88,6 +88,22 @@ internal static class MarketingOpenApi
             StripStringNumericType(filterReqSchema.Properties, "purchasedWithinDays", "notPurchasedForDays", "minLtvVnd", "maxLtvVnd");
         }
 
+        if (schemas.TryGetValue(nameof(SkipCampaignRecipientRequest), out var rawSkipReq)
+            && rawSkipReq is OpenApiSchema skipReqSchema
+            && skipReqSchema.Properties is not null)
+        {
+            skipReqSchema.AdditionalPropertiesAllowed = false;
+            skipReqSchema.Required = new HashSet<string>(["reason"], StringComparer.Ordinal);
+            if (skipReqSchema.Properties.TryGetValue("reason", out var rawReason))
+            {
+                var copy = (OpenApiSchema)rawReason.CreateShallowCopy();
+                copy.Type = JsonSchemaType.String;
+                copy.MinLength = 1;
+                copy.MaxLength = CampaignRules.MaxSkipReasonLength;
+                skipReqSchema.Properties["reason"] = copy;
+            }
+        }
+
         if (schemas.TryGetValue(nameof(CampaignSummaryView), out var rawSummary)
             && rawSummary is OpenApiSchema summarySchema
             && summarySchema.Properties is not null)

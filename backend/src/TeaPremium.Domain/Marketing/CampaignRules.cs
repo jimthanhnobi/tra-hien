@@ -1,21 +1,26 @@
+using System.Text;
 using System.Text.RegularExpressions;
+using TeaPremium.Domain.Crm;
 
 namespace TeaPremium.Domain.Marketing;
 
 /// <summary>
-/// P5-02 (FR-MKT-01/02, BR-MKT-01/02, BR-CRM-09/10, AC-P5-01, GAP-P5-07, GAP-P5-12):
-/// Pure domain validation, state machine, Consent Gate eligibility evaluation, and G17 merge priority rules.
+/// P5-02 / P5-03 (FR-MKT-01/02/03, BR-MKT-01/02/03, BR-CRM-07/09/10, AC-P5-01, DEC-17, GAP-P5-01/07/12):
+/// Pure domain validation, state machine, Consent Gate eligibility evaluation, G17 merge priority,
+/// 1-pass non-recursive message rendering, and safe Zalo URL normalization rules.
 /// </summary>
 public static partial class CampaignRules
 {
     public const int MaxNameLength = 200;
     public const int MaxMessageTemplateLength = 4000;
+    public const int MaxSkipReasonLength = 500;
     public const int CareCooldownDays = 180;
     public const int DefaultMinDaysBetweenMessages = 14;
     public const int MaxPreviewSampleSize = 20;
     public const int MaxFilterItems = 100;
     public const int MaxProductsPerCampaign = 200;
     public const string MinDaysBetweenMessagesSettingKey = "marketing.min_days_between_messages";
+    public const string DefaultStoreBaseUrl = "https://shop.trahien.vn";
 
     public static readonly IReadOnlyList<string> Kinds =
     [
@@ -312,6 +317,149 @@ public static partial class CampaignRules
     public static bool TargetRecipientWinsOnMerge(string targetStatus, string sourceStatus)
         => RecipientStatusPriority(targetStatus) >= RecipientStatusPriority(sourceStatus);
 
+    /// <summary>
+    /// GAP-P5-01 / GAP-P5-12: manual send (mark-sent) and skip are allowed ONLY while campaign is active.
+    /// </summary>
+    public static bool CanSendOrSkipInCampaignStatus(string? status)
+        => string.Equals(status, "active", StringComparison.Ordinal);
+
+    /// <summary>
+    /// BR-MKT-03 / GAP-P5-01: skip reason is required, trimmed, 1..500 valid Unicode scalar values.
+    /// </summary>
+    public static bool TryNormalizeSkipReason(string? raw, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw) || !CustomerRules.IsValidPostgresText(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var runeCount = 0;
+        foreach (var _ in trimmed.EnumerateRunes())
+        {
+            runeCount++;
+            if (runeCount > MaxSkipReasonLength)
+            {
+                return false;
+            }
+        }
+
+        if (runeCount == 0)
+        {
+            return false;
+        }
+
+        normalized = trimmed;
+        return true;
+    }
+
+    /// <summary>
+    /// BR-MKT-02: builds canonical full tracking URL https://shop.&lt;domain&gt;/r/{code}.
+    /// </summary>
+    public static string BuildTrackingUrl(string? storeBaseUrl, string trackingCode)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(storeBaseUrl)
+            ? DefaultStoreBaseUrl
+            : storeBaseUrl.Trim().TrimEnd('/');
+        return $"{baseUrl}/r/{trackingCode}";
+    }
+
+    /// <summary>
+    /// GAP-P5-01 / DEC-17: builds https://zalo.me/0xxxxxxxxx ONLY when phone normalizes to a valid
+    /// 10-digit Vietnamese mobile number (0[35789]xxxxxxxx); returns null otherwise (never emits broken links).
+    /// </summary>
+    public static string? BuildZaloUrl(string? rawPhone)
+    {
+        if (string.IsNullOrWhiteSpace(rawPhone)
+            || !CustomerRules.TryNormalizePhone(rawPhone, out var e164)
+            || string.IsNullOrEmpty(e164)
+            || e164.Length != 12
+            || !e164.StartsWith("+84", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return string.Concat("https://zalo.me/0", e164.AsSpan(3));
+    }
+
+    /// <summary>
+    /// BR-MKT-02 / GAP-P5-01: strictly single-pass non-recursive template rendering for {ten}, {link}, {san_pham}.
+    /// Prevents template injection (e.g. customer name containing "{link}" is never substituted a second time).
+    /// </summary>
+    public static string RenderMessageTemplate(
+        string? messageTemplate,
+        string? customerName,
+        string? trackingUrl,
+        IReadOnlyList<string>? productNames)
+    {
+        if (string.IsNullOrWhiteSpace(messageTemplate))
+        {
+            return string.Empty;
+        }
+
+        var safeName = customerName?.Trim() ?? string.Empty;
+        var safeLink = trackingUrl?.Trim() ?? string.Empty;
+        var safeProducts = productNames is { Count: > 0 }
+            ? string.Join(", ", productNames.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()))
+            : string.Empty;
+
+        return TemplatePlaceholderPattern().Replace(messageTemplate, match => match.Value switch
+        {
+            "{ten}" => safeName,
+            "{link}" => safeLink,
+            "{san_pham}" => safeProducts,
+            _ => match.Value
+        });
+    }
+
+    /// <summary>
+    /// Guarantees crm.interactions.content satisfies CHECK (length(content) BETWEEN 1 AND 4000) and valid Postgres UTF-8.
+    /// </summary>
+    public static string BuildInteractionContent(string? renderedMessage, string campaignCode, string trackingUrl)
+    {
+        var source = !string.IsNullOrWhiteSpace(renderedMessage)
+            ? renderedMessage.Trim()
+            : $"Gửi tin chiến dịch {campaignCode}: {trackingUrl}";
+
+        var sb = new StringBuilder(Math.Min(source.Length, InteractionRules.MaxTextLength));
+        var runeCount = 0;
+        foreach (var rune in source.EnumerateRunes())
+        {
+            if (rune.Value == 0)
+            {
+                continue;
+            }
+
+            if (runeCount >= InteractionRules.MaxTextLength)
+            {
+                break;
+            }
+
+            sb.Append(rune.ToString());
+            runeCount++;
+        }
+
+        var cleaned = sb.ToString().Trim();
+        return cleaned.Length > 0 ? cleaned : $"Gửi tin chiến dịch {campaignCode}";
+    }
+
+    /// <summary>
+    /// Maps marketing.campaigns.channel onto crm.interactions.channel CHECK values.
+    /// </summary>
+    public static string MapCampaignChannelToInteractionChannel(string campaignChannel) => campaignChannel switch
+    {
+        "zalo_personal" => "zalo_personal",
+        "zalo_oa" => "zalo_oa",
+        "facebook" => "facebook",
+        "email" => "email",
+        "offline" => "in_person",
+        _ => "other"
+    };
+
     [GeneratedRegex("^[a-z0-9-]{3,40}$", RegexOptions.CultureInvariant)]
     private static partial Regex CodePattern();
+
+    [GeneratedRegex(@"\{(?:ten|link|san_pham)\}", RegexOptions.CultureInvariant)]
+    private static partial Regex TemplatePlaceholderPattern();
 }

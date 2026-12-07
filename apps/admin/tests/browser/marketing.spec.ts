@@ -12,6 +12,7 @@ const STAFF_MARKETING_ID = "00000000-0000-7000-8000-000000000501";
 const STAFF_CONTENT_ID = "00000000-0000-7000-8000-000000000502";
 const PRODUCT_1_ID = "00000000-0000-7000-8000-00000000p101";
 const CAMP_1_ID = "00000000-0000-7000-8000-00000000c101";
+const CAMP_2_ID = "00000000-0000-7000-8000-00000000c102";
 
 function makeAuth(id: string, displayName: string, permissions: string[]): Auth {
   return {
@@ -34,9 +35,13 @@ function makeAuth(id: string, displayName: string, permissions: string[]): Auth 
 const marketingAuth = makeAuth(STAFF_MARKETING_ID, "Hải Đăng", ["marketing.write", "catalog.read"]);
 const noMarketingAuth = makeAuth(STAFF_CONTENT_ID, "Linh Chi", ["content.write"]);
 
-async function mockMarketingBackend(page: Page, auth: Auth) {
-  let linkSeq = 2;
-  let campSeq = 2;
+async function mockMarketingBackend(
+  page: Page,
+  auth: Auth,
+  options: { includeSecondCampaign?: boolean } = {}
+) {
+  let linkSeq = 3;
+  let campSeq = 3;
   let patchConflictOnce = true;
 
   let links: TrackingLinkView[] = [
@@ -82,6 +87,87 @@ async function mockMarketingBackend(page: Page, auth: Auth) {
   const recipientsByCampaign = new Map<string, CampaignRecipientItemView[]>([
     [CAMP_1_ID, []]
   ]);
+
+  if (options.includeSecondCampaign) {
+    const camp1 = campaignDetails.get(CAMP_1_ID)!;
+    camp1.status = "active";
+    camp1.recipientStats = { total: 2, selected: 2, sent: 0, skipped: 0 };
+    recipientsByCampaign.set(CAMP_1_ID, [
+      {
+        id: "00000000-0000-7000-8000-00000000r001",
+        customerId: "00000000-0000-7000-8000-000000009001",
+        customerCode: "KH001001",
+        fullName: "Nguyễn Thị Trà",
+        zaloName: "TraHienVIP",
+        status: "selected",
+        trackingLinkCode: "CmpLk88A",
+        trackingUrl: "https://shop.trahien.vn/r/CmpLk88A",
+        targetPath: "/san-pham/am-tu-sa",
+        clickCount: 0,
+        renderedMessage: "Chào Nguyễn Thị Trà, xem tại https://shop.trahien.vn/r/CmpLk88A",
+        zaloUrl: "https://zalo.me/0901234567",
+        sentAt: null,
+        sentBy: null,
+        skipReason: null
+      },
+      {
+        id: "00000000-0000-7000-8000-00000000r002",
+        customerId: "00000000-0000-7000-8000-000000009002",
+        customerCode: "KH001002",
+        fullName: "Trần Minh Đạo",
+        zaloName: "MinhTraDao",
+        status: "selected",
+        trackingLinkCode: "CmpLk88B",
+        trackingUrl: "https://shop.trahien.vn/r/CmpLk88B",
+        targetPath: "/san-pham/am-tu-sa",
+        clickCount: 0,
+        renderedMessage: "Chào Trần Minh Đạo, xem tại https://shop.trahien.vn/r/CmpLk88B",
+        zaloUrl: null,
+        sentAt: null,
+        sentBy: null,
+        skipReason: null
+      }
+    ]);
+
+    campaignDetails.set(CAMP_2_ID, {
+      id: CAMP_2_ID,
+      code: "cham-soc-khach-vip-12",
+      name: "Chăm sóc khách VIP tháng 12",
+      kind: "care",
+      channel: "zalo_personal",
+      status: "active",
+      messageTemplate: "Hỏi thăm {ten} tại {link}",
+      landingPath: "/san-pham/tra-shan-tuyet",
+      startsAt: "2026-12-10T00:00:00Z",
+      endsAt: "2026-12-31T00:00:00Z",
+      budgetVnd: 1_000_000,
+      createdBy: STAFF_MARKETING_ID,
+      createdAt: "2026-12-07T08:30:00Z",
+      updatedAt: "2026-12-07T08:30:00Z",
+      rowVersion: "camp2-rv-1",
+      products: [],
+      recipientStats: { total: 1, selected: 1, sent: 0, skipped: 0 }
+    });
+    recipientsByCampaign.set(CAMP_2_ID, [
+      {
+        id: "00000000-0000-7000-8000-00000000r003",
+        customerId: "00000000-0000-7000-8000-000000009003",
+        customerCode: "KH001003",
+        fullName: "Lê Hoàng Long",
+        zaloName: "LongTraDao",
+        status: "selected",
+        trackingLinkCode: "CmpLk99C",
+        trackingUrl: "https://shop.trahien.vn/r/CmpLk99C",
+        targetPath: "/san-pham/tra-shan-tuyet",
+        clickCount: 0,
+        renderedMessage: "Hỏi thăm Lê Hoàng Long tại https://shop.trahien.vn/r/CmpLk99C",
+        zaloUrl: "https://zalo.me/0909888777",
+        sentAt: null,
+        sentBy: null,
+        skipReason: null
+      }
+    ]);
+  }
 
   const toSummary = (d: CampaignDetailView): CampaignSummaryView => ({
     id: d.id,
@@ -306,17 +392,41 @@ async function mockMarketingBackend(page: Page, auth: Auth) {
           customerId: "00000000-0000-7000-8000-000000009001",
           customerCode: "KH001001",
           fullName: "Nguyễn Thị Trà",
+          zaloName: "TraHienVIP",
           status: "selected",
           trackingLinkCode: "CmpLk88A",
+          trackingUrl: "https://shop.trahien.vn/r/CmpLk88A",
           targetPath: "/san-pham/am-tu-sa",
           clickCount: 0,
+          renderedMessage:
+            "Chào Nguyễn Thị Trà, xem Ấm Tử Sa Chu Nê 180ml tại https://shop.trahien.vn/r/CmpLk88A",
+          zaloUrl: "https://zalo.me/0901234567",
           sentAt: null,
+          sentBy: null,
+          skipReason: null
+        },
+        {
+          id: "00000000-0000-7000-8000-00000000r002",
+          customerId: "00000000-0000-7000-8000-000000009002",
+          customerCode: "KH001002",
+          fullName: "Trần Minh Đạo",
+          zaloName: "MinhTraDao",
+          status: "selected",
+          trackingLinkCode: "CmpLk88B",
+          trackingUrl: "https://shop.trahien.vn/r/CmpLk88B",
+          targetPath: "/san-pham/am-tu-sa",
+          clickCount: 0,
+          renderedMessage:
+            "Chào Trần Minh Đạo, xem Ấm Tử Sa Chu Nê 180ml tại https://shop.trahien.vn/r/CmpLk88B",
+          zaloUrl: null,
+          sentAt: null,
+          sentBy: null,
           skipReason: null
         }
       ];
       recipientsByCampaign.set(id, list);
       if (existing) {
-        existing.recipientStats = { total: 1, selected: 1, sent: 0, skipped: 0 };
+        existing.recipientStats = { total: 2, selected: 2, sent: 0, skipped: 0 };
       }
       await route.fulfill({
         status: 200,
@@ -324,22 +434,88 @@ async function mockMarketingBackend(page: Page, auth: Auth) {
         body: JSON.stringify({
           campaignId: id,
           matchedCount: 4,
-          eligibleCount: 1,
-          createdCount: 1,
-          totalRecipientsCount: 1,
-          excluded: { no_consent: 2, do_not_contact: 1 }
+          eligibleCount: 2,
+          createdCount: 2,
+          totalRecipientsCount: 2,
+          excluded: { no_consent: 1, do_not_contact: 1 }
         })
       });
       return;
     }
 
     if (campRecMatch && method === "GET") {
-      const items = recipientsByCampaign.get(campRecMatch[1]) ?? [];
+      const status = url.searchParams.get("status") ?? "";
+      const all = recipientsByCampaign.get(campRecMatch[1]) ?? [];
+      const items = status ? all.filter(item => item.status === status) : all;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({ items, page: 1, pageSize: 20, totalItems: items.length })
       });
+      return;
+    }
+
+    const markSentMatch = /^\/api\/v1\/admin\/campaigns\/([^/]+)\/recipients\/([^/]+)\/mark-sent$/.exec(pathname);
+    if (markSentMatch && method === "POST") {
+      const [, campId, recId] = markSentMatch;
+      const existing = campaignDetails.get(campId);
+      const list = recipientsByCampaign.get(campId) ?? [];
+      const rec = list.find(x => x.id === recId);
+      if (!existing || !rec) {
+        await route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ code: "not_found" }) });
+        return;
+      }
+      if (recId === "00000000-0000-7000-8000-00000000r002") {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/problem+json",
+          body: JSON.stringify({ code: "customer_not_contactable" })
+        });
+        return;
+      }
+      const updated: CampaignRecipientItemView = {
+        ...rec,
+        status: "sent",
+        sentAt: "2026-12-07T10:15:00Z",
+        sentBy: auth.user.id
+      };
+      const nextList = list.map(x => (x.id === recId ? updated : x));
+      recipientsByCampaign.set(campId, nextList);
+      existing.recipientStats = {
+        total: nextList.length,
+        selected: nextList.filter(x => x.status === "selected").length,
+        sent: nextList.filter(x => x.status === "sent").length,
+        skipped: nextList.filter(x => x.status === "skipped").length
+      };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(updated) });
+      return;
+    }
+
+    const skipRecMatch = /^\/api\/v1\/admin\/campaigns\/([^/]+)\/recipients\/([^/]+)\/skip$/.exec(pathname);
+    if (skipRecMatch && method === "POST") {
+      const [, campId, recId] = skipRecMatch;
+      const existing = campaignDetails.get(campId);
+      const list = recipientsByCampaign.get(campId) ?? [];
+      const rec = list.find(x => x.id === recId);
+      const body = req.postDataJSON() as { reason?: string };
+      if (!existing || !rec) {
+        await route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ code: "not_found" }) });
+        return;
+      }
+      const updated: CampaignRecipientItemView = {
+        ...rec,
+        status: "skipped",
+        skipReason: body.reason ?? null
+      };
+      const nextList = list.map(x => (x.id === recId ? updated : x));
+      recipientsByCampaign.set(campId, nextList);
+      existing.recipientStats = {
+        total: nextList.length,
+        selected: nextList.filter(x => x.status === "selected").length,
+        sent: nextList.filter(x => x.status === "sent").length,
+        skipped: nextList.filter(x => x.status === "skipped").length
+      };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(updated) });
       return;
     }
 
@@ -457,12 +633,55 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByText("Nguyễn Thị Trà")).toBeVisible();
 
     await page.getByRole("button", { name: "Sinh người nhận & Tracking Links" }).click();
-    await expect(page.getByText(/Đã sinh 1 người nhận và liên kết theo dõi cá nhân hóa/)).toBeVisible();
-    await expect(page.getByText("/r/CmpLk88A")).toBeVisible();
+    await expect(page.getByText(/Đã sinh 2 người nhận và liên kết theo dõi cá nhân hóa/)).toBeVisible();
+    await expect(page.getByText("/r/CmpLk88A", { exact: true })).toBeVisible();
 
-    // State machine transitions: draft -> active -> completed (locks generate button)
+    // Draft disables mark-sent/skip until activated; activate -> run full P5-03 manual send flow!
+    await expect(page.getByRole("button", { name: "Đã gửi cho Nguyễn Thị Trà" })).toBeDisabled();
+
     await page.getByRole("button", { name: "Kích hoạt chiến dịch" }).click();
     await expect(page.getByText(/sang Đang chạy/)).toBeVisible();
+
+    // P5-03: verify progress bar, rendered message, Copy confirmation, safe Zalo link, and null-phone fallback.
+    const progressBar = page.getByRole("progressbar", { name: "Tiến độ gửi tay chiến dịch" });
+    await expect(progressBar).toHaveAttribute("aria-valuenow", "0");
+    await expect(progressBar).toHaveAttribute("aria-valuemax", "2");
+
+    const openZaloLink = page.getByRole("link", { name: "Mở Zalo cho Nguyễn Thị Trà" });
+    await expect(openZaloLink).toHaveAttribute("href", "https://zalo.me/0901234567");
+    await expect(openZaloLink).toHaveAttribute("target", "_blank");
+    await expect(openZaloLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    await page.getByRole("button", { name: "Sao chép tin nhắn cho Nguyễn Thị Trà" }).click();
+    await expect(page.getByText(/Đã sao chép nội dung tin nhắn cho Nguyễn Thị Trà/)).toBeVisible();
+
+    // Recipient #2 has zaloUrl = null -> NO broken Zalo link, displays fallback + copy Zalo name button.
+    await expect(page.getByRole("link", { name: "Mở Zalo cho Trần Minh Đạo" })).toHaveCount(0);
+    await expect(page.getByText("Không có SĐT hợp lệ để mở link Zalo")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sao chép tên Zalo của Trần Minh Đạo" })).toBeVisible();
+
+    // Mark-sent #1 succeeds -> progress 1/2 (50%).
+    await page.getByRole("button", { name: "Đã gửi cho Nguyễn Thị Trà" }).click();
+    await expect(page.getByText(/Đã đánh dấu đã gửi cho Nguyễn Thị Trà/)).toBeVisible();
+    await expect(progressBar).toHaveAttribute("aria-valuenow", "1");
+
+    // Mark-sent #2 triggers 409 customer_not_contactable -> clear alert shown.
+    await page.getByRole("button", { name: "Đã gửi cho Trần Minh Đạo" }).click();
+    await expect(page.getByRole("alert").getByText(/Khách hàng không còn đủ điều kiện liên hệ/)).toBeVisible();
+
+    // Skip #2 via Dialog with preset reason -> axe-core WCAG 2.1 AA inside dialog -> submit -> progress 2/2 (100%).
+    await page.getByRole("button", { name: "Bỏ qua người nhận Trần Minh Đạo" }).click();
+    await expect(page.getByRole("heading", { name: "Bỏ qua người nhận — Trần Minh Đạo" })).toBeVisible();
+
+    const skipDialogA11y = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(skipDialogA11y.violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Khách đã rút đồng ý nhận tin" }).click();
+    await page.getByRole("button", { name: "Xác nhận bỏ qua" }).click();
+    await expect(page.getByText("Đã bỏ qua người nhận Trần Minh Đạo.")).toBeVisible();
+    await expect(progressBar).toHaveAttribute("aria-valuenow", "2");
 
     await page.getByRole("button", { name: "Đánh dấu hoàn tất" }).click();
     await expect(page.getByText(/Trạng thái cuối — khóa thêm người nhận/)).toBeVisible();
@@ -532,6 +751,59 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await page.getByRole("button", { name: "Xác nhận xóa", exact: true }).click();
     await expect(page.getByText("Đã xóa liên kết /r/QrHopQua1.")).toBeVisible();
     await expect(page.getByText("/r/QrHopQua1", { exact: true })).toHaveCount(0);
+  });
+
+  test("P5-03 R2: failed clipboard copy never shows 'Đã chép' and switching to a cached campaign resets ManualSendPanel state", async ({
+    page
+  }) => {
+    await mockMarketingBackend(page, marketingAuth, { includeSecondCampaign: true });
+    await page.goto("/marketing");
+
+    const camp1Row = page.locator("tr", { hasText: "am-tu-sa-thang-12" });
+    const camp2Row = page.locator("tr", { hasText: "cham-soc-khach-vip-12" });
+
+    // Pre-cache Campaign 2 detail first so switching back later renders immediately from React Query cache.
+    await camp2Row.getByRole("button", { name: "Quản lý" }).click();
+    await expect(page.getByRole("heading", { name: /Chăm sóc khách VIP tháng 12/ })).toBeVisible();
+    await expect(page.getByText("Lê Hoàng Long", { exact: true })).toBeVisible();
+
+    // Open Campaign 1 and simulate both Clipboard API and execCommand copy failure.
+    await camp1Row.getByRole("button", { name: "Quản lý" }).click();
+    await expect(page.getByRole("heading", { name: /Giới thiệu Ấm Tử Sa tháng 12/ })).toBeVisible();
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: () => Promise.reject(new Error("Clipboard denied"))
+        }
+      });
+      document.execCommand = () => false;
+    });
+
+    const copyBtn = page.getByRole("button", { name: "Sao chép tin nhắn cho Nguyễn Thị Trà" });
+    await copyBtn.click();
+
+    await expect(
+      page.getByRole("alert").getByText(/Không thể tự sao chép nội dung tin nhắn cho Nguyễn Thị Trà/)
+    ).toBeVisible();
+    // Button must stay in uncopied state (never flip to "Đã chép").
+    await expect(copyBtn).toHaveText("Sao chép tin nhắn");
+    await expect(page.getByRole("button", { name: "Đã chép tin nhắn cho Nguyễn Thị Trà" })).toHaveCount(0);
+
+    // Also trigger a 409 actionError on Campaign 1 before switching to cached Campaign 2.
+    await page.getByRole("button", { name: "Đã gửi cho Trần Minh Đạo" }).click();
+    await expect(page.getByRole("alert").getByText(/Khách hàng không còn đủ điều kiện liên hệ/)).toBeVisible();
+
+    // Switch to cached Campaign 2 -> key={activeDetail.id} remounts ManualSendPanel and clears stale alert/notice!
+    await camp2Row.getByRole("button", { name: "Quản lý" }).click();
+    await expect(page.getByRole("heading", { name: /Chăm sóc khách VIP tháng 12/ })).toBeVisible();
+    await expect(page.getByText("Lê Hoàng Long", { exact: true })).toBeVisible();
+    const manualSendRegion = page.getByRole("region", { name: /Màn hình gửi tay chiến dịch/ });
+    await expect(manualSendRegion.getByRole("alert")).toHaveCount(0);
+    await expect(manualSendRegion.getByRole("status")).toHaveCount(0);
+    await expect(page.getByText(/Khách hàng không còn đủ điều kiện liên hệ/)).toHaveCount(0);
+    await expect(page.getByText(/Không thể tự sao chép/)).toHaveCount(0);
   });
 
   test("blocks users without marketing.write with 403", async ({ page }) => {
