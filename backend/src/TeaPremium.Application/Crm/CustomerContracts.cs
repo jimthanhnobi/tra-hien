@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Orders.Contracts;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
@@ -210,6 +211,8 @@ public sealed record ListCustomers(
 public sealed record GetCustomer(Guid Id) : IQuery<CustomerDetailView>;
 
 public sealed record ListCustomerOrders(Guid CustomerId, int Page, int PageSize) : IQuery<CatalogPage<CustomerOrderSummaryView>>;
+
+public sealed record ListCustomerCampaigns(Guid CustomerId, int Page, int PageSize) : IQuery<CatalogPage<CustomerCampaignHistoryItemView>>;
 
 public sealed record CreateCustomer(
     string FullName,

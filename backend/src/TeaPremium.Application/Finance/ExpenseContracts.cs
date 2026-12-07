@@ -80,15 +80,21 @@ public sealed record CreateExpenseCommand(
     string? Channel,
     Guid? CampaignId,
     string Description,
-    Guid ActorStaffId) : ICommand<ExpenseView>;
+    Guid ActorStaffId,
+    bool CanWriteFinance = true,
+    bool CanSpendMarketing = true) : ICommand<ExpenseView>;
 
 public sealed record PatchExpenseCommand(
     Guid Id,
-    PatchExpenseChanges Changes) : ICommand<ExpenseView>;
+    PatchExpenseChanges Changes,
+    bool CanWriteFinance = true,
+    bool CanSpendMarketing = true) : ICommand<ExpenseView>;
 
 public sealed record DeleteExpenseCommand(
     Guid Id,
-    uint ExpectedVersion) : ICommand<bool>;
+    uint ExpectedVersion,
+    bool CanWriteFinance = true,
+    bool CanSpendMarketing = true) : ICommand<bool>;
 
 public sealed record CopyFixedExpensesCommand(
     string SourceMonth,
@@ -143,6 +149,7 @@ public interface IExpenseStore
         long amountVnd,
         DateOnly incurredOn,
         string? channel,
+        Guid? campaignId,
         string description,
         CancellationToken ct);
 

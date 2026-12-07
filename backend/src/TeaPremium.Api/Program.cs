@@ -236,6 +236,7 @@ app.MapShipments();
 app.MapReturns();
 app.MapExpenses();
 app.MapAdminTrackingLinks();
+app.MapAdminCampaigns();
 app.MapFinanceReports();
 app.MapDashboard();
 

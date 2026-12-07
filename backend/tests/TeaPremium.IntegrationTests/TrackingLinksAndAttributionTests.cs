@@ -28,6 +28,12 @@ public sealed class TrackingLinksAndAttributionTests(PlatformDatabaseFixture fix
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private static readonly string[] ContentRoles = ["content"];
 
+    private static DateTimeOffset CurrentSecondUtc()
+    {
+        var utc = DateTimeOffset.UtcNow.AddMinutes(5);
+        return new DateTimeOffset(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second, TimeSpan.Zero);
+    }
+
     private sealed class MutableClock(DateTimeOffset now) : IClock
     {
         public DateTimeOffset UtcNow { get; set; } = now;
@@ -330,7 +336,7 @@ public sealed class TrackingLinksAndAttributionTests(PlatformDatabaseFixture fix
     [Fact]
     public async Task BR_MKT_09_GAP_P5_03_CheckoutAttachesTrackingLinkCampaignAndRespectsCookieConsentFlag()
     {
-        var now = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
+        var now = CurrentSecondUtc();
         var clock = new MutableClock(now);
         await using var h = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
 
@@ -349,11 +355,12 @@ public sealed class TrackingLinksAndAttributionTests(PlatformDatabaseFixture fix
         var applied = await h.ApplyAsync(bundle, h.Approve(bundle, plan));
         Assert.True(applied.IsSuccess, applied.IsSuccess ? "" : applied.Error.Code);
 
+        var publishedAt = now.AddDays(-6).ToString("O");
         await h.ExecuteAsync($"""
             INSERT INTO catalog.product_types(id,code,sku_prefix,name) VALUES ('{typeId}','teapot','AM','Ấm');
             INSERT INTO catalog.categories(id,slug,name,status,sort_order) VALUES ('{catId}','am','Ấm','visible',1);
             INSERT INTO catalog.products(id,product_type_id,primary_category_id,slug,sku_base,name,short_description,description_html,status,published_at)
-            VALUES ('{productId}','{typeId}','{catId}','am-attr','AM-AT-0001','Ấm Attr','S','<p>D</p>','active','2026-12-01T00:00:00Z');
+            VALUES ('{productId}','{typeId}','{catId}','am-attr','AM-AT-0001','Ấm Attr','S','<p>D</p>','active','{publishedAt}');
             INSERT INTO catalog.variants(id,product_id,sku,name,price_vnd,is_unique_piece,status,position)
             VALUES ('{variantId}','{productId}','AM-AT-0001','180ml',1200000,false,'active',1);
             INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved,avg_cost_vnd) VALUES ('{variantId}',20,0,500000);

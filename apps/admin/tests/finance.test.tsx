@@ -42,6 +42,7 @@ test("P4-06 navigation: /finance grants access to finance.read OR finance.write 
 
   assert.ok(visibleNavigation(["finance.read"]).some(item => item.path === "/finance"));
   assert.ok(visibleNavigation(["finance.write"]).some(item => item.path === "/finance"));
+  assert.ok(visibleNavigation(["marketing.spend"]).some(item => item.path === "/finance"));
   assert.ok(!visibleNavigation(["costs.read"]).some(item => item.path === "/finance"));
 });
 
@@ -107,7 +108,15 @@ test("GAP-P4-07 permission gating matrix isolates costs.read, finance.read, and 
   assert.equal(writeOnly.canViewCostReports, false);
   assert.equal(writeOnly.canViewReadReports, false);
   assert.equal(writeOnly.canWriteFinance, true);
+  assert.equal(writeOnly.canSpendMarketing, false);
+  assert.equal(writeOnly.canManageAnyExpense, true);
   assert.equal(defaultFinanceTab(writeOnly), "expenses");
+
+  const spendOnly = resolveFinancePermissions(["marketing.spend"]);
+  assert.equal(spendOnly.canWriteFinance, false);
+  assert.equal(spendOnly.canSpendMarketing, true);
+  assert.equal(spendOnly.canManageAnyExpense, true);
+  assert.equal(defaultFinanceTab(spendOnly), "expenses");
 });
 
 test("BR-FIN-03 & G16 completeness evaluation distinguishes core warning from auxiliary failed shipments", () => {

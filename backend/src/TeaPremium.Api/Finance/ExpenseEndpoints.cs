@@ -115,7 +115,7 @@ public static class ExpenseEndpoints
 
         var writeGroup = endpoints.MapGroup(Root)
             .WithTags("Finance")
-            .RequireAuthorization(AdminSecurity.Ready, "finance.write");
+            .RequireAuthorization(AdminSecurity.Ready, AdminSecurity.FinanceWriteOrMarketingSpend);
 
         writeGroup.MapPost("", async (
             ICommandHandler<CreateExpenseCommand, ExpenseView> handler,
@@ -133,7 +133,9 @@ public static class ExpenseEndpoints
                 body.Channel,
                 body.CampaignId,
                 body.Description,
-                Actor(http)), ct);
+                Actor(http),
+                CanWriteFinance(http),
+                CanSpendMarketing(http)), ct);
 
             return result.IsSuccess
                 ? Results.Created($"{Root}/{result.Value.Id:D}", result.Value)
@@ -142,8 +144,8 @@ public static class ExpenseEndpoints
             .WithStrictJsonRequest<CreateExpenseRequest>()
             .WithCsrfHeader()
             .WithDescription(
-                "Create a finance.expenses record (GAP-P4-05/06/07). Requires finance.write (including marketing until P5). " +
-                "Rejects campaignId != null with 422 campaign_not_available until P5-02.")
+                "Create a finance.expenses record (GAP-P4-05/06/07, GAP-P5-06). Requires marketing.spend for category='marketing' and finance.write for other categories. " +
+                "When campaignId != null, requires category='marketing', existing campaign, and channel matching campaign.channel (auto-filled when omitted).")
             .Produces<ExpenseView>(StatusCodes.Status201Created)
             .ProducesProblem(400)
             .ProducesProblem(401)
@@ -173,15 +175,19 @@ public static class ExpenseEndpoints
             var (changes, error) = await ReadPatchChangesAsync(http, ct);
             if (error is not null) return error;
 
-            var result = await handler.Handle(new PatchExpenseCommand(id, changes!), ct);
+            var result = await handler.Handle(new PatchExpenseCommand(
+                id,
+                changes!,
+                CanWriteFinance(http),
+                CanSpendMarketing(http)), ct);
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
         })
             .WithStrictJsonRequest<PatchExpenseRequest>()
             .WithCsrfHeader()
             .WithDescription(
                 "Update an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). " +
-                "Returns 409 concurrency_conflict on stale rowVersion, 422 expense_window_expired after 30 days, " +
-                "and 422 campaign_not_available if campaignId != null.")
+                "Enforces marketing.spend / finance.write separation (GAP-P5-06), returns 409 concurrency_conflict on stale rowVersion, " +
+                "422 expense_window_expired after 30 days, and validates campaignId/channel alignment.")
             .Produces<ExpenseView>()
             .ProducesProblem(400)
             .ProducesProblem(401)
@@ -202,14 +208,18 @@ public static class ExpenseEndpoints
             if (!CatalogVersions.TryDecode(body!.RowVersion, out var expectedVersion))
                 return InvalidBody(http);
 
-            var result = await handler.Handle(new DeleteExpenseCommand(id, expectedVersion), ct);
+            var result = await handler.Handle(new DeleteExpenseCommand(
+                id,
+                expectedVersion,
+                CanWriteFinance(http),
+                CanSpendMarketing(http)), ct);
             return result.IsSuccess ? Results.NoContent() : result.Error.ToProblem(http);
         })
             .WithStrictJsonRequest<DeleteExpenseRequest>()
             .WithCsrfHeader()
             .WithDescription(
                 "Delete an expense within <= 30 days of created_at (UTC) using optimistic concurrency rowVersion (xmin). " +
-                "Writes redacted audit log atomically.")
+                "Requires marketing.spend for marketing expenses and finance.write for other expenses. Writes redacted audit log atomically.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(400)
             .ProducesProblem(401)
@@ -219,7 +229,11 @@ public static class ExpenseEndpoints
             .ProducesProblem(415)
             .ProducesProblem(422);
 
-        writeGroup.MapPost("/fixed/copy-from-month", async (
+        var fixedWriteGroup = endpoints.MapGroup(Root)
+            .WithTags("Finance")
+            .RequireAuthorization(AdminSecurity.Ready, "finance.write");
+
+        fixedWriteGroup.MapPost("/fixed/copy-from-month", async (
             ICommandHandler<CopyFixedExpensesCommand, CopyFixedExpensesResult> handler,
             HttpContext http,
             CancellationToken ct) =>
@@ -559,6 +573,12 @@ public static class ExpenseEndpoints
 
     private static Guid Actor(HttpContext http) =>
         Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    private static bool CanWriteFinance(HttpContext http) =>
+        http.User.HasClaim("permission", "finance.write");
+
+    private static bool CanSpendMarketing(HttpContext http) =>
+        http.User.HasClaim("permission", "marketing.spend");
 
     private static IResult InvalidBody(HttpContext http) =>
         new Error("validation_failed", "Nội dung yêu cầu chi phí không hợp lệ.", ErrorType.Validation).ToProblem(http);

@@ -1,3 +1,4 @@
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
@@ -42,7 +43,7 @@ public sealed class GetExpenseHandler(IExpenseStore store)
     }
 }
 
-public sealed class CreateExpenseHandler(IExpenseStore store, IClock clock)
+public sealed class CreateExpenseHandler(IExpenseStore store, IMarketingCampaignRead campaigns, IClock clock)
     : ICommandHandler<CreateExpenseCommand, ExpenseView>
 {
     public async Task<Result<ExpenseView>> Handle(CreateExpenseCommand command, CancellationToken cancellationToken)
@@ -50,18 +51,51 @@ public sealed class CreateExpenseHandler(IExpenseStore store, IClock clock)
         if (command.ActorStaffId == Guid.Empty)
             return Result.Failure<ExpenseView>(new Error("forbidden", "Không có định danh nhân viên hợp lệ.", ErrorType.Forbidden));
 
-        // G03 (GAP-P4-06): reject campaignId != null until P5-02.
-        if (command.CampaignId is not null)
-            return Result.Failure<ExpenseView>(Error.BusinessRule(
-                "campaign_not_available",
-                "Liên kết chiến dịch (campaignId) chưa khả dụng cho tới P5-02."));
+        // GAP-P5-06: category == 'marketing' requires marketing.spend; non-marketing requires finance.write.
+        if (string.Equals(command.Category, "marketing", StringComparison.Ordinal))
+        {
+            if (!command.CanSpendMarketing)
+                return Result.Failure<ExpenseView>(new Error("forbidden", "Ghi chi phí marketing yêu cầu quyền marketing.spend.", ErrorType.Forbidden));
+        }
+        else if (ExpenseRules.IsValidCategory(command.Category))
+        {
+            if (!command.CanWriteFinance)
+                return Result.Failure<ExpenseView>(new Error("forbidden", "Ghi chi phí ngoài nhóm marketing yêu cầu quyền finance.write.", ErrorType.Forbidden));
+        }
+
+        // GAP-P5-06: validate campaignId link against marketing.campaigns and enforce channel Zero-Drift.
+        var effectiveChannel = command.Channel;
+        if (command.CampaignId is { } campaignId)
+        {
+            if (!string.Equals(command.Category, "marketing", StringComparison.Ordinal))
+                return Result.Failure<ExpenseView>(Error.BusinessRule(
+                    "invalid_campaign_expense",
+                    "Chỉ khoản chi phí nhóm 'marketing' mới được gắn chiến dịch (campaignId)."));
+
+            var campaign = await campaigns.FindSummaryByIdAsync(campaignId, cancellationToken);
+            if (campaign is null)
+                return Result.Failure<ExpenseView>(Error.BusinessRule(
+                    "campaign_not_found",
+                    "Chiến dịch marketing được gắn không tồn tại."));
+
+            if (effectiveChannel is null)
+            {
+                effectiveChannel = campaign.Channel;
+            }
+            else if (!string.Equals(effectiveChannel, campaign.Channel, StringComparison.Ordinal))
+            {
+                return Result.Failure<ExpenseView>(Error.BusinessRule(
+                    "campaign_channel_mismatch",
+                    "Kênh chi phí (channel) phải khớp với kênh của chiến dịch marketing được gắn."));
+            }
+        }
 
         var validated = ExpenseValidation.ValidateState(
             command.Category,
             command.Subcategory,
             command.AmountVnd,
             command.IncurredOn,
-            command.Channel,
+            effectiveChannel,
             command.Description);
         if (!validated.IsSuccess)
             return Result.Failure<ExpenseView>(validated.Error);
@@ -74,7 +108,7 @@ public sealed class CreateExpenseHandler(IExpenseStore store, IClock clock)
             AmountVnd: state.AmountVnd,
             IncurredOn: state.IncurredOn,
             Channel: state.Channel,
-            CampaignId: null,
+            CampaignId: command.CampaignId,
             Description: state.Description,
             CreatedBy: command.ActorStaffId,
             CreatedAt: clock.UtcNow);
@@ -84,7 +118,7 @@ public sealed class CreateExpenseHandler(IExpenseStore store, IClock clock)
     }
 }
 
-public sealed class PatchExpenseHandler(IExpenseStore store, IClock clock)
+public sealed class PatchExpenseHandler(IExpenseStore store, IMarketingCampaignRead campaigns, IClock clock)
     : ICommandHandler<PatchExpenseCommand, ExpenseView>
 {
     public async Task<Result<ExpenseView>> Handle(PatchExpenseCommand command, CancellationToken cancellationToken)
@@ -100,6 +134,17 @@ public sealed class PatchExpenseHandler(IExpenseStore store, IClock clock)
         if (existing is null)
             return Result.Failure<ExpenseView>(new Error("not_found", "Không tìm thấy khoản chi phí.", ErrorType.NotFound));
 
+        // GAP-P5-06: fail-closed RBAC check before probing rowVersion / mutation window.
+        var touchesMarketing = string.Equals(existing.Category, "marketing", StringComparison.Ordinal)
+            || (changes.HasCategory && string.Equals(changes.Category, "marketing", StringComparison.Ordinal));
+        var touchesNonMarketing = !string.Equals(existing.Category, "marketing", StringComparison.Ordinal)
+            || (changes.HasCategory && changes.Category is not null && !string.Equals(changes.Category, "marketing", StringComparison.Ordinal));
+
+        if (touchesMarketing && !command.CanSpendMarketing)
+            return Result.Failure<ExpenseView>(new Error("forbidden", "Sửa chi phí liên quan nhóm marketing yêu cầu quyền marketing.spend.", ErrorType.Forbidden));
+        if (touchesNonMarketing && !command.CanWriteFinance)
+            return Result.Failure<ExpenseView>(new Error("forbidden", "Sửa chi phí ngoài nhóm marketing yêu cầu quyền finance.write.", ErrorType.Forbidden));
+
         if (existing.Version != changes.ExpectedVersion)
             return Result.Failure<ExpenseView>(new Error("concurrency_conflict", "Khoản chi phí đã bị thay đổi bởi thao tác khác.", ErrorType.Conflict));
 
@@ -107,11 +152,6 @@ public sealed class PatchExpenseHandler(IExpenseStore store, IClock clock)
             return Result.Failure<ExpenseView>(Error.BusinessRule(
                 "expense_window_expired",
                 "Chỉ được sửa hoặc xóa khoản chi phí trong vòng 30 ngày kể từ lúc tạo."));
-
-        if (changes.HasCampaignId && changes.CampaignId is not null)
-            return Result.Failure<ExpenseView>(Error.BusinessRule(
-                "campaign_not_available",
-                "Liên kết chiến dịch (campaignId) chưa khả dụng cho tới P5-02."));
 
         if (changes.HasCategory && changes.Category is null)
             return Result.Failure<ExpenseView>(new Error("validation_failed", "Nhóm chi phí (category) không được để trống.", ErrorType.Validation));
@@ -127,7 +167,33 @@ public sealed class PatchExpenseHandler(IExpenseStore store, IClock clock)
         var nextAmountVnd = changes.HasAmountVnd ? changes.AmountVnd!.Value : existing.AmountVnd;
         var nextIncurredOn = changes.HasIncurredOn ? changes.IncurredOn!.Value : existing.IncurredOn;
         var nextChannel = changes.HasChannel ? changes.Channel : existing.Channel;
+        var nextCampaignId = changes.HasCampaignId ? changes.CampaignId : existing.CampaignId;
         var nextDescription = changes.HasDescription ? changes.Description! : existing.Description;
+
+        if (nextCampaignId is { } campaignId)
+        {
+            if (!string.Equals(nextCategory, "marketing", StringComparison.Ordinal))
+                return Result.Failure<ExpenseView>(Error.BusinessRule(
+                    "invalid_campaign_expense",
+                    "Chỉ khoản chi phí nhóm 'marketing' mới được gắn chiến dịch (campaignId)."));
+
+            var campaign = await campaigns.FindSummaryByIdAsync(campaignId, cancellationToken);
+            if (campaign is null)
+                return Result.Failure<ExpenseView>(Error.BusinessRule(
+                    "campaign_not_found",
+                    "Chiến dịch marketing được gắn không tồn tại."));
+
+            if (nextChannel is null)
+            {
+                nextChannel = campaign.Channel;
+            }
+            else if (!string.Equals(nextChannel, campaign.Channel, StringComparison.Ordinal))
+            {
+                return Result.Failure<ExpenseView>(Error.BusinessRule(
+                    "campaign_channel_mismatch",
+                    "Kênh chi phí (channel) phải khớp với kênh của chiến dịch marketing được gắn."));
+            }
+        }
 
         var validated = ExpenseValidation.ValidateState(
             nextCategory,
@@ -147,6 +213,7 @@ public sealed class PatchExpenseHandler(IExpenseStore store, IClock clock)
             state.AmountVnd,
             state.IncurredOn,
             state.Channel,
+            nextCampaignId,
             state.Description,
             cancellationToken);
 
@@ -165,6 +232,17 @@ public sealed class DeleteExpenseHandler(IExpenseStore store, IClock clock)
         var existing = await store.LockForUpdateAsync(command.Id, cancellationToken);
         if (existing is null)
             return Result.Failure<bool>(new Error("not_found", "Không tìm thấy khoản chi phí.", ErrorType.NotFound));
+
+        // GAP-P5-06: fail-closed RBAC check before probing rowVersion / mutation window.
+        if (string.Equals(existing.Category, "marketing", StringComparison.Ordinal))
+        {
+            if (!command.CanSpendMarketing)
+                return Result.Failure<bool>(new Error("forbidden", "Xóa chi phí marketing yêu cầu quyền marketing.spend.", ErrorType.Forbidden));
+        }
+        else if (!command.CanWriteFinance)
+        {
+            return Result.Failure<bool>(new Error("forbidden", "Xóa chi phí ngoài nhóm marketing yêu cầu quyền finance.write.", ErrorType.Forbidden));
+        }
 
         if (existing.Version != command.ExpectedVersion)
             return Result.Failure<bool>(new Error("concurrency_conflict", "Khoản chi phí đã bị thay đổi bởi thao tác khác.", ErrorType.Conflict));

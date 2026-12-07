@@ -47,7 +47,11 @@ public sealed class OpenApiCrmContractTests
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interactions/{iid}", out var interactionItemPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/interactions/{iid}/complete-follow-up", out var completeFollowUpPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/follow-ups", out var followUpsPath));
-        Assert.False(paths.TryGetProperty("/api/v1/admin/customers/{id}/campaigns", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/admin/customers/{id}/campaigns", out var customerCampaignsPath));
+        Assert.True(customerCampaignsPath.TryGetProperty("get", out var customerCampaignsOp));
+        Assert.Equal("#/components/schemas/CatalogPageOfCustomerCampaignHistoryItemView",
+            customerCampaignsOp.GetProperty("responses").GetProperty("200").GetProperty("content")
+                .GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
         Assert.True(interactionsPath.TryGetProperty("get", out _));
         Assert.True(interactionsPath.TryGetProperty("post", out _));
         Assert.True(interactionItemPath.TryGetProperty("patch", out _));

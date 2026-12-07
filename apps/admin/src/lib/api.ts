@@ -85,7 +85,13 @@ export class ApiError extends Error {
       unknown_column: "Tệp chứa cột không được hỗ trợ. Vui lòng dùng đúng danh sách cột cho phép.",
       empty_file: "Tệp không có dòng dữ liệu để nhập.",
       expense_window_expired: "Chỉ được sửa hoặc xóa khoản chi phí trong vòng 30 ngày kể từ lúc tạo.",
-      campaign_not_available: "Liên kết chiến dịch chưa khả dụng cho tới giai đoạn Marketing (P5-02).",
+      campaign_not_available: "Liên kết chiến dịch chưa khả dụng.",
+      campaign_code_exists: "Mã chiến dịch đã tồn tại. Hãy chọn mã khác.",
+      campaign_closed: "Chiến dịch đã hoàn tất hoặc đã hủy, không thể chỉnh sửa sản phẩm hoặc thêm người nhận.",
+      campaign_channel_locked: "Không thể đổi kênh khi chiến dịch đã có chi phí marketing gắn kênh hiện tại.",
+      invalid_campaign_expense: "Chỉ khoản chi phí nhóm Marketing mới được gắn chiến dịch.",
+      campaign_not_found: "Chiến dịch marketing được chọn không tồn tại.",
+      campaign_channel_mismatch: "Kênh chi phí phải khớp với kênh của chiến dịch marketing được chọn.",
       export_limit_exceeded: "Dữ liệu xuất vượt quá giới hạn tối đa (50.000 dòng hoặc 32 MiB). Vui lòng chọn khoảng thời gian ngắn hơn (theo từng tháng).",
       idempotency_reconciliation_required: "Không tìm thấy biên lai thao tác trước đó. Vui lòng kiểm tra lại dữ liệu trước khi thử lại."
     };

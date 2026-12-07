@@ -21,6 +21,7 @@ public static class AdminSecurity
     public const string Ready = "StaffReady";
     public const string Owner = "StaffOwner";
     public const string SeoReadOrContentWrite = "SeoReadOrContentWrite";
+    public const string FinanceWriteOrMarketingSpend = "FinanceWriteOrMarketingSpend";
     internal const string Stamp = "staff_stamp";
     internal const string Started = "staff_started";
     internal const string Factor = "staff_factor";
@@ -64,6 +65,11 @@ public static class AdminSecurity
                 .RequireAssertion(context =>
                     context.User.HasClaim("permission", "catalog.read")
                     || context.User.HasClaim("permission", "content.write")));
+            options.AddPolicy(FinanceWriteOrMarketingSpend, policy => policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser()
+                .RequireClaim("staff_ready", "true")
+                .RequireAssertion(context =>
+                    context.User.HasClaim("permission", "finance.write")
+                    || context.User.HasClaim("permission", "marketing.spend")));
         });
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, AdminAuthorizationResultHandler>();
         services.AddAntiforgery(options =>

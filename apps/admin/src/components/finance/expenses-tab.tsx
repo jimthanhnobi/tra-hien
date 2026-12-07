@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Copy, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -12,6 +12,12 @@ import {
   type ExpensePage,
   type ExpenseView
 } from "../../lib/finance-api";
+import {
+  MarketingApi,
+  marketingQueryKeys,
+  type CampaignPage
+} from "../../lib/marketing-api";
+import { useAdmin } from "../providers";
 import {
   EXPENSE_CATEGORIES,
   EXPENSE_CHANNELS,
@@ -41,13 +47,14 @@ function generateIdempotencyKey(): string {
   return "00000000-0000-4000-8000-000000000000";
 }
 
-function emptyExpenseForm(todayIso: string): ExpenseFormValues {
+function emptyExpenseForm(todayIso: string, defaultCategory: ExpenseCategory): ExpenseFormValues {
   return {
-    category: "marketing",
+    category: defaultCategory,
     subcategory: "",
     amountVnd: "",
-    incurredOn: todayIso,
-    channel: "zalo_personal",
+    incurredOn: defaultCategory === "fixed" ? `${todayIso.slice(0, 7)}-01` : todayIso,
+    channel: defaultCategory === "marketing" ? "zalo_personal" : "",
+    campaignId: "",
     description: ""
   };
 }
@@ -59,6 +66,7 @@ function formFromExpense(expense: ExpenseView): ExpenseFormValues {
     amountVnd: String(expense.amountVnd),
     incurredOn: expense.incurredOn,
     channel: expense.channel ?? "",
+    campaignId: expense.campaignId ?? "",
     description: expense.description
   };
 }
@@ -72,8 +80,22 @@ export function ExpensesTab({
   permissions: FinancePermissions;
   period: FinancePeriod;
 }) {
+  const { api: adminApi } = useAdmin();
+  const marketingApi = useMemo(() => new MarketingApi(adminApi, api.actorId), [adminApi, api.actorId]);
   const queryClient = useQueryClient();
   const today = getVietnamToday();
+
+  const allowedCategories = useMemo(
+    () =>
+      EXPENSE_CATEGORIES.filter(item =>
+        item.value === "marketing" ? permissions.canSpendMarketing : permissions.canWriteFinance
+      ),
+    [permissions.canSpendMarketing, permissions.canWriteFinance]
+  );
+  const defaultCategory: ExpenseCategory = allowedCategories[0]?.value ?? "marketing";
+
+  const canMutateExpense = (expense: ExpenseView) =>
+    expense.category === "marketing" ? permissions.canSpendMarketing : permissions.canWriteFinance;
 
   const [categoryFilter, setCategoryFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState("");
@@ -93,7 +115,9 @@ export function ExpensesTab({
   // Create / Edit dialog state
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<ExpenseView | null>(null);
-  const [formValues, setFormValues] = useState<ExpenseFormValues>(() => emptyExpenseForm(today.isoDate));
+  const [formValues, setFormValues] = useState<ExpenseFormValues>(() =>
+    emptyExpenseForm(today.isoDate, defaultCategory)
+  );
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof ExpenseFormValues, string>>>({});
   const [conflictActive, setConflictActive] = useState(false);
 
@@ -133,6 +157,18 @@ export function ExpensesTab({
     enabled: permissions.canReadFinance
   });
 
+  const campaignsQuery = useQuery<CampaignPage>({
+    queryKey: marketingQueryKeys.campaignOptions,
+    queryFn: ({ signal }) => marketingApi.listCampaigns({ page: 1, pageSize: 100 }, signal),
+    enabled: permissions.canWriteMarketingCampaigns && permissions.canSpendMarketing,
+    refetchOnWindowFocus: false
+  });
+  const campaignOptions = useMemo(() => campaignsQuery.data?.items ?? [], [campaignsQuery.data?.items]);
+  const campaignById = useMemo(
+    () => new Map(campaignOptions.map(c => [c.id, c])),
+    [campaignOptions]
+  );
+
   const invalidateFinance = async () => {
     await queryClient.invalidateQueries({ queryKey: financeQueryKeys.root });
   };
@@ -150,6 +186,7 @@ export function ExpensesTab({
         amountVnd: checked.payload.amountVnd,
         incurredOn: checked.payload.incurredOn,
         channel: checked.payload.channel,
+        campaignId: checked.payload.campaignId,
         description: checked.payload.description
       });
     },
@@ -178,6 +215,7 @@ export function ExpensesTab({
         amountVnd: checked.payload.amountVnd,
         incurredOn: checked.payload.incurredOn,
         channel: checked.payload.channel,
+        campaignId: checked.payload.campaignId,
         description: checked.payload.description
       });
     },
@@ -241,7 +279,7 @@ export function ExpensesTab({
   const openCreateDialog = () => {
     setNotice("");
     setEditingExpense(null);
-    setFormValues(emptyExpenseForm(today.isoDate));
+    setFormValues(emptyExpenseForm(today.isoDate, defaultCategory));
     setFieldErrors({});
     setConflictActive(false);
     createMutation.reset();
@@ -273,7 +311,8 @@ export function ExpensesTab({
         ...prev,
         category: nextCategory,
         incurredOn: nextDate,
-        channel: nextChannel
+        channel: nextChannel,
+        campaignId: nextCategory === "marketing" ? (prev.campaignId ?? "") : ""
       };
     });
   };
@@ -325,28 +364,30 @@ export function ExpensesTab({
           </p>
         </div>
 
-        {permissions.canWriteFinance ? (
+        {permissions.canManageAnyExpense ? (
           <div className="finance-actions">
             <button type="button" className="button" onClick={openCreateDialog}>
               <Plus size={17} aria-hidden="true" />
               <span>Thêm chi phí</span>
             </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => {
-                setNotice("");
-                setCopyValidationError("");
-                copyMutation.reset();
-                setCopyOpen(true);
-              }}
-            >
-              <Copy size={17} aria-hidden="true" />
-              <span>Copy chi phí cố định tháng</span>
-            </button>
+            {permissions.canWriteFinance && (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  setNotice("");
+                  setCopyValidationError("");
+                  copyMutation.reset();
+                  setCopyOpen(true);
+                }}
+              >
+                <Copy size={17} aria-hidden="true" />
+                <span>Copy chi phí cố định tháng</span>
+              </button>
+            )}
           </div>
         ) : (
-          <span className="customer-readonly-pill">Chỉ xem — cần quyền finance.write để ghi chi phí</span>
+          <span className="customer-readonly-pill">Chỉ xem — cần quyền finance.write hoặc marketing.spend để ghi chi phí</span>
         )}
       </div>
 
@@ -517,34 +558,37 @@ export function ExpensesTab({
                 header: "Số tiền",
                 cell: ({ row }) => <strong>{formatVnd(row.original.amountVnd)}</strong>
               },
-              ...(permissions.canWriteFinance
+              ...(permissions.canManageAnyExpense
                 ? [
                     {
                       id: "actions",
                       header: "Thao tác",
-                      cell: ({ row }: { row: { original: ExpenseView } }) => (
-                        <div className="finance-row-actions">
-                          <button
-                            type="button"
-                            className="button secondary"
-                            onClick={() => openEditDialog(row.original)}
-                          >
-                            <Pencil size={15} aria-hidden="true" />
-                            <span>Sửa</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="button secondary"
-                            onClick={() => {
-                              deleteMutation.reset();
-                              setDeletingExpense(row.original);
-                            }}
-                          >
-                            <Trash2 size={15} aria-hidden="true" />
-                            <span>Xóa</span>
-                          </button>
-                        </div>
-                      )
+                      cell: ({ row }: { row: { original: ExpenseView } }) =>
+                        canMutateExpense(row.original) ? (
+                          <div className="finance-row-actions">
+                            <button
+                              type="button"
+                              className="button secondary"
+                              onClick={() => openEditDialog(row.original)}
+                            >
+                              <Pencil size={15} aria-hidden="true" />
+                              <span>Sửa</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary"
+                              onClick={() => {
+                                deleteMutation.reset();
+                                setDeletingExpense(row.original);
+                              }}
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                              <span>Xóa</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="hint">Không có quyền sửa</span>
+                        )
                     }
                   ]
                 : [])
@@ -601,7 +645,7 @@ export function ExpensesTab({
                     onChange={event => handleCategoryChange(event.target.value as ExpenseCategory)}
                     disabled={isSaving}
                   >
-                    {EXPENSE_CATEGORIES.map(item => (
+                    {allowedCategories.map(item => (
                       <option key={item.value} value={item.value}>
                         {item.label}
                       </option>
@@ -662,6 +706,35 @@ export function ExpensesTab({
                   </select>
                   {fieldErrors.channel && <p className="field-error">{fieldErrors.channel}</p>}
                 </div>
+
+                {formValues.category === "marketing" && campaignOptions.length > 0 && (
+                  <div className="product-field">
+                    <label htmlFor="expense-campaign">Chiến dịch marketing (tùy chọn)</label>
+                    <select
+                      id="expense-campaign"
+                      value={formValues.campaignId ?? ""}
+                      onChange={event => {
+                        const nextId = event.target.value;
+                        const matched = nextId ? campaignById.get(nextId) : undefined;
+                        setFormValues(prev => ({
+                          ...prev,
+                          campaignId: nextId,
+                          channel: matched ? matched.channel : prev.channel
+                        }));
+                      }}
+                      aria-invalid={!!fieldErrors.campaignId}
+                      disabled={isSaving}
+                    >
+                      <option value="">Không gắn chiến dịch</option>
+                      {campaignOptions.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.code} · {financeChannelLabel(c.channel)})
+                        </option>
+                      ))}
+                    </select>
+                    {fieldErrors.campaignId && <p className="field-error">{fieldErrors.campaignId}</p>}
+                  </div>
+                )}
               </div>
 
               <div className="product-field">

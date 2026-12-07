@@ -29,7 +29,7 @@ export const navigation: readonly NavigationItem[] = [
   { path: "/marketing", label: "Tiếp thị", permission: "marketing.write", icon: "megaphone" },
   { path: "/content", label: "Nội dung", permission: "content.write", icon: "file" },
   { path: "/seo", label: "SEO", permission: ["catalog.read", "content.write"], icon: "search" },
-  { path: "/finance", label: "Tài chính", permission: ["finance.read", "finance.write"], icon: "chart" },
+  { path: "/finance", label: "Tài chính", permission: ["finance.read", "finance.write", "marketing.spend"], icon: "chart" },
   { path: "/settings", label: "Cài đặt", permission: "settings.write", icon: "settings" },
   { path: "/staff", label: "Nhân viên", permission: "staff.manage", icon: "staff" }
 ] as const;

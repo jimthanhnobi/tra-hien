@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Auth } from "../../src/lib/api";
 import type {
   CustomerAddress,
+  CustomerCampaignHistoryItem,
   CustomerDetail,
   CustomerImportResult,
   CustomerInteraction,
@@ -334,6 +335,25 @@ async function setupCrmFixture(
         placedAt: "2026-11-18T03:00:00Z",
         deliveredAt: "2026-11-20T08:00:00Z",
         cancelledAt: null
+      }
+    ]
+  };
+
+  const campaignsByCustomer: Record<string, CustomerCampaignHistoryItem[]> = {
+    [custA]: [
+      {
+        recipientId: uid(6101),
+        campaignId: campaign1,
+        campaignCode: "CD-2611-001",
+        campaignName: "Ấm Tử Sa Thu Đông",
+        kind: "new_arrival",
+        channel: "zalo_personal",
+        campaignStatus: "active",
+        recipientStatus: "sent",
+        trackingLinkCode: "tr_cust_a_01",
+        clickCount: 3,
+        sentAt: "2026-11-24T01:00:00Z",
+        skipReason: null
       }
     ]
   };
@@ -836,6 +856,13 @@ async function setupCrmFixture(
       return respond({ items, page: 1, pageSize: 20, totalItems: items.length });
     }
 
+    // Customer campaigns (P5-02 / GAP-P5-07)
+    const campaignsMatch = /^customers\/([^/]+)\/campaigns$/.exec(path);
+    if (campaignsMatch && method === "GET") {
+      const items = campaignsByCustomer[campaignsMatch[1]] ?? [];
+      return respond({ items, page: 1, pageSize: 20, totalItems: items.length });
+    }
+
     // Customer addresses (requires customers.write per GAP-P202-02 = B)
     const addrListMatch = /^customers\/([^/]+)\/addresses$/.exec(path);
     if (addrListMatch) {
@@ -1098,6 +1125,11 @@ test("P2-14-B02 customer 360 profile: edit, 409 conflict reload, tags, correct-i
   await expect(page.getByText("DH-261120-001")).toBeVisible();
   await expect(page.getByText("2.400.000 đ")).toBeVisible();
 
+  // Campaigns tab shows customer campaign history (GAP-P5-07)
+  await page.getByRole("tab", { name: "Chiến dịch" }).click();
+  await expect(page.getByText("Ấm Tử Sa Thu Đông")).toBeVisible();
+  await expect(page.getByText("tr_cust_a_01")).toBeVisible();
+
   // Interests & Consents tab is read-only with honest notes and NO fake write buttons
   await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
   await expect(page.getByText("3 – 10 triệu")).toBeVisible();
@@ -1270,6 +1302,9 @@ test("P2-14-B07 customers.read-only user fires ZERO 403/write/tags/addresses/geo
 
   await page.getByRole("tab", { name: /Đơn hàng/ }).click();
   await expect(page.getByText("DH-261120-001")).toBeVisible();
+
+  await page.getByRole("tab", { name: "Chiến dịch" }).click();
+  await expect(page.getByText("Ấm Tử Sa Thu Đông")).toBeVisible();
 
   await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
   await expect(page.getByText("3 – 10 triệu")).toBeVisible();
