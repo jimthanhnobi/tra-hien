@@ -205,7 +205,86 @@ internal static class MarketingOpenApi
             StripStringNumericType(custCampSchema.Properties, "clickCount");
         }
 
+        // Campaign Metrics (P5-04, BR-MKT-10, GAP-P5-08)
+        if (schemas.TryGetValue(nameof(CampaignMetricsView), out var rawMetrics)
+            && rawMetrics is OpenApiSchema metricsSchema
+            && metricsSchema.Properties is not null)
+        {
+            metricsSchema.AdditionalPropertiesAllowed = false;
+            HashSet<string> costGatedFields = new(
+            [
+                "soldCogsVnd",
+                "returnRestockCogsVnd",
+                "cogsVnd",
+                "grossProfitVnd",
+                "profitAfterMarketingVnd",
+                "roiPercent",
+                "missingOrderLineCostCount",
+                "profitDefinitionNote",
+                "profitWarningMessage"
+            ], StringComparer.Ordinal);
+
+            metricsSchema.Required = metricsSchema.Properties.Keys
+                .Where(k => !costGatedFields.Contains(k))
+                .ToHashSet(StringComparer.Ordinal);
+
+            ApplyEnum(metricsSchema.Properties, "kind", CampaignRules.Kinds, nullable: false);
+            ApplyEnum(metricsSchema.Properties, "channel", CampaignRules.Channels, nullable: false);
+            ApplyEnum(metricsSchema.Properties, "status", CampaignRules.Statuses, nullable: false);
+
+            StripStringNumericType(
+                metricsSchema.Properties,
+                "budgetVnd",
+                "recipientsCount",
+                "selectedRecipientsCount",
+                "sentRecipientsCount",
+                "skippedRecipientsCount",
+                "clickedRecipientsCount",
+                "totalNonBotClicksCount",
+                "clickRatePercent",
+                "attributedOrdersCount",
+                "deliveredOrdersCount",
+                "conversionRatePercent",
+                "grossMerchandiseVnd",
+                "shippingFeeRevenueVnd",
+                "refundsVnd",
+                "netRevenueVnd",
+                "marketingExpenseVnd",
+                "soldCogsVnd",
+                "returnRestockCogsVnd",
+                "cogsVnd",
+                "grossProfitVnd",
+                "profitAfterMarketingVnd",
+                "roiPercent",
+                "missingOrderLineCostCount");
+
+            StripNullType(
+                metricsSchema.Properties,
+                "soldCogsVnd",
+                "returnRestockCogsVnd",
+                "cogsVnd",
+                "grossProfitVnd",
+                "profitAfterMarketingVnd",
+                "missingOrderLineCostCount",
+                "profitDefinitionNote");
+        }
+
         return Task.CompletedTask;
+    }
+
+    private static void StripNullType(IDictionary<string, IOpenApiSchema> properties, params string[] fields)
+    {
+        foreach (var field in fields)
+        {
+            if (!properties.TryGetValue(field, out var raw))
+            {
+                continue;
+            }
+
+            var copy = (OpenApiSchema)raw.CreateShallowCopy();
+            copy.Type &= ~JsonSchemaType.Null;
+            properties[field] = copy;
+        }
     }
 
     private static void RequireAllProperties(OpenApiSchema schema)

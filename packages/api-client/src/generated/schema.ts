@@ -3943,6 +3943,71 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/admin/campaigns/{id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Campaign effectiveness metrics (BR-MKT-10, GAP-P5-08). Runs in RepeatableRead read-only snapshot with signed checked long arithmetic matching P4-02/P4-03. Requires marketing.write; cost/COGS/profit/ROI fields are included ONLY when the caller also holds costs.read and omitted completely from raw JSON otherwise. Zero PII. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CampaignMetricsView"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/campaigns/{id}/products": {
         parameters: {
             query?: never;
@@ -20728,6 +20793,76 @@ export interface components {
             status: "draft" | "active" | "completed" | "cancelled";
             /** Format: date-time */
             updatedAt: string;
+        };
+        CampaignMetricsView: {
+            /** Format: int64 */
+            attributedOrdersCount: number;
+            /** Format: date-time */
+            attributionWindowEndsAtExclusive: null | string;
+            /** Format: date-time */
+            attributionWindowStartsAt: null | string;
+            /** Format: int64 */
+            budgetVnd: null | number;
+            campaignCode: string;
+            /** Format: uuid */
+            campaignId: string;
+            campaignName: string;
+            /** @enum {string} */
+            channel: "zalo_personal" | "zalo_oa" | "facebook" | "google_ads" | "sms" | "email" | "offline" | "other";
+            /** Format: int64 */
+            clickedRecipientsCount: number;
+            /** Format: double */
+            clickRatePercent: null | number;
+            /** Format: int64 */
+            cogsVnd?: number;
+            /** Format: double */
+            conversionRatePercent: null | number;
+            /** Format: int64 */
+            deliveredOrdersCount: number;
+            /** Format: date-time */
+            endsAt: null | string;
+            /** Format: date-time */
+            generatedAtUtc: string;
+            /** Format: int64 */
+            grossMerchandiseVnd: number;
+            /** Format: int64 */
+            grossProfitVnd?: number;
+            /** @enum {string} */
+            kind: "new_arrival" | "promotion" | "care" | "reactivation" | "content" | "other";
+            /** Format: int64 */
+            marketingExpenseVnd: number;
+            /** Format: int64 */
+            missingOrderLineCostCount?: number;
+            /** Format: int64 */
+            netRevenueVnd: number;
+            /** Format: int64 */
+            profitAfterMarketingVnd?: number;
+            profitDefinitionNote?: string;
+            profitWarningMessage?: null | string;
+            /** Format: int64 */
+            recipientsCount: number;
+            /** Format: int64 */
+            refundsVnd: number;
+            /** Format: int64 */
+            returnRestockCogsVnd?: number;
+            /** Format: double */
+            roiPercent?: null | number;
+            /** Format: int64 */
+            selectedRecipientsCount: number;
+            /** Format: int64 */
+            sentRecipientsCount: number;
+            /** Format: int64 */
+            shippingFeeRevenueVnd: number;
+            /** Format: int64 */
+            skippedRecipientsCount: number;
+            /** Format: int64 */
+            soldCogsVnd?: number;
+            /** Format: date-time */
+            startsAt: null | string;
+            /** @enum {string} */
+            status: "draft" | "active" | "completed" | "cancelled";
+            /** Format: int64 */
+            totalNonBotClicksCount: number;
         };
         CampaignPage: {
             items: components["schemas"]["CampaignSummaryView"][];

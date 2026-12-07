@@ -534,6 +534,32 @@ public sealed class SkipCampaignRecipientHandler(
     }
 }
 
+public sealed class GetCampaignMetricsHandler(
+    ICampaignMetricsQuery queryService,
+    IClock clock)
+    : IQueryHandler<GetCampaignMetrics, CampaignMetricsView>
+{
+    public async Task<Result<CampaignMetricsView>> Handle(
+        GetCampaignMetrics query,
+        CancellationToken cancellationToken)
+    {
+        if (query.CampaignId == Guid.Empty)
+        {
+            return Result.Failure<CampaignMetricsView>(new Error("not_found", "Không tìm thấy chiến dịch.", ErrorType.NotFound));
+        }
+
+        var metrics = await queryService.GetAsync(
+            query.CampaignId,
+            query.CanReadCosts,
+            clock.UtcNow,
+            cancellationToken);
+
+        return metrics is null
+            ? Result.Failure<CampaignMetricsView>(new Error("not_found", "Không tìm thấy chiến dịch.", ErrorType.NotFound))
+            : Result.Success(metrics);
+    }
+}
+
 internal static class CampaignFilterValidation
 {
     internal static Result<NormalizedCampaignRecipientFilter> Normalize(CampaignRecipientFilterInput? input)

@@ -129,13 +129,50 @@ public sealed class OpenApiMarketingContractTests
         OpenApiContractFixture.AssertOpenApiEnum(detailProps.GetProperty("status"),
             "draft", "active", "completed", "cancelled");
 
-        foreach (var safeView in new[] { "CampaignSummaryView", "CampaignDetailView", "CampaignRecipientItemView", "CustomerCampaignHistoryItemView" })
+        foreach (var safeView in new[] { "CampaignSummaryView", "CampaignDetailView", "CampaignRecipientItemView", "CustomerCampaignHistoryItemView", "CampaignMetricsView" })
         {
             var props = schemas.GetProperty(safeView).GetProperty("properties");
             foreach (var forbidden in new[] { "phone", "phoneE164", "email", "password", "securityStamp" })
             {
                 Assert.False(props.TryGetProperty(forbidden, out _), $"{safeView} must not expose {forbidden}.");
             }
+        }
+
+        // P5-04: GET /api/v1/admin/campaigns/{id}/metrics (BR-MKT-10, GAP-P5-08)
+        var metricsOp = paths.GetProperty("/api/v1/admin/campaigns/{id}/metrics").GetProperty("get");
+        foreach (var status in new[] { "200", "401", "403", "404" })
+        {
+            Assert.True(metricsOp.GetProperty("responses").TryGetProperty(status, out _), $"Missing status {status} on campaign metrics.");
+        }
+
+        var metricsSchema = schemas.GetProperty("CampaignMetricsView");
+        Assert.False(metricsSchema.GetProperty("additionalProperties").GetBoolean());
+        var metricsRequired = metricsSchema.GetProperty("required")
+            .EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
+        var metricsProps = metricsSchema.GetProperty("properties");
+
+        foreach (var baseField in new[]
+        {
+            "campaignId", "campaignCode", "campaignName", "kind", "channel", "status",
+            "recipientsCount", "sentRecipientsCount", "clickedRecipientsCount", "totalNonBotClicksCount",
+            "attributedOrdersCount", "deliveredOrdersCount", "grossMerchandiseVnd", "shippingFeeRevenueVnd",
+            "refundsVnd", "netRevenueVnd", "marketingExpenseVnd"
+        })
+        {
+            Assert.True(metricsProps.TryGetProperty(baseField, out _), $"CampaignMetricsView missing base property {baseField}.");
+            Assert.Contains(baseField, metricsRequired);
+        }
+
+        // Cost/profit/ROI properties must exist in schema AND stay optional (omitted from raw JSON when caller lacks costs.read).
+        foreach (var costField in new[]
+        {
+            "soldCogsVnd", "returnRestockCogsVnd", "cogsVnd", "grossProfitVnd",
+            "profitAfterMarketingVnd", "roiPercent", "missingOrderLineCostCount",
+            "profitDefinitionNote", "profitWarningMessage"
+        })
+        {
+            Assert.True(metricsProps.TryGetProperty(costField, out _), $"CampaignMetricsView missing cost-gated property {costField}.");
+            Assert.DoesNotContain(costField, metricsRequired);
         }
     }
 }

@@ -366,6 +366,32 @@ public static class CampaignEndpoints
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
+
+        group.MapGet("/{id:guid}/metrics", async (
+            Guid id,
+            HttpContext http,
+            IQueryHandler<GetCampaignMetrics, CampaignMetricsView> handler,
+            CancellationToken ct) =>
+        {
+            var canReadCosts = http.User.HasClaim("permission", "costs.read");
+            var result = await handler.Handle(new GetCampaignMetrics(id, canReadCosts), ct);
+            if (!result.IsSuccess)
+            {
+                return result.Error.ToProblem(http);
+            }
+
+            return canReadCosts
+                ? Results.Ok(result.Value)
+                : Results.Ok(result.Value.WithoutCostFields());
+        })
+        .WithDescription(
+            "Campaign effectiveness metrics (BR-MKT-10, GAP-P5-08). Runs in RepeatableRead read-only snapshot with " +
+            "signed checked long arithmetic matching P4-02/P4-03. Requires marketing.write; cost/COGS/profit/ROI fields " +
+            "are included ONLY when the caller also holds costs.read and omitted completely from raw JSON otherwise. Zero PII.")
+        .Produces<CampaignMetricsView>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async ValueTask<object?> EnsureNoStoreFilter(
