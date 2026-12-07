@@ -264,10 +264,19 @@ public sealed class OpenApiStoreContractTests
         var productDetailProps = schemas.GetProperty("StoreProductDetail").GetProperty("properties");
         Assert.True(productDetailProps.TryGetProperty("categoryBreadcrumb", out _));
         Assert.True(productDetailProps.TryGetProperty("collections", out _));
+        Assert.True(productDetailProps.TryGetProperty("relatedArticles", out _));
+        Assert.True(schemas.GetProperty("StoreProductTaxonomySummary").GetProperty("properties").TryGetProperty("excerpt", out _));
+        Assert.True(schemas.GetProperty("StoreRelatedArticle").GetProperty("properties").TryGetProperty("publishedAt", out _));
         Assert.True(schemas.GetProperty("StoreProductSeo").GetProperty("properties").TryGetProperty("canonicalUrl", out _));
         Assert.True(schemas.GetProperty("StoreVariant").GetProperty("properties").TryGetProperty("saleEndsAt", out _));
         Assert.True(schemas.GetProperty("StoreAttributeValue").GetProperty("properties").TryGetProperty("isVariantAxis", out _));
         Assert.True(schemas.GetProperty("StoreTaxonomyDetail").GetProperty("properties").TryGetProperty("ancestors", out _));
+        Assert.True(schemas.GetProperty("StoreTaxonomyDetail").GetProperty("properties").TryGetProperty("relatedArticles", out _));
+        var storeArticlesGet = paths.GetProperty("/api/v1/store/articles").GetProperty("get");
+        Assert.Equal("#/components/schemas/StoreArticleList", storeArticlesGet.GetProperty("responses").GetProperty("200")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.True(schemas.GetProperty("StoreArticleList").GetProperty("properties").TryGetProperty("category", out _));
+        Assert.True(schemas.GetProperty("StoreArticleCategory").GetProperty("properties").TryGetProperty("description", out _));
         var storeArticleProps = schemas.GetProperty("StoreArticle").GetProperty("properties");
         Assert.True(storeArticleProps.TryGetProperty("indexable", out _));
         Assert.True(storeArticleProps.TryGetProperty("embeddedProducts", out _));

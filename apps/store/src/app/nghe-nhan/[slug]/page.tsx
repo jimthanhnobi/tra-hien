@@ -20,6 +20,7 @@ import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
 import { JsonLdScript } from "@/components/json-ld";
+import { RelatedArticles } from "@/components/related-articles";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -151,6 +152,12 @@ export default async function ArtisanDetailPage({
           <RichHtml html={artisan.descriptionHtml || artisan.bodyHtml} />
         </section>
       ) : null}
+
+      <RelatedArticles
+        articles={artisan.relatedArticles}
+        heading={`Bài viết về nghệ nhân ${artisan.name}`}
+        headingId="artisan-related-articles-heading"
+      />
     </div>
   );
 }

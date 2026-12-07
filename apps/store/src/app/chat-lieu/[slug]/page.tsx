@@ -21,6 +21,7 @@ import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
 import { JsonLdScript } from "@/components/json-ld";
+import { RelatedArticles } from "@/components/related-articles";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -144,6 +145,12 @@ export default async function MaterialDetailPage({
           <RichHtml html={material.descriptionHtml || material.bodyHtml} />
         </section>
       ) : null}
+
+      <RelatedArticles
+        articles={material.relatedArticles}
+        heading={`Bài viết về chất liệu ${material.name}`}
+        headingId="material-related-articles-heading"
+      />
     </div>
   );
 }

@@ -18,6 +18,8 @@ public sealed record StoreProductQuery(string? Category, string? Collection, str
 
 public sealed record StoreReference(string Slug, string Name);
 public sealed record StoreImage(string Url, string? Alt, int? Width, int? Height);
+public sealed record StoreRelatedArticle(string Slug, string Title, string? Excerpt, DateTime PublishedAt, StoreImage? Cover = null);
+public sealed record StoreProductTaxonomySummary(string Slug, string Name, string? Summary = null, string? Excerpt = null, StoreImage? Image = null);
 public sealed record StorePrice(long EffectivePriceVnd, long? OriginalPriceVnd);
 public sealed record StoreProductCard(string Slug, string Name, string? Subtitle, string? ShortDescription,
     Guid RepresentativeVariantId, StorePrice Price, string Availability, bool LowStock, StoreImage? Cover);
@@ -33,13 +35,14 @@ public sealed record StoreSeo(string? Title, string? Description, bool Indexable
 public sealed record StoreProductSeo(string? Title, string? Description, bool Indexable, bool ManualNoindex,
     bool ThinDescription, int DescriptionWordCount, StoreImage? OgImage, string? CanonicalUrl = null);
 public sealed record StoreProductDetail(string Slug, string Name, string? Subtitle, string? ShortDescription,
-    string? DescriptionHtml, string? CareHtml, string? OriginNote, StoreReference Type, StoreReference? Material,
-    StoreReference? Artisan, StoreReference[] Categories, StoreVariant[] Variants, StoreAttributeValue[] Attributes,
+    string? DescriptionHtml, string? CareHtml, string? OriginNote, StoreReference Type, StoreProductTaxonomySummary? Material,
+    StoreProductTaxonomySummary? Artisan, StoreReference[] Categories, StoreVariant[] Variants, StoreAttributeValue[] Attributes,
     StoreProductImage[] Images, StoreProductSeo Seo, StoreReference[] RelatedProducts,
-    StoreReference[] CategoryBreadcrumb, StoreReference[] Collections);
+    StoreReference[] CategoryBreadcrumb, StoreReference[] Collections, StoreRelatedArticle[] RelatedArticles);
 public sealed record StoreTaxonomySummary(string Slug, string Name, string? Summary, StoreImage? Image);
 public sealed record StoreTaxonomyDetail(string Slug, string Name, string? Summary, string? DescriptionHtml,
-    string? BodyHtml, string? Kind, StoreImage? Image, StoreSeo Seo, StoreReference[] Ancestors);
+    string? BodyHtml, string? Kind, StoreImage? Image, StoreSeo Seo, StoreReference[] Ancestors,
+    StoreRelatedArticle[] RelatedArticles);
 public sealed record StoreCategoryNode(string Slug, string Name, StoreCategoryNode[] Children);
 public sealed record StoreNavigation(StoreCategoryNode[] Categories, StoreReference[] Collections);
 

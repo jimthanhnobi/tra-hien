@@ -213,6 +213,8 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
         var product = (await app.Client.GetFromJsonAsync<StoreProductDetail>("/api/v1/store/products/am-active"))!;
         Assert.Equal(["tra-cu", "am-tra", "am-tu-sa"], product.CategoryBreadcrumb.Select(x => x.Slug).ToArray());
         Assert.Equal(["tuyen-chon"], product.Collections.Select(x => x.Slug).ToArray());
+        Assert.NotNull(product.RelatedArticles);
+        Assert.Empty(product.RelatedArticles);
         Assert.Equal("/san-pham/am-active", product.Seo.CanonicalUrl);
         var variant = Assert.Single(product.Variants);
         Assert.Equal(3500000, variant.Price.EffectivePriceVnd);
@@ -220,11 +222,14 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
         Assert.Equal(saleEndsAt, variant.SaleEndsAt);
         Assert.True(Assert.Single(variant.Attributes).IsVariantAxis);
 
-        // StoreTaxonomyDetail ancestors
+        // StoreTaxonomyDetail ancestors & relatedArticles
         var leafCategory = (await app.Client.GetFromJsonAsync<StoreTaxonomyDetail>("/api/v1/store/categories/am-tu-sa"))!;
         Assert.Equal(["tra-cu", "am-tra"], leafCategory.Ancestors.Select(x => x.Slug).ToArray());
+        Assert.NotNull(leafCategory.RelatedArticles);
+        Assert.Empty(leafCategory.RelatedArticles);
         var rootCategory = (await app.Client.GetFromJsonAsync<StoreTaxonomyDetail>("/api/v1/store/categories/tra-cu"))!;
         Assert.Empty(rootCategory.Ancestors);
+        Assert.Empty(rootCategory.RelatedArticles);
 
         // StoreArticle: indexable + safe embedded product cards (active included, archived hidden, no cost/stock leaked)
         using var articleResp = await app.Client.GetAsync("/api/v1/store/articles/bai-co-sp");

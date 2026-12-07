@@ -13,7 +13,11 @@ export type StoreVariant = components["schemas"]["StoreVariant"];
 export type StoreFacet = components["schemas"]["StoreFacet"];
 export type StoreTaxonomySummary = components["schemas"]["StoreTaxonomySummary"];
 export type StoreTaxonomyDetail = components["schemas"]["StoreTaxonomyDetail"];
+export type StoreRelatedArticle = components["schemas"]["StoreRelatedArticle"];
+export type StoreProductTaxonomySummary = components["schemas"]["StoreProductTaxonomySummary"];
 export type StoreArticleSummary = components["schemas"]["StoreArticleSummary"];
+export type StoreArticleCategory = components["schemas"]["StoreArticleCategory"];
+export type StoreArticleList = components["schemas"]["StoreArticleList"];
 export type StoreArticle = components["schemas"]["StoreArticle"];
 export type StoreEmbeddedProductCard = components["schemas"]["StoreEmbeddedProductCard"];
 export type ContentListOfStoreArticleSummary = components["schemas"]["ContentListOfStoreArticleSummary"];
@@ -252,18 +256,18 @@ export async function getStoreArticles(params?: {
   relatedTo?: string;
   page?: number;
   pageSize?: number;
-}): Promise<ServerFetchResult<ContentListOfStoreArticleSummary>> {
+}): Promise<ServerFetchResult<StoreArticleList>> {
   const search = new URLSearchParams();
   if (params?.category) search.set("category", params.category);
   if (params?.relatedTo) search.set("relatedTo", params.relatedTo);
   if (params?.page && params.page > 1) search.set("page", String(params.page));
   if (params?.pageSize) search.set("pageSize", String(params.pageSize));
   const qs = search.toString();
-  return serverStoreFetch<ContentListOfStoreArticleSummary>(
+  return serverStoreFetch<StoreArticleList>(
     qs ? `/api/v1/store/articles?${qs}` : "/api/v1/store/articles",
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: ["articles"]
+      tags: params?.category ? ["articles", `article-category:${params.category}`] : ["articles"]
     }
   );
 }

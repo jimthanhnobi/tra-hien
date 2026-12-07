@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { assertFoundOrThrow, getPublicSettings, getStoreArticles } from "@/lib/server-api";
-import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { isValidSlug, resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn, toNumber } from "@/lib/format";
@@ -10,6 +10,11 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { JsonLdScript } from "@/components/json-ld";
 
 export const dynamic = "force-dynamic";
+
+const NOT_FOUND_METADATA: Metadata = {
+  title: "Chuyên mục không tồn tại",
+  robots: { index: false, follow: false }
+};
 
 export async function generateMetadata({
   params,
@@ -19,6 +24,9 @@ export async function generateMetadata({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<Metadata> {
   const { slug } = await params;
+  if (!isValidSlug(slug)) {
+    return NOT_FOUND_METADATA;
+  }
   const raw = await searchParams;
   const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
   const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
@@ -26,12 +34,17 @@ export async function generateMetadata({
     getStoreArticles({ category: slug, page: 1, pageSize: 1 }),
     getPublicSettings()
   ]);
+  const category = res.data?.category;
+  if (!res.data || !category) {
+    return NOT_FOUND_METADATA;
+  }
   const brand = resolveBrandName(settings);
-  const name = res.data?.items[0]?.category?.name ?? slug;
+  const description =
+    category.description?.trim() || `Bài viết thuộc chuyên mục ${category.name} tại ${brand}.`;
   return buildStoreMetadata({
-    title: appendBrandIfFits(`Chuyên mục ${name}`, brand, 60),
-    description: `Bài viết thuộc chuyên mục ${name} tại ${brand}.`,
-    canonicalPath: `/kien-thuc/chuyen-muc/${slug}`,
+    title: appendBrandIfFits(`Chuyên mục ${category.name}`, brand, 60),
+    description,
+    canonicalPath: `/kien-thuc/chuyen-muc/${category.slug}`,
     page,
     ogType: "website",
     ogBadge: "Kiến thức trà",
@@ -47,6 +60,9 @@ export default async function ArticleCategoryPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
+  if (!isValidSlug(slug)) {
+    notFound();
+  }
   const raw = await searchParams;
   const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
   const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
@@ -54,17 +70,22 @@ export default async function ArticleCategoryPage({
 
   const res = await getStoreArticles({ category: slug, page, pageSize });
   const list = assertFoundOrThrow(res, `chuyên mục ${slug}`, notFound);
+  if (!list.category) {
+    notFound();
+  }
   const items = list.items;
   const totalItems = toNumber(list.totalItems);
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   if (page > totalPages) {
     notFound();
   }
-  const categoryName = items[0]?.category?.name ?? slug;
+  const categoryName = list.category.name;
+  const categorySlug = list.category.slug;
+  const categoryDescription = list.category.description?.trim() || null;
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
     { name: "Trang chủ", path: "/" },
     { name: "Kiến thức trà", path: "/kien-thuc" },
-    { name: categoryName, path: `/kien-thuc/chuyen-muc/${slug}` }
+    { name: categoryName, path: `/kien-thuc/chuyen-muc/${categorySlug}` }
   ]);
 
   return (
@@ -79,6 +100,9 @@ export default async function ArticleCategoryPage({
           ]}
         />
         <h1 className="text-3xl font-bold text-[#1C1917]">{categoryName}</h1>
+        {categoryDescription ? (
+          <p className="mt-2 max-w-3xl text-base text-[#57534E]">{categoryDescription}</p>
+        ) : null}
       </div>
 
       {items.length > 0 ? (

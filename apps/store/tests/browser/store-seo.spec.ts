@@ -49,18 +49,36 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex,\s*follow/i);
     await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
 
-    // 5. /san-pham/am-van-lo-chu-ne?utm_source=zalo -> canonical strips UTM + single clean og:type=product (BR-SEO-33)
+    // 5. /san-pham/am-van-lo-chu-ne?utm_source=zalo -> canonical strips UTM, og:image falls back to cover image, single clean og:type=product (BR-SEO-33)
     await page.goto("/san-pham/am-van-lo-chu-ne?utm_source=zalo");
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",
       /\/san-pham\/am-van-lo-chu-ne$/
     );
     await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute("content", "vi_VN");
-    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /\/og\?/);
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /teapot-1\.webp$/);
     await expect(page.locator('head meta[property="og:type"]')).toHaveCount(1);
     await expect(page.locator('meta[property="og:type"]')).toHaveCount(1);
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "product");
     await expect(page.locator('meta[name="og:type"]')).toHaveCount(0);
+
+    // 5b. Product without explicit ogImage and without cover image falls back to dynamic /og?
+    await page.goto("/san-pham/am-khong-anh-og-test");
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /\/og\?/);
+
+    // 6. Article category soft-404 guard: unknown & malformed slugs return 404 (noindex, no canonical); valid empty category returns 200 with real name
+    const missingCatRes = await page.goto("/kien-thuc/chuyen-muc/khong-ton-tai");
+    expect(missingCatRes?.status()).toBe(404);
+    await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex,\s*nofollow/i);
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+
+    const malformedCatRes = await request.get("/kien-thuc/chuyen-muc/bad--slug");
+    expect(malformedCatRes.status()).toBe(404);
+
+    const emptyCatRes = await page.goto("/kien-thuc/chuyen-muc/chuyen-muc-trong");
+    expect(emptyCatRes?.status()).toBe(200);
+    await expect(page.locator("h1")).toHaveText("Chuyên mục trống");
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/kien-thuc\/chuyen-muc\/chuyen-muc-trong$/);
   });
 
   test("AC-P3-06 & AC-P3-11: JSON-LD ProductGroup, SoldOut Product, Organization, Breadcrumb, BlogPosting, ProfilePage & BR-SEO-52 embedded card", async ({
@@ -76,15 +94,23 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     expect(webSite).toBeTruthy();
     expect("potentialAction" in (webSite ?? {})).toBe(false);
 
-    // 2. Multi-variant PDP -> ProductGroup with 2 hasVariant + BreadcrumbList (AC-P3-11)
+    // 2. Multi-variant PDP -> ProductGroup with 2 hasVariant (size + Decision 1 MerchantReturnPolicy) + BreadcrumbList (AC-P3-11)
     await page.goto("/san-pham/am-van-lo-chu-ne");
     const multiLd = await extractJsonLd(page);
     const group = multiLd.find((d) => d["@type"] === "ProductGroup");
     expect(group).toBeTruthy();
+    expect(group?.variesBy).toBe("https://schema.org/size");
     const variants = group?.hasVariant as Array<Record<string, unknown>>;
     expect(variants).toHaveLength(2);
-    expect((variants[0].offers as Record<string, unknown>).price).toBe("3500000");
-    expect((variants[0].offers as Record<string, unknown>).availability).toBe("https://schema.org/InStock");
+    expect(variants[0].size).toBe("180ml");
+    expect(variants[1].size).toBe("245ml");
+    const offer0 = variants[0].offers as Record<string, unknown>;
+    expect(offer0.price).toBe("3500000");
+    expect(offer0.availability).toBe("https://schema.org/InStock");
+    const returnPolicy0 = offer0.hasMerchantReturnPolicy as Record<string, unknown>;
+    expect(returnPolicy0.returnPolicyCategory).toBe("https://schema.org/MerchantReturnNotPermitted");
+    expect(String(returnPolicy0.merchantReturnLink)).toMatch(/^https?:\/\/.+\/trang\/chinh-sach-doi-tra$/);
+    expect("merchantReturnDays" in returnPolicy0).toBe(false);
     expect((variants[1].offers as Record<string, unknown>).price).toBe("4200000");
     expect(multiLd.some((d) => d["@type"] === "BreadcrumbList")).toBe(true);
 
@@ -155,13 +181,44 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
       expect(indexXml).toContain(`/sitemap-${type}.xml`);
     }
 
-    // 4. /sitemap-products.xml contains <image:image>
+    // 4. /sitemap-products.xml contains <image:image> and /sitemap-pages.xml contains static hubs + DB pages
     const prodRes = await request.get("/sitemap-products.xml");
     expect(prodRes.status()).toBe(200);
     const prodXml = await prodRes.text();
     expect(prodXml).toContain("/san-pham/am-van-lo-chu-ne");
     expect(prodXml).toContain("<image:image>");
     expect(prodXml).toContain("<image:loc>");
+
+    const pagesRes = await request.get("/sitemap-pages.xml");
+    expect(pagesRes.status()).toBe(200);
+    const pagesXml = await pagesRes.text();
+    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/</loc></url>");
+    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/chat-lieu</loc></url>");
+    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/nghe-nhan</loc></url>");
+    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/kien-thuc</loc></url>");
+    expect(pagesXml).toContain("/trang/chinh-sach-doi-tra");
+
+    // 5. Static brand site icons (>= 48x48) return HTTP 200 with valid binary headers & exact dimensions
+    const icoRes = await request.get("/favicon.ico");
+    expect(icoRes.status()).toBe(200);
+    const icoBytes = await icoRes.body();
+    expect(icoBytes.subarray(0, 4).toString("hex")).toBe("00000100");
+    expect(icoBytes[6]).toBe(48);
+    expect(icoBytes[7]).toBe(48);
+    expect(icoBytes.subarray(22, 30).toString("hex")).toBe("89504e470d0a1a0a");
+
+    for (const [iconPath, size] of [
+      ["/icon-96.png", 96],
+      ["/icon-192.png", 192],
+      ["/apple-touch-icon.png", 180]
+    ] as const) {
+      const iconRes = await request.get(iconPath);
+      expect(iconRes.status()).toBe(200);
+      const pngBytes = await iconRes.body();
+      expect(pngBytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect(pngBytes.readUInt32BE(16)).toBe(size);
+      expect(pngBytes.readUInt32BE(20)).toBe(size);
+    }
   });
 
   test("AC-P3-14: landing page < 4 products is noindex + excluded from BR-SEO-42 & sitemap; >= 4 becomes indexable + visible", async ({
@@ -264,6 +321,9 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
 
       const prodXml = await (await request.get("/sitemap-products.xml")).text();
       expect(prodXml).not.toContain("<url>");
+
+      const pagesXmlBlocked = await (await request.get("/sitemap-pages.xml")).text();
+      expect(pagesXmlBlocked).not.toContain("<url>");
 
       await page.goto("/san-pham/am-van-lo-chu-ne");
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex,\s*nofollow/i);

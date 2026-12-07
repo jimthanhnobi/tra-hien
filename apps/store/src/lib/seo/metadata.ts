@@ -63,9 +63,15 @@ export function buildProductTitle(product: StoreProductDetail, brand: string): s
   const capacityAttr =
     product.variants[0]?.attributes.find((a) => a.code === "capacity_ml" || a.code === "capacity") ??
     product.attributes.find((a) => a.code === "capacity_ml" || a.code === "capacity");
+  const rawCapacity = capacityAttr?.number;
+  const parsedCapacity =
+    rawCapacity !== null && rawCapacity !== undefined && String(rawCapacity).trim() !== ""
+      ? toNumber(rawCapacity)
+      : Number.NaN;
+  const capacityUnit = capacityAttr?.unit?.trim() || "ml";
   const capacityVal =
-    capacityAttr?.number !== null && capacityAttr?.number !== undefined
-      ? `${toNumber(capacityAttr.number)}${capacityAttr.unit ?? "ml"}`
+    Number.isFinite(parsedCapacity) && parsedCapacity > 0
+      ? `${parsedCapacity}${capacityUnit}`
       : null;
 
   const detailParts = [product.material?.name?.trim(), capacityVal].filter(Boolean);

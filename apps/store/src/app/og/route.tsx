@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
+import { resolveSiteHost } from "@/lib/seo/config";
 
 export const dynamic = "force-dynamic";
 
@@ -122,7 +123,7 @@ export async function GET(request: NextRequest): Promise<Response> {
           }}
         >
           <span>Trà cụ thủ công · Ấm tử sa nguyên khoáng</span>
-          <span>trahien.vn</span>
+          <span>{resolveSiteHost()}</span>
         </div>
       </div>
     ),

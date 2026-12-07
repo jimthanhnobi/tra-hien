@@ -104,29 +104,44 @@ public sealed class ContentReader(AppDbContext db, IPublicImageAssets media, ISt
         return Result.Success(await catalogRead.LandingProductsAsync(filter, page, pageSize, ct));
     }
 
-    public async Task<Result<ContentList<StoreArticleSummary>>> PublicArticles(string? category, string? relatedTo, int page,
+    public async Task<Result<StoreArticleList>> PublicArticles(string? category, string? relatedTo, int page,
         int pageSize, CancellationToken ct)
     {
-        if (category is not null && !ContentRules.Slug(category)) return Result.Failure<ContentList<StoreArticleSummary>>(ContentRules.Bad("category"));
-        var query = PublicArticleQuery();
-        if (category is not null) query = query.Where(x => x.Category != null && x.Category.Slug == category);
+        if (category is not null && !ContentRules.Slug(category)) return Result.Failure<StoreArticleList>(ContentRules.Bad("category"));
+        string? relatedType = null;
+        var relatedId = Guid.Empty;
         if (relatedTo is not null)
         {
             var reference = relatedTo.Split(':');
             if (reference.Length != 2 || !ContentRules.TargetTypes.Contains(reference[0]) ||
-                !Guid.TryParseExact(reference[1], "D", out var id) || id == Guid.Empty)
-                return Result.Failure<ContentList<StoreArticleSummary>>(ContentRules.Bad("relatedTo"));
-            var type = reference[0];
-            query = query.Where(x => db.Set<ArticleLink>().Any(link => link.ArticleId == x.Article.Id && link.TargetType == type && link.TargetId == id));
+                !Guid.TryParseExact(reference[1], "D", out relatedId) || relatedId == Guid.Empty)
+                return Result.Failure<StoreArticleList>(ContentRules.Bad("relatedTo"));
+            relatedType = reference[0];
+        }
+        if (!ContentRules.ValidPage(page, pageSize)) return Result.Failure<StoreArticleList>(ContentRules.Bad("page"));
+
+        var query = PublicArticleQuery();
+        StoreArticleCategory? categoryInfo = null;
+        if (category is not null)
+        {
+            var categoryRow = await db.Set<ArticleCategory>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Slug == category, ct);
+            if (categoryRow is null) return Result.Failure<StoreArticleList>(ContentRules.Missing);
+            categoryInfo = new StoreArticleCategory(categoryRow.Slug, categoryRow.Name, categoryRow.Description);
+            var categoryId = categoryRow.Id;
+            query = query.Where(x => x.Article.CategoryId == categoryId);
+        }
+        if (relatedType is not null)
+        {
+            query = query.Where(x => db.Set<ArticleLink>().Any(link => link.ArticleId == x.Article.Id && link.TargetType == relatedType && link.TargetId == relatedId));
         }
 
-        if (!ContentRules.ValidPage(page, pageSize)) return Result.Failure<ContentList<StoreArticleSummary>>(ContentRules.Bad("page"));
         var items = await query.OrderByDescending(x => x.Article.PublishedAt).ThenBy(x => x.Article.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new StoreArticleSummary(x.Article.Slug, x.Article.Title, x.Article.Excerpt, x.Article.PublishedAt!.Value,
                 new PublicByline(x.Author.Name, x.Author.Slug),
                 x.Category == null ? null : new PublicArticleCategory(x.Category.Name, x.Category.Slug))).ToArrayAsync(ct);
-        return Result.Success(new ContentList<StoreArticleSummary>(items, page, pageSize, await query.CountAsync(ct)));
+        return Result.Success(new StoreArticleList(items, page, pageSize, await query.CountAsync(ct), categoryInfo));
     }
 
     public async Task<Result<StoreArticle>> PublicArticle(string slug, CancellationToken ct)

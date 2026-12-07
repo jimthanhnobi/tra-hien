@@ -17984,7 +17984,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ContentListOfStoreArticleSummary"];
+                        "application/json": components["schemas"]["StoreArticleList"];
                     };
                 };
                 /** @description Bad Request */
@@ -24140,6 +24140,21 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        StoreArticleCategory: {
+            description: null | string;
+            name: string;
+            slug: string;
+        };
+        StoreArticleList: {
+            category?: null | components["schemas"]["StoreArticleCategory"];
+            items: components["schemas"]["StoreArticleSummary"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int32 */
+            totalItems: number | string;
+        };
         StoreArticleSummary: {
             author: components["schemas"]["PublicByline"];
             category: null | components["schemas"]["PublicArticleCategory"];
@@ -24545,7 +24560,7 @@ export interface components {
             subtitle: null | string;
         };
         StoreProductDetail: {
-            artisan: null | components["schemas"]["StoreReference"];
+            artisan: null | components["schemas"]["StoreProductTaxonomySummary"];
             attributes: components["schemas"]["StoreAttributeValue"][];
             careHtml: null | string;
             categories: components["schemas"]["StoreReference"][];
@@ -24553,9 +24568,10 @@ export interface components {
             collections: components["schemas"]["StoreReference"][];
             descriptionHtml: null | string;
             images: components["schemas"]["StoreProductImage"][];
-            material: null | components["schemas"]["StoreReference"];
+            material: null | components["schemas"]["StoreProductTaxonomySummary"];
             name: string;
             originNote: null | string;
+            relatedArticles: components["schemas"]["StoreRelatedArticle"][];
             relatedProducts: components["schemas"]["StoreReference"][];
             seo: components["schemas"]["StoreProductSeo"];
             shortDescription: null | string;
@@ -24591,12 +24607,27 @@ export interface components {
             thinDescription: boolean;
             title: null | string;
         };
+        StoreProductTaxonomySummary: {
+            excerpt?: null | string;
+            image?: null | components["schemas"]["StoreImage"];
+            name: string;
+            slug: string;
+            summary?: null | string;
+        };
         StoreProvinceListView: {
             items: components["schemas"]["AdministrativeProvinceItem"][];
         };
         StoreReference: {
             name: string;
             slug: string;
+        };
+        StoreRelatedArticle: {
+            cover?: null | components["schemas"]["StoreImage"];
+            excerpt: null | string;
+            /** Format: date-time */
+            publishedAt: string;
+            slug: string;
+            title: string;
         };
         StoreSeo: {
             description: null | string;
@@ -24620,6 +24651,7 @@ export interface components {
             image: null | components["schemas"]["StoreImage"];
             kind: null | string;
             name: string;
+            relatedArticles: components["schemas"]["StoreRelatedArticle"][];
             seo: components["schemas"]["StoreSeo"];
             slug: string;
             summary: null | string;

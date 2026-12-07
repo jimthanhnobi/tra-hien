@@ -87,8 +87,8 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
                 p.OgMediaId,
                 p.PrimaryCategoryId,
                 Type = new StoreReference(t.Code, t.Name),
-                Material = m == null ? null : new StoreReference(m.Slug, m.Name),
-                Artisan = a == null ? null : new StoreReference(a.Slug, a.Name)
+                Material = m == null ? null : new { m.Slug, m.Name, m.Summary, m.DescriptionHtml, m.CoverMediaId },
+                Artisan = a == null ? null : new { a.Slug, a.Name, a.Title, a.BioHtml, a.PortraitMediaId }
             }).SingleOrDefaultAsync(ct);
         if (row is null) return null;
 
@@ -131,9 +131,6 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
                 (x.VariantId == null || ids.Contains(x.VariantId.Value)))
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
             .Select(x => new { x.AssetId, x.VariantId, x.AltText, x.IsCover }).ToArrayAsync(ct);
-        var assets = await ImagesAsync(links.Select(x => (Guid?)x.AssetId).Append(row.OgMediaId), ct);
-        var pictures = links.Where(x => assets.ContainsKey(x.AssetId))
-            .Select(x => new StoreProductImage(Image(assets, x.AssetId, x.AltText)!, x.VariantId, x.IsCover)).ToArray();
         var visibleCategories = await VisibleCategories
             .Select(c => new
             {
@@ -160,23 +157,100 @@ public sealed partial class EfStoreCatalogRead(AppDbContext db, IClock clock,
             from link in db.Set<CollectionProduct>().AsNoTracking()
             join c in db.Set<CollectionRecord>().AsNoTracking().Where(x => x.Status == "visible") on link.CollectionId equals c.Id
             where link.ProductId == row.Id
-            select new { Kind = "col", c.Slug, c.Name, c.SortOrder, TargetId = c.Id })
+            select new
+            {
+                Kind = "col",
+                c.Slug,
+                Title = c.Name,
+                Excerpt = (string?)null,
+                PublishedAt = (DateTime?)null,
+                CoverMediaId = (Guid?)null,
+                CoverAlt = (string?)null,
+                c.SortOrder,
+                TargetId = c.Id
+            })
             .Concat(
                 from link in db.Set<ProductRelation>().AsNoTracking()
                 join p in db.Set<Product>().AsNoTracking() on link.RelatedProductId equals p.Id
                 where link.ProductId == row.Id && p.Status == "active" && EligibleVariants.Any(v => v.ProductId == p.Id)
-                select new { Kind = "rel", p.Slug, p.Name, link.SortOrder, TargetId = p.Id })
-            .OrderBy(x => x.Kind).ThenBy(x => x.SortOrder).ThenBy(x => x.TargetId)
+                select new
+                {
+                    Kind = "rel",
+                    p.Slug,
+                    Title = p.Name,
+                    Excerpt = (string?)null,
+                    PublishedAt = (DateTime?)null,
+                    CoverMediaId = (Guid?)null,
+                    CoverAlt = (string?)null,
+                    link.SortOrder,
+                    TargetId = p.Id
+                })
+            .Concat(
+                from link in db.Set<ArticleLink>().AsNoTracking()
+                join art in db.Set<Article>().AsNoTracking() on link.ArticleId equals art.Id
+                join author in db.Set<ContentAuthor>().AsNoTracking() on art.AuthorId equals author.Id
+                where link.TargetType == "product" && link.TargetId == row.Id
+                    && art.Status == "published" && author.Status == "published" && art.PublishedAt != null
+                select new
+                {
+                    Kind = "art",
+                    art.Slug,
+                    art.Title,
+                    art.Excerpt,
+                    art.PublishedAt,
+                    art.CoverMediaId,
+                    art.CoverAlt,
+                    SortOrder = 0,
+                    TargetId = art.Id
+                })
             .ToArrayAsync(ct);
-        var collections = secondaryRefs.Where(x => x.Kind == "col").Select(x => new StoreReference(x.Slug, x.Name)).ToArray();
-        var related = secondaryRefs.Where(x => x.Kind == "rel").Select(x => new StoreReference(x.Slug, x.Name)).ToArray();
+
+        var collections = secondaryRefs.Where(x => x.Kind == "col")
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.TargetId)
+            .Select(x => new StoreReference(x.Slug, x.Title)).ToArray();
+        var related = secondaryRefs.Where(x => x.Kind == "rel")
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.TargetId)
+            .Select(x => new StoreReference(x.Slug, x.Title)).ToArray();
+        var relatedArticleRows = secondaryRefs.Where(x => x.Kind == "art")
+            .GroupBy(x => x.TargetId).Select(g => g.First())
+            .OrderByDescending(x => x.PublishedAt).ThenBy(x => x.TargetId)
+            .Take(6).ToArray();
+
+        var assets = await ImagesAsync(
+            links.Select(x => (Guid?)x.AssetId)
+                .Append(row.OgMediaId)
+                .Append(row.Material?.CoverMediaId)
+                .Append(row.Artisan?.PortraitMediaId)
+                .Concat(relatedArticleRows.Select(x => x.CoverMediaId)),
+            ct);
+        var pictures = links.Where(x => assets.ContainsKey(x.AssetId))
+            .Select(x => new StoreProductImage(Image(assets, x.AssetId, x.AltText)!, x.VariantId, x.IsCover)).ToArray();
+        var material = row.Material is null
+            ? null
+            : new StoreProductTaxonomySummary(row.Material.Slug, row.Material.Name, row.Material.Summary,
+                PlainExcerpt(row.Material.DescriptionHtml), Image(assets, row.Material.CoverMediaId));
+        var artisan = row.Artisan is null
+            ? null
+            : new StoreProductTaxonomySummary(row.Artisan.Slug, row.Artisan.Name, row.Artisan.Title,
+                PlainExcerpt(row.Artisan.BioHtml), Image(assets, row.Artisan.PortraitMediaId));
+        var relatedArticles = relatedArticleRows
+            .Select(x => new StoreRelatedArticle(x.Slug, x.Title, x.Excerpt, x.PublishedAt!.Value, Image(assets, x.CoverMediaId, x.CoverAlt)))
+            .ToArray();
 
         var thin = row.DescriptionWordCount < 150;
         var seo = new StoreProductSeo(row.SeoTitle, row.SeoDescription, SiteIndexable && !thin && !row.RobotsNoindex,
             row.RobotsNoindex, thin, row.DescriptionWordCount, Image(assets, row.OgMediaId), row.CanonicalUrl);
         return new(row.Slug, row.Name, row.Subtitle, row.ShortDescription, row.DescriptionHtml, row.CareHtml, row.OriginNote,
-            row.Type, row.Material, row.Artisan, categories, views, values[row.Id].ToArray(), pictures, seo, related,
-            categoryBreadcrumb, collections);
+            row.Type, material, artisan, categories, views, values[row.Id].ToArray(), pictures, seo, related,
+            categoryBreadcrumb, collections, relatedArticles);
+    }
+
+    private string? PlainExcerpt(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return null;
+        var plain = content.Sanitize(null, html).Text;
+        var trimmed = CatalogSeo.TrimWords(plain, 240);
+        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
     public async Task<StoreEmbeddedProductCard[]> EmbeddedProductsAsync(Guid[] productIds, CancellationToken ct)
