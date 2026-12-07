@@ -17,6 +17,7 @@ import { JsonLdScript } from "@/components/json-ld";
 import { ProductCard } from "@/components/product-card";
 import { ProductDetailClient } from "@/components/product-detail-client";
 import { ProductListTracker } from "@/components/product-list-tracker";
+import { RelatedArticles } from "@/components/related-articles";
 import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,11 @@ export async function generateMetadata({
   const product = res.data;
   const brand = resolveBrandName(settings);
   const representative = product.variants[0];
+  const coverImage =
+    product.images.find((i) => i.isCover && i.image?.url)?.image ??
+    product.images.find((i) => i.image?.url)?.image ??
+    null;
+  const ogImage = product.seo.ogImage?.url ? product.seo.ogImage : coverImage;
   return buildStoreMetadata({
     title: buildProductTitle(product, brand),
     description:
@@ -46,9 +52,9 @@ export async function generateMetadata({
     entityIndexable: product.seo.indexable,
     keepSelfCanonicalWhenNoindex: true,
     ogType: "product",
-    ogImageUrl: product.seo.ogImage?.url ?? null,
-    ogImageWidth: product.seo.ogImage?.width ?? null,
-    ogImageHeight: product.seo.ogImage?.height ?? null,
+    ogImageUrl: ogImage?.url ?? null,
+    ogImageWidth: ogImage?.width ?? null,
+    ogImageHeight: ogImage?.height ?? null,
     ogSubtitle: product.subtitle || product.shortDescription,
     ogBadge: product.material?.name || product.type?.name || brand,
     ogPriceVnd: representative?.price.effectivePriceVnd ?? null,
@@ -405,6 +411,72 @@ export default async function ProductDetailPage({
           ) : null}
         </aside>
       </div>
+
+      {product.material?.summary || product.material?.excerpt || product.artisan?.summary || product.artisan?.excerpt ? (
+        <div className="grid gap-6 md:grid-cols-2">
+          {product.material && (product.material.summary || product.material.excerpt) ? (
+            <section
+              aria-labelledby="pdp-material-summary-heading"
+              data-testid="pdp-material-summary"
+              className="flex flex-col justify-between rounded-2xl border border-[#DFD6C8] bg-white p-6"
+            >
+              <div className="space-y-2">
+                <h2 id="pdp-material-summary-heading" className="text-lg font-bold text-[#1C1917]">
+                  Về chất liệu {product.material.name}
+                </h2>
+                {product.material.summary ? (
+                  <p className="text-sm font-medium text-[#1C1917]">{product.material.summary}</p>
+                ) : null}
+                {product.material.excerpt && product.material.excerpt !== product.material.summary ? (
+                  <p className="text-sm leading-relaxed text-[#57534E]">{product.material.excerpt}</p>
+                ) : null}
+              </div>
+              <div className="mt-4">
+                <Link
+                  href={`/chat-lieu/${product.material.slug}`}
+                  className="text-sm font-semibold text-[#7C2D12] hover:underline"
+                >
+                  Tìm hiểu chất liệu {product.material.name}
+                </Link>
+              </div>
+            </section>
+          ) : null}
+
+          {product.artisan && (product.artisan.summary || product.artisan.excerpt) ? (
+            <section
+              aria-labelledby="pdp-artisan-summary-heading"
+              data-testid="pdp-artisan-summary"
+              className="flex flex-col justify-between rounded-2xl border border-[#DFD6C8] bg-white p-6"
+            >
+              <div className="space-y-2">
+                <h2 id="pdp-artisan-summary-heading" className="text-lg font-bold text-[#1C1917]">
+                  Về nghệ nhân {product.artisan.name}
+                </h2>
+                {product.artisan.summary ? (
+                  <p className="text-sm font-medium text-[#1C1917]">{product.artisan.summary}</p>
+                ) : null}
+                {product.artisan.excerpt && product.artisan.excerpt !== product.artisan.summary ? (
+                  <p className="text-sm leading-relaxed text-[#57534E]">{product.artisan.excerpt}</p>
+                ) : null}
+              </div>
+              <div className="mt-4">
+                <Link
+                  href={`/nghe-nhan/${product.artisan.slug}`}
+                  className="text-sm font-semibold text-[#7C2D12] hover:underline"
+                >
+                  Xem hồ sơ nghệ nhân {product.artisan.name}
+                </Link>
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      <RelatedArticles
+        articles={product.relatedArticles}
+        heading="Bài viết kiến thức liên quan"
+        headingId="pdp-related-articles-heading"
+      />
 
       {product.relatedProducts.length > 0 ? (
         <section

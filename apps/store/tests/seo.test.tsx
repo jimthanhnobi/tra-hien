@@ -4,7 +4,9 @@ import {
   isCanonicalPublicLookupPath,
   isSafeInternalRedirectPath,
   isSiteIndexable,
+  isValidSlug,
   normalizeCanonicalPath,
+  resolveSiteHost,
   shouldSkipProxyNormalization
 } from "../src/lib/seo/config";
 import {
@@ -161,6 +163,7 @@ const MULTI_VARIANT_PRODUCT: StoreProductDetail = {
     }
   ],
   relatedProducts: [],
+  relatedArticles: [],
   seo: {
     title: null,
     description: null,
@@ -179,6 +182,10 @@ test("BR-SEO-01 & BR-SEO-03 URL normalization and safe redirect path helpers", (
   assert.equal(normalizeCanonicalPath("/"), "/");
   assert.equal(shouldSkipProxyNormalization("/og"), true);
   assert.equal(shouldSkipProxyNormalization("/api/revalidate"), true);
+  assert.equal(shouldSkipProxyNormalization("/favicon.ico"), true);
+  assert.equal(shouldSkipProxyNormalization("/icon-96.png"), true);
+  assert.equal(shouldSkipProxyNormalization("/icon-192.png"), true);
+  assert.equal(shouldSkipProxyNormalization("/apple-touch-icon.png"), true);
   assert.equal(shouldSkipProxyNormalization("/sitemap-products.xml"), true);
   assert.equal(shouldSkipProxyNormalization("/feeds/google-merchant.xml"), true);
   assert.equal(isCanonicalPublicLookupPath("/feeds/google-merchant.xml"), false);
@@ -186,6 +193,10 @@ test("BR-SEO-01 & BR-SEO-03 URL normalization and safe redirect path helpers", (
   assert.equal(isCanonicalPublicLookupPath("/san-pham/am-cu"), true);
   assert.equal(isCanonicalPublicLookupPath("/gio-hang"), false);
   assert.equal(isCanonicalPublicLookupPath("/san-pham/Bad--Slug"), false);
+  assert.equal(isValidSlug("kinh-nghiem-dung-am"), true);
+  assert.equal(isValidSlug("Bad--Slug"), false);
+  assert.equal(isValidSlug("a".repeat(81)), false);
+  assert.equal(resolveSiteHost(), "shop.trahien.vn");
   assert.equal(isSafeInternalRedirectPath("/san-pham/am-moi"), true);
   assert.equal(isSafeInternalRedirectPath("//evil.example/x"), false);
   assert.equal(isSafeInternalRedirectPath("https://evil.example/x"), false);
@@ -215,6 +226,28 @@ test("AC-P3-09 isSiteIndexable is fail-closed under SITE_INDEXABLE=false and uns
 
 test("AC-P3-10, AC-P3-14, BR-SEO-31 metadata index matrix, pagination canonical, filters noindex, and OG tags", () => {
   assert.equal(buildProductTitle(MULTI_VARIANT_PRODUCT, "Trà Hiên"), "Ấm Văn Lộ Chu Nê – Chu Nê 180ml | Trà Hiên");
+
+  // Capacity guard: 0 or empty string must NOT emit "0ml"; whitespace unit defaults to "ml"
+  const zeroCapProduct: StoreProductDetail = {
+    ...MULTI_VARIANT_PRODUCT,
+    variants: [
+      {
+        ...MULTI_VARIANT_PRODUCT.variants[0],
+        attributes: [{ ...MULTI_VARIANT_PRODUCT.variants[0].attributes[0], number: 0, unit: "ml" }]
+      }
+    ]
+  };
+  assert.equal(buildProductTitle(zeroCapProduct, "Trà Hiên"), "Ấm Văn Lộ Chu Nê – Chu Nê | Trà Hiên");
+  const blankUnitProduct: StoreProductDetail = {
+    ...MULTI_VARIANT_PRODUCT,
+    variants: [
+      {
+        ...MULTI_VARIANT_PRODUCT.variants[0],
+        attributes: [{ ...MULTI_VARIANT_PRODUCT.variants[0].attributes[0], number: 150, unit: "   " }]
+      }
+    ]
+  };
+  assert.equal(buildProductTitle(blankUnitProduct, "Trà Hiên"), "Ấm Văn Lộ Chu Nê – Chu Nê 150ml | Trà Hiên");
 
   // Paginated category -> self canonical with ?trang=2, index,follow, title with – Trang 2
   const catPage2 = buildStoreMetadata({
@@ -394,23 +427,111 @@ test("Finding 5 (BR-SEO-03): redirect cache enforces bounded LRU, TTL expiry, an
 });
 
 test("BR-SEO-70..76 JSON-LD builders emit valid ProductGroup, Product SoldOut, Organization, Breadcrumb, BlogPosting, ProfilePage", () => {
-  // Multi-variant -> ProductGroup with 2 hasVariant (AC-P3-11)
+  // Multi-variant -> ProductGroup with 2 hasVariant + top-level size & Decision 1 MerchantReturnPolicy (AC-P3-11)
   const group = buildProductJsonLd(SITE_URL, MULTI_VARIANT_PRODUCT, SAMPLE_SETTINGS);
   assert.equal(group["@type"], "ProductGroup");
   assert.equal(group.productGroupID, "am-van-lo-chu-ne");
   assert.equal(group.variesBy, "https://schema.org/size");
   const variants = group.hasVariant as Array<Record<string, unknown>>;
   assert.equal(variants.length, 2);
+  assert.equal(variants[0].size, "180ml");
+  assert.equal(variants[1].size, "245ml");
   const firstOffer = variants[0].offers as Record<string, unknown>;
   assert.equal(firstOffer.price, "3500000");
   assert.equal(firstOffer.priceCurrency, "VND");
   assert.equal(firstOffer.availability, "https://schema.org/InStock");
   assert.equal(firstOffer.priceValidUntil, "2026-12-31");
+  const returnPolicy = firstOffer.hasMerchantReturnPolicy as Record<string, unknown>;
+  assert.equal(returnPolicy["@type"], "MerchantReturnPolicy");
+  assert.equal(returnPolicy.applicableCountry, "VN");
+  assert.equal(returnPolicy.returnPolicyCategory, "https://schema.org/MerchantReturnNotPermitted");
+  assert.equal(returnPolicy.merchantReturnLink, `${SITE_URL}/trang/chinh-sach-doi-tra`);
+  assert.equal("merchantReturnDays" in returnPolicy, false);
+  assert.equal("returnMethod" in returnPolicy, false);
+  assert.equal("returnFees" in returnPolicy, false);
   assert.equal((variants[1].offers as Record<string, unknown>).availability, "https://schema.org/OutOfStock");
   assert.equal("brand" in group, false);
   assert.equal("gtin" in group, false);
 
-  // Single sold unique variant -> Product with SoldOut (AC-P3-06)
+  // Multi-variant with custom non-Google Vietnamese axis -> omits variesBy (never emits raw Vietnamese or fake size)
+  const customAxisProduct: StoreProductDetail = {
+    ...MULTI_VARIANT_PRODUCT,
+    variants: [
+      {
+        ...MULTI_VARIANT_PRODUCT.variants[0],
+        attributes: [
+          {
+            code: "kieu_loc",
+            name: "Kiểu lọc",
+            unit: null,
+            text: "Hoa mai",
+            number: null,
+            optionCode: null,
+            optionLabel: null,
+            boolean: null,
+            dimensions: null,
+            isVariantAxis: true
+          }
+        ]
+      },
+      {
+        ...MULTI_VARIANT_PRODUCT.variants[1],
+        attributes: [
+          {
+            code: "kieu_loc",
+            name: "Kiểu lọc",
+            unit: null,
+            text: "Tổ ong",
+            number: null,
+            optionCode: null,
+            optionLabel: null,
+            boolean: null,
+            dimensions: null,
+            isVariantAxis: true
+          }
+        ]
+      }
+    ]
+  };
+  const customGroup = buildProductJsonLd(SITE_URL, customAxisProduct, SAMPLE_SETTINGS);
+  assert.equal(customGroup["@type"], "ProductGroup");
+  assert.equal("variesBy" in customGroup, false);
+
+  // Multi-variant with color + variant-level material override + pattern -> variesBy includes all 3 Google axes
+  const richAxisProduct: StoreProductDetail = {
+    ...MULTI_VARIANT_PRODUCT,
+    variants: [
+      {
+        ...MULTI_VARIANT_PRODUCT.variants[0],
+        attributes: [
+          { code: "mau_men", name: "Màu men", unit: null, text: null, number: null, optionCode: "do", optionLabel: "Đỏ son", boolean: null, dimensions: null, isVariantAxis: false },
+          { code: "chat_lieu", name: "Chất liệu", unit: null, text: null, number: null, optionCode: "cn", optionLabel: "Chu Nê", boolean: null, dimensions: null, isVariantAxis: false },
+          { code: "hoa_van", name: "Hoa văn", unit: null, text: "Khắc chữ", number: null, optionCode: null, optionLabel: null, boolean: null, dimensions: null, isVariantAxis: true }
+        ]
+      },
+      {
+        ...MULTI_VARIANT_PRODUCT.variants[1],
+        attributes: [
+          { code: "mau_men", name: "Màu men", unit: null, text: null, number: null, optionCode: "nau", optionLabel: "Nâu trầm", boolean: null, dimensions: null, isVariantAxis: false },
+          { code: "chat_lieu", name: "Chất liệu", unit: null, text: null, number: null, optionCode: "tn", optionLabel: "Tử Nê", boolean: null, dimensions: null, isVariantAxis: false },
+          { code: "hoa_van", name: "Hoa văn", unit: null, text: "Trơn", number: null, optionCode: null, optionLabel: null, boolean: null, dimensions: null, isVariantAxis: true }
+        ]
+      }
+    ]
+  };
+  const richGroup = buildProductJsonLd(SITE_URL, richAxisProduct, SAMPLE_SETTINGS);
+  assert.deepEqual(richGroup.variesBy, [
+    "https://schema.org/color",
+    "https://schema.org/material",
+    "https://schema.org/pattern"
+  ]);
+  const richVars = richGroup.hasVariant as Array<Record<string, unknown>>;
+  assert.equal(richVars[0].color, "Đỏ son");
+  assert.equal(richVars[0].material, "Chu Nê");
+  assert.equal(richVars[0].pattern, "Khắc chữ");
+  assert.equal(richVars[1].material, "Tử Nê");
+
+  // Single sold unique variant -> Product with SoldOut and top-level size (AC-P3-06)
   const soldProduct: StoreProductDetail = {
     ...MULTI_VARIANT_PRODUCT,
     slug: "am-doc-ban",
@@ -418,6 +539,7 @@ test("BR-SEO-70..76 JSON-LD builders emit valid ProductGroup, Product SoldOut, O
   };
   const single = buildProductJsonLd(SITE_URL, soldProduct, SAMPLE_SETTINGS);
   assert.equal(single["@type"], "Product");
+  assert.equal(single.size, "180ml");
   assert.equal((single.offers as Record<string, unknown>).availability, "https://schema.org/SoldOut");
 
   // 0 eligible variants -> Product WITHOUT offers (09-seo.md:166)
@@ -510,6 +632,30 @@ test("BR-SEO-77 & AC-P3-09 XML sitemap index and child product image sitemap ren
     false
   );
   assert.doesNotMatch(blockedProductsXml, /am-van-lo-chu-ne/);
+
+  // sitemap-pages.xml merges 4 static hub URLs (no fabricated lastmod) when indexable, even with empty DB pages
+  const pagesEmptyDbXml = renderChildSitemapXml(SITE_URL, "pages", [], true);
+  for (const hub of ["/", "/chat-lieu", "/nghe-nhan", "/kien-thuc"]) {
+    assert.match(pagesEmptyDbXml, new RegExp(`<url><loc>${SITE_URL.replace(/\./g, "\\.")}${hub}</loc></url>`));
+  }
+  assert.doesNotMatch(pagesEmptyDbXml, /<lastmod>/);
+
+  // Deduplicates DB entries and preserves DB lastmod on /trang/*
+  const pagesWithDbXml = renderChildSitemapXml(
+    SITE_URL,
+    "pages",
+    [
+      { path: "/", lastModified: "2026-12-05T08:00:00Z", images: [] },
+      { path: "/trang/chinh-sach-doi-tra", lastModified: "2026-12-05T08:00:00Z", images: [] }
+    ],
+    true
+  );
+  assert.equal((pagesWithDbXml.match(/<url>/g) ?? []).length, 5);
+  assert.match(pagesWithDbXml, /\/trang\/chinh-sach-doi-tra<\/loc><lastmod>2026-12-05T08:00:00Z<\/lastmod>/);
+
+  // SITE_INDEXABLE=false -> sitemap-pages.xml stays empty (0 <url>)
+  const blockedPagesXml = renderChildSitemapXml(SITE_URL, "pages", [], false);
+  assert.doesNotMatch(blockedPagesXml, /<url>/);
 });
 
 test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed rendering, escaping, optional tags, SITE_INDEXABLE=false, and JSON-LD parity", () => {

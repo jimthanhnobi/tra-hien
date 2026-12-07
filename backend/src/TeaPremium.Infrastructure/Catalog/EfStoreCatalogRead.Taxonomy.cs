@@ -10,6 +10,8 @@ public sealed partial class EfStoreCatalogRead
 {
     private sealed class TaxonomyRow
     {
+        public Guid Id { get; init; }
+        public Guid? ParentId { get; init; }
         public required string Slug { get; init; }
         public required string Name { get; init; }
         public string? Summary { get; init; }
@@ -27,6 +29,8 @@ public sealed partial class EfStoreCatalogRead
     {
         StoreTaxonomy.Category => VisibleCategories.Select(c => new TaxonomyRow
         {
+            Id = c.Id,
+            ParentId = c.ParentId,
             Slug = c.Slug,
             Name = c.Name,
             Html = c.DescriptionHtml,
@@ -39,6 +43,7 @@ public sealed partial class EfStoreCatalogRead
         }),
         StoreTaxonomy.Collection => db.Set<CollectionRecord>().Where(c => c.Status == "visible").Select(c => new TaxonomyRow
         {
+            Id = c.Id,
             Slug = c.Slug,
             Name = c.Name,
             Html = c.DescriptionHtml,
@@ -51,6 +56,7 @@ public sealed partial class EfStoreCatalogRead
         }),
         StoreTaxonomy.Material => db.Set<Material>().Where(c => c.Status == "published").Select(c => new TaxonomyRow
         {
+            Id = c.Id,
             Slug = c.Slug,
             Name = c.Name,
             Summary = c.Summary,
@@ -64,6 +70,7 @@ public sealed partial class EfStoreCatalogRead
         }),
         StoreTaxonomy.Artisan => db.Set<Artisan>().Where(c => c.Status == "published").Select(c => new TaxonomyRow
         {
+            Id = c.Id,
             Slug = c.Slug,
             Name = c.Name,
             Summary = c.Title,
@@ -93,7 +100,32 @@ public sealed partial class EfStoreCatalogRead
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var row = await Taxonomy(kind).SingleOrDefaultAsync(x => x.Slug == slug, ct);
         if (row is null) return null;
-        var assets = await ImagesAsync([row.Media], ct);
+
+        var targetType = kind switch
+        {
+            StoreTaxonomy.Category => "category",
+            StoreTaxonomy.Material => "material",
+            StoreTaxonomy.Artisan => "artisan",
+            _ => null
+        };
+        var articleRows = targetType is null
+            ? []
+            : await (
+                from link in db.Set<ArticleLink>().AsNoTracking()
+                join art in db.Set<Article>().AsNoTracking() on link.ArticleId equals art.Id
+                join author in db.Set<ContentAuthor>().AsNoTracking() on art.AuthorId equals author.Id
+                where link.TargetType == targetType && link.TargetId == row.Id
+                    && art.Status == "published" && author.Status == "published" && art.PublishedAt != null
+                orderby art.PublishedAt descending, art.Id ascending
+                select new { art.Slug, art.Title, art.Excerpt, PublishedAt = art.PublishedAt!.Value, art.CoverMediaId, art.CoverAlt })
+                .Take(6)
+                .ToArrayAsync(ct);
+
+        var assets = await ImagesAsync(articleRows.Select(x => x.CoverMediaId).Append(row.Media), ct);
+        var relatedArticles = articleRows
+            .Select(x => new StoreRelatedArticle(x.Slug, x.Title, x.Excerpt, x.PublishedAt, Image(assets, x.CoverMediaId, x.CoverAlt)))
+            .ToArray();
+
         var seoKind = kind switch
         {
             StoreTaxonomy.Material => CatalogKind.Material,
@@ -104,17 +136,16 @@ public sealed partial class EfStoreCatalogRead
         var entry = new CatalogEntry { Name = row.Name, Summary = row.Summary, SeoTitle = row.Title, SeoDescription = row.Description };
         var seo = CatalogSeo.Resolve(entry, seoKind, content.Sanitize(null, row.Html).Text, await catalog.BrandAsync(ct));
         StoreReference[] ancestors = [];
-        if (kind == StoreTaxonomy.Category)
+        if (kind == StoreTaxonomy.Category && row.ParentId.HasValue)
         {
             var visible = await VisibleCategories
                 .Select(c => new CategoryChainNode(c.Id, c.ParentId, c.Slug, c.Name))
                 .ToArrayAsync(ct);
             var byId = visible.ToDictionary(c => c.Id);
-            var current = visible.SingleOrDefault(c => c.Slug == slug);
-            ancestors = BuildCategoryChain(byId, current?.Id, includeSelf: false);
+            ancestors = BuildCategoryChain(byId, row.Id, includeSelf: false);
         }
         return new(row.Slug, row.Name, row.Summary, row.Html, row.Body, row.Kind, Image(assets, row.Media),
-            new(seo.Title, seo.Description, SiteIndexable && !row.Noindex), ancestors);
+            new(seo.Title, seo.Description, SiteIndexable && !row.Noindex), ancestors, relatedArticles);
     }
 
     private sealed record CategoryChainNode(Guid Id, Guid? ParentId, string Slug, string Name);

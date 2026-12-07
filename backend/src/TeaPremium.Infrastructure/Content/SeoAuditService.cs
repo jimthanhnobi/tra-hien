@@ -34,6 +34,7 @@ public sealed class SeoAuditService(
     private const int MinRecommendedProductImages = 3;
     private const int MinCoverShortEdgePx = 1200;
     private const int MinLandingProducts = 4;
+    private const int MinRecommendedTaxonomyWords = SeoAuditRules.MinRecommendedTaxonomyWords;
     private const int SoldUniqueExpiringWindowDays = 30;
     private const int MinDescriptionCharsForSimilarity = 20;
 
@@ -140,6 +141,7 @@ public sealed class SeoAuditService(
         public Guid? OgAssetId { get; init; }
         public bool IncludeInSitemap { get; init; }
         public bool IsTargetOnly { get; init; }
+        public bool SupportsFocusKeyword { get; init; }
     }
 
     private sealed record AssetSnapshot(Guid Id, string StorageKey, int? Width, int? Height, string? DefaultAlt);
@@ -205,6 +207,7 @@ public sealed class SeoAuditService(
             .Where(a => a.Status == "published" || (targetArtisanId != null && a.Id == targetArtisanId.Value))
             .OrderBy(a => a.Slug)
             .ToArrayAsync(ct);
+        var publishedArtisanIds = artisans.Where(a => a.Status == "published").Select(a => a.Id).ToHashSet();
 
         var allAuthors = await db.Set<ContentAuthor>().AsNoTracking().OrderBy(a => a.Slug).ToArrayAsync(ct);
         var publishedAuthorIds = allAuthors.Where(a => a.Status == "published").Select(a => a.Id).ToHashSet();
@@ -227,8 +230,64 @@ public sealed class SeoAuditService(
             .OrderBy(l => l.Slug)
             .ToArrayAsync(ct);
 
-        // Product relations & media (batch)
+        // Product relations, active variants, capacities & media (batch)
         var productIds = products.Select(p => p.Id).ToArray();
+        var activeVariants = productIds.Length == 0
+            ? []
+            : await db.Set<Variant>().AsNoTracking()
+                .Where(v => productIds.Contains(v.ProductId) && v.Status == "active")
+                .OrderBy(v => v.Position)
+                .ThenBy(v => v.Id)
+                .Select(v => new { v.Id, v.ProductId, v.PriceVnd })
+                .ToArrayAsync(ct);
+        var activeVariantsByProduct = activeVariants.ToLookup(v => v.ProductId);
+        var allowedVariantIdsByProduct = new Dictionary<Guid, HashSet<Guid>>(products.Length);
+        var representativeVariantByProduct = new Dictionary<Guid, Guid>();
+        foreach (var p in products)
+        {
+            var prodVars = activeVariantsByProduct[p.Id].ToArray();
+            var eligible = prodVars.Where(v => v.PriceVnd is >= 1 and <= 10_000_000_000L).ToArray();
+            var chosen = p.Status == "active"
+                ? eligible
+                : eligible.Length > 0 ? eligible : prodVars;
+            allowedVariantIdsByProduct[p.Id] = chosen.Select(v => v.Id).ToHashSet();
+            if (chosen.Length > 0)
+            {
+                representativeVariantByProduct[p.Id] = chosen[0].Id;
+            }
+        }
+
+        var repVariantIds = representativeVariantByProduct.Values.Distinct().ToArray();
+        var variantCapacities = repVariantIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : (await (
+                from vav in db.Set<VariantAttributeValue>().AsNoTracking()
+                join def in db.Set<AttributeDefinition>().AsNoTracking() on vav.AttributeId equals def.Id
+                where repVariantIds.Contains(vav.VariantId)
+                    && def.IsActive && def.IsVisible && def.Scope == "variant"
+                    && (def.Code == "capacity_ml" || def.Code == "capacity")
+                    && vav.ValueNumber != null && vav.ValueNumber > 0
+                orderby def.SortOrder, def.Id
+                select new { vav.VariantId, Value = vav.ValueNumber!.Value, def.Unit })
+                .ToArrayAsync(ct))
+                .GroupBy(x => x.VariantId)
+                .ToDictionary(g => g.Key, g => SeoAuditRules.FormatCapacity(g.First().Value, g.First().Unit));
+
+        var productCapacities = productIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : (await (
+                from pav in db.Set<ProductAttributeValue>().AsNoTracking()
+                join def in db.Set<AttributeDefinition>().AsNoTracking() on pav.AttributeId equals def.Id
+                where productIds.Contains(pav.ProductId)
+                    && def.IsActive && def.IsVisible && def.Scope == "product"
+                    && (def.Code == "capacity_ml" || def.Code == "capacity")
+                    && pav.ValueNumber != null && pav.ValueNumber > 0
+                orderby def.SortOrder, def.Id
+                select new { pav.ProductId, Value = pav.ValueNumber!.Value, def.Unit })
+                .ToArrayAsync(ct))
+                .GroupBy(x => x.ProductId)
+                .ToDictionary(g => g.Key, g => SeoAuditRules.FormatCapacity(g.First().Value, g.First().Unit));
+
         var productMediaRows = productIds.Length == 0
             ? []
             : await db.Set<ProductMedia>().AsNoTracking()
@@ -266,6 +325,7 @@ public sealed class SeoAuditService(
             : target.Value.Type == SeoPageTypes.Landing
                 ? landingPages.Where(lp => lp.Id == target.Value.Id).ToArray()
                 : [];
+        var contentSanitizer = new CatalogContentSanitizer(media);
         if (landingsToCount.Length > 0)
         {
             var catalogReader = new EfStoreCatalogRead(
@@ -274,7 +334,7 @@ public sealed class SeoAuditService(
                 config,
                 new EfCatalogInventoryRead(db),
                 null!,
-                new CatalogContentSanitizer(media),
+                contentSanitizer,
                 media);
             foreach (var lp in landingsToCount)
             {
@@ -314,8 +374,8 @@ public sealed class SeoAuditService(
         var assetIds = assetIdSet.ToArray();
         var assets = assetIds.Length == 0
             ? new Dictionary<Guid, AssetSnapshot>()
-            : await db.Set<MediaAsset>().AsNoTracking()
-                .Where(a => assetIds.Contains(a.Id))
+            : await EfPublicImageAssets.Query(db)
+                .Where(a => assetIds.Contains(a.Id) && !a.StorageKey.StartsWith("pending/"))
                 .Select(a => new AssetSnapshot(a.Id, a.StorageKey, a.Width, a.Height, a.DefaultAlt))
                 .ToDictionaryAsync(a => a.Id, ct);
 
@@ -340,13 +400,27 @@ public sealed class SeoAuditService(
             }
 
             var matName = p.MaterialId.HasValue ? materialNameById.GetValueOrDefault(p.MaterialId.Value) : null;
-            var effectiveTitle = ResolveProductTitle(p.SeoTitle, p.Name, matName, brandName);
+            string? capacityText = null;
+            if (representativeVariantByProduct.TryGetValue(p.Id, out var repVarId)
+                && variantCapacities.TryGetValue(repVarId, out var varCap))
+            {
+                capacityText = varCap;
+            }
+            else if (productCapacities.TryGetValue(p.Id, out var prodCap))
+            {
+                capacityText = prodCap;
+            }
+
+            var effectiveTitle = SeoAuditRules.ResolveProductTitle(p.SeoTitle, p.Name, matName, capacityText, brandName);
             var effectiveDesc = ResolveFirstNonEmpty(
                 p.SeoDescription,
                 TrimDescription(p.ShortDescription),
                 TrimDescription(plainDesc));
 
-            var mediaList = mediaByProduct[p.Id].ToArray();
+            var allowedVariants = allowedVariantIdsByProduct[p.Id];
+            var mediaList = mediaByProduct[p.Id]
+                .Where(m => (m.VariantId == null || allowedVariants.Contains(m.VariantId.Value)) && assets.ContainsKey(m.AssetId))
+                .ToArray();
             var cover = mediaList.FirstOrDefault();
 
             var model = new PageModel
@@ -367,9 +441,10 @@ public sealed class SeoAuditService(
                 FocusKeyword = p.FocusKeyword,
                 CoverAssetId = cover?.AssetId,
                 CoverExplicitAlt = cover?.AltText,
-                OgAssetId = p.OgMediaId ?? cover?.AssetId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, p.OgMediaId, cover?.AssetId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
             };
             pages.Add(model);
 
@@ -401,6 +476,43 @@ public sealed class SeoAuditService(
                         model.DisplayName,
                         $"Sản phẩm hiện có {mediaList.Length} ảnh (khuyến nghị ít nhất {MinRecommendedProductImages} ảnh).",
                         $"{mediaList.Length}/{MinRecommendedProductImages} ảnh"));
+                }
+
+                // BR-SEO-34: missing care guide / published material / published artisan -> Warning
+                if (string.IsNullOrWhiteSpace(ExtractPlainText(p.CareHtml)))
+                {
+                    issues.Add(new SeoAuditIssue(
+                        SeoAuditLevels.Warning,
+                        SeoAuditCodes.MissingProductCareGuide,
+                        model.EntityType,
+                        model.EntityId,
+                        model.Path,
+                        model.DisplayName,
+                        "Sản phẩm chưa có hướng dẫn sử dụng và bảo quản."));
+                }
+
+                if (!p.MaterialId.HasValue || !publishedMaterialIds.Contains(p.MaterialId.Value))
+                {
+                    issues.Add(new SeoAuditIssue(
+                        SeoAuditLevels.Warning,
+                        SeoAuditCodes.MissingProductMaterial,
+                        model.EntityType,
+                        model.EntityId,
+                        model.Path,
+                        model.DisplayName,
+                        "Sản phẩm chưa gắn chất liệu đã xuất bản."));
+                }
+
+                if (!p.ArtisanId.HasValue || !publishedArtisanIds.Contains(p.ArtisanId.Value))
+                {
+                    issues.Add(new SeoAuditIssue(
+                        SeoAuditLevels.Warning,
+                        SeoAuditCodes.MissingProductArtisan,
+                        model.EntityType,
+                        model.EntityId,
+                        model.Path,
+                        model.DisplayName,
+                        "Sản phẩm chưa gắn nghệ nhân đã xuất bản."));
                 }
 
                 // BR-SEO-55: orphan product (no visible category chain AND no visible collection)
@@ -478,9 +590,10 @@ public sealed class SeoAuditService(
                 FocusKeyword = c.FocusKeyword,
                 CoverAssetId = c.CoverMediaId,
                 CoverExplicitAlt = null,
-                OgAssetId = c.CoverMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, c.CoverMediaId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
             };
             pages.Add(model);
 
@@ -529,9 +642,10 @@ public sealed class SeoAuditService(
                 FocusKeyword = c.FocusKeyword,
                 CoverAssetId = c.CoverMediaId,
                 CoverExplicitAlt = null,
-                OgAssetId = c.CoverMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, c.CoverMediaId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
             });
         }
 
@@ -568,9 +682,10 @@ public sealed class SeoAuditService(
                 FocusKeyword = l.FocusKeyword,
                 CoverAssetId = l.CoverMediaId,
                 CoverExplicitAlt = null,
-                OgAssetId = l.CoverMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, l.CoverMediaId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
             };
             pages.Add(model);
 
@@ -622,7 +737,7 @@ public sealed class SeoAuditService(
                 TrimDescription(m.Summary),
                 TrimDescription(ExtractPlainText(m.DescriptionHtml)));
 
-            pages.Add(new PageModel
+            var model = new PageModel
             {
                 EntityType = SeoPageTypes.Material,
                 EntityId = m.Id,
@@ -640,10 +755,30 @@ public sealed class SeoAuditService(
                 FocusKeyword = m.FocusKeyword,
                 CoverAssetId = m.CoverMediaId,
                 CoverExplicitAlt = null,
-                OgAssetId = m.CoverMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, m.CoverMediaId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
-            });
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
+            };
+            pages.Add(model);
+
+            // BR-SEO-35 / P1-04 OWNER_APPROVED: < 400 words on Material is Warning ONLY, never alters indexability or sitemap.
+            if (isLive || isTarget)
+            {
+                var words = contentSanitizer.Sanitize(null, m.DescriptionHtml).Words;
+                if (words < MinRecommendedTaxonomyWords)
+                {
+                    issues.Add(new SeoAuditIssue(
+                        SeoAuditLevels.Warning,
+                        SeoAuditCodes.ContentBelowRecommendedWords,
+                        model.EntityType,
+                        model.EntityId,
+                        model.Path,
+                        model.DisplayName,
+                        $"Nội dung trang chất liệu mới có {words} từ (khuyến nghị ít nhất {MinRecommendedTaxonomyWords} từ).",
+                        $"{words}/{MinRecommendedTaxonomyWords} từ"));
+                }
+            }
         }
 
         // 3f. Artisans
@@ -659,7 +794,7 @@ public sealed class SeoAuditService(
                 a.SeoDescription,
                 TrimDescription(ExtractPlainText(a.BioHtml)));
 
-            pages.Add(new PageModel
+            var model = new PageModel
             {
                 EntityType = SeoPageTypes.Artisan,
                 EntityId = a.Id,
@@ -677,10 +812,30 @@ public sealed class SeoAuditService(
                 FocusKeyword = a.FocusKeyword,
                 CoverAssetId = a.PortraitMediaId,
                 CoverExplicitAlt = null,
-                OgAssetId = a.PortraitMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, a.PortraitMediaId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
-            });
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
+            };
+            pages.Add(model);
+
+            // BR-SEO-35 / P1-04 OWNER_APPROVED: < 400 words on Artisan is Warning ONLY, never alters indexability or sitemap.
+            if (isLive || isTarget)
+            {
+                var words = contentSanitizer.Sanitize(null, a.BioHtml).Words;
+                if (words < MinRecommendedTaxonomyWords)
+                {
+                    issues.Add(new SeoAuditIssue(
+                        SeoAuditLevels.Warning,
+                        SeoAuditCodes.ContentBelowRecommendedWords,
+                        model.EntityType,
+                        model.EntityId,
+                        model.Path,
+                        model.DisplayName,
+                        $"Nội dung tiểu sử nghệ nhân mới có {words} từ (khuyến nghị ít nhất {MinRecommendedTaxonomyWords} từ).",
+                        $"{words}/{MinRecommendedTaxonomyWords} từ"));
+                }
+            }
         }
 
         // 3g. Articles
@@ -719,9 +874,10 @@ public sealed class SeoAuditService(
                 FocusKeyword = a.FocusKeyword,
                 CoverAssetId = a.CoverMediaId,
                 CoverExplicitAlt = a.CoverAlt,
-                OgAssetId = a.OgMediaId ?? a.CoverMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, a.OgMediaId, a.CoverMediaId, defaultOgAssetId),
                 IncludeInSitemap = isIndexable,
-                IsTargetOnly = isTargetOnly
+                IsTargetOnly = isTargetOnly,
+                SupportsFocusKeyword = true
             };
             pages.Add(model);
 
@@ -782,7 +938,7 @@ public sealed class SeoAuditService(
                 FocusKeyword = null,
                 CoverAssetId = au.AvatarMediaId,
                 CoverExplicitAlt = null,
-                OgAssetId = au.AvatarMediaId ?? defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, au.AvatarMediaId, defaultOgAssetId),
                 IncludeInSitemap = isLive,
                 IsTargetOnly = isTargetOnly
             });
@@ -817,7 +973,7 @@ public sealed class SeoAuditService(
                 FocusKeyword = null,
                 CoverAssetId = null,
                 CoverExplicitAlt = null,
-                OgAssetId = defaultOgAssetId,
+                OgAssetId = ResolvePublicAssetId(assets, defaultOgAssetId),
                 IncludeInSitemap = isLive,
                 IsTargetOnly = isTargetOnly
             });
@@ -927,6 +1083,19 @@ public sealed class SeoAuditService(
                         "Trang thiếu tiêu đề chính <h1>."));
                 }
 
+                // Missing focus keyword (Warning on entity types that support focus_keyword)
+                if (p.SupportsFocusKeyword && string.IsNullOrWhiteSpace(p.FocusKeyword))
+                {
+                    issues.Add(new SeoAuditIssue(
+                        SeoAuditLevels.Warning,
+                        SeoAuditCodes.MissingFocusKeyword,
+                        p.EntityType,
+                        p.EntityId,
+                        p.Path,
+                        p.DisplayName,
+                        "Trang chưa khai báo từ khóa chính (focus keyword)."));
+                }
+
                 // Cover image ALT & dimensions (BR-SEO-60, BR-SEO-83, BR-SEO-84)
                 if (p.CoverAssetId.HasValue)
                 {
@@ -1007,6 +1176,10 @@ public sealed class SeoAuditService(
                     "Trùng với: " + string.Join(", ", peers)));
             }
         }
+
+        // 5b. Cross-page Duplicate Meta Description (Decision 3: Warning, -8 pts; indexable pages with non-empty normalized description only)
+        issues.AddRange(SeoAuditRules.FindDuplicateMetaDescriptions(
+            pages.Select(p => new SeoMetaDescriptionCandidate(p.EntityType, p.EntityId, p.Path, p.DisplayName, p.IsIndexable, p.EffectiveDescription))));
 
         // 6. Cross-page Duplicate Focus Keyword using PostgreSQL public.f_unaccent (BR-SEO-36)
         var keywordPages = pages
@@ -1319,20 +1492,18 @@ public sealed class SeoAuditService(
         return result;
     }
 
-    private static string ResolveProductTitle(string? seoTitle, string name, string? materialName, string? brand)
+    private static Guid? ResolvePublicAssetId(
+        IReadOnlyDictionary<Guid, AssetSnapshot> publicAssets,
+        params Guid?[] candidates)
     {
-        if (!string.IsNullOrWhiteSpace(seoTitle))
+        foreach (var candidate in candidates)
         {
-            return seoTitle.Trim();
+            if (candidate.HasValue && publicAssets.ContainsKey(candidate.Value))
+            {
+                return candidate.Value;
+            }
         }
-
-        var core = string.IsNullOrWhiteSpace(name) ? "" : name.Trim();
-        if (string.IsNullOrEmpty(core)) return "";
-        if (!string.IsNullOrWhiteSpace(materialName))
-        {
-            core = $"{core} – {materialName.Trim()}";
-        }
-        return AppendBrandIfFits(core, brand);
+        return null;
     }
 
     private static string ResolveSimpleTitle(string? seoTitle, string fallback, string? brand)
@@ -1344,21 +1515,7 @@ public sealed class SeoAuditService(
 
         var core = string.IsNullOrWhiteSpace(fallback) ? "" : fallback.Trim();
         if (string.IsNullOrEmpty(core)) return "";
-        return AppendBrandIfFits(core, brand);
-    }
-
-    private static string AppendBrandIfFits(string core, string? brand)
-    {
-        var normalizedCore = CatalogSeo.Normalize(core);
-        if (!string.IsNullOrWhiteSpace(brand))
-        {
-            var withBrand = CatalogSeo.Normalize($"{normalizedCore} | {brand.Trim()}");
-            if (SeoAuditScoring.TextElementLength(withBrand) <= 60)
-            {
-                return withBrand;
-            }
-        }
-        return CatalogSeo.TrimWords(normalizedCore, 60);
+        return SeoAuditRules.AppendBrandIfFits(core, brand);
     }
 
     private static string ResolveFirstNonEmpty(params string?[] candidates)

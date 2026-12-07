@@ -32,6 +32,18 @@ export function resolveSiteUrl(): string {
   }
 }
 
+export function resolveSiteHost(): string {
+  try {
+    return new URL(resolveSiteUrl()).host;
+  } catch {
+    return new URL(DEFAULT_SITE_URL).host;
+  }
+}
+
+export function isValidSlug(slug: string): boolean {
+  return slug.length > 0 && slug.length <= 80 && CANONICAL_SEGMENT_RE.test(slug);
+}
+
 /**
  * Fail-closed site indexability gate (BR-SEO-12, AC-P3-09):
  * - Explicit SITE_INDEXABLE=false always wins (even if backend says true).
@@ -76,6 +88,9 @@ export function shouldSkipProxyNormalization(pathname: string): boolean {
     pathname === "/og" ||
     pathname === "/robots.txt" ||
     pathname === "/favicon.ico" ||
+    pathname === "/icon-96.png" ||
+    pathname === "/icon-192.png" ||
+    pathname === "/apple-touch-icon.png" ||
     pathname === "/sitemap.xml" ||
     /^\/sitemap-[a-z]+\.xml$/.test(pathname) ||
     pathname === "/feeds/google-merchant.xml" ||

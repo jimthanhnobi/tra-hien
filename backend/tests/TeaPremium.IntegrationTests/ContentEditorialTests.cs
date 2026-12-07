@@ -57,8 +57,11 @@ public sealed class ContentEditorialTests(PlatformDatabaseFixture fixture) : ICl
         Assert.DoesNotContain("rowVersion", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("contentJson", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("price", raw, StringComparison.OrdinalIgnoreCase);
-        var list = await app.Client.GetFromJsonAsync<ContentList<StoreArticleSummary>>(Store + $"/articles?category={category.Slug}&relatedTo=product:{Product}");
+        var list = await app.Client.GetFromJsonAsync<StoreArticleList>(Store + $"/articles?category={category.Slug}&relatedTo=product:{Product}");
         Assert.Single(list!.Items);
+        Assert.NotNull(list.Category);
+        Assert.Equal(category.Slug, list.Category!.Slug);
+        Assert.Equal("Chuyên mục", list.Category.Name);
 
         await Bad(app, HttpMethod.Patch, route, new { published.Article.RowVersion, coverAlt = "" },
             HttpStatusCode.UnprocessableEntity, "coverAlt");
@@ -137,6 +140,106 @@ public sealed class ContentEditorialTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal("Changed", changed.Page.Title);
         Assert.Equal("draft-fixture", changed.Page.Slug);
         Assert.Contains("Synthetic fixture", changed.ContentHtml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StoreArticlesRejectsUnknownCategoryWith404AndInvalidatesCategoryAndLinkedEntities()
+    {
+        await using var app = await P009Harness.CreateAsync(fixture);
+        await app.LoginAsync();
+        await app.ExecuteAsync(CatalogInventoryFixture.Seed);
+        var matId = Guid.CreateVersion7();
+        var artId = Guid.CreateVersion7();
+        var catId = Guid.CreateVersion7();
+        await app.ExecuteAsync($"""
+            INSERT INTO catalog.materials(id,slug,name,kind,status) VALUES ('{matId}','chu-ne-link','Chu Nê Link','clay','published');
+            INSERT INTO catalog.artisans(id,slug,name,status) VALUES ('{artId}','chu-ban-link','Chu Bân Link','published');
+            INSERT INTO catalog.categories(id,slug,name,status) VALUES ('{catId}','am-tu-sa-link','Ấm Tử Sa Link','visible');
+            """);
+
+        // Unknown valid category slug -> 404 not_found (blocks soft-404)
+        using (var missingCat = await app.Client.GetAsync(Store + "/articles?category=chuyen-muc-khong-ton-tai"))
+            Assert.Equal(HttpStatusCode.NotFound, missingCat.StatusCode);
+
+        // Malformed category slug -> 400 validation_failed (before DB lookup)
+        using (var badCat = await app.Client.GetAsync(Store + "/articles?category=Bad--Slug"))
+            Assert.Equal(HttpStatusCode.BadRequest, badCat.StatusCode);
+
+        // Without category filter -> Category is null
+        var allList = await app.Client.GetFromJsonAsync<StoreArticleList>(Store + "/articles");
+        Assert.NotNull(allList);
+        Assert.Null(allList!.Category);
+
+        // Existing empty category -> 200 OK with empty items and populated category metadata
+        var category = await Send<NamedContent>(app, HttpMethod.Post, "/article-categories",
+            new { name = "Kỹ thuật pha trà", slug = "ky-thuat-pha-tra", description = "Hướng dẫn pha trà ngon" }, HttpStatusCode.Created);
+        var emptyList = await app.Client.GetFromJsonAsync<StoreArticleList>(Store + "/articles?category=ky-thuat-pha-tra");
+        Assert.NotNull(emptyList);
+        Assert.Empty(emptyList!.Items);
+        Assert.NotNull(emptyList.Category);
+        Assert.Equal("ky-thuat-pha-tra", emptyList.Category!.Slug);
+        Assert.Equal("Kỹ thuật pha trà", emptyList.Category.Name);
+        Assert.Equal("Hướng dẫn pha trà ngon", emptyList.Category.Description);
+
+        // Rename category -> invalidates both old & new article-category:<slug> tags
+        var renamedCategory = await Send<NamedContent>(app, HttpMethod.Patch, $"/article-categories/{category.Id}",
+            new { category.RowVersion, slug = "ky-thuat-tra" });
+        await using (var db = app.OwnerContext())
+        {
+            var catOutbox = await db.Set<OutboxMessage>()
+                .Where(x => x.Type == StorefrontInvalidate.Message)
+                .OrderByDescending(x => x.OccurredAt)
+                .Select(x => x.Payload).FirstAsync();
+            var catTags = JsonSerializer.Deserialize<StorefrontInvalidate>(catOutbox)!.Tags;
+            Assert.Contains("article-category:ky-thuat-pha-tra", catTags);
+            Assert.Contains("article-category:ky-thuat-tra", catTags);
+            Assert.Contains("articles", catTags);
+            Assert.Contains("sitemap", catTags);
+        }
+
+        // Publish article with product + material + artisan + category links -> invalidates all linked entity tags
+        var author = await Send<NamedContent>(app, HttpMethod.Post, "/authors", new { name = "Tác giả liên kết", slug = "tac-gia-lien-ket" }, HttpStatusCode.Created);
+        _ = await Send<NamedContent>(app, HttpMethod.Post, $"/authors/{author.Id}/publish", new { author.RowVersion });
+        var draft = new ArticleRequest("bai-lien-ket", "Bài liên kết", ArticleBody(300), author.Id,
+            Excerpt: new string('a', 60), CategoryId: renamedCategory.Id, CoverMediaId: Cover, CoverAlt: "Ảnh bài viết",
+            SeoTitle: "Bài liên kết chuẩn SEO", SeoDescription: "Mô tả bài viết liên kết chuẩn SEO.",
+            Links: [new ArticleReference("material", matId), new ArticleReference("artisan", artId), new ArticleReference("category", catId)]);
+        var saved = await Send<AdminArticle>(app, HttpMethod.Post, "/articles", draft, HttpStatusCode.Created);
+        var review = await Send<AdminArticle>(app, HttpMethod.Post, $"/articles/{saved.Article.Id}/submit-review", new { saved.Article.RowVersion });
+        var published = await Send<AdminArticle>(app, HttpMethod.Post, $"/articles/{saved.Article.Id}/publish", new { review.Article.RowVersion });
+
+        await using (var db = app.OwnerContext())
+        {
+            var payloads = await db.Set<OutboxMessage>()
+                .Where(x => x.Type == StorefrontInvalidate.Message)
+                .Select(x => x.Payload).ToArrayAsync();
+            var publishTags = payloads.Select(p => JsonSerializer.Deserialize<StorefrontInvalidate>(p)!.Tags)
+                .FirstOrDefault(t => t.Contains("article:bai-lien-ket") && t.Contains("material:chu-ne-link"));
+            Assert.NotNull(publishTags);
+            Assert.Contains("product:fixture-pot", publishTags!);
+            Assert.Contains("material:chu-ne-link", publishTags);
+            Assert.Contains("artisan:chu-ban-link", publishTags);
+            Assert.Contains("category:am-tu-sa-link", publishTags);
+            Assert.Contains("article-category:ky-thuat-tra", publishTags);
+        }
+
+        // Remove material/artisan/category links on published article -> STILL invalidates removed entity tags!
+        var unlinked = await Send<AdminArticle>(app, HttpMethod.Patch, $"/articles/{saved.Article.Id}",
+            new { published.Article.RowVersion, links = Array.Empty<ArticleReference>() });
+        Assert.DoesNotContain(unlinked.Links, x => x.TargetType == "material");
+
+        await using (var db = app.OwnerContext())
+        {
+            var latestPayload = await db.Set<OutboxMessage>()
+                .Where(x => x.Type == StorefrontInvalidate.Message)
+                .OrderByDescending(x => x.OccurredAt)
+                .Select(x => x.Payload).FirstAsync();
+            var tags = JsonSerializer.Deserialize<StorefrontInvalidate>(latestPayload)!.Tags;
+            Assert.Contains("material:chu-ne-link", tags);
+            Assert.Contains("artisan:chu-ban-link", tags);
+            Assert.Contains("category:am-tu-sa-link", tags);
+            Assert.Contains("product:fixture-pot", tags);
+        }
     }
 
     private static JsonElement ArticleBody(int words)

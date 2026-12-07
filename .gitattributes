@@ -7,6 +7,8 @@
 /backend/tests/TeaPremium.IntegrationTests/Fixtures/media/*.mp4 binary -eol
 /backend/tests/TeaPremium.IntegrationTests/Fixtures/media/*.mov binary -eol
 /apps/** text eol=lf
+/apps/store/public/*.ico binary -eol
+/apps/store/public/*.png binary -eol
 /packages/** text eol=lf
 /global.json text eol=lf
 /package.json text eol=lf

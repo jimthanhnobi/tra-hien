@@ -81,8 +81,11 @@ public sealed record AdminContentPage(ContentPageSummary Page, JsonElement Conte
 
 public sealed record PublicByline(string Name, string Slug);
 public sealed record PublicArticleCategory(string Name, string Slug);
+public sealed record StoreArticleCategory(string Slug, string Name, string? Description);
 public sealed record StoreArticleSummary(string Slug, string Title, string? Excerpt, DateTime PublishedAt,
     PublicByline Author, PublicArticleCategory? Category);
+public sealed record StoreArticleList(StoreArticleSummary[] Items, int Page, int PageSize, int TotalItems,
+    StoreArticleCategory? Category = null);
 public sealed record StoreArticle(StoreArticleSummary Article, ContentPart[] Parts, string? CoverUrl, string? CoverAlt,
     string? SeoTitle, string? SeoDescription, string? CanonicalUrl, bool RobotsNoindex, string? OgUrl, DateTime UpdatedAt,
     bool Indexable, StoreEmbeddedProductCard[] EmbeddedProducts);

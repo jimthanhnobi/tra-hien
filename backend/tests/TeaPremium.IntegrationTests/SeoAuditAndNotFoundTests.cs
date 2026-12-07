@@ -493,6 +493,135 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
     }
 
     [Fact]
+    public async Task SeoAuditRemediation_SixWarningRules_CapacityTitleParity_AndPublicOnlyOgAssets()
+    {
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(
+            ConfigOverrides: new Dictionary<string, string?>
+            {
+                ["SITE_INDEXABLE"] = "true",
+                ["MediaStorage:PublicBaseUrl"] = "https://assets.example.test"
+            }));
+        await app.LoginAsync();
+
+        var typeId = Guid.CreateVersion7();
+        var capAttrId = Guid.CreateVersion7();
+        var catId = Guid.CreateVersion7();
+        var matShortId = Guid.CreateVersion7();
+        var matRichId = Guid.CreateVersion7();
+        var matDraftId = Guid.CreateVersion7();
+        var artShortId = Guid.CreateVersion7();
+        var artRichId = Guid.CreateVersion7();
+        var prodFullId = Guid.CreateVersion7();
+        var prodMissingId = Guid.CreateVersion7();
+        var prodNoindexDupDescId = Guid.CreateVersion7();
+        var prodDraftTargetId = Guid.CreateVersion7();
+        var authorId = Guid.CreateVersion7();
+        var pageId = Guid.CreateVersion7();
+        var publicCoverId = Guid.CreateVersion7();
+        var pendingOgId = Guid.CreateVersion7();
+        var evidenceOgId = Guid.CreateVersion7();
+        var inactiveVarCoverId = Guid.CreateVersion7();
+        var activeVarId = Guid.CreateVersion7();
+        var inactiveVarId = Guid.CreateVersion7();
+        var draftVarId = Guid.CreateVersion7();
+
+        var rich420Words = "<p>" + string.Join(' ', Enumerable.Range(1, 420).Select(i => $"tu{i}")) + "</p>";
+        var prodWords160 = "<p>" + string.Join(' ', Enumerable.Range(1, 160).Select(i => $"sp{i}")) + "</p>";
+        var prodWords160Alt = "<p>" + string.Join(' ', Enumerable.Range(1, 160).Select(i => $"khac{i}")) + "</p>";
+        var sharedMetaDesc = "Mô tả meta trùng nhau chuẩn độ dài trên năm mươi ký tự để kiểm chứng cảnh báo trùng lặp tại Trà Hiên.";
+
+        await app.ExecuteAsync($$"""
+            INSERT INTO platform.settings(key, value)
+            VALUES ('seo.brand_name', '"Trà Hiên"'::jsonb)
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+
+            INSERT INTO media.assets(id, storage_key, mime_type, byte_size, width, height, default_alt, purpose) VALUES
+              ('{{publicCoverId}}', 'catalog/remed/public-cover.webp', 'image/webp', 80000, 1400, 1200, 'Ảnh bìa công khai', 'catalog'),
+              ('{{pendingOgId}}', 'pending/remed/not-done.webp', 'image/webp', 80000, 1400, 1200, 'Pending', 'catalog'),
+              ('{{evidenceOgId}}', 'evidence/remed/private.webp', 'image/webp', 80000, 1400, 1200, 'Private', 'evidence'),
+              ('{{inactiveVarCoverId}}', 'catalog/remed/inactive-var.webp', 'image/webp', 80000, 1400, 1200, 'Inactive Var', 'catalog');
+
+            INSERT INTO catalog.product_types(id, code, name, sort_order, is_active) VALUES ('{{typeId}}', 'teapot', 'Ấm', 1, true);
+            INSERT INTO catalog.attribute_definitions(id, product_type_id, code, name, data_type, unit, scope, is_variant_axis, is_visible, is_active, sort_order)
+            VALUES ('{{capAttrId}}', '{{typeId}}', 'capacity_ml', 'Dung tích', 'number', 'ml', 'variant', true, true, true, 1);
+
+            INSERT INTO catalog.categories(id, slug, name, status, sort_order, seo_title, seo_description, focus_keyword)
+            VALUES ('{{catId}}', 'cat-remed', 'Danh mục kiểm thử', 'visible', 1, 'Danh mục kiểm thử SEO', '{{sharedMetaDesc}}', 'danh muc kiem thu');
+
+            INSERT INTO catalog.materials(id, slug, name, kind, status, sort_order, description_html, seo_title, seo_description, focus_keyword) VALUES
+              ('{{matShortId}}', 'chu-ne-ngan', 'Chu Nê', 'clay', 'published', 1, '<p>Mô tả ngắn vài chục từ về đất chu nê.</p>', 'Chu Nê ngắn Trà Hiên', 'Mô tả chất liệu Chu Nê đủ dài năm mươi ký tự nhưng bài chi tiết dưới bốn trăm từ.', 'dat chu ne'),
+              ('{{matRichId}}', 'tu-ne-day-du', 'Tử Nê', 'clay', 'published', 2, '{{rich420Words}}', 'Tử Nê đầy đủ Trà Hiên', 'Mô tả chất liệu Tử Nê đầy đủ dài hơn năm mươi ký tự và bài chi tiết trên bốn trăm từ.', 'dat tu ne'),
+              ('{{matDraftId}}', 'dat-nhap', 'Đất Nháp', 'clay', 'draft', 3, '<p>Nháp.</p>', NULL, NULL, NULL);
+
+            INSERT INTO catalog.artisans(id, slug, name, status, bio_html, seo_title, seo_description, focus_keyword) VALUES
+              ('{{artShortId}}', 'chu-ban-ngan', 'Chu Bân', 'published', '<p>Tiểu sử ngắn dưới bốn trăm từ.</p>', 'Nghệ nhân Chu Bân', 'Tiểu sử nghệ nhân Chu Bân đủ dài năm mươi ký tự nhưng nội dung chi tiết dưới 400 từ.', 'nghe nhan chu ban'),
+              ('{{artRichId}}', 'co-canh-chau', 'Cố Cảnh Châu', 'published', '{{rich420Words}}', 'Nghệ nhân Cố Cảnh Châu', 'Tiểu sử nghệ nhân Cố Cảnh Châu đủ dài và đầy đủ trên bốn trăm từ chi tiết.', 'nghe nhan co canh chau');
+
+            INSERT INTO catalog.products(id, sku_base, product_type_id, slug, name, short_description, description_html, care_html, description_word_count, primary_category_id, material_id, artisan_id, status, published_at, seo_title, seo_description, focus_keyword, robots_noindex, og_media_id, search_text) VALUES
+              ('{{prodFullId}}', 'AM-RM-0001', '{{typeId}}', 'am-van-lo', 'Ấm Văn Lộ', 'Mô tả ngắn hợp lệ', '{{prodWords160}}', '<p>Tráng nước sôi trước khi pha.</p>', 170, '{{catId}}', '{{matShortId}}', '{{artShortId}}', 'active', now(), NULL, '{{sharedMetaDesc}}', 'am van lo', false, '{{pendingOgId}}', 'am van lo'),
+              ('{{prodMissingId}}', 'AM-RM-0002', '{{typeId}}', 'am-thieu-thong-tin', 'Ấm Thiếu Thông Tin', 'Mô tả ngắn', '{{prodWords160Alt}}', NULL, 170, '{{catId}}', '{{matDraftId}}', NULL, 'active', now(), 'Ấm Thiếu Thông Tin Trà Hiên', 'Mô tả SEO duy nhất cho ấm thiếu hướng dẫn bảo quản, chất liệu xuất bản, nghệ nhân và từ khóa chính.', NULL, false, '{{evidenceOgId}}', 'am thieu'),
+              ('{{prodNoindexDupDescId}}', 'AM-RM-0003', '{{typeId}}', 'am-noindex-dup', 'Ấm Noindex Trùng Meta', 'Mô tả ngắn', '{{prodWords160}}', '<p>Bảo quản khô ráo.</p>', 170, '{{catId}}', '{{matRichId}}', '{{artRichId}}', 'active', now(), 'Ấm Noindex Trùng Meta', '{{sharedMetaDesc}}', 'am noindex', true, NULL, 'am noindex'),
+              ('{{prodDraftTargetId}}', 'AM-RM-0004', '{{typeId}}', 'am-nhap-check', 'Ấm Nháp Check', 'Mô tả ngắn', '{{prodWords160}}', '<p>Bảo quản khô ráo.</p>', 170, '{{catId}}', '{{matShortId}}', '{{artShortId}}', 'draft', NULL, NULL, 'Mô tả cho ấm nháp kiểm tra page-check với biến thể active.', 'am nhap', false, NULL, 'am nhap');
+
+            INSERT INTO catalog.variants(id, product_id, sku, price_vnd, status, position) VALUES
+              ('{{activeVarId}}', '{{prodFullId}}', 'AM-RM-0001-180', 3500000, 'active', 1),
+              ('{{inactiveVarId}}', '{{prodFullId}}', 'AM-RM-0001-OLD', 3000000, 'inactive', 0),
+              ('{{draftVarId}}', '{{prodDraftTargetId}}', 'AM-RM-0004-200', NULL, 'active', 1);
+
+            INSERT INTO catalog.variant_attribute_values(variant_id, attribute_id, value_number) VALUES
+              ('{{activeVarId}}', '{{capAttrId}}', 180),
+              ('{{draftVarId}}', '{{capAttrId}}', 200);
+
+            INSERT INTO catalog.product_media(id, product_id, variant_id, asset_id, alt_text, sort_order, is_cover) VALUES
+              ('{{Guid.CreateVersion7()}}', '{{prodFullId}}', '{{inactiveVarId}}', '{{inactiveVarCoverId}}', 'Inactive Cover', 0, true),
+              ('{{Guid.CreateVersion7()}}', '{{prodFullId}}', '{{activeVarId}}', '{{publicCoverId}}', 'Public Active Cover', 1, false);
+
+            INSERT INTO content.authors(id, slug, name, job_title, bio_html, status) VALUES ('{{authorId}}', 'tac-gia-remed', 'Minh Trà', 'Biên tập', '<p>Biên tập viên trà cụ.</p>', 'published');
+            INSERT INTO content.pages(id, slug, kind, title, content_json, content_html, status, seo_title, seo_description) VALUES ('{{pageId}}', 'trang-remed', 'about', 'Về chúng tôi', '{"type":"doc"}'::jsonb, '<p>Nội dung trang tĩnh.</p>', 'published', 'Về Trà Hiên', 'Trang giới thiệu thương hiệu Trà Hiên đủ dài năm mươi ký tự không cần từ khóa chính.');
+            """);
+
+        using var runRes = await app.MutateAsync(HttpMethod.Post, "/api/v1/admin/seo/audit/run", new { });
+        Assert.Equal(HttpStatusCode.OK, runRes.StatusCode);
+        var report = (await runRes.Content.ReadFromJsonAsync<SeoAuditReport>())!;
+
+        // 1. Decision 3: duplicate_meta_description is Warning, fires ONLY on indexable non-empty pages (catId + prodFullId), NEVER on prodNoindexDupDescId
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.DuplicateMetaDescription && i.EntityId == prodFullId);
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.DuplicateMetaDescription && i.EntityId == catId);
+        Assert.DoesNotContain(report.Items, i => i.Code == SeoAuditCodes.DuplicateMetaDescription && i.EntityId == prodNoindexDupDescId);
+
+        // 2. content_below_recommended_words (< 400 words) on Material & Artisan: Warning ONLY, NEVER alters indexable/sitemap!
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.ContentBelowRecommendedWords && i.EntityId == matShortId && i.Detail!.EndsWith("/400 từ", StringComparison.Ordinal));
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.ContentBelowRecommendedWords && i.EntityId == artShortId && i.Detail!.EndsWith("/400 từ", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Items, i => i.Code == SeoAuditCodes.ContentBelowRecommendedWords && (i.EntityId == matRichId || i.EntityId == artRichId));
+        var matShortCheck = (await app.Client.GetFromJsonAsync<SeoPageCheckResult>($"/api/v1/admin/seo/page-check?type=material&id={matShortId}"))!;
+        Assert.True(matShortCheck.Indexable);
+
+        // 3. Product warnings: care guide, published material, published artisan, focus keyword
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.MissingProductCareGuide && i.EntityId == prodMissingId);
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.MissingProductMaterial && i.EntityId == prodMissingId);
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.MissingProductArtisan && i.EntityId == prodMissingId);
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.MissingFocusKeyword && i.EntityId == prodMissingId);
+        Assert.DoesNotContain(report.Items, i => i.Code == SeoAuditCodes.MissingProductCareGuide && i.EntityId == prodFullId);
+        Assert.DoesNotContain(report.Items, i => i.Code == SeoAuditCodes.MissingProductMaterial && i.EntityId == prodFullId);
+        Assert.DoesNotContain(report.Items, i => i.Code == SeoAuditCodes.MissingProductArtisan && i.EntityId == prodFullId);
+        // Author and static Page do not have focus_keyword columns -> never flagged for missing_focus_keyword
+        Assert.DoesNotContain(report.Items, i => i.Code == SeoAuditCodes.MissingFocusKeyword && (i.EntityId == authorId || i.EntityId == pageId));
+
+        // 4. Capacity fallback title parity & public-only OG/cover resolution (skips pending/evidence OG & inactive variant cover)
+        var prodCheck = (await app.Client.GetFromJsonAsync<SeoPageCheckResult>($"/api/v1/admin/seo/page-check?type=product&id={prodFullId}"))!;
+        Assert.Equal("Ấm Văn Lộ – Chu Nê 180ml | Trà Hiên", prodCheck.SerpPreview.Title);
+        Assert.Equal("https://assets.example.test/catalog/remed/public-cover.webp", prodCheck.OgPreview.ImageUrl);
+
+        // Evidence OG on prodMissingId with no cover -> null OG URL (never leaks private evidence URL)
+        var missingCheck = (await app.Client.GetFromJsonAsync<SeoPageCheckResult>($"/api/v1/admin/seo/page-check?type=product&id={prodMissingId}"))!;
+        Assert.Null(missingCheck.OgPreview.ImageUrl);
+
+        // Draft product page-check falls back to any active variant capacity (even when price is null)
+        var draftCheck = (await app.Client.GetFromJsonAsync<SeoPageCheckResult>($"/api/v1/admin/seo/page-check?type=product&id={prodDraftTargetId}"))!;
+        Assert.Equal("Ấm Nháp Check – Chu Nê 200ml | Trà Hiên", draftCheck.SerpPreview.Title);
+    }
+
+    [Fact]
     public async Task GAP_P317_05_AuthorizationPolicyOr_AllowsSalesOnAuditAndPageCheck_DeniesNotFound_AllowsContentOnAll()
     {
         await using var app = await P009Harness.CreateAsync(fixture);

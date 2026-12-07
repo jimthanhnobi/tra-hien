@@ -66,6 +66,12 @@ public static class SeoAuditCodes
     public const string LandingBelowMinimumProducts = "landing_below_minimum_products";
     public const string SoldUniqueExpiringSoon = "sold_unique_expiring_soon";
     public const string ManualNoindex = "manual_noindex";
+    public const string DuplicateMetaDescription = "duplicate_meta_description";
+    public const string ContentBelowRecommendedWords = "content_below_recommended_words";
+    public const string MissingProductCareGuide = "missing_product_care_guide";
+    public const string MissingProductMaterial = "missing_product_material";
+    public const string MissingProductArtisan = "missing_product_artisan";
+    public const string MissingFocusKeyword = "missing_focus_keyword";
 
     public static string Label(string code) => code switch
     {
@@ -89,6 +95,12 @@ public static class SeoAuditCodes
         LandingBelowMinimumProducts => "Trang chủ đề dưới 4 sản phẩm khớp",
         SoldUniqueExpiringSoon => "Hàng độc bản đã bán sắp hết hạn giữ (<=30 ngày)",
         ManualNoindex => "Trang đang bật noindex thủ công",
+        DuplicateMetaDescription => "Trùng mô tả meta giữa nhiều trang",
+        ContentBelowRecommendedWords => "Nội dung dưới mức khuyến nghị (400 từ)",
+        MissingProductCareGuide => "Sản phẩm thiếu hướng dẫn sử dụng và bảo quản",
+        MissingProductMaterial => "Sản phẩm chưa gắn chất liệu đã xuất bản",
+        MissingProductArtisan => "Sản phẩm chưa gắn nghệ nhân đã xuất bản",
+        MissingFocusKeyword => "Thiếu từ khóa chính (focus keyword)",
         _ => code
     };
 }
@@ -201,6 +213,103 @@ public static class SeoAuditScoring
 
     public static int TextElementLength(string? value) =>
         string.IsNullOrEmpty(value) ? 0 : StringInfo.ParseCombiningCharacters(value).Length;
+}
+
+public sealed record SeoMetaDescriptionCandidate(
+    string EntityType,
+    Guid EntityId,
+    string Path,
+    string DisplayName,
+    bool IsIndexable,
+    string EffectiveDescription);
+
+public static class SeoAuditRules
+{
+    public const int MinRecommendedTaxonomyWords = 400;
+
+    public static IReadOnlyList<SeoAuditIssue> FindDuplicateMetaDescriptions(
+        IEnumerable<SeoMetaDescriptionCandidate> candidates)
+    {
+        var issues = new List<SeoAuditIssue>();
+        var scope = candidates
+            .Where(p => p.IsIndexable)
+            .Select(p => (Page: p, Normalized: TeaPremium.Application.Catalog.CatalogSeo.Normalize(p.EffectiveDescription)))
+            .Where(x => !string.IsNullOrWhiteSpace(x.Normalized))
+            .ToArray();
+
+        foreach (var group in scope.GroupBy(x => x.Normalized.ToLowerInvariant(), StringComparer.Ordinal))
+        {
+            var members = group.Select(x => x.Page).ToArray();
+            if (members.Length < 2) continue;
+            foreach (var member in members)
+            {
+                var peers = members
+                    .Where(other => !(other.EntityType == member.EntityType && other.EntityId == member.EntityId))
+                    .Select(other => other.Path)
+                    .Take(3);
+                issues.Add(new SeoAuditIssue(
+                    SeoAuditLevels.Warning,
+                    SeoAuditCodes.DuplicateMetaDescription,
+                    member.EntityType,
+                    member.EntityId,
+                    member.Path,
+                    member.DisplayName,
+                    $"Trùng mô tả meta với {members.Length - 1} trang khác.",
+                    "Trùng với: " + string.Join(", ", peers)));
+            }
+        }
+
+        return issues;
+    }
+
+    public static string FormatCapacity(decimal value, string? unit)
+    {
+        var normalizedUnit = string.IsNullOrWhiteSpace(unit) ? "ml" : unit.Trim();
+        return value.ToString("0.####", CultureInfo.InvariantCulture) + normalizedUnit;
+    }
+
+    public static string ResolveProductTitle(
+        string? seoTitle,
+        string name,
+        string? materialName,
+        string? capacityText,
+        string? brand)
+    {
+        if (!string.IsNullOrWhiteSpace(seoTitle))
+        {
+            return seoTitle.Trim();
+        }
+
+        var core = string.IsNullOrWhiteSpace(name) ? "" : name.Trim();
+        if (string.IsNullOrEmpty(core)) return "";
+        var details = new[] { materialName?.Trim(), capacityText?.Trim() }
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .ToArray();
+        if (details.Length > 0)
+        {
+            core = $"{core} – {string.Join(" ", details)}";
+        }
+        return AppendBrandIfFits(core, brand);
+    }
+
+    public static string AppendBrandIfFits(string core, string? brand)
+    {
+        var normalizedCore = TeaPremium.Application.Catalog.CatalogSeo.Normalize(core);
+        if (!string.IsNullOrWhiteSpace(brand))
+        {
+            var cleanBrand = TeaPremium.Application.Catalog.CatalogSeo.Normalize(brand);
+            if (!string.IsNullOrEmpty(cleanBrand)
+                && !normalizedCore.Contains(cleanBrand, StringComparison.OrdinalIgnoreCase))
+            {
+                var withBrand = TeaPremium.Application.Catalog.CatalogSeo.Normalize($"{normalizedCore} | {cleanBrand}");
+                if (SeoAuditScoring.TextElementLength(withBrand) <= 60)
+                {
+                    return withBrand;
+                }
+            }
+        }
+        return TeaPremium.Application.Catalog.CatalogSeo.TrimWords(normalizedCore, 60);
+    }
 }
 
 public static partial class NotFoundRules

@@ -459,4 +459,92 @@ public sealed class StoreCatalogTests(PlatformDatabaseFixture fixture) : IClassF
         var detail = JsonSerializer.Deserialize<StoreProductDetail>(detailRaw, JsonSerializerOptions.Web)!;
         Assert.Equal("sold", Assert.Single(detail.Variants).Availability);
     }
+
+    [Fact]
+    public async Task ProductAndTaxonomyDetailsExposeRelatedArticlesAndSanitizedTaxonomySummaries()
+    {
+        await using var app = await P009Harness.CreateAsync(fixture);
+        await Seed(app);
+
+        var matCoverId = Guid.CreateVersion7();
+        var artPortraitId = Guid.CreateVersion7();
+        var artCoverId = Guid.CreateVersion7();
+        var pubAuthorId = Guid.CreateVersion7();
+        var draftAuthorId = Guid.CreateVersion7();
+        var longBio = "<p>" + string.Join(' ', Enumerable.Range(1, 70).Select(i => $"nghenhan{i}")) + " <script>alert(1)</script></p>";
+
+        await app.ExecuteAsync($"""
+            INSERT INTO media.assets(id,storage_key,mime_type,byte_size,width,height,default_alt,purpose) VALUES
+              ('{matCoverId}','catalog/mat-clay.webp','image/webp',100,800,600,'Đất Tử Nê','catalog'),
+              ('{artPortraitId}','catalog/art-chuban.webp','image/webp',100,400,400,'Chân dung Chu Bân','catalog'),
+              ('{artCoverId}','catalog/art-cover.webp','image/webp',100,1200,630,'Ảnh bài viết','catalog');
+            UPDATE catalog.materials SET summary='Đất tử nê nguyên khoáng', description_html='<p>Khoáng <strong>tử nê</strong> già lửa.</p>', cover_media_id='{matCoverId}' WHERE id=md5('clay')::uuid;
+            UPDATE catalog.artisans SET title='Nghệ nhân quốc gia', bio_html='{longBio}', portrait_media_id='{artPortraitId}' WHERE id=md5('chu-ban')::uuid;
+            INSERT INTO content.authors(id,slug,name,status) VALUES
+              ('{pubAuthorId}','tac-gia-pub','Minh Trà','published'),
+              ('{draftAuthorId}','tac-gia-draft','Nháp','draft');
+            """);
+
+        // Seed 7 published articles linked to pot + clay + chu-ban + tea (with reversed sort_order to verify PublishedAt DESC wins!)
+        // plus 1 draft article and 1 article with draft author (both must be excluded)
+        for (var i = 1; i <= 7; i++)
+        {
+            var aId = Guid.CreateVersion7();
+            var pubAt = new DateTime(2026, 12, i, 8, 0, 0, DateTimeKind.Utc);
+            var sortOrder = 100 - i;
+            await app.ExecuteAsync($$"""
+                INSERT INTO content.articles(id,slug,title,excerpt,content_json,content_html,cover_media_id,cover_alt,author_id,created_by_staff_id,status,published_at,search_text)
+                VALUES ('{{aId}}','bai-{{i}}','Bài viết {{i}}','Tóm tắt bài {{i}}','{"type":"doc"}'::jsonb,'<p>ok</p>','{{artCoverId}}','ALT bài {{i}}','{{pubAuthorId}}','{{app.OwnerId}}','published','{{pubAt:O}}','bai {{i}}');
+                INSERT INTO content.article_links(article_id,target_type,target_id,sort_order) VALUES
+                  ('{{aId}}','product',md5('pot')::uuid,{{sortOrder}}),
+                  ('{{aId}}','material',md5('clay')::uuid,{{sortOrder}}),
+                  ('{{aId}}','artisan',md5('chu-ban')::uuid,{{sortOrder}}),
+                  ('{{aId}}','category',md5('tea')::uuid,{{sortOrder}});
+                """);
+        }
+
+        var draftArtId = Guid.CreateVersion7();
+        var draftAuthorArtId = Guid.CreateVersion7();
+        await app.ExecuteAsync($$"""
+            INSERT INTO content.articles(id,slug,title,content_json,content_html,author_id,created_by_staff_id,status,published_at,search_text) VALUES
+              ('{{draftArtId}}','bai-draft','Bài nháp','{"type":"doc"}'::jsonb,'<p>ok</p>','{{pubAuthorId}}','{{app.OwnerId}}','draft',now(),'bai draft'),
+              ('{{draftAuthorArtId}}','bai-draft-author','Bài tác giả nháp','{"type":"doc"}'::jsonb,'<p>ok</p>','{{draftAuthorId}}','{{app.OwnerId}}','published',now(),'bai draft author');
+            INSERT INTO content.article_links(article_id,target_type,target_id,sort_order) VALUES
+              ('{{draftArtId}}','product',md5('pot')::uuid,0),
+              ('{{draftAuthorArtId}}','product',md5('pot')::uuid,0),
+              ('{{draftArtId}}','material',md5('clay')::uuid,0),
+              ('{{draftAuthorArtId}}','material',md5('clay')::uuid,0);
+            """);
+
+        // 1. Product detail: Material/Artisan summary + plain excerpt <= 240 chars + image + 6 related articles sorted PublishedAt DESC
+        var product = (await app.Client.GetFromJsonAsync<StoreProductDetail>(Root + "products/pot"))!;
+        Assert.NotNull(product.Material);
+        Assert.Equal("Đất tử nê nguyên khoáng", product.Material!.Summary);
+        Assert.Equal("Khoáng tử nê già lửa.", product.Material.Excerpt);
+        Assert.Equal("https://assets.example.test/catalog/mat-clay.webp", product.Material.Image?.Url);
+
+        Assert.NotNull(product.Artisan);
+        Assert.Equal("Nghệ nhân quốc gia", product.Artisan!.Summary);
+        Assert.NotNull(product.Artisan.Excerpt);
+        Assert.True(product.Artisan.Excerpt!.Length <= 240);
+        Assert.DoesNotContain("<", product.Artisan.Excerpt, StringComparison.Ordinal);
+        Assert.DoesNotContain("alert", product.Artisan.Excerpt, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("https://assets.example.test/catalog/art-chuban.webp", product.Artisan.Image?.Url);
+
+        Assert.Equal(6, product.RelatedArticles.Length);
+        Assert.Equal(["bai-7", "bai-6", "bai-5", "bai-4", "bai-3", "bai-2"], product.RelatedArticles.Select(x => x.Slug).ToArray());
+        Assert.Equal("ALT bài 7", product.RelatedArticles[0].Cover?.Alt);
+        Assert.Equal("https://assets.example.test/catalog/art-cover.webp", product.RelatedArticles[0].Cover?.Url);
+
+        // 2. Taxonomy details: Category, Material, Artisan return 6 sorted articles; Collection returns []
+        foreach (var path in new[] { "categories/tea", "materials/clay", "artisans/chu-ban" })
+        {
+            var tax = (await app.Client.GetFromJsonAsync<StoreTaxonomyDetail>(Root + path))!;
+            Assert.Equal(6, tax.RelatedArticles.Length);
+            Assert.Equal(["bai-7", "bai-6", "bai-5", "bai-4", "bai-3", "bai-2"], tax.RelatedArticles.Select(x => x.Slug).ToArray());
+        }
+
+        var collection = (await app.Client.GetFromJsonAsync<StoreTaxonomyDetail>(Root + "collections/featured"))!;
+        Assert.Empty(collection.RelatedArticles);
+    }
 }
