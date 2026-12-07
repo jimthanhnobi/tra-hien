@@ -1046,6 +1046,162 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname.startsWith("/__mock-review-put/")) {
+    if (method === "OPTIONS") {
+      res.writeHead(204, {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "PUT, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type"
+      });
+      res.end();
+      return;
+    }
+    if (method === "PUT") {
+      for await (const chunk of req) {
+        void chunk;
+      }
+      res.writeHead(200, { "Access-Control-Allow-Origin": "*" });
+      res.end();
+      return;
+    }
+  }
+
+  if (pathname.startsWith("/api/v1/store/products/") && pathname.endsWith("/reviews") && method === "GET") {
+    const slug = pathname.slice("/api/v1/store/products/".length, -"/reviews".length);
+    if (slug === "am-van-lo-chu-ne") {
+      sendJson(res, 200, {
+        aggregate: { count: 1, average: 5 },
+        items: [
+          {
+            id: "00000000-0000-7000-8000-00000000rv01",
+            rating: 5,
+            content: "Ấm tử sa đất chu nê hoàn thiện rất tinh xảo, nắp khít và rót nước gọn không nhỏ giọt.",
+            displayName: "Anh T.",
+            verifiedPurchase: true,
+            createdAt: "2026-12-07T09:00:00Z",
+            media: [
+              {
+                assetId: "00000000-0000-7000-8000-00000000rm01",
+                url: `${imgBase}/teapot-2.webp`,
+                width: 1200,
+                height: 900,
+                alt: "Ảnh đánh giá sản phẩm Ấm Văn Lộ Chu Nê"
+              }
+            ]
+          }
+        ],
+        page: 1,
+        pageSize: 10,
+        totalItems: 1
+      });
+      return;
+    }
+    sendJson(res, 200, {
+      aggregate: { count: 0, average: null },
+      items: [],
+      page: 1,
+      pageSize: 10,
+      totalItems: 0
+    });
+    return;
+  }
+
+  if (pathname.startsWith("/api/v1/store/reviews/request/") && method === "GET") {
+    const token = decodeURIComponent(pathname.slice("/api/v1/store/reviews/request/".length));
+    if (token === "ValidReviewTok-CaseSensitive-1") {
+      sendJson(res, 200, {
+        orderLineId: "00000000-0000-7000-8000-00000000ol01",
+        orderCode: "TP261201RV01",
+        productName: "Ấm Văn Lộ Chu Nê",
+        productSlug: "am-van-lo-chu-ne",
+        variantName: "180ml",
+        productImageUrl: `${imgBase}/teapot-1.webp`,
+        deliveredAt: "2026-12-01T08:00:00Z",
+        tokenExpiresAt: "2027-01-30T08:00:00Z",
+        alreadySubmitted: false,
+        maxMediaCount: 3,
+        maxMediaBytes: 5 * 1024 * 1024
+      });
+      return;
+    }
+    if (token === "SubmittedReviewTok-1") {
+      sendJson(res, 200, {
+        orderLineId: "00000000-0000-7000-8000-00000000ol02",
+        orderCode: "TP261201RV02",
+        productName: "Ấm Văn Lộ Chu Nê",
+        productSlug: "am-van-lo-chu-ne",
+        variantName: "180ml",
+        productImageUrl: `${imgBase}/teapot-1.webp`,
+        deliveredAt: "2026-12-01T08:00:00Z",
+        tokenExpiresAt: "2027-01-30T08:00:00Z",
+        alreadySubmitted: true,
+        maxMediaCount: 3,
+        maxMediaBytes: 5 * 1024 * 1024
+      });
+      return;
+    }
+    sendJson(res, 422, { code: "review_token_invalid", status: 422 });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/reviews/upload-intents" && method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.token !== "ValidReviewTok-CaseSensitive-1") {
+      sendJson(res, 422, { code: "review_token_invalid", status: 422 });
+      return;
+    }
+    const uploadId = crypto.randomUUID();
+    sendJson(res, 200, {
+      uploadId,
+      putUrl: `http://127.0.0.1:${port}/__mock-review-put/${uploadId}`,
+      headers: { "Content-Type": String(body.mimeType ?? "image/webp") },
+      expiresAt: new Date(Date.now() + 600_000).toISOString()
+    });
+    return;
+  }
+
+  if (pathname.startsWith("/api/v1/store/reviews/upload-intents/") && pathname.endsWith("/complete") && method === "POST") {
+    const uploadId = pathname.slice("/api/v1/store/reviews/upload-intents/".length, -"/complete".length);
+    const body = await readJsonBody(req);
+    if (body.token !== "ValidReviewTok-CaseSensitive-1") {
+      sendJson(res, 422, { code: "review_token_invalid", status: 422 });
+      return;
+    }
+    sendJson(res, 200, {
+      id: uploadId,
+      mimeType: "image/webp",
+      byteSize: 1024,
+      width: 1200,
+      height: 900,
+      checksumSha256: "0".repeat(64),
+      defaultAlt: null,
+      purpose: "review",
+      createdAt: new Date().toISOString(),
+      url: `${imgBase}/teapot-3.webp`,
+      urlExpiresAt: null
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/reviews" && method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.token !== "ValidReviewTok-CaseSensitive-1") {
+      sendJson(res, 422, { code: "review_token_invalid", status: 422 });
+      return;
+    }
+    sendJson(res, 201, {
+      id: crypto.randomUUID(),
+      productId: "11111111-1111-4111-8111-111111111100",
+      productSlug: "am-van-lo-chu-ne",
+      rating: Number(body.rating ?? 5),
+      displayName: "Anh T.",
+      status: "pending",
+      createdAt: new Date().toISOString(),
+      mediaCount: Array.isArray(body.assetIds) ? body.assetIds.length : 0
+    });
+    return;
+  }
+
   if (pathname === "/api/v1/store/products/am-van-lo-chu-ne") {
     sendJson(res, 200, {
       slug: "am-van-lo-chu-ne",

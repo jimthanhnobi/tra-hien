@@ -82,9 +82,15 @@ INSERT INTO platform.administrative_data_imports(id,dataset_version,release_orde
             .Concat(ContentMigrationTests.AddedTables.Select(table => $"content.{table}"))
             .Append("content.landing_pages")
             .Append("content.not_found_logs")
+            .Append("catalog.product_reviews")
+            .Append("catalog.review_media")
             .Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expectedTables, await InventoryTablesAsync(connection));
-        Assert.Equal(0, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE tablename IN ('product_reviews','review_media')"));
+        Assert.Equal(2, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname = 'catalog' AND tablename IN ('product_reviews','review_media')"));
+        // 03-database.md:3 target reached: 79 non-IAM tables across 10 schemas + 7 ASP.NET Identity IAM tables = 11 schemas total.
+        Assert.Equal(79, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance')"));
+        Assert.Equal(7, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname = 'iam'"));
+        Assert.Equal(11, await ScalarAsync<int>(connection, "SELECT count(DISTINCT schemaname)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance','iam')"));
         Assert.StartsWith("17.", await ScalarAsync<string>(connection, "SHOW server_version"), StringComparison.Ordinal);
         // Exercise an independent empty database as well.
         var empty = await fixture.DatabaseAsync();
@@ -166,6 +172,13 @@ SELECT string_agg(name||':'||data,E'\n' ORDER BY name) FROM (
     [InlineData("image/png", "content", 15728640L, true)]
     [InlineData("image/webp", "branding", 15728640L, true)]
     [InlineData("image/avif", "evidence", 15728640L, true)]
+    [InlineData("image/jpeg", "review", 1L, true)]
+    [InlineData("image/webp", "review", 5242880L, true)]
+    [InlineData("image/avif", "review", 5242880L, true)]
+    [InlineData("image/png", "review", 5242881L, false)]
+    [InlineData("video/mp4", "review", 1L, false)]
+    [InlineData("video/quicktime", "review", 1L, false)]
+    [InlineData("image/svg+xml", "review", 1L, false)]
     [InlineData("video/mp4", "evidence", 52428800L, true)]
     [InlineData("video/quicktime", "evidence", 52428800L, true)]
     [InlineData("image/jpeg", "catalog", 0L, false)]

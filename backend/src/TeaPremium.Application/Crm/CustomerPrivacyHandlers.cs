@@ -79,6 +79,7 @@ public sealed class MergeCustomersHandler(
     IOrderCustomerPrivacyPort ordersPort,
     IPricingCustomerMergePort pricingPort,
     IMarketingCustomerPrivacyPort marketingPort,
+    IReviewCustomerPrivacyPort reviewPort,
     IClock clock) : ICommandHandler<MergeCustomers, CustomerDetailView>
 {
     public async Task<Result<CustomerDetailView>> Handle(MergeCustomers command, CancellationToken cancellationToken)
@@ -156,6 +157,8 @@ public sealed class MergeCustomersHandler(
             command.MergeCustomerId, command.TargetCustomerId, cancellationToken);
         _ = await marketingPort.MergeCustomerMarketingAsync(
             command.MergeCustomerId, command.TargetCustomerId, cancellationToken);
+        _ = await reviewPort.ReassignCustomerReviewsAsync(
+            command.MergeCustomerId, command.TargetCustomerId, cancellationToken);
         var deliveredStats = await ordersPort.ComputeDeliveredOrderStatsAsync(
             command.TargetCustomerId, cancellationToken);
 
@@ -178,6 +181,7 @@ public sealed class MergeCustomersHandler(
 public sealed class EraseCustomerHandler(
     ICustomerPrivacyStore store,
     IOrderCustomerPrivacyPort ordersPort,
+    IReviewCustomerPrivacyPort reviewPort,
     IClock clock) : ICommandHandler<EraseCustomer, CustomerEraseResult>
 {
     public async Task<Result<CustomerEraseResult>> Handle(EraseCustomer command, CancellationToken cancellationToken)
@@ -234,6 +238,8 @@ public sealed class EraseCustomerHandler(
             CustomerRules.AnonymizedOrderPhone,
             nowUtc,
             cancellationToken);
+
+        _ = await reviewPort.AnonymizeCustomerReviewsAsync(locked.AllCustomerIds, cancellationToken);
 
         return await store.CompleteEraseAsync(
             new CompleteEraseInput(

@@ -392,3 +392,26 @@ public sealed class Redirect
     public long HitCount { get; set; }
 }
 
+[Audited]
+public sealed class ProductReview
+{
+    public Guid Id { get; set; }
+    public Guid ProductId { get; set; }
+    public Guid OrderLineId { get; set; }
+    public Guid CustomerId { get; set; }
+    public short Rating { get; set; }
+    public string Content { get; set; } = null!;
+    public string DisplayName { get; set; } = null!;
+    public string Status { get; set; } = null!;
+    public string? RejectReason { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid? ModeratedBy { get; set; }
+    public DateTime? ModeratedAt { get; set; }
+}
+
+public sealed class ReviewMedia
+{
+    public Guid ReviewId { get; set; }
+    public Guid AssetId { get; set; }
+}
+

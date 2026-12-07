@@ -12,12 +12,12 @@ public sealed class OpenApiStoreContractTests
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(31, store.Length);
+        Assert.Equal(36, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(32, storeOps.Length);
+        Assert.Equal(37, storeOps.Length);
         Assert.Contains("GET /api/v1/store/sitemap-data", storeOps);
         Assert.Contains("GET /api/v1/store/feeds/google-merchant", storeOps);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
@@ -31,6 +31,11 @@ public sealed class OpenApiStoreContractTests
         Assert.Contains("POST /api/v1/store/vitals", storeOps);
         Assert.Contains("POST /api/v1/store/not-found", storeOps);
         Assert.Contains("POST /api/v1/store/links/{code}/click", storeOps);
+        Assert.Contains("GET /api/v1/store/products/{slug}/reviews", storeOps);
+        Assert.Contains("GET /api/v1/store/reviews/request/{token}", storeOps);
+        Assert.Contains("POST /api/v1/store/reviews/upload-intents", storeOps);
+        Assert.Contains("POST /api/v1/store/reviews/upload-intents/{id}/complete", storeOps);
+        Assert.Contains("POST /api/v1/store/reviews", storeOps);
         foreach (var path in store.Where(p => p.Name is not (
             "/api/v1/store/cart"
             or "/api/v1/store/cart/items/{variantId}"
@@ -40,7 +45,10 @@ public sealed class OpenApiStoreContractTests
             or "/api/v1/store/orders/lookup/cancel"
             or "/api/v1/store/vitals"
             or "/api/v1/store/not-found"
-            or "/api/v1/store/links/{code}/click")))
+            or "/api/v1/store/links/{code}/click"
+            or "/api/v1/store/reviews/upload-intents"
+            or "/api/v1/store/reviews/upload-intents/{id}/complete"
+            or "/api/v1/store/reviews")))
             Assert.Equal("get", Assert.Single(path.Value.EnumerateObject()).Name);
 
         // P3-04: Public order lookup & self-cancel contracts (strict JSON, masked PII, no cost/street/email/note leaks).

@@ -73,6 +73,7 @@ builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer(StoreTrackingLinkOpenApi.TransformAsync);
     options.AddDocumentTransformer(MarketingOpenApi.TransformAsync);
     options.AddDocumentTransformer(AccountOpenApi.TransformAsync);
+    options.AddDocumentTransformer(ProductReviewOpenApi.TransformAsync);
 });
 builder.Logging.ClearProviders();
 // Framework scopes include RequestPath. Keep them out of stdout and log only safe fields explicitly.
@@ -135,6 +136,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Defaul
     builder.Services.AddHostedService(provider => provider.GetRequiredService<SeoAuditJob>());
     builder.Services.AddSingleton<QualifyReferralsJob>();
     builder.Services.AddHostedService(provider => provider.GetRequiredService<QualifyReferralsJob>());
+    builder.Services.AddSingleton<SendReviewRequestsJob>();
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<SendReviewRequestsJob>());
 }
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IAuditContext, HttpAuditContext>();
@@ -227,6 +230,8 @@ app.MapSalePrices();
 app.MapInventory();
 app.MapInventoryDocuments();
 app.MapStoreCatalog();
+app.MapStoreProductReviews();
+app.MapAdminProductReviews();
 app.MapContent();
 app.MapAdminSeo();
 app.MapStoreAdministrativeData();

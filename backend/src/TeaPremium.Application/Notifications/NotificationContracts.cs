@@ -27,6 +27,7 @@ public static class NotificationTemplateNames
     public const string OrderShippedCustomer = "order_shipped_customer";
     public const string OrderCancelledCustomer = "order_cancelled_customer";
     public const string ReferralRewardCustomer = "referral_reward_customer";
+    public const string ReviewRequestCustomer = "review_request_customer";
 
     // P3-05 customer account security email templates (GAP-P305-01).
     public const string AccountPasswordReset = "account_password_reset";
@@ -40,11 +41,15 @@ public static class NotificationTemplateNames
 
     public static bool IsReferralRewardTemplate(string template) =>
         string.Equals(template, ReferralRewardCustomer, StringComparison.Ordinal);
+
+    public static bool IsReviewRequestTemplate(string template) =>
+        string.Equals(template, ReviewRequestCustomer, StringComparison.Ordinal);
 }
 
 public static class NotificationRefTypes
 {
     public const string Order = "order";
+    public const string OrderLine = "order_line";
     public const string CustomerAccount = "customer_account";
     public const string Referral = "referral";
     public const string DailyDigest = "daily_digest";
@@ -106,6 +111,9 @@ public static class NotificationContracts
 
     public static Guid ReferralRewardDeliveryId(Guid referralId) =>
         DeterministicGuid($"TeaPremium.NotificationDelivery:{NotificationChannels.Email}:{referralId:D}:{NotificationTemplateNames.ReferralRewardCustomer}");
+
+    public static Guid ReviewRequestDeliveryId(Guid orderLineId) =>
+        DeterministicGuid($"TeaPremium.NotificationDelivery:{NotificationChannels.Email}:{orderLineId:D}:{NotificationTemplateNames.ReviewRequestCustomer}");
 
     private static Guid DeterministicGuid(string input)
     {
@@ -176,6 +184,9 @@ public sealed record CustomerAccountDelivery(Guid AccountId, string ProtectedTok
 // P5-05 / BR-MKT-07 / BR-PLT-03: outbox carries only non-PII IDs; live email and reward voucher details are loaded at delivery time.
 public sealed record ReferralRewardDelivery(Guid ReferrerCustomerId, Guid VoucherId);
 
+// P5-07 / BR-SEO-90 / GAP-P5-11: outbox carries only non-PII IDs + ciphertext ProtectedToken; live contact_email and product snapshot are loaded at delivery time.
+public sealed record ReviewRequestDelivery(Guid OrderLineId, Guid OrderId, string ProtectedToken);
+
 // Customer content is rendered at delivery time. The payload carries no plaintext recipient or tracking data.
 public sealed record NotificationDeliveryPayload(
     string Channel,
@@ -188,7 +199,8 @@ public sealed record NotificationDeliveryPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HtmlBody,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustomerOrderDelivery? CustomerOrder = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CustomerAccountDelivery? CustomerAccount = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReferralRewardDelivery? ReferralReward = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReferralRewardDelivery? ReferralReward = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewRequestDelivery? ReviewRequest = null)
 {
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions ReadOptions = new(JsonSerializerDefaults.Web)
@@ -241,6 +253,7 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.CustomerOrder is { } order
                 && delivery.CustomerAccount is null
                 && delivery.ReferralReward is null
+                && delivery.ReviewRequest is null
                 && order.OccurredAt != default
                 && (!order.PaymentExpired || delivery.Template == NotificationTemplateNames.OrderCancelledCustomer)
                 && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
@@ -252,6 +265,7 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.RefType == NotificationRefTypes.CustomerAccount
                 && delivery.CustomerOrder is null
                 && delivery.ReferralReward is null
+                && delivery.ReviewRequest is null
                 && delivery.CustomerAccount is { } account
                 && account.AccountId != Guid.Empty
                 && !string.IsNullOrWhiteSpace(account.ProtectedToken)
@@ -266,15 +280,33 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.RefType == NotificationRefTypes.Referral
                 && delivery.CustomerOrder is null
                 && delivery.CustomerAccount is null
+                && delivery.ReviewRequest is null
                 && delivery.ReferralReward is { } reward
                 && reward.ReferrerCustomerId != Guid.Empty
                 && reward.VoucherId != Guid.Empty
                 && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
         }
 
+        if (NotificationTemplateNames.IsReviewRequestTemplate(delivery.Template))
+        {
+            return delivery.Channel == NotificationChannels.Email
+                && delivery.RefType == NotificationRefTypes.OrderLine
+                && delivery.CustomerOrder is null
+                && delivery.CustomerAccount is null
+                && delivery.ReferralReward is null
+                && delivery.ReviewRequest is { } review
+                && review.OrderLineId != Guid.Empty
+                && review.OrderId != Guid.Empty
+                && !string.IsNullOrWhiteSpace(review.ProtectedToken)
+                && review.ProtectedToken.Length <= 4096
+                && !review.ProtectedToken.Any(char.IsControl)
+                && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
+        }
+
         return delivery.CustomerOrder is null
             && delivery.CustomerAccount is null
             && delivery.ReferralReward is null
+            && delivery.ReviewRequest is null
             && !string.IsNullOrWhiteSpace(delivery.TextBody);
     }
 

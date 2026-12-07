@@ -12,6 +12,7 @@ internal static class ExpectedMigrationHistory
     internal const string WebVitalsSamples = "202612060400_P3_16_WebVitalsSamples";
     internal const string NotFoundLogs = "202612061200_P3_17_NotFoundLogs";
     internal const string MarketingFoundation = "202612071000_P5_01_MarketingFoundation";
+    internal const string ProductReviews = "202612081000_P5_07_ProductReviews";
 
     internal static IReadOnlyList<string> Baseline { get; } =
     [
@@ -26,13 +27,14 @@ internal static class ExpectedMigrationHistory
         CrmSalesFinanceFixture.P207Head
     ];
 
-    // Frozen historical milestones through P5-01 Marketing Foundation. Future migrations may only append after this prefix.
+    // Frozen historical milestones through P5-07 Product Reviews. Future migrations may only append after this prefix.
     internal static IReadOnlyList<string> UpToContent { get; } = [.. Baseline, Content];
     internal static IReadOnlyList<string> UpToLandingPages { get; } = [.. UpToContent, LandingPages];
     internal static IReadOnlyList<string> UpToWebVitalsSamples { get; } = [.. UpToLandingPages, WebVitalsSamples];
     internal static IReadOnlyList<string> UpToNotFoundLogs { get; } = [.. UpToWebVitalsSamples, NotFoundLogs];
     internal static IReadOnlyList<string> UpToMarketingFoundation { get; } = [.. UpToNotFoundLogs, MarketingFoundation];
-    internal static IReadOnlyList<string> FrozenMilestones => UpToMarketingFoundation;
+    internal static IReadOnlyList<string> UpToProductReviews { get; } = [.. UpToMarketingFoundation, ProductReviews];
+    internal static IReadOnlyList<string> FrozenMilestones => UpToProductReviews;
 
     private static readonly Lazy<IReadOnlyList<string>> AllDefinedLazy = new(() =>
     {

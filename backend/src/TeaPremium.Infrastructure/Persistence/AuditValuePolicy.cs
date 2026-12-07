@@ -343,6 +343,15 @@ public static class AuditValuePolicy
             if (field is "created_at" or "qualified_at" && value is DateTime) return value;
             return Redacted;
         }
+        // P5-07 product_reviews: redact customer content, display_name, and staff reject_reason to prevent PII leakage.
+        if (entityType == "catalog.product_reviews")
+        {
+            if (field is "product_id" or "order_line_id" or "customer_id" or "moderated_by" && value is Guid) return value;
+            if (field == "rating" && value is short) return value;
+            if (field == "status" && value is "pending" or "approved" or "rejected") return value;
+            if (field is "created_at" or "moderated_at" && value is DateTime) return value;
+            return Redacted;
+        }
         // P1-04 entity/path classification. Never whitelist names/biographies/HTML globally.
         if (entityType is "catalog.categories" or "catalog.collections" or "catalog.materials" or "catalog.artisans")
         {

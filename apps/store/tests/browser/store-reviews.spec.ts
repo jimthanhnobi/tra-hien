@@ -1,0 +1,68 @@
+import { test, expect } from "@playwright/test";
+
+test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
+  test("PDP renders server-side approved reviews, verified badge, next/image photo, and matching JSON-LD aggregateRating", async ({
+    page
+  }) => {
+    await page.goto("/san-pham/am-van-lo-chu-ne");
+
+    const section = page.getByTestId("pdp-reviews-section");
+    await expect(section).toBeVisible();
+    await expect(page.getByTestId("pdp-reviews-summary")).toContainText("5.0/5");
+    await expect(page.getByTestId("pdp-reviews-summary")).toContainText("(1 đánh giá)");
+
+    const reviewItem = page.getByTestId("pdp-review-item").first();
+    await expect(reviewItem).toContainText("Anh T.");
+    await expect(reviewItem).toContainText("Đã mua hàng");
+    await expect(reviewItem).toContainText("Ấm tử sa đất chu nê hoàn thiện rất tinh xảo");
+
+    const reviewImg = reviewItem.locator("img").first();
+    await expect(reviewImg).toBeVisible();
+    const imgSrc = await reviewImg.getAttribute("src");
+    expect(imgSrc).toContain("/_next/image");
+
+    const productJsonLdRaw = await page.locator("script#jsonld-product").textContent();
+    expect(productJsonLdRaw).toBeTruthy();
+    const jsonLd = JSON.parse(productJsonLdRaw!);
+    expect(jsonLd.aggregateRating).toEqual({
+      "@type": "AggregateRating",
+      ratingValue: "5",
+      reviewCount: "1",
+      bestRating: "5",
+      worstRating: "1"
+    });
+    expect(jsonLd.review).toHaveLength(1);
+    expect(jsonLd.review[0].author.name).toBe("Anh T.");
+  });
+
+  test("PDP with 0 approved reviews omits JSON-LD aggregateRating and review", async ({ page }) => {
+    await page.goto("/san-pham/am-doc-ban-chu-ban");
+    await expect(page.getByTestId("pdp-reviews-empty")).toBeVisible();
+    const productJsonLdRaw = await page.locator("script#jsonld-product").textContent();
+    expect(productJsonLdRaw).toBeTruthy();
+    const jsonLd = JSON.parse(productJsonLdRaw!);
+    expect(jsonLd.aggregateRating).toBeUndefined();
+    expect(jsonLd.review).toBeUndefined();
+  });
+
+  test("Review form /danh-gia/[token] preserves case-sensitive token, sets noindex, blocks invalid tokens, and submits cleanly", async ({
+    page
+  }) => {
+    await page.goto("/danh-gia/ValidReviewTok-CaseSensitive-1");
+    expect(page.url()).toContain("/danh-gia/ValidReviewTok-CaseSensitive-1");
+
+    const robotsMeta = await page.locator('meta[name="robots"]').getAttribute("content");
+    expect(robotsMeta).toContain("noindex");
+    expect(robotsMeta).toContain("nofollow");
+
+    await page.getByTestId("review-star-4").click();
+    await page
+      .locator("#review-content")
+      .fill("Ấm tử sa giữ nhiệt lâu, cầm đầm tay và dòng nước rót đều mượt khi pha trà.");
+    await page.getByTestId("review-submit-btn").click();
+    await expect(page.getByTestId("review-submit-success")).toBeVisible();
+
+    await page.goto("/danh-gia/InvalidTokenExpired");
+    await expect(page.getByTestId("review-token-error")).toBeVisible();
+  });
+});

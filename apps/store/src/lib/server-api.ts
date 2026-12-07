@@ -31,6 +31,11 @@ export type StoreSitemapImage = components["schemas"]["StoreSitemapImage"];
 export type StoreMerchantFeed = components["schemas"]["StoreMerchantFeed"];
 export type StoreMerchantFeedItem = components["schemas"]["StoreMerchantFeedItem"];
 export type RedirectLocation = components["schemas"]["RedirectLocation"];
+export type StoreProductReviewsView = components["schemas"]["StoreProductReviewsView"];
+export type StoreProductReviewItem = components["schemas"]["StoreProductReviewItem"];
+export type StoreReviewAggregate = components["schemas"]["StoreReviewAggregate"];
+export type StoreReviewMediaView = components["schemas"]["StoreReviewMediaView"];
+export type StoreReviewRequestView = components["schemas"]["StoreReviewRequestView"];
 
 export const SITEMAP_TYPES = [
   "products",
@@ -193,6 +198,35 @@ export async function getStoreProductDetail(slug: string): Promise<ServerFetchRe
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
       tags: [`product:${slug}`, "catalog"]
+    }
+  );
+}
+
+export async function getStoreProductReviews(
+  slug: string,
+  page = 1,
+  pageSize = 10
+): Promise<ServerFetchResult<StoreProductReviewsView>> {
+  const qs = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize)
+  });
+  return serverStoreFetch<StoreProductReviewsView>(
+    `/api/v1/store/products/${encodeURIComponent(slug)}/reviews?${qs.toString()}`,
+    {
+      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      tags: [`product:${slug}`, "catalog"]
+    }
+  );
+}
+
+export async function getStoreReviewRequest(
+  token: string
+): Promise<ServerFetchResult<StoreReviewRequestView>> {
+  return serverStoreFetch<StoreReviewRequestView>(
+    `/api/v1/store/reviews/request/${encodeURIComponent(token)}`,
+    {
+      cache: "no-store"
     }
   );
 }
