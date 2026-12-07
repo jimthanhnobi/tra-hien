@@ -8,6 +8,7 @@ using TeaPremium.Application.Cart;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Api.Store;
@@ -127,6 +128,8 @@ public static class StoreCheckoutEndpoints
             }
 
             http.Request.Cookies.TryGetValue(CheckoutUtmData.CookieName, out var rawUtmCookie);
+            http.Request.Cookies.TryGetValue(AttributionCookieData.AttrCookieName, out var rawAttrCookie);
+            http.Request.Cookies.TryGetValue(AttributionCookieData.ConsentCookieName, out var rawConsentCookie);
 
             var result = await handler.Handle(new PlaceWebOrderHttp(
                 ResolveCartActor(http),
@@ -146,7 +149,9 @@ public static class StoreCheckoutEndpoints
                 body.DiscountCode,
                 body.ReferralCode,
                 body.Website,
-                rawUtmCookie), ct);
+                rawUtmCookie,
+                rawAttrCookie,
+                rawConsentCookie), ct);
 
             // Preserve tp_cart cookie on 201 so guest idempotent retries resolve the exact same ActorScope.
             return result.IsSuccess

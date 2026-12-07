@@ -12,7 +12,8 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
     private static readonly string[] DefaultPayments = ["cod", "bank_transfer"];
     private static readonly string[] CodOnly = ["cod"];
     private static readonly string[] ShopEmails = ["private@example.test"];
-    private static readonly string[] PublicFields = ["paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] PublicFields = ["marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] MarketingFields = ["attributionRequiresCookieConsent"];
     private static readonly string[] SiteFields =
         ["address", "defaultOgAssetId", "defaultOgUrl", "facebookUrl", "faviconAssetId", "hotline", "logoAssetId", "logoUrl", "name", "openingHours", "zaloUrl"];
     private static readonly string[] SeoFields =
@@ -41,6 +42,7 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
         Assert.Equal(180, defaults.Seo.SoldUniqueKeepDays);
         Assert.Equal(new PublicDaysRange(0, 1), defaults.Seo.HandlingDays);
         Assert.Equal(new PublicDaysRange(1, 5), defaults.Seo.TransitDays);
+        Assert.False(defaults.Marketing.AttributionRequiresCookieConsent);
         Assert.Null(defaults.Site.Name);
 
         await h.LoginAsync();
@@ -67,6 +69,7 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
             ["payment.bank"] = new { bin = "123456", bank_name = "Synthetic bank", account_number = "123456789", account_name = "Private sentinel" }
         });
         await UpdateAsync("notify", new Dictionary<string, object?> { ["notify.shop_emails"] = ShopEmails });
+        await UpdateAsync("marketing", new Dictionary<string, object?> { ["marketing.attribution_requires_cookie_consent"] = true });
         await h.ExecuteAsync("INSERT INTO platform.settings(key,value) VALUES ('site.unknown_internal',to_jsonb('private sentinel'::text))");
 
         using var result = await anonymous.GetAsync(Path);
@@ -90,6 +93,9 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
         Assert.Equal(2, seo.GetProperty("handlingDays").GetProperty("max").GetInt32());
         Assert.Equal(4, seo.GetProperty("transitDays").GetProperty("max").GetInt32());
         Assert.Equal(180, seo.GetProperty("soldUniqueKeepDays").GetInt32());
+        var marketing = root.GetProperty("marketing");
+        Assert.Equal(MarketingFields, marketing.EnumerateObject().Select(x => x.Name).Order().ToArray());
+        Assert.True(marketing.GetProperty("attributionRequiresCookieConsent").GetBoolean());
         Assert.Equal(7, root.GetProperty("returnsWindowDays").GetInt32());
         Assert.Equal(0, root.GetProperty("shippingFlatFeeVnd").GetInt64());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("shippingFreeThresholdVnd").ValueKind);

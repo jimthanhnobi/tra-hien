@@ -17,6 +17,29 @@ type RecordedVital = {
 
 const recordedVitals: RecordedVital[] = [];
 const recordedNotFounds: Array<{ path: string; referrerHost: string | null; isBot: boolean; secret: string | null }> = [];
+const recordedLinkClicks: Array<{
+  code: string;
+  visitorId: string | null;
+  userAgent: string | null;
+  referrerHost: string | null;
+  hasCookieConsent: boolean;
+  counted: boolean;
+}> = [];
+const mockTrackingLinks: Record<string, { targetPath: string; expired?: boolean; requireCookieConsent?: boolean }> = {
+  ZaloTeapot1: { targetPath: "/san-pham/am-van-lo-chu-ne" },
+  ExpiredLk1: { targetPath: "/san-pham/am-van-lo-chu-ne", expired: true },
+  UnsafeEvil1: { targetPath: "https://evil.example/phish" },
+  ConsentGate1: { targetPath: "/san-pham/am-van-lo-chu-ne", requireCookieConsent: true }
+};
+const MOCK_BOT_UA_RE =
+  /googlebot|bingbot|facebookexternalhit|zalopreview|zalobot|zalocrawler|linkpreview|telegrambot|curl\/|python-requests|headlesschrome|lighthouse/i;
+const MOCK_HUMAN_BROWSER_TOKEN_RE =
+  /applewebkit|mobile|zalotheme|android|iphone|ipad|chrome|safari|firefox|gecko|edg\//i;
+function isMockBotUserAgent(ua: string | null): boolean {
+  if (!ua) return false;
+  if (MOCK_BOT_UA_RE.test(ua)) return true;
+  return /zalo/i.test(ua) && !MOCK_HUMAN_BROWSER_TOKEN_RE.test(ua);
+}
 let mockNotFoundDelayMs = 0;
 const mockWebpImages = new Map<string, Buffer>();
 
@@ -301,6 +324,7 @@ let orderCounter = 10;
 // Dedicated mutable state for P3-09 SEO/cache Playwright proofs (non-interfering with existing fixtures)
 const seoState = {
   siteIndexable: true,
+  attributionRequiresCookieConsent: false,
   cacheProductPriceVnd: 2500000,
   topicFourProducts: false,
   soldUniqueLifecycleArchived: false,
@@ -531,10 +555,59 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // P5-01 / GAP-P5-04: Internal server-to-server tracking link click endpoint
+  const clickMatch = /^\/api\/v1\/store\/links\/([^/]+)\/click$/.exec(pathname);
+  if (clickMatch && method === "POST") {
+    const secret = typeof req.headers["x-store-internal-secret"] === "string"
+      ? req.headers["x-store-internal-secret"]
+      : null;
+    if (!secret) {
+      sendJson(res, 401, { code: "unauthenticated", status: 401 });
+      return;
+    }
+    const code = decodeURIComponent(clickMatch[1]);
+    const body = await readJsonBody(req);
+    const visitorId = typeof body.visitorId === "string" ? body.visitorId : null;
+    const userAgent = typeof body.userAgent === "string" ? body.userAgent : null;
+    const referrerHost = typeof body.referrerHost === "string" ? body.referrerHost : null;
+    const hasCookieConsent = body.hasCookieConsent === true;
+    const link = mockTrackingLinks[code];
+    if (!link || link.expired) {
+      sendJson(res, 200, { targetPath: "/", setAttribution: false, visitorId: null, clickedAt: null });
+      return;
+    }
+    const isBot = isMockBotUserAgent(userAgent);
+    const consentRequired = link.requireCookieConsent === true || seoState.attributionRequiresCookieConsent;
+    if (isBot || (consentRequired && !hasCookieConsent)) {
+      recordedLinkClicks.push({ code, visitorId, userAgent, referrerHost, hasCookieConsent, counted: false });
+      sendJson(res, 200, { targetPath: link.targetPath, setAttribution: false, visitorId: null, clickedAt: null });
+      return;
+    }
+    const effectiveVisitorId = visitorId ?? crypto.randomUUID();
+    const clickedAt = new Date().toISOString();
+    recordedLinkClicks.push({ code, visitorId: effectiveVisitorId, userAgent, referrerHost, hasCookieConsent, counted: true });
+    sendJson(res, 200, { targetPath: link.targetPath, setAttribution: true, visitorId: effectiveVisitorId, clickedAt });
+    return;
+  }
+
+  if (pathname === "/__test/link-clicks" && method === "GET") {
+    sendJson(res, 200, { items: recordedLinkClicks });
+    return;
+  }
+
+  if (pathname === "/__test/link-clicks/reset" && method === "POST") {
+    recordedLinkClicks.length = 0;
+    sendJson(res, 200, { count: 0 });
+    return;
+  }
+
   // Test-only control endpoint for P3-09 cache/SEO state transitions (never exists in real API)
   if (pathname === "/__test/seo-control" && method === "POST") {
     const body = await readJsonBody(req);
     if (typeof body.siteIndexable === "boolean") seoState.siteIndexable = body.siteIndexable;
+    if (typeof body.attributionRequiresCookieConsent === "boolean") {
+      seoState.attributionRequiresCookieConsent = body.attributionRequiresCookieConsent;
+    }
     if (typeof body.cacheProductPriceVnd === "number") seoState.cacheProductPriceVnd = body.cacheProductPriceVnd;
     if (typeof body.topicFourProducts === "boolean") seoState.topicFourProducts = body.topicFourProducts;
     if (typeof body.soldUniqueLifecycleArchived === "boolean") {
@@ -605,7 +678,10 @@ const server = http.createServer(async (req, res) => {
         soldUniqueKeepDays: 180,
         siteIndexable: seoState.siteIndexable
       },
-      returnsWindowDays: 7
+      returnsWindowDays: 7,
+      marketing: {
+        attributionRequiresCookieConsent: seoState.attributionRequiresCookieConsent
+      }
     });
     return;
   }

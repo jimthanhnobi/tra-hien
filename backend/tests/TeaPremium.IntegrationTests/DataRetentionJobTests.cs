@@ -50,6 +50,7 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         var secretTokenHash = "deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567";
         var secretRecipientHash = "cafebabe0123456789abcdef0123456789abcdef0123456789abcdef01234567";
         var secretStorageKey = "pending/secret-upload-object-key-do-not-log.jpg";
+        var linkId = Guid.CreateVersion7();
 
         await app.ExecuteAsync($"""
             INSERT INTO sales.carts(id,token_hash,created_at,updated_at,expires_at)
@@ -64,6 +65,11 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             INSERT INTO platform.web_vitals_samples(recorded_at,page_type,metric,value,device)
             VALUES ('2026-10-01T00:00:00Z','product','LCP',1850.5,'mobile'),
                    ('2026-12-01T00:00:00Z','home','CLS',0.02,'desktop');
+            INSERT INTO marketing.tracking_links(id,code,target_path)
+            VALUES ('{linkId}','RetLk001','/');
+            INSERT INTO marketing.link_clicks(id,link_id,visitor_id,clicked_at,is_bot)
+            VALUES ('{Guid.CreateVersion7()}','{linkId}','{Guid.NewGuid()}','2025-10-01T00:00:00Z',false),
+                   ('{Guid.CreateVersion7()}','{linkId}','{Guid.NewGuid()}','2026-11-01T00:00:00Z',false);
             """);
 
         var logger = new CapturingLogger();
@@ -90,10 +96,13 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(1, summary.EligibleExpiredUploadSessions);
         Assert.Equal(1, summary.EligibleWebVitalsSamples);
         Assert.Equal(30, summary.WebVitalsDays);
+        Assert.Equal(1, summary.EligibleLinkClicks);
+        Assert.Equal(400, summary.LinkClicksDays);
         Assert.Equal(0, summary.DeletedCarts);
         Assert.Equal(0, summary.DeletedNotificationLogs);
         Assert.Equal(0, summary.DeletedExpiredUploadSessions);
         Assert.Equal(0, summary.DeletedWebVitalsSamples);
+        Assert.Equal(0, summary.DeletedLinkClicks);
 
         // Verify 0 deletes actually occurred in DB, and dry-run completion marker was recorded.
         await using (var scope = app.Factory.Services.CreateAsyncScope())
@@ -103,6 +112,7 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             Assert.Equal(2, await db.NotificationLogs.CountAsync());
             Assert.Equal(2, await db.Set<UploadSession>().CountAsync());
             Assert.Equal(2, await db.WebVitalsSamples.CountAsync());
+            Assert.Equal(2, await db.Set<LinkClick>().CountAsync());
             Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == DataRetentionJob.DryRunCompletionMessageType && x.Status == "processed"));
         }
 
@@ -134,6 +144,7 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             UPDATE platform.settings SET value = '90' WHERE key = 'retention.notification_logs_days';
             UPDATE platform.settings SET value = '12' WHERE key = 'retention.abandoned_upload_hours';
             UPDATE platform.settings SET value = '14' WHERE key = 'retention.web_vitals_days';
+            UPDATE platform.settings SET value = '100' WHERE key = 'retention.link_clicks_days';
             """);
 
         // Seed 1 sellable variant so expired carts can hold cart_items (verifying ON DELETE CASCADE).
@@ -197,6 +208,16 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         }
         sql.AppendLine("('2026-12-01T00:00:00Z','home','INP',85.5,'desktop');");
 
+        var clickLinkId = Guid.CreateVersion7();
+        var freshClickId = Guid.CreateVersion7();
+        sql.AppendLine(CultureInfo.InvariantCulture, $"INSERT INTO marketing.tracking_links(id,code,target_path) VALUES ('{clickLinkId}','RetLk002','/');");
+        sql.AppendLine("INSERT INTO marketing.link_clicks(id,link_id,visitor_id,clicked_at,is_bot) VALUES");
+        for (var i = 0; i < 508; i++)
+        {
+            sql.AppendLine(CultureInfo.InvariantCulture, $"('{Guid.CreateVersion7()}','{clickLinkId}','{Guid.NewGuid()}','2026-08-01T00:00:00Z',false),");
+        }
+        sql.AppendLine(CultureInfo.InvariantCulture, $"('{freshClickId}','{clickLinkId}','{Guid.NewGuid()}','2026-11-15T00:00:00Z',false);");
+
         await app.ExecuteAsync(sql.ToString());
 
         var logger = new CapturingLogger();
@@ -211,6 +232,8 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(510, job.LastCommittedSummary.EligibleNotificationLogs);
         Assert.Equal(505, job.LastCommittedSummary.EligibleExpiredUploadSessions);
         Assert.Equal(512, job.LastCommittedSummary.EligibleWebVitalsSamples);
+        Assert.Equal(508, job.LastCommittedSummary.EligibleLinkClicks);
+        Assert.Equal(0, job.LastCommittedSummary.DeletedLinkClicks);
 
         // Step 2: Enable DeletionEnabled on the SAME VN date -> runs full batched delete (> 500 per table)!
         options.CurrentValue = new DataRetentionOptions { DeletionEnabled = true };
@@ -222,10 +245,12 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(90, summary.NotificationLogsDays);
         Assert.Equal(12, summary.AbandonedUploadHours);
         Assert.Equal(14, summary.WebVitalsDays);
+        Assert.Equal(100, summary.LinkClicksDays);
         Assert.Equal(520, summary.DeletedCarts);
         Assert.Equal(510, summary.DeletedNotificationLogs);
         Assert.Equal(505, summary.DeletedExpiredUploadSessions);
         Assert.Equal(512, summary.DeletedWebVitalsSamples);
+        Assert.Equal(508, summary.DeletedLinkClicks);
         Assert.Contains("mode=delete", logger.Text, StringComparison.Ordinal);
 
         await using (var scope = app.Factory.Services.CreateAsyncScope())
@@ -245,6 +270,9 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
             var remainingVital = await db.WebVitalsSamples.SingleAsync();
             Assert.Equal("home", remainingVital.PageType);
             Assert.Equal("INP", remainingVital.Metric);
+
+            var remainingClick = await db.Set<LinkClick>().SingleAsync();
+            Assert.Equal(freshClickId, remainingClick.Id);
 
             Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == DataRetentionJob.DeletionCompletionMessageType && x.Status == "processed"));
         }

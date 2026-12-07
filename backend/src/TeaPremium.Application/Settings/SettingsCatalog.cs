@@ -42,7 +42,8 @@ public static partial class SettingsCatalog
 
     public static bool IsApiGroup(string group) => group is not null && ApiGroups.Contains(group);
     public static bool IsKnown(string key) => Defaults.ContainsKey(key) || SiteStrings.Contains(key) || SiteAssets.Contains(key)
-        || key is "payment.bank" or "notify.telegram_chat_id" or "notify.shop_emails" or "seo.brand_name" or "seo.analytics";
+        || key is "payment.bank" or "notify.telegram_chat_id" or "notify.shop_emails" or "seo.brand_name" or "seo.analytics"
+            or "marketing.attribution_requires_cookie_consent";
 
     public static IEnumerable<string> Validate(string group, JsonElement values)
     {
@@ -57,7 +58,7 @@ public static partial class SettingsCatalog
     private static bool Valid(string key, JsonElement value)
     {
         if (key == "shipping.free_threshold_vnd" && value.ValueKind == JsonValueKind.Null) return true;
-        if (key is "orders.cod_requires_call" or "orders.auto_confirm_on_full_payment")
+        if (key is "orders.cod_requires_call" or "orders.auto_confirm_on_full_payment" or "marketing.attribution_requires_cookie_consent")
             return value.ValueKind is JsonValueKind.True or JsonValueKind.False;
         if (key == "payment.methods_enabled")
         {

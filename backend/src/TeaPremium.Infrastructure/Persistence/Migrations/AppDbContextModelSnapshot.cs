@@ -1264,6 +1264,404 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Campaign", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long?>("BudgetVnd")
+                        .HasColumnType("bigint")
+                        .HasColumnName("budget_vnd");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LandingPath")
+                        .HasColumnType("text")
+                        .HasColumnName("landing_path");
+
+                    b.Property<string>("MessageTemplate")
+                        .HasColumnType("text")
+                        .HasColumnName("message_template");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime?>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'draft'");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_campaigns");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_campaigns_code")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.ToTable("campaigns", "marketing", t =>
+                        {
+                            t.HasCheckConstraint("ck_campaigns_budget_vnd", "budget_vnd IS NULL OR budget_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_campaigns_channel", "channel IN ('zalo_personal','zalo_oa','facebook','google_ads','sms','email','offline','other')");
+
+                            t.HasCheckConstraint("ck_campaigns_code", "code ~ '^[a-z0-9-]{3,40}$'");
+
+                            t.HasCheckConstraint("ck_campaigns_dates", "starts_at IS NULL OR ends_at IS NULL OR ends_at >= starts_at");
+
+                            t.HasCheckConstraint("ck_campaigns_kind", "kind IN ('new_arrival','promotion','care','reactivation','content','other')");
+
+                            t.HasCheckConstraint("ck_campaigns_landing_path", "landing_path IS NULL OR landing_path ~ '^/'");
+
+                            t.HasCheckConstraint("ck_campaigns_status", "status IN ('draft','active','completed','cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.CampaignProduct", b =>
+                {
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.HasKey("CampaignId", "ProductId")
+                        .HasName("pk_campaign_products");
+
+                    b.ToTable("campaign_products", "marketing");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.CampaignRecipient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid?>("SentBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sent_by");
+
+                    b.Property<string>("SkipReason")
+                        .HasColumnType("text")
+                        .HasColumnName("skip_reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'selected'");
+
+                    b.Property<Guid>("TrackingLinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tracking_link_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_campaign_recipients");
+
+                    b.HasIndex("TrackingLinkId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_campaign_recipients_tracking_link_id")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.HasIndex("CampaignId", "CustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_campaign_recipients_campaign_id_customer_id")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.ToTable("campaign_recipients", "marketing", t =>
+                        {
+                            t.HasCheckConstraint("ck_campaign_recipients_sent_at", "(status = 'sent') = (sent_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_campaign_recipients_status", "status IN ('selected','sent','skipped')");
+                        });
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.LinkClick", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("ClickedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("clicked_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsBot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_bot")
+                        .HasDefaultValueSql("false");
+
+                    b.Property<Guid>("LinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_id");
+
+                    b.Property<string>("ReferrerHost")
+                        .HasColumnType("text")
+                        .HasColumnName("referrer_host");
+
+                    b.Property<Guid>("VisitorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("visitor_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_link_clicks");
+
+                    b.HasIndex("LinkId", "ClickedAt")
+                        .HasDatabaseName("ix_clicks_link_time");
+
+                    b.ToTable("link_clicks", "marketing");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Referral", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("FirstOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("first_order_id");
+
+                    b.Property<DateTime?>("QualifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("qualified_at");
+
+                    b.Property<Guid>("RefereeCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referee_customer_id");
+
+                    b.Property<Guid>("ReferrerCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referrer_customer_id");
+
+                    b.Property<string>("RejectReason")
+                        .HasColumnType("text")
+                        .HasColumnName("reject_reason");
+
+                    b.Property<Guid?>("RewardVoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reward_voucher_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'pending'");
+
+                    b.Property<long>("WelcomeDiscountVnd")
+                        .HasColumnType("bigint")
+                        .HasColumnName("welcome_discount_vnd");
+
+                    b.HasKey("Id")
+                        .HasName("pk_referrals");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_referrals_pending")
+                        .HasFilter("status = 'pending'");
+
+                    b.HasIndex("FirstOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_referrals_first_order_id")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.HasIndex("RefereeCustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_referrals_referee_customer_id")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.ToTable("referrals", "marketing", t =>
+                        {
+                            t.HasCheckConstraint("ck_referrals_not_self", "referrer_customer_id <> referee_customer_id");
+
+                            t.HasCheckConstraint("ck_referrals_status", "status IN ('pending','qualified','rewarded','rejected')");
+
+                            t.HasCheckConstraint("ck_referrals_welcome_discount_vnd", "welcome_discount_vnd >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.ReferralCode", b =>
+                {
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active")
+                        .HasDefaultValueSql("true");
+
+                    b.HasKey("CustomerId")
+                        .HasName("pk_referral_codes");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_referral_codes_code")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.ToTable("referral_codes", "marketing", t =>
+                        {
+                            t.HasCheckConstraint("ck_referral_codes_code", "code ~ '^[A-Z0-9]{6,10}$'");
+                        });
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.TrackingLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<string>("Channel")
+                        .HasColumnType("text")
+                        .HasColumnName("channel");
+
+                    b.Property<int>("ClickCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("click_count")
+                        .HasDefaultValueSql("0");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Label")
+                        .HasColumnType("text")
+                        .HasColumnName("label");
+
+                    b.Property<string>("TargetPath")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("target_path");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tracking_links");
+
+                    b.HasIndex("CampaignId")
+                        .HasDatabaseName("ix_links_campaign");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tracking_links_code")
+                        .HasAnnotation("TeaPremium:UniqueConstraint", true);
+
+                    b.ToTable("tracking_links", "marketing", t =>
+                        {
+                            t.HasCheckConstraint("ck_tracking_links_click_count", "click_count >= 0");
+
+                            t.HasCheckConstraint("ck_tracking_links_code", "code ~ '^[A-Za-z0-9]{6,12}$'");
+
+                            t.HasCheckConstraint("ck_tracking_links_target_path", "target_path ~ '^/[^/]' OR target_path = '/'");
+                        });
+                });
+
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Cart", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2440,6 +2838,10 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_expenses");
+
+                    b.HasIndex("CampaignId")
+                        .HasDatabaseName("ix_expenses_campaign")
+                        .HasFilter("campaign_id IS NOT NULL");
 
                     b.HasIndex("IncurredOn", "Category")
                         .HasDatabaseName("ix_expenses_date");
@@ -4079,6 +4481,112 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_product_types_sku_prefix", "sku_prefix ~ '^[A-Z]{2,4}$'");
                         });
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.CampaignProduct", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_products_campaign_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_products_product_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.CampaignRecipient", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_recipients_campaign_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_recipients_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.TrackingLink", null)
+                        .WithMany()
+                        .HasForeignKey("TrackingLinkId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_recipients_tracking_link_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.LinkClick", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.TrackingLink", null)
+                        .WithMany()
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_link_clicks_link_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Referral", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Order", null)
+                        .WithMany()
+                        .HasForeignKey("FirstOrderId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_first_order_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("RefereeCustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_referee_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("ReferrerCustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_referrer_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("RewardVoucherId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_referrals_reward_voucher_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.ReferralCode", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_referral_codes_customer_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.TrackingLink", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_tracking_links_campaign_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_tracking_links_customer_id");
                 });
 
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Province", b =>
@@ -5838,8 +6346,23 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_data_requests_customer_id");
                 });
 
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Expense", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_expenses_campaign_id");
+                });
+
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Interaction", b =>
                 {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_interactions_campaign");
+
                     b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -5872,6 +6395,12 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Order", b =>
                 {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_orders_campaign_id");
+
                     b.HasOne("TeaPremium.Infrastructure.Persistence.CustomerAccount", null)
                         .WithMany()
                         .HasForeignKey("CustomerAccountId")
@@ -5884,6 +6413,12 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("fk_orders_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.TrackingLink", null)
+                        .WithMany()
+                        .HasForeignKey("TrackingLinkId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_orders_tracking_link_id");
 
                     b.HasOne("TeaPremium.Infrastructure.Persistence.Voucher", null)
                         .WithMany()
@@ -6307,6 +6842,112 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_wards_provinces_province_code");
 
                     b.Navigation("Province");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.CampaignProduct", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_products_campaign_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_products_product_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.CampaignRecipient", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_recipients_campaign_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_recipients_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.TrackingLink", null)
+                        .WithMany()
+                        .HasForeignKey("TrackingLinkId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_campaign_recipients_tracking_link_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.LinkClick", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.TrackingLink", null)
+                        .WithMany()
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_link_clicks_link_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Referral", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Order", null)
+                        .WithMany()
+                        .HasForeignKey("FirstOrderId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_first_order_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("RefereeCustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_referee_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("ReferrerCustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_referrer_customer_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("RewardVoucherId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_referrals_reward_voucher_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.ReferralCode", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_referral_codes_customer_id");
+                });
+
+            modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.TrackingLink", b =>
+                {
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_tracking_links_campaign_id");
+
+                    b.HasOne("TeaPremium.Infrastructure.Persistence.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("fk_tracking_links_customer_id");
                 });
 
             modelBuilder.Entity("TeaPremium.Infrastructure.Persistence.Province", b =>

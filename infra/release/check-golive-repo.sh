@@ -139,11 +139,12 @@ END {
 pass '3/7 compose.prod.yml enforces safe-by-default indexable, .env.store, no DB/API ports, cap_drop + no-new-privileges.'
 
 # ---------------------------------------------------------------------------
-# 4. EF Core migrations (13) & PostgreSQL role/preflight SQL
+# 4. EF Core migrations (14) & PostgreSQL role/preflight SQL
 # ---------------------------------------------------------------------------
 mig_dir="$root/backend/src/TeaPremium.Infrastructure/Persistence/Migrations"
 [ -d "$mig_dir" ] || fail 'Missing Migrations directory.'
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612061200_P3_17_NotFoundLogs.cs'
+require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612071000_P5_01_MarketingFoundation.cs'
 
 mig_count=0
 for f in "$mig_dir"/*.cs; do
@@ -154,7 +155,7 @@ for f in "$mig_dir"/*.cs; do
         *) mig_count=$((mig_count + 1)) ;;
     esac
 done
-[ "$mig_count" -eq 13 ] || fail "Expected 13 EF Core migrations, found $mig_count."
+[ "$mig_count" -eq 14 ] || fail "Expected 14 EF Core migrations, found $mig_count."
 
 for sql in \
     infra/postgres/init-roles.sql \
@@ -164,7 +165,7 @@ for sql in \
 do
     require_file "$sql"
 done
-pass '4/7 13 EF Core migrations (through P3_17_NotFoundLogs) and PostgreSQL role/preflight scripts verified.'
+pass '4/7 14 EF Core migrations (through P5_01_MarketingFoundation) and PostgreSQL role/preflight scripts verified.'
 
 # ---------------------------------------------------------------------------
 # 5. Operational release scripts & POSIX sh -n syntax checks

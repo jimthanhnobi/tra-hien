@@ -63,7 +63,10 @@ const SAMPLE_SETTINGS: PublicSettings = {
     soldUniqueKeepDays: 180,
     siteIndexable: true
   },
-  returnsWindowDays: 7
+  returnsWindowDays: 7,
+  marketing: {
+    attributionRequiresCookieConsent: false
+  }
 };
 
 const MULTI_VARIANT_PRODUCT: StoreProductDetail = {

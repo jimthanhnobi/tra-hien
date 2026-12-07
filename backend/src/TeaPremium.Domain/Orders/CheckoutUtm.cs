@@ -42,13 +42,19 @@ public sealed record CheckoutUtmData(
     }
 
     /// <summary>
-    /// BR-MKT-09 new-customer acquisition_source precedence (tracking link attribution added in P5).
+    /// BR-MKT-09 new-customer acquisition_source precedence:
+    /// referral &gt; tracking_link.channel &gt; google_ads (UTM) &gt; facebook (UTM) &gt; google_organic &gt; direct.
     /// </summary>
-    public string ResolveAcquisitionSource(string? referralCode = null)
+    public string ResolveAcquisitionSource(string? referralCode = null, string? trackingLinkChannel = null)
     {
         if (!string.IsNullOrWhiteSpace(referralCode))
         {
             return OrderAcquisitionSource.Referral;
+        }
+
+        if (Marketing.TrackingLinkRules.MapChannelToAcquisitionSource(trackingLinkChannel) is { } linkSource)
+        {
+            return linkSource;
         }
 
         if (string.Equals(UtmSource, "google", StringComparison.Ordinal)

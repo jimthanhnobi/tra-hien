@@ -117,9 +117,11 @@ function ensureGtagStub(): ((...args: unknown[]) => void) | null {
 
 export function AnalyticsConsentProvider({
   ga4MeasurementId,
+  attributionRequiresCookieConsent = false,
   children
 }: {
   ga4MeasurementId: string | null;
+  attributionRequiresCookieConsent?: boolean;
   children: React.ReactNode;
 }) {
   const safeMeasurementId = useMemo(
@@ -182,10 +184,13 @@ export function AnalyticsConsentProvider({
     }
   }, []);
 
-  // Capture first-touch `tp_utm` cookie independently of GA4 consent (BR-MKT-09 & BR-SEO-95).
+  // Capture first-touch `tp_utm` cookie (BR-MKT-09 & BR-SEO-95); respects `marketing.attribution_requires_cookie_consent` (GAP-P5-03).
   useEffect(() => {
+    if (attributionRequiresCookieConsent && !analyticsGranted) {
+      return;
+    }
     captureFirstTouchUtmInBrowser();
-  }, [pathname]);
+  }, [pathname, attributionRequiresCookieConsent, analyticsGranted]);
 
   useEffect(() => {
     if (!hydrated || !safeMeasurementId) return;

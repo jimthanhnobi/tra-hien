@@ -54,7 +54,7 @@
 | POST | `store/not-found` | Ghi log 404 (chỉ từ server store, header secret nội bộ) |
 | POST | `store/vitals` | Ghi Web Vitals (rate limit, không PII) |
 | GET | `/r/{code}` | (Route của app store, gọi `store/links/{code}/click`) BR-MKT-04 |
-| POST | `store/links/{code}/click` | Body `{visitorId, userAgent, referrerHost}` → `{targetPath, setAttribution}`; chỉ gọi từ server store (header secret nội bộ) |
+| POST | `store/links/{code}/click` | Body `{visitorId?, userAgent?, referrerHost?, hasCookieConsent?}` → `{targetPath, setAttribution, visitorId?, clickedAt?}`; chỉ gọi từ server store (`X-Store-Internal-Secret`, rate-limit 60/phút/IP) |
 
 **Catalog P1-14 (owner-approved).** Store API không công bố số tồn chính xác ở bất kỳ mức nào, gồm `onHand`, `reserved` và số lượng `available`. Không trả giá vốn, ngưỡng kho nội bộ hoặc lịch sử biến động. Thiếu dòng tồn đọc là 0. Chỉ trả `sold` khi có bằng chứng bán nghiệp vụ, nếu tồn khả dụng bằng 0 và chưa có bằng chứng thì trả `out_of_stock`. Product list/detail động trả `Cache-Control: no-store`.
 
@@ -63,6 +63,8 @@ Mỗi key lọc nhận một giá trị. `category`, `collection`, `material`, `
 Giữ `search_text` chuẩn và AND token literal đã bỏ dấu theo BR-CAT-10, AC-P1-07. SKU/tên variant inactive có thể khớp product cha công khai. Response không trả variant inactive hoặc trường nội bộ đã khớp.
 
 **Landing & Authors P3-14 (owner-approved).** `GET store/products?landing={slug}` kiểm định dạng slug (sai → `400 validation_failed`); trang chủ đề không tồn tại hoặc chưa `published` (`draft`/`archived`) trả `404 not_found`; trang chủ đề `published` kết hợp `filter` của trang với query catalog bằng phép `AND` trên cùng một variant đủ điều kiện (giao rỗng trả `200` rỗng, `Cache-Control: no-store`). `GET store/landing-pages` và `GET store/landing-pages/{slug}` trả `Cache-Control: no-store` cùng `indexable`, `robotsNoindex`, `matchingProductCount`, `belowMinimumProducts`, `seo` và không lộ `id`, `rowVersion`, `filter`, `introJson`, `bodyJson`. `GET store/authors/{slug}` trả tác giả `published` và bài viết phân trang, tuyệt đối không lộ `staffId`.
+
+**Tracking Links & Attribution P5-01 (Owner-approved Option A — `GAP-P5-02/03/04`).** Migration `#14` (`P5_01_MarketingFoundation`) tạo toàn bộ 7 bảng `marketing.*` cùng 4 khóa ngoại hoãn `G03` (`fk_orders_tracking_link_id`, `fk_orders_campaign_id`, `fk_interactions_campaign ON DELETE SET NULL`, `fk_expenses_campaign_id`). `GET /r/{code}` là Route Handler động cô lập (`force-dynamic`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, không phá Static/ISR của trang đích SEO) kiểm `isSafeInternalRedirectPath` 2 đầu và gọi nội bộ `POST store/links/{code}/click` (`X-Store-Internal-Secret` so sánh `SHA-256` + `FixedTimeEquals`, miễn CSRF trình duyệt, chặn qua proxy công khai, rate-limit `60/phút/IP`). Bot/crawler theo User-Agent không tăng `click_count`, không đặt cookie `tp_attr`/`tp_vid` và không ghi dòng `marketing.link_clicks`; người dùng thật dedupe `(link_id, visitor_id)` trong `5 phút`, đặt cookie `HttpOnly`/`SameSite=Lax` (`Secure` trên HTTPS) `tp_vid` và `tp_attr` (`Max-Age=2592000` = 30 ngày, 0 PII, không lưu IP). `POST store/checkout/orders` đọc `tp_attr` (còn hạn 30 ngày) gắn `orders.tracking_link_id`/`campaign_id` và áp thứ tự ưu tiên `acquisition_source` (`BR-MKT-09`). Cờ `marketing.attribution_requires_cookie_consent` (mặc định `false`, phản ánh tại `GET store/settings` → `marketing.attributionRequiresCookieConsent`) cho phép bật cổng đồng ý cookie `tp_consent` cho cả `tp_attr`/`tp_vid`/`tp_utm` không cần sửa mã; cổng pháp lý VN `G24`/`Q7` giữ nguyên trạng thái `EXTERNAL_VERIFICATION` (`PENDING_EXTERNAL_LEGAL_SIGN_OFF`).
 
 ### Giỏ hàng và checkout (cookie `tp_cart`, CSRF)
 | Method | Path | Mô tả |
@@ -251,7 +253,7 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | GET | `admin/campaigns/{id}/recipients?status=` (kèm `renderedMessage`, `link`) | `marketing.write` |
 | POST | `admin/campaigns/{id}/recipients/{rid}/mark-sent` · `.../skip` `{reason}` | `marketing.write` |
 | GET | `admin/campaigns/{id}/metrics` (BR-MKT-10) | `marketing.write` (+ `costs.read` cho lãi) |
-| GET/POST | `admin/tracking-links` (link chung cho bài đăng/QR in) | `marketing.write` |
+| GET/POST/PATCH/DELETE | `admin/tracking-links[/{id}]` (link chung cho bài đăng/QR in; 0 PII; chặn xóa `409 tracking_link_in_use` khi đã gắn đơn/chiến dịch) | `marketing.write` |
 | GET | `admin/referrals?status=` · POST `admin/customers/{id}/referral-code` | `marketing.write` |
 | GET/POST/PATCH | `admin/vouchers[/{id}]` | owner (`pricing.write`) |
 

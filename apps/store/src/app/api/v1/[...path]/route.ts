@@ -35,8 +35,15 @@ export function buildUpstreamUrl(baseUrl: string, segments: string[], search: st
   if (segments.length === 0) return null;
   const top = segments[0];
   if (!ALLOWED_TOP_SEGMENTS.has(top)) return null;
-  // GAP-P317-01: server-to-server internal 404 reporting endpoint must NEVER be reachable via public proxy.
+  // GAP-P317-01 & GAP-P5-04: server-to-server internal endpoints must NEVER be reachable via public proxy.
   if (top === "store" && segments[1]?.toLowerCase() === "not-found") {
+    return null;
+  }
+  if (
+    top === "store" &&
+    segments[1]?.toLowerCase() === "links" &&
+    segments[3]?.toLowerCase() === "click"
+  ) {
     return null;
   }
   for (const segment of segments) {

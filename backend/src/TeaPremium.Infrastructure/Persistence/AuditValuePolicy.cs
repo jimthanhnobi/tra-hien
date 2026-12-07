@@ -1,6 +1,7 @@
 using System.Text.Json;
 using TeaPremium.Domain.Crm;
 using TeaPremium.Domain.Finance;
+using TeaPremium.Domain.Marketing;
 using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Infrastructure.Persistence;
@@ -27,7 +28,7 @@ public static class AuditValuePolicy
     private static readonly HashSet<string> SafeBooleanSettings = new(StringComparer.Ordinal)
     {
         "orders.cod_requires_call", "orders.auto_confirm_on_full_payment",
-        "seo.organization.has_store"
+        "seo.organization.has_store", "marketing.attribution_requires_cookie_consent"
     };
 
     private static readonly HashSet<string> SafeNumericProperties = new(StringComparer.Ordinal)
@@ -208,7 +209,7 @@ public static class AuditValuePolicy
             if (field == "payment_method" && value is "cod" or "bank_transfer") return value;
             if (field == "payment_status" && value is "unpaid" or "partially_paid" or "paid" or "partially_refunded" or "refunded") return value;
             if (field is "subtotal_vnd" or "discount_vnd" or "shipping_fee_vnd" or "total_vnd" && value is long) return value;
-            if (field is "customer_id" or "voucher_id" or "created_by_staff_id" && value is Guid) return value;
+            if (field is "customer_id" or "voucher_id" or "tracking_link_id" or "campaign_id" or "created_by_staff_id" && value is Guid) return value;
             if (field is "is_first_purchase" or "is_backfilled" && value is bool) return value;
             if (field is "payment_due_at" or "placed_at" or "confirmed_at" or "shipped_at" or "delivered_at" or "failed_at" or "cancelled_at" or "created_at" or "updated_at" && value is DateTime) return value;
             return Redacted;
@@ -276,6 +277,16 @@ public static class AuditValuePolicy
             if (field == "channel" && value is string channel && ExpenseRules.IsValidChannel(channel)) return channel;
             if (field is "campaign_id" or "created_by" && value is Guid) return value;
             if (field == "created_at" && value is DateTime) return value;
+            return Redacted;
+        }
+        // P5-01 / NFR-04: explicit fail-closed allowlist for marketing.tracking_links; free-text label stays redacted.
+        if (entityType == "marketing.tracking_links")
+        {
+            if (field == "code" && value is string linkCode && TrackingLinkRules.IsValidCode(linkCode)) return linkCode;
+            if (field == "target_path" && value is string targetPath && TrackingLinkRules.IsSafeInternalRedirectPath(targetPath)) return targetPath;
+            if (field is "campaign_id" or "customer_id" or "created_by" && value is Guid) return value;
+            if (field == "channel" && value is string linkChannel && TrackingLinkRules.IsValidChannel(linkChannel)) return linkChannel;
+            if (field is "created_at" or "expires_at" && value is DateTime) return value;
             return Redacted;
         }
         // P1-04 entity/path classification. Never whitelist names/biographies/HTML globally.
@@ -353,7 +364,7 @@ public static class AuditValuePolicy
             || segment.Contains("token", StringComparison.OrdinalIgnoreCase)
             || segment.Contains("password", StringComparison.OrdinalIgnoreCase)
             || segment.Contains("secret", StringComparison.OrdinalIgnoreCase)
-            || segment.Contains("cookie", StringComparison.OrdinalIgnoreCase)
+            || segment.Contains("cookie", StringComparison.OrdinalIgnoreCase) && segment is not "attribution_requires_cookie_consent"
             || segment.Contains("chat_id", StringComparison.OrdinalIgnoreCase)
             || segment.Contains("hotline", StringComparison.OrdinalIgnoreCase));
     }
