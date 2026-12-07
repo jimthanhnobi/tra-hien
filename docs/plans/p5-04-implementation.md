@@ -1,7 +1,7 @@
 # P5-04: Chỉ số chiến dịch (`BR-MKT-10`)
 
 - **Tier:** `A` (báo cáo tài chính chiến dịch Zero-Drift với P&L/Channels `RepeatableRead` + `checked long`, lọc quyền `costs.read` lược bỏ hoàn toàn trường giá vốn/lãi/ROI khỏi raw JSON, bảo vệ zero-PII).
-- **Approved BASE & Context:** `origin/main` SHA `6f632d24e9b0fd74ac5cfbf7a49884af0e8b5daa`, branch `feature/p5-04-campaign-metrics`, worktree `D:\tra-hien-p5-04`.
+- **Approved BASE & Context:** `origin/main` SHA `85d22788a9bba5d64264c40a0c115bf96da9a6cc` (tích hợp từ base ban đầu `6f632d24e9b0fd74ac5cfbf7a49884af0e8b5daa` sau PR #94 — không xung đột, không thay đổi spec/schema/OpenAPI/migrations), branch `feature/p5-04-campaign-metrics`, worktree `D:\tra-hien-p5-04`.
 - **Scope / Out of scope:**
   - **Trong phạm vi `P5-04`:** Triển khai `GET /api/v1/admin/campaigns/{id}/metrics` (`marketing.write`, `Cache-Control: no-store`, 0 PII) theo `BR-MKT-10` và `Owner-approved Option A (GAP-P5-08)` trong snapshot đọc `RepeatableRead` (`SET TRANSACTION READ ONLY`) với số học `checked long` có dấu (cấm `Money`, cấm clamp `< 0`), khớp Zero-Drift với `P4-02` (`EfPnlReportQuery.cs`) và `P4-03` (`EfChannelReportQuery.cs`), lược bỏ hoàn toàn nhóm trường giá vốn/COGS/lãi/ROI khỏi raw JSON khi caller thiếu quyền `costs.read`; cập nhật Spec Amendment tại `docs/spec/05-api.md` §4.6; đồng bộ `packages/api-client/openapi.json` & `schema.ts`; hoàn thiện Admin UI `CampaignMetricsPanel` dưới `/marketing` bằng SVG thuần (`0` npm mới) có hiển thị rõ ràng trạng thái giới hạn quyền `costs.read`.
   - **Ngoài phạm vi (thuộc các task sau):** Giới thiệu bạn bè & voucher CRUD (`P5-05`); đánh giá người mua thật & Migration `#15` (`P5-07`); tích hợp Zalo OA / ZNS (`P6-03`).

@@ -6,6 +6,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      media_public_base_url:
+        description: Strict HTTPS media origin/base URL baked into the store image (falls back to repository variable MEDIA_PUBLIC_BASE_URL)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -34,14 +39,53 @@ jobs:
           IMAGE_NAME: ${{ matrix.name }}
           DOCKERFILE: ${{ matrix.file }}
           OPTIONS: ${{ matrix.option }}
+          MEDIA_PUBLIC_BASE_URL: ${{ inputs.media_public_base_url || vars.MEDIA_PUBLIC_BASE_URL }}
         run: |
+          set -euo pipefail
           revision="$(git rev-parse HEAD)"
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/teapremium-$IMAGE_NAME:$revision"
-          read -ra options <<< "$OPTIONS"
+          options=()
+          if [[ -n "$OPTIONS" ]]; then
+            read -ra options <<< "$OPTIONS"
+          fi
+          if [[ "$IMAGE_NAME" == "store" ]]; then
+            if [[ -z "$MEDIA_PUBLIC_BASE_URL" ]]; then
+              if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+                echo "ERROR: MEDIA_PUBLIC_BASE_URL is required for store release image builds (pass workflow_dispatch input media_public_base_url or configure repository variable MEDIA_PUBLIC_BASE_URL)." >&2
+                exit 1
+              fi
+              echo "::warning::MEDIA_PUBLIC_BASE_URL repository variable is not set; skipping store image build and GHCR push to prevent deploying broken /_next/image."
+              exit 0
+            fi
+            node -e '
+              const raw = process.env.MEDIA_PUBLIC_BASE_URL ?? "";
+              if (!raw || /\s/.test(raw) || !raw.startsWith("https://") || /[*?#\\]/.test(raw)) {
+                console.error("ERROR: MEDIA_PUBLIC_BASE_URL must be a strict https:// URL without whitespace, wildcards, query, fragment, or backslashes.");
+                process.exit(1);
+              }
+              const authority = raw.slice("https://".length).split("/")[0];
+              if (!authority || authority.includes("@")) {
+                console.error("ERROR: MEDIA_PUBLIC_BASE_URL must specify a concrete hostname without userinfo.");
+                process.exit(1);
+              }
+              let u;
+              try {
+                u = new URL(raw);
+              } catch {
+                console.error("ERROR: MEDIA_PUBLIC_BASE_URL is not a valid URL.");
+                process.exit(1);
+              }
+              if (u.protocol !== "https:" || !u.hostname || u.hostname.includes("*") || u.username || u.password || u.search || u.hash) {
+                console.error("ERROR: MEDIA_PUBLIC_BASE_URL must use https:// with a concrete hostname and no userinfo, query, or fragment.");
+                process.exit(1);
+              }
+            '
+            options+=(--build-arg "MEDIA_PUBLIC_BASE_URL=$MEDIA_PUBLIC_BASE_URL")
+          fi
           docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$revision" -f "$DOCKERFILE" "${options[@]}" -t "$image" .
           echo "TP_BUILT_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Publish successful main build
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' && env.TP_BUILT_IMAGE != ''
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |

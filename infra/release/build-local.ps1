@@ -1,9 +1,30 @@
 [CmdletBinding()]
-param([string]$ImagePrefix = 'tra-hien-p3-10', [string]$Version = 'candidate')
+param(
+    [string]$ImagePrefix = 'tra-hien-p3-10',
+    [string]$Version = 'candidate',
+    [string]$MediaPublicBaseUrl = 'https://media.localhost'
+)
 
 $ErrorActionPreference = 'Stop'
 if ($ImagePrefix -notmatch '^tra-hien-p3-10(?:-[a-z0-9-]+)?$' -or $Version -notmatch '^[a-zA-Z0-9_.-]+$') {
     throw 'Use only local P3-10 image names.'
+}
+[Uri]$mediaUri = $null
+if (
+    [string]::IsNullOrEmpty($MediaPublicBaseUrl) -or
+    $MediaPublicBaseUrl -match '\s' -or
+    $MediaPublicBaseUrl -cnotmatch '^https://[^/\s@*?#"''\\]+' -or
+    $MediaPublicBaseUrl.IndexOfAny([char[]]@('*', '?', '#', '\')) -ge 0 -or
+    ($MediaPublicBaseUrl.Substring(8).Split('/')[0]).Contains('@') -or
+    ![Uri]::TryCreate($MediaPublicBaseUrl, [UriKind]::Absolute, [ref]$mediaUri) -or
+    $mediaUri.Scheme -ne 'https' -or
+    [string]::IsNullOrEmpty($mediaUri.Host) -or
+    $mediaUri.Host.Contains('*') -or
+    $mediaUri.UserInfo.Length -ne 0 -or
+    $mediaUri.Query.Length -ne 0 -or
+    $mediaUri.Fragment.Length -ne 0
+) {
+    throw 'MediaPublicBaseUrl must be a strict https:// URL without whitespace, wildcards, userinfo, query, or fragment.'
 }
 $root = Split-Path (Split-Path $PSScriptRoot)
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -60,7 +81,7 @@ try {
     Write-Output "Docker COPY excluded $($canaries.Count) synthetic paths and retained infra/.env.example."
     Build 'api' (Join-Path $context 'infra/Dockerfile.release-api') @('--target','api')
     Build 'migrate' (Join-Path $context 'infra/Dockerfile.release-api') @('--target','migrate')
-    Build 'store' (Join-Path $context 'infra/Dockerfile.release-web') @('--build-arg','APP=store')
+    Build 'store' (Join-Path $context 'infra/Dockerfile.release-web') @('--build-arg','APP=store','--build-arg',"MEDIA_PUBLIC_BASE_URL=$MediaPublicBaseUrl")
     Build 'admin' (Join-Path $context 'infra/Dockerfile.release-web') @('--build-arg','APP=admin')
     Build 'backup' (Join-Path $context 'infra/Dockerfile.release-backup')
 } finally {

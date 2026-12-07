@@ -10,11 +10,40 @@ ARG APP
 RUN test "$APP" = store -o "$APP" = admin
 COPY packages/ ./packages/
 COPY apps/$APP/ ./apps/$APP/
+ARG MEDIA_PUBLIC_BASE_URL=""
+RUN if [ "$APP" = store ]; then node -e '\
+const raw = process.env.MEDIA_PUBLIC_BASE_URL ?? ""; \
+if (!raw || /\s/.test(raw) || !raw.startsWith("https://") || /[*?#\\]/.test(raw)) { console.error("Invalid MEDIA_PUBLIC_BASE_URL for store release build: must be a non-empty strict https:// URL without whitespace, wildcards, query, fragment, or backslashes."); process.exit(1); } \
+const authority = raw.slice("https://".length).split("/")[0]; \
+if (!authority || authority.includes("@")) { console.error("Invalid MEDIA_PUBLIC_BASE_URL for store release build: must specify a concrete hostname without userinfo."); process.exit(1); } \
+let u; try { u = new URL(raw); } catch { console.error("Invalid MEDIA_PUBLIC_BASE_URL for store release build: failed to parse URL."); process.exit(1); } \
+if (u.protocol !== "https:" || !u.hostname || u.hostname.includes("*") || u.username || u.password || u.search || u.hash) { console.error("Invalid MEDIA_PUBLIC_BASE_URL for store release build: must use https:// with a concrete hostname and no userinfo, query, or fragment."); process.exit(1); } \
+'; fi
 RUN corepack pnpm --dir "apps/$APP" run build \
     && mkdir -p "/out/apps/$APP/.next" \
     && cp -a "apps/$APP/.next/standalone/." /out/ \
     && cp -a "apps/$APP/.next/static" "/out/apps/$APP/.next/static" \
-    && if [ -d "apps/$APP/public" ]; then cp -a "apps/$APP/public" "/out/apps/$APP/public"; fi
+    && if [ -d "apps/$APP/public" ]; then cp -a "apps/$APP/public" "/out/apps/$APP/public"; fi \
+    && if [ "$APP" = store ]; then node -e '\
+const fs = require("node:fs"); \
+const u = new URL(process.env.MEDIA_PUBLIC_BASE_URL); \
+const basePath = u.pathname.replace(/\/+$/, ""); \
+const expectedPath = basePath ? basePath + "/**" : "/**"; \
+const expectedPort = u.port || ""; \
+const src = fs.readFileSync("/out/apps/store/server.js", "utf8"); \
+const line = src.split(/\r?\n/).find((l) => l.startsWith("const nextConfig = ")); \
+if (!line) { console.error("Missing embedded nextConfig in /out/apps/store/server.js"); process.exit(1); } \
+const cfg = JSON.parse(line.slice("const nextConfig = ".length).replace(/;\s*$/, "")); \
+const imgs = cfg && cfg.images; \
+const patterns = imgs && Array.isArray(imgs.remotePatterns) ? imgs.remotePatterns : []; \
+const ok = imgs && imgs.dangerouslyAllowSVG === false && imgs.dangerouslyAllowLocalIP === false \
+  && patterns.length === 1 \
+  && patterns[0].protocol === "https" \
+  && patterns[0].hostname === u.hostname \
+  && (patterns[0].port || "") === expectedPort \
+  && patterns[0].pathname === expectedPath; \
+if (!ok) { console.error("Unexpected baked nextConfig.images in /out/apps/store/server.js:", JSON.stringify(imgs)); process.exit(1); } \
+'; fi
 
 FROM node:22.22.2-bookworm-slim
 ARG APP
