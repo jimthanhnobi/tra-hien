@@ -259,9 +259,9 @@ export default async function ProductDetailPage({
   const videoPosterSrc = getImageProps({
     src: reviewVideo.posterSrc,
     alt: reviewVideo.title,
-    width: 640,
-    height: 360,
-    sizes: "(max-width: 768px) 100vw, 640px"
+    width: 320,
+    height: 180,
+    quality: 65
   }).props.src;
   const reviewCount = reviews ? toNumber(reviews.aggregate.count) : 0;
   const lcpMainProps = initialLcpImageIdx >= 0 ? optimizedGallery[initialLcpImageIdx]?.mainProps : null;
@@ -332,11 +332,10 @@ export default async function ProductDetailPage({
 
   return (
     <div className="space-y-8">
-      {lcpMainProps?.src ? (
+      {lcpMainProps?.srcSet ? (
         <link
           rel="preload"
           as="image"
-          href={lcpMainProps.src}
           imageSrcSet={lcpMainProps.srcSet}
           imageSizes={lcpMainProps.sizes}
           fetchPriority="high"

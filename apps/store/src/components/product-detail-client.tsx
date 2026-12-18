@@ -31,6 +31,38 @@ function Ico({ d, c = "h-4 w-4 shrink-0" }: { d: string; c?: string }) {
   );
 }
 
+export function PdpAvailabilityBadges({
+  availability,
+  lowStock,
+  fallbackText
+}: {
+  availability: string;
+  lowStock?: boolean;
+  fallbackText: string;
+}) {
+  const m =
+    availability === "in_stock"
+      ? ["in", "ok", "Còn hàng"]
+      : availability === "out_of_stock"
+        ? ["out", "out", "Hết hàng"]
+        : availability === "sold"
+          ? ["sold", "sold", "Đã bán"]
+          : null;
+  return (
+    <>
+      <span data-testid="pdp-availability" className={m ? `th-pdp-badge th-pdp-badge-${m[0]}` : "th-pdp-badge-fallback"}>
+        {m ? <span aria-hidden="true" className={`th-status-dot th-status-dot-${m[1]}`} /> : null}
+        {m ? m[2] : fallbackText}
+      </span>
+      {availability === "in_stock" && lowStock ? (
+        <span className="th-pdp-badge th-pdp-badge-low">
+          <span aria-hidden="true" className="th-status-dot th-status-dot-warn" />Sắp hết hàng
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export type PdpVariantSummary = {
   id: string;
   sku: string;
@@ -217,18 +249,13 @@ export function ProductDetailClient({
   const sold = variant?.availability === "sold";
   const oos = variant?.availability === "out_of_stock";
 
-  const badge = variant && info ? (() => {
-    const c = inStock ? (variant.lowStock ? ["low", "warn", "Sắp hết hàng"] : ["in", "ok", "Còn hàng"]) : oos ? ["out", "out", "Tạm hết hàng"] : sold ? ["sold", "sold", "Đã bán"] : null;
-    return c ? (
-      <span data-testid="pdp-availability" className={`th-pdp-badge th-pdp-badge-${c[0]}`}>
-        <span aria-hidden="true" className={`th-status-dot th-status-dot-${c[1]}`} />{c[2]}
-      </span>
-    ) : (
-      <span data-testid="pdp-availability" className="th-pdp-badge-fallback">
-        {info.availabilityText}
-      </span>
-    );
-  })() : null;
+  const badge = variant && info ? (
+    <PdpAvailabilityBadges
+      availability={variant.availability}
+      lowStock={variant.lowStock}
+      fallbackText={info.availabilityText}
+    />
+  ) : null;
 
   const varCodes = new Set((info?.attributes ?? []).map((a) => a.code));
 
@@ -281,7 +308,7 @@ export function ProductDetailClient({
                     aria-label={`Xem ảnh ${i + 1}`}
                     aria-pressed={on}
                     data-active={on ? "true" : "false"}
-                    className="th-pdp-thumb-btn block cursor-pointer overflow-hidden border-2 bg-white"
+                    className="th-pdp-thumb-btn th-pdp-thumb-img"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     {img.thumbProps ? <img {...img.thumbProps} alt={img.thumbAlt} /> : null}
@@ -298,7 +325,7 @@ export function ProductDetailClient({
                   aria-pressed={media.kind === "video"}
                   data-active={media.kind === "video" ? "true" : "false"}
                   data-testid="pdp-video-thumb"
-                  className="th-pdp-thumb-btn group relative block h-[72px] w-[72px] cursor-pointer overflow-hidden border-2 bg-[#18110D]"
+                  className="th-pdp-thumb-btn th-pdp-thumb-vid group"
                 >
                   {videoThumbContent}
                 </button>
