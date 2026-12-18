@@ -127,6 +127,18 @@ test("catalog-query handles category, collection, and numeric attr min-max encod
   assert.equal(backend.get("page"), "2");
 });
 
+test("FR-CAT-10 catalog-query rejects unsupported sort=popular and falls back to newest", () => {
+  const fromPopular = parseCatalogSearchParams({ "sap-xep": "popular" });
+  assert.equal(fromPopular.sort, "newest");
+  assert.equal(buildBackendProductQuery(fromPopular).get("sort"), "newest");
+  assert.doesNotMatch(buildBackendProductQuery(fromPopular).toString(), /sort=popular/);
+
+  const fromPhoBien = parseCatalogSearchParams({ sort: "pho-bien" });
+  assert.equal(fromPhoBien.sort, "newest");
+  assert.equal(buildBackendProductQuery(fromPhoBien).get("sort"), "newest");
+  assert.equal(hasActiveCatalogFilters(fromPopular), false);
+});
+
 test("CatalogBrowser renders Vietnamese category/collection facets and disambiguated numeric attr ranges", () => {
   const html = renderToStaticMarkup(
     <CatalogBrowser

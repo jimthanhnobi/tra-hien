@@ -19,9 +19,9 @@ import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld"
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
 import { RelatedArticles } from "@/components/related-articles";
-import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
 
@@ -101,7 +101,7 @@ export default async function ArtisanDetailPage({
   });
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <JsonLdScript id="jsonld-profile" data={profileJsonLd} />
       <div>
@@ -112,7 +112,7 @@ export default async function ArtisanDetailPage({
             { label: artisan.name }
           ]}
         />
-        <div className="flex flex-col gap-6 rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-6 rounded-none border border-[#EAEAEA] bg-white p-5 sm:flex-row sm:items-center sm:p-6">
           {artisan.image?.url ? (
             <StoreImage
               src={artisan.image.url}
@@ -121,16 +121,18 @@ export default async function ArtisanDetailPage({
               height={toNumber(artisan.image.height) || 128}
               sizes="112px"
               priority
-              className="h-28 w-28 shrink-0 rounded-full object-cover"
+              className="h-28 w-28 shrink-0 rounded-[2px] border border-[#EAEAEA] object-cover"
             />
           ) : null}
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#8A4B16]">
               Nghệ nhân chế tác
             </p>
-            <h1 className="mt-1 text-3xl font-bold text-[#1C1917]">{artisan.name}</h1>
+            <h1 className="mt-1 text-2xl font-bold text-[#3B1F11] sm:text-3xl">{artisan.name}</h1>
             {artisan.summary ? (
-              <p className="mt-2 max-w-3xl text-base text-[#57534E]">{artisan.summary}</p>
+              <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
+                {artisan.summary}
+              </p>
             ) : null}
           </div>
         </div>
@@ -142,16 +144,15 @@ export default async function ArtisanDetailPage({
         productPage={productsRes.data}
         listName={artisan.name}
         hideArtisanFacet
+        afterProducts={
+          artisan.descriptionHtml || artisan.bodyHtml ? (
+            <CollapsibleRichContent
+              html={artisan.descriptionHtml || artisan.bodyHtml}
+              ariaLabel={`Tiểu sử nghệ nhân ${artisan.name}`}
+            />
+          ) : null
+        }
       />
-
-      {artisan.descriptionHtml || artisan.bodyHtml ? (
-        <section
-          aria-label={`Tiểu sử nghệ nhân ${artisan.name}`}
-          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8"
-        >
-          <RichHtml html={artisan.descriptionHtml || artisan.bodyHtml} />
-        </section>
-      ) : null}
 
       <RelatedArticles
         articles={artisan.relatedArticles}

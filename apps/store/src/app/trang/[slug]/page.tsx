@@ -55,15 +55,15 @@ export default async function StaticContentPage({
           { label: page.title }
         ]}
       />
-      <header>
-        <h1 className="text-3xl font-bold text-[#1C1917]">{page.title}</h1>
+      <header className="border-b border-[#EAEAEA] pb-4">
+        <h1 className="text-2xl font-bold text-[#0A0A0A] sm:text-3xl">{page.title}</h1>
         {page.updatedAt ? (
-          <p className="mt-2 text-xs text-[#57534E]">
+          <p className="mt-2 text-xs text-[#474747]">
             Cập nhật lần cuối: <time dateTime={page.updatedAt}>{formatDateVn(page.updatedAt)}</time>
           </p>
         ) : null}
       </header>
-      <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8">
+      <div className="rounded-none border border-[#EAEAEA] bg-white p-6 sm:p-8">
         <RichHtml html={page.contentHtml} />
       </div>
     </article>

@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Search } from "lucide-react";
+function Search({ className }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
+    </svg>
+  );
+}
 import { StoreApiError, storeApi, type StoreOrderLookupView } from "@/lib/browser-api";
 import {
   formatDateTimeVn,
@@ -75,16 +82,16 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
     <div className="mx-auto max-w-3xl space-y-6">
       <form
         onSubmit={handleLookup}
-        className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
+        className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
         noValidate
       >
-        <p className="text-sm text-[#57534E]">
+        <p className="text-sm text-[#474747]">
           Nhập mã đơn hàng và số điện thoại đặt hàng (hoặc số điện thoại người nhận) để xem trạng thái đơn. Thông tin cá nhân luôn được ẩn bớt để bảo vệ quyền riêng tư.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="lookup-code" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="lookup-code" className="block text-sm font-medium text-[#0A0A0A]">
               Mã đơn hàng *
             </label>
             <input
@@ -94,11 +101,11 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
               placeholder="Ví dụ: TH261205-0001"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm font-mono"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 font-mono text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
           <div>
-            <label htmlFor="lookup-phone" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="lookup-phone" className="block text-sm font-medium text-[#0A0A0A]">
               Số điện thoại *
             </label>
             <input
@@ -108,7 +115,7 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
               placeholder="09xxxxxxxx"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
         </div>
@@ -117,20 +124,28 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
           type="submit"
           disabled={loading}
           data-testid="lookup-submit-btn"
-          className="inline-flex items-center gap-2 rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
         >
           <Search className="h-4 w-4" aria-hidden="true" />
           {loading ? "Đang tra cứu..." : "Tra cứu đơn hàng"}
         </button>
 
         {error ? (
-          <p role="alert" data-testid="lookup-error" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+          <p
+            role="alert"
+            data-testid="lookup-error"
+            className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[var(--bad-fg)]"
+          >
             {error}
           </p>
         ) : null}
 
         {cancelMessage ? (
-          <p role="status" data-testid="lookup-cancel-success" className="rounded-lg border border-[#14532D]/30 bg-[#DCFCE7] p-3 text-sm text-[#14532D]">
+          <p
+            role="status"
+            data-testid="lookup-cancel-success"
+            className="rounded-[2px] border border-[var(--ok-fg)]/30 bg-[var(--ok-bg)] p-3 text-sm text-[var(--ok-fg)]"
+          >
             {cancelMessage}
           </p>
         ) : null}
@@ -138,87 +153,87 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
 
       {order ? (
         <div className="space-y-6" data-testid="lookup-order-result">
-          <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EFE7DB] pb-4">
-              <div>
-                <p className="text-xs text-[#57534E]">Mã đơn hàng</p>
-                <h2 className="font-mono text-xl font-bold text-[#1C1917]">{order.orderCode}</h2>
-                <p className="mt-1 text-xs text-[#57534E]">
+          <section className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EAEAEA] pb-4">
+              <div className="min-w-0">
+                <p className="text-xs text-[#474747]">Mã đơn hàng</p>
+                <h2 className="break-all font-mono text-xl font-bold text-[#0A0A0A]">{order.orderCode}</h2>
+                <p className="mt-1 text-xs text-[#474747]">
                   Đặt lúc {formatDateTimeVn(order.placedAt)}
                 </p>
               </div>
-              <div className="text-right">
+              <div className="text-left sm:text-right">
                 <span
                   data-testid="lookup-status-label"
-                  className="inline-block rounded-full bg-[#F3EDE4] px-3 py-1 text-sm font-semibold text-[#7C2D12]"
+                  className="inline-block rounded-[2px] border border-[var(--info-fg)]/25 bg-[var(--info-bg)] px-3 py-1 text-sm font-semibold text-[var(--info-fg)]"
                 >
                   {order.statusLabel}
                 </span>
-                <p className="mt-1 text-xs text-[#57534E]">
+                <p className="mt-1 text-xs text-[#474747]">
                   {paymentMethodLabel(order.paymentMethod)} · {paymentStatusLabel(order.paymentStatus)}
                 </p>
               </div>
             </div>
 
             <div className="grid gap-4 text-sm sm:grid-cols-2">
-              <div className="rounded-lg bg-[#FAF7F2] p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#57534E]">
+              <div className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#474747]">
                   Người đặt (đã ẩn bớt)
                 </h3>
-                <p className="mt-1 font-medium text-[#1C1917]">{order.contactNameMasked}</p>
-                <p className="text-[#57534E]">{order.contactPhoneMasked}</p>
+                <p className="mt-1 break-words font-medium text-[#0A0A0A]">{order.contactNameMasked}</p>
+                <p className="text-[#474747]">{order.contactPhoneMasked}</p>
               </div>
-              <div className="rounded-lg bg-[#FAF7F2] p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#57534E]">
+              <div className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#474747]">
                   Giao tới (đã ẩn bớt)
                 </h3>
-                <p className="mt-1 font-medium text-[#1C1917]">
+                <p className="mt-1 break-words font-medium text-[#0A0A0A]">
                   {order.shipping.receiverNameMasked} · {order.shipping.receiverPhoneMasked}
                 </p>
-                <p className="text-[#57534E]">
+                <p className="break-words text-[#474747]">
                   {order.shipping.wardName}, {order.shipping.provinceName}
                 </p>
               </div>
             </div>
 
             <div>
-              <h3 className="text-sm font-bold text-[#1C1917]">Chi tiết sản phẩm</h3>
-              <ul className="mt-2 divide-y divide-[#EFE7DB] text-sm">
+              <h3 className="text-sm font-bold text-[#0A0A0A]">Chi tiết sản phẩm</h3>
+              <ul className="mt-2 divide-y divide-[#EAEAEA] text-sm">
                 {order.lines.map((line) => (
                   <li key={`${line.sku}-${line.productName}`} className="flex justify-between gap-4 py-2.5">
-                    <div>
-                      <p className="font-medium text-[#1C1917]">{line.productName}</p>
-                      <p className="text-xs text-[#57534E]">
+                    <div className="min-w-0">
+                      <p className="font-medium text-[#0A0A0A]">{line.productName}</p>
+                      <p className="text-xs text-[#474747]">
                         {line.variantName ? `${line.variantName} · ` : ""}
                         <span className="font-mono">{line.sku}</span> × {line.quantity}
                       </p>
                     </div>
-                    <span className="font-semibold text-[#1C1917]">{formatVnd(line.lineTotalVnd)}</span>
+                    <span className="shrink-0 font-bold text-[#DF0000]">{formatVnd(line.lineTotalVnd)}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <dl className="space-y-1.5 border-t border-[#EFE7DB] pt-4 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-[#57534E]">Tiền hàng</dt>
-                <dd>{formatVnd(order.subtotalVnd)}</dd>
+            <dl className="space-y-1.5 border-t border-[#EAEAEA] pt-4 text-sm">
+              <div className="flex justify-between gap-2">
+                <dt className="text-[#474747]">Tiền hàng</dt>
+                <dd className="text-[#0A0A0A]">{formatVnd(order.subtotalVnd)}</dd>
               </div>
               {order.discountVnd > 0 ? (
-                <div className="flex justify-between text-[#14532D]">
+                <div className="flex justify-between gap-2 text-[var(--ok-fg)]">
                   <dt>Giảm giá</dt>
                   <dd>−{formatVnd(order.discountVnd)}</dd>
                 </div>
               ) : null}
-              <div className="flex justify-between">
-                <dt className="text-[#57534E]">Phí vận chuyển</dt>
-                <dd>{order.shippingFeeVnd === 0 ? "Miễn phí" : formatVnd(order.shippingFeeVnd)}</dd>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[#474747]">Phí vận chuyển</dt>
+                <dd className="text-[#0A0A0A]">{order.shippingFeeVnd === 0 ? "Miễn phí" : formatVnd(order.shippingFeeVnd)}</dd>
               </div>
-              <div className="flex justify-between font-bold text-[#7C2D12]">
-                <dt>Tổng cộng</dt>
+              <div className="flex justify-between gap-2 border-t border-[#EAEAEA] pt-2 text-base font-bold text-[#DF0000]">
+                <dt className="text-[#0A0A0A]">Tổng cộng</dt>
                 <dd>{formatVnd(order.totalVnd)}</dd>
               </div>
-              <div className="flex justify-between text-xs text-[#57534E]">
+              <div className="flex justify-between gap-2 text-xs text-[#474747]">
                 <dt>Đã thanh toán / Còn lại</dt>
                 <dd>
                   {formatVnd(order.paidVnd)} / {formatVnd(order.remainingVnd)}
@@ -227,19 +242,19 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
             </dl>
 
             {order.shipments.length > 0 ? (
-              <div className="border-t border-[#EFE7DB] pt-4">
-                <h3 className="text-sm font-bold text-[#1C1917]">Vận đơn</h3>
+              <div className="border-t border-[#EAEAEA] pt-4">
+                <h3 className="text-sm font-bold text-[#0A0A0A]">Vận đơn</h3>
                 <ul className="mt-2 space-y-2 text-sm">
                   {order.shipments.map((s, idx) => (
                     <li
                       key={`${s.carrierName}-${s.trackingCode ?? idx}`}
-                      className="rounded-lg bg-[#FAF7F2] p-3"
+                      className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-3"
                     >
-                      <p className="font-medium text-[#1C1917]">
+                      <p className="break-words font-medium text-[#0A0A0A]">
                         {s.carrierName}
                         {s.trackingCode ? ` · Mã vận đơn: ${s.trackingCode}` : ""}
                       </p>
-                      <p className="text-xs text-[#57534E]">
+                      <p className="text-xs text-[#474747]">
                         Trạng thái: {shipmentStatusLabel(s.status)}
                       </p>
                     </li>
@@ -251,11 +266,11 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
             {order.canCancel ? (
               <form
                 onSubmit={handleCancelOrder}
-                className="space-y-3 border-t border-[#EFE7DB] pt-4"
+                className="space-y-3 border-t border-[#EAEAEA] pt-4"
               >
-                <h3 className="text-sm font-bold text-[#1C1917]">Hủy đơn hàng đang chờ</h3>
+                <h3 className="text-sm font-bold text-[#0A0A0A]">Hủy đơn hàng đang chờ</h3>
                 <div>
-                  <label htmlFor="lookup-cancel-reason" className="block text-xs text-[#57534E]">
+                  <label htmlFor="lookup-cancel-reason" className="block text-xs text-[#474747]">
                     Lý do hủy (tùy chọn)
                   </label>
                   <input
@@ -265,14 +280,14 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
                     placeholder="Ví dụ: Đổi mẫu ấm khác"
-                    className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={cancelling}
                   data-testid="lookup-cancel-btn"
-                  className="rounded-lg border border-red-700 bg-white px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-50 disabled:opacity-50"
+                  className="rounded-[2px] border border-[var(--bad-fg)] bg-white px-4 py-2 text-sm font-semibold text-[var(--bad-fg)] transition-colors hover:bg-[var(--bad-bg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
                 >
                   {cancelling ? "Đang hủy đơn..." : "Hủy đơn hàng này"}
                 </button>

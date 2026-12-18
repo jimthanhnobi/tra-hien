@@ -18,6 +18,7 @@ import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
@@ -90,18 +91,20 @@ export default async function CollectionPage({
   ]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
-      <div>
+      <div className="border-b border-[#EAEAEA] pb-5">
         <Breadcrumbs
           items={[
             { label: "Trang chủ", href: "/" },
             { label: collection.name }
           ]}
         />
-        <h1 className="text-3xl font-bold text-[#1C1917]">{collection.name}</h1>
+        <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">{collection.name}</h1>
         {collection.summary ? (
-          <p className="mt-2 max-w-3xl text-base text-[#57534E]">{collection.summary}</p>
+          <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
+            {collection.summary}
+          </p>
         ) : null}
         {collection.descriptionHtml ? (
           <div className="mt-4 max-w-3xl">
@@ -116,16 +119,15 @@ export default async function CollectionPage({
         productPage={productPage}
         listName={collection.name}
         hideCollectionFacet
+        afterProducts={
+          collection.bodyHtml ? (
+            <CollapsibleRichContent
+              html={collection.bodyHtml}
+              ariaLabel={`Giới thiệu bộ sưu tập ${collection.name}`}
+            />
+          ) : null
+        }
       />
-
-      {collection.bodyHtml ? (
-        <section
-          aria-label={`Giới thiệu bộ sưu tập ${collection.name}`}
-          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8"
-        >
-          <RichHtml html={collection.bodyHtml} />
-        </section>
-      ) : null}
     </div>
   );
 }

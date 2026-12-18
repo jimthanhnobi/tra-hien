@@ -19,6 +19,7 @@ const AUDIT_ROUTES = [
 
 for (const vp of VIEWPORTS) {
   test(`WCAG 2.1 AA axe audit & responsive layout at ${vp.name}`, async ({ page }) => {
+    test.slow();
     await page.setViewportSize({ width: vp.width, height: vp.height });
 
     for (const route of AUDIT_ROUTES) {

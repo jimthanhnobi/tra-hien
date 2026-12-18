@@ -156,7 +156,7 @@ function sanitizeQuantity(raw: number | undefined): number {
 export function buildGa4Item(input: Ga4ItemInput): Ga4EcommerceItem {
   const item: Ga4EcommerceItem = {
     item_id: sanitizeText(input.itemId) || "unknown",
-    item_name: sanitizeText(input.itemName) || "Sản phẩm Trà Hiên",
+    item_name: sanitizeText(input.itemName) || "Sản phẩm Trà Tâm Giao",
     price: sanitizeMoney(input.price),
     quantity: sanitizeQuantity(input.quantity)
   };

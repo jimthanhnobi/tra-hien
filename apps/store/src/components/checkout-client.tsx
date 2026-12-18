@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+type IconProps = { className?: string; "aria-hidden"?: boolean | "true" | "false" };
+const mkIcon = (d: string) =>
+  function Icon({ className }: IconProps) {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path d={d} />
+      </svg>
+    );
+  };
+const AlertTriangle = mkIcon("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3ZM12 9v4m0 4h.01");
+const RefreshCw = mkIcon("M3 12a9 9 0 0 1 15.5-6.36L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.5 6.36L3 16m0 5v-5h5");
 import type { PublicSettings } from "@/lib/server-api";
 import {
   CheckoutOrderSubmitter,
@@ -426,7 +436,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-[#DFD6C8] bg-white p-8 text-center text-sm text-[#57534E]">
+      <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
         Đang chuẩn bị thông tin thanh toán...
       </div>
     );
@@ -434,14 +444,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
   if (!cart || cart.items.length === 0) {
     return (
-      <div className="rounded-2xl border border-[#DFD6C8] bg-white p-10 text-center">
-        <p className="text-lg font-semibold text-[#1C1917]">Giỏ hàng của bạn đang trống</p>
-        <p className="mt-2 text-sm text-[#57534E]">
+      <div className="rounded-none border border-[#EAEAEA] bg-white p-10 text-center">
+        <p className="text-lg font-semibold text-[#0A0A0A]">Giỏ hàng của bạn đang trống</p>
+        <p className="mt-2 text-sm text-[#474747]">
           Vui lòng thêm sản phẩm vào giỏ trước khi tiến hành thanh toán.
         </p>
         <Link
           href="/"
-          className="mt-5 inline-block rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white"
+          className="mt-5 inline-block rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
         >
           Về trang chủ
         </Link>
@@ -451,12 +461,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
   if (cart.hasUnavailableItems) {
     return (
-      <div className="rounded-2xl border border-red-300 bg-red-50 p-6 text-sm text-red-900">
+      <div className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-6 text-sm text-[var(--bad-fg)]">
         <p className="font-semibold">Giỏ hàng có sản phẩm không còn khả dụng.</p>
         <p className="mt-1">Vui lòng quay lại giỏ hàng để xóa các sản phẩm không khả dụng trước khi đặt đơn.</p>
         <Link
           href="/gio-hang"
-          className="mt-4 inline-block rounded-lg bg-[#7C2D12] px-4 py-2 font-semibold text-white"
+          className="mt-4 inline-block rounded-[2px] bg-[#3B1F11] px-4 py-2 font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
         >
           Quay lại giỏ hàng
         </Link>
@@ -480,12 +490,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
         />
       </div>
 
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         {priceChangedNotice ? (
           <div
             role="alert"
             data-testid="price-changed-banner"
-            className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950"
+            className="rounded-[2px] border border-[var(--warn-fg)]/35 bg-[var(--warn-bg)] p-4 text-sm text-[var(--warn-fg)]"
           >
             <p className="flex items-center gap-2 font-bold">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -507,22 +517,22 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           <div
             role="alert"
             data-testid="checkout-error-banner"
-            className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+            className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-4 text-sm text-[var(--bad-fg)]"
           >
             <p>{submitError}</p>
             {reconcileRequired ? (
-              <Link href="/tra-cuu-don" className="mt-2 inline-block font-semibold underline">
+              <Link href="/tra-cuu-don" className="mt-2 inline-block font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
                 Đi tới trang Tra cứu đơn hàng →
               </Link>
             ) : null}
           </div>
         ) : null}
 
-        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
-          <h2 className="text-lg font-bold text-[#1C1917]">1. Thông tin người đặt</h2>
+        <section className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
+          <h2 className="border-b border-[#EAEAEA] pb-3 text-lg font-bold text-[#0A0A0A]">1. Thông tin người đặt</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="contact-name" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="contact-name" className="block text-sm font-medium text-[#0A0A0A]">
                 Họ và tên *
               </label>
               <input
@@ -531,11 +541,11 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 required
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
             </div>
             <div>
-              <label htmlFor="contact-phone" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="contact-phone" className="block text-sm font-medium text-[#0A0A0A]">
                 Số điện thoại *
               </label>
               <input
@@ -545,11 +555,11 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 placeholder="09xxxxxxxx"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
             </div>
             <div className="sm:col-span-2">
-              <label htmlFor="contact-email" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="contact-email" className="block text-sm font-medium text-[#0A0A0A]">
                 Email nhận xác nhận đơn (tùy chọn)
               </label>
               <input
@@ -557,18 +567,18 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 type="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
             </div>
           </div>
         </section>
 
-        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
-          <h2 className="text-lg font-bold text-[#1C1917]">2. Địa chỉ nhận hàng</h2>
+        <section className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
+          <h2 className="border-b border-[#EAEAEA] pb-3 text-lg font-bold text-[#0A0A0A]">2. Địa chỉ nhận hàng</h2>
 
           {savedAddresses.length > 0 ? (
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#57534E]">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#474747]">
                 Chọn nhanh từ sổ địa chỉ
               </p>
               <div className="flex flex-wrap gap-2">
@@ -579,12 +589,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                       key={addr.id}
                       type="button"
                       onClick={() => handleSelectSavedAddress(addr)}
-                      className="rounded-lg border border-[#DFD6C8] bg-[#FAF7F2] px-3 py-1.5 text-left text-xs hover:border-[#7C2D12]"
+                      className="rounded-[2px] border border-[#CCCCCC] bg-[#FAF6F0] px-3 py-1.5 text-left text-xs transition-colors hover:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                     >
-                      <span className="font-semibold text-[#1C1917]">
+                      <span className="font-semibold text-[#0A0A0A]">
                         {addr.label || addr.receiverName}
                       </span>
-                      <span className="block text-[#57534E]">
+                      <span className="block text-[#474747]">
                         {addr.addressLine}, {addr.provinceName}
                       </span>
                     </button>
@@ -593,12 +603,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             </div>
           ) : null}
 
-          <label className="flex items-center gap-2 text-sm text-[#1C1917]">
+          <label className="flex items-center gap-2 text-sm text-[#0A0A0A]">
             <input
               type="checkbox"
               checked={sameAsContact}
               onChange={(e) => setSameAsContact(e.target.checked)}
-              className="h-4 w-4 accent-[#7C2D12]"
+              className="h-4 w-4 accent-[#3B1F11]"
             />
             Người nhận là người đặt hàng
           </label>
@@ -606,7 +616,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           {!sameAsContact ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="receiver-name" className="block text-sm font-medium text-[#1C1917]">
+                <label htmlFor="receiver-name" className="block text-sm font-medium text-[#0A0A0A]">
                   Họ tên người nhận *
                 </label>
                 <input
@@ -615,11 +625,11 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   required
                   value={receiverName}
                   onChange={(e) => setReceiverName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 />
               </div>
               <div>
-                <label htmlFor="receiver-phone" className="block text-sm font-medium text-[#1C1917]">
+                <label htmlFor="receiver-phone" className="block text-sm font-medium text-[#0A0A0A]">
                   Số điện thoại người nhận *
                 </label>
                 <input
@@ -628,7 +638,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   required
                   value={receiverPhone}
                   onChange={(e) => setReceiverPhone(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 />
               </div>
             </div>
@@ -636,14 +646,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="shipping-province" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="shipping-province" className="block text-sm font-medium text-[#0A0A0A]">
                 Tỉnh / Thành phố *
               </label>
               <select
                 id="shipping-province"
                 value={provinceCode}
                 onChange={(e) => handleProvinceChange(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] bg-white px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 <option value="">-- Chọn Tỉnh/Thành --</option>
                 {provinces.map((p) => (
@@ -654,14 +664,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </select>
             </div>
             <div>
-              <label htmlFor="shipping-ward" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="shipping-ward" className="block text-sm font-medium text-[#0A0A0A]">
                 Phường / Xã *
               </label>
               <select
                 id="shipping-ward"
                 value={wardCode}
                 onChange={(e) => setWardCode(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] bg-white px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 <option value="">-- Chọn Phường/Xã --</option>
                 {wards.map((w) => (
@@ -672,7 +682,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label htmlFor="shipping-address" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="shipping-address" className="block text-sm font-medium text-[#0A0A0A]">
                 Địa chỉ chi tiết (số nhà, đường) *
               </label>
               <input
@@ -682,11 +692,11 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 value={addressLine}
                 onChange={(e) => setAddressLine(e.target.value)}
                 placeholder="Ví dụ: 123 Nguyễn Trãi"
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
             </div>
             <div className="sm:col-span-2">
-              <label htmlFor="customer-note" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="customer-note" className="block text-sm font-medium text-[#0A0A0A]">
                 Ghi chú giao hàng (tùy chọn)
               </label>
               <textarea
@@ -695,34 +705,34 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 maxLength={500}
                 value={customerNote}
                 onChange={(e) => setCustomerNote(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
             </div>
           </div>
 
           {account ? (
-            <label className="flex items-center gap-2 text-sm text-[#1C1917]">
+            <label className="flex items-center gap-2 text-sm text-[#0A0A0A]">
               <input
                 type="checkbox"
                 checked={saveAddress}
                 onChange={(e) => setSaveAddress(e.target.checked)}
-                className="h-4 w-4 accent-[#7C2D12]"
+                className="h-4 w-4 accent-[#3B1F11]"
               />
               Lưu địa chỉ này vào sổ địa chỉ tài khoản
             </label>
           ) : null}
         </section>
 
-        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
-          <h2 className="text-lg font-bold text-[#1C1917]">3. Phương thức thanh toán</h2>
+        <section className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
+          <h2 className="border-b border-[#EAEAEA] pb-3 text-lg font-bold text-[#0A0A0A]">3. Phương thức thanh toán</h2>
           <div className="space-y-2.5" role="radiogroup" aria-label="Phương thức thanh toán">
             {enabledPaymentMethods.map((method) => (
               <label
                 key={method}
-                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm ${
+                className={`flex cursor-pointer items-start gap-3 rounded-[2px] border p-3.5 text-sm ${
                   paymentMethod === method
-                    ? "border-[#7C2D12] bg-[#FAF7F2]"
-                    : "border-[#DFD6C8] bg-white"
+                    ? "border-[#3B1F11] bg-[#FAF6F0]"
+                    : "border-[#EAEAEA] bg-white hover:border-[#CCCCCC]"
                 }`}
               >
                 <input
@@ -731,13 +741,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   value={method}
                   checked={paymentMethod === method}
                   onChange={() => handlePaymentMethodChange(method)}
-                  className="mt-1 h-4 w-4 accent-[#7C2D12]"
+                  className="mt-1 h-4 w-4 accent-[#3B1F11]"
                 />
                 <span>
-                  <span className="block font-semibold text-[#1C1917]">
+                  <span className="block font-semibold text-[#0A0A0A]">
                     {paymentMethodLabel(method)}
                   </span>
-                  <span className="block text-xs text-[#57534E]">
+                  <span className="block text-xs text-[#474747]">
                     {method === "bank_transfer"
                       ? "Quét mã VietQR trên trang xác nhận đơn; đơn được tự động xác nhận ngay khi nhận đủ thanh toán."
                       : "Thanh toán tiền mặt khi nhận hàng và kiểm tra gói trà cụ."}
@@ -748,42 +758,42 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           </div>
         </section>
 
-        <section className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
-          <h2 className="text-lg font-bold text-[#1C1917]">4. Xác nhận &amp; đồng ý</h2>
-          <label className="flex items-start gap-2.5 text-sm text-[#1C1917]">
+        <section className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
+          <h2 className="border-b border-[#EAEAEA] pb-3 text-lg font-bold text-[#0A0A0A]">4. Xác nhận &amp; đồng ý</h2>
+          <label className="flex items-start gap-2.5 text-sm text-[#0A0A0A]">
             <input
               id="checkout-accept-terms"
               type="checkbox"
               checked={acceptTerms}
               onChange={(e) => setAcceptTerms(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[#7C2D12]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#3B1F11]"
             />
             <span>
               Tôi đồng ý với{" "}
-              <Link href="/trang/dieu-khoan-su-dung" className="text-[#7C2D12] underline">
+              <Link href="/trang/dieu-khoan-su-dung" className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
                 Điều khoản sử dụng
               </Link>{" "}
               và{" "}
-              <Link href="/trang/chinh-sach-doi-tra" className="text-[#7C2D12] underline">
+              <Link href="/trang/chinh-sach-doi-tra" className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
                 Chính sách đổi trả
               </Link>{" "}
-              của Trà Hiên. *
+              của Trà Tâm Giao. *
             </span>
           </label>
-          <label className="flex items-start gap-2.5 text-sm text-[#57534E]">
+          <label className="flex items-start gap-2.5 text-sm text-[#474747]">
             <input
               id="checkout-marketing-consent"
               type="checkbox"
               checked={marketingConsent}
               onChange={(e) => setMarketingConsent(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[#7C2D12]"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#3B1F11]"
             />
             <span>
-              Tôi đồng ý nhận thông tin tác phẩm mới qua Zalo cá nhân từ Trà Hiên (tùy chọn, có thể thay đổi hoặc rút lại bất cứ lúc nào tại{" "}
+              Tôi đồng ý nhận thông tin tác phẩm mới qua Zalo cá nhân từ Trà Tâm Giao (tùy chọn, có thể thay đổi hoặc rút lại bất cứ lúc nào tại{" "}
               <Link
                 href="/tai-khoan?tab=privacy"
                 data-testid="checkout-manage-consents-link"
-                className="font-medium text-[#7C2D12] underline hover:text-[#62220D]"
+                className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]"
               >
                 Quản lý tùy chọn nhận tin
               </Link>
@@ -793,23 +803,23 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
         </section>
       </div>
 
-      <aside className="space-y-4 rounded-2xl border border-[#DFD6C8] bg-white p-6">
+      <aside className="min-w-0 space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#1C1917]">Báo giá đơn hàng</h2>
+          <h2 className="text-lg font-bold text-[#0A0A0A]">Báo giá đơn hàng</h2>
           <button
             type="button"
             onClick={handleApplyCodes}
             disabled={quoteLoading}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#7C2D12] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#8A4B16] transition-colors hover:text-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Cập nhật
           </button>
         </div>
 
-        <div className="space-y-3 border-y border-[#EFE7DB] py-4">
+        <div className="space-y-3 border-y border-[#EAEAEA] py-4">
           <div>
-            <label htmlFor="checkout-discount-code" className="block text-xs font-medium text-[#57534E]">
+            <label htmlFor="checkout-discount-code" className="block text-xs font-medium text-[#474747]">
               Mã giảm giá (Voucher)
             </label>
             <div className="mt-1 flex gap-2">
@@ -819,12 +829,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 value={discountCode}
                 onChange={(e) => setDiscountCode(e.target.value)}
                 placeholder="Nhập mã giảm giá"
-                className="w-full rounded-lg border border-[#DFD6C8] px-3 py-1.5 text-sm"
+                className="min-w-0 flex-1 rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-1.5 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
               <button
                 type="button"
                 onClick={handleApplyCodes}
-                className="rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+                className="shrink-0 rounded-[2px] border border-[#3B1F11] bg-white px-3 py-1.5 text-xs font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 Áp dụng
               </button>
@@ -832,7 +842,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           </div>
 
           <div>
-            <label htmlFor="checkout-referral-code" className="block text-xs font-medium text-[#57534E]">
+            <label htmlFor="checkout-referral-code" className="block text-xs font-medium text-[#474747]">
               Mã giới thiệu từ bạn bè (chỉ dùng 1 trong 2 mã)
             </label>
             <div className="mt-1 flex gap-2">
@@ -842,13 +852,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 value={referralCode}
                 onChange={(e) => setReferralCode(e.target.value)}
                 placeholder="Nhập mã giới thiệu (không bắt buộc)"
-                className="w-full rounded-lg border border-[#DFD6C8] px-3 py-1.5 text-sm"
+                className="min-w-0 flex-1 rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-1.5 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
               <button
                 type="button"
                 data-testid="checkout-apply-referral-btn"
                 onClick={handleApplyCodes}
-                className="rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+                className="shrink-0 rounded-[2px] border border-[#3B1F11] bg-white px-3 py-1.5 text-xs font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 Áp dụng
               </button>
@@ -856,7 +866,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           </div>
 
           {quoteError ? (
-            <p role="alert" className="text-xs font-medium text-red-800">
+            <p role="alert" className="text-xs font-medium text-[var(--bad-fg)]">
               {quoteError}
             </p>
           ) : null}
@@ -867,42 +877,42 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             <ul className="space-y-2 text-sm">
               {quote.lines.map((line) => (
                 <li key={line.variantId} className="flex justify-between gap-3">
-                  <span className="text-[#1C1917]">
+                  <span className="min-w-0 text-[#0A0A0A]">
                     {line.productName}
                     {line.variantName ? ` (${line.variantName})` : ""} × {line.quantity}
                   </span>
-                  <span className="shrink-0 font-medium text-[#1C1917]">
+                  <span className="shrink-0 font-medium text-[#0A0A0A]">
                     {formatVnd(line.lineTotalVnd)}
                   </span>
                 </li>
               ))}
             </ul>
 
-            <dl className="space-y-2 border-t border-[#EFE7DB] pt-4 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-[#57534E]">Tiền hàng</dt>
-                <dd className="font-medium text-[#1C1917]">{formatVnd(quote.merchandiseVnd)}</dd>
+            <dl className="space-y-2 border-t border-[#EAEAEA] pt-4 text-sm">
+              <div className="flex justify-between gap-2">
+                <dt className="text-[#474747]">Tiền hàng</dt>
+                <dd className="font-medium text-[#0A0A0A]">{formatVnd(quote.merchandiseVnd)}</dd>
               </div>
               {quote.discountVnd > 0 ? (
-                <div className="flex justify-between text-[#14532D]">
+                <div className="flex justify-between gap-2 text-[var(--ok-fg)]">
                   <dt>Giảm giá {quote.discountLabel ? `(${quote.discountLabel})` : ""}</dt>
                   <dd className="font-medium">−{formatVnd(quote.discountVnd)}</dd>
                 </div>
               ) : null}
-              <div className="flex justify-between">
-                <dt className="text-[#57534E]">Phí vận chuyển</dt>
-                <dd className="font-medium text-[#1C1917]">
+              <div className="flex justify-between gap-2">
+                <dt className="text-[#474747]">Phí vận chuyển</dt>
+                <dd className="font-medium text-[#0A0A0A]">
                   {quote.shippingFeeVnd === 0 ? "Miễn phí" : formatVnd(quote.shippingFeeVnd)}
                 </dd>
               </div>
-              <div className="flex justify-between border-t border-[#DFD6C8] pt-3 text-base font-bold text-[#7C2D12]">
-                <dt>Tổng thanh toán</dt>
+              <div className="flex justify-between gap-2 border-t border-[#EAEAEA] pt-3 text-base font-bold text-[#DF0000]">
+                <dt className="text-[#0A0A0A]">Tổng thanh toán</dt>
                 <dd data-testid="checkout-total-vnd">{formatVnd(quote.totalVnd)}</dd>
               </div>
             </dl>
           </>
         ) : (
-          <p className="text-sm text-[#57534E]">
+          <p className="text-sm text-[#474747]">
             {quoteLoading ? "Đang tính báo giá..." : "Chọn Tỉnh/Thành phố để xem phí giao hàng."}
           </p>
         )}
@@ -911,7 +921,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           type="submit"
           disabled={submitting || quoteLoading || !quote}
           data-testid="checkout-submit-btn"
-          className="w-full rounded-lg bg-[#7C2D12] px-4 py-3 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+          className="w-full rounded-[2px] bg-[#3B1F11] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
         >
           {submitting
             ? "Đang xử lý đơn hàng..."

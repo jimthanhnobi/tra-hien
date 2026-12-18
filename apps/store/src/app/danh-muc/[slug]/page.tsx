@@ -19,6 +19,7 @@ import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
 import { RelatedArticles } from "@/components/related-articles";
 import { RichHtml } from "@/components/rich-html";
@@ -102,15 +103,18 @@ export default async function CategoryPage({
   ]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
-      <div>
+      <div className="border-b border-[#EAEAEA] pb-5">
         <Breadcrumbs items={breadcrumbItems} />
-        <h1 className="text-3xl font-bold text-[#1C1917]">{category.name}</h1>
+        <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">{category.name}</h1>
         {category.summary ? (
-          <p className="mt-2 max-w-3xl text-base text-[#57534E]">{category.summary}</p>
+          <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
+            {category.summary}
+          </p>
         ) : null}
-        {category.descriptionHtml ? (
+        {category.descriptionHtml &&
+        stripHtmlToText(category.descriptionHtml).trim() !== (category.summary ?? "").trim() ? (
           <div className="mt-4 max-w-3xl">
             <RichHtml html={category.descriptionHtml} />
           </div>
@@ -124,16 +128,15 @@ export default async function CategoryPage({
         listName={category.name}
         relatedLandings={relatedLandings}
         hideCategoryFacet
+        afterProducts={
+          category.bodyHtml ? (
+            <CollapsibleRichContent
+              html={category.bodyHtml}
+              ariaLabel={`Hướng dẫn chọn ${category.name}`}
+            />
+          ) : null
+        }
       />
-
-      {category.bodyHtml ? (
-        <section
-          aria-label={`Hướng dẫn chọn ${category.name}`}
-          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8"
-        >
-          <RichHtml html={category.bodyHtml} />
-        </section>
-      ) : null}
 
       <RelatedArticles
         articles={category.relatedArticles}
