@@ -1,33 +1,67 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import type { components } from "@teapremium/api-client";
+import { CheckCircle2, Copy, Loader2, Star, XCircle } from "lucide-react";
 import { useAdmin } from "../providers";
-import { Feedback, FormError, Pending } from "../ui";
-import { required } from "./content-utils";
+import {
+  Badge,
+  Button,
+  CopyableText,
+  DataTable,
+  FormErrorBanner,
+  FormField,
+  Modal,
+  REVIEW_STATUS_BADGE,
+  RowContextMenuButton,
+  Select,
+  StatusBadge,
+  Textarea,
+  paginationParams,
+  useToast,
+  type RowContextMenuItem,
+  type SelectOption
+} from "../ui/index";
+import { formatDateTime, required } from "./content-utils";
 
 type ReviewItem = components["schemas"]["AdminProductReviewItem"];
 
-const REVIEW_STATUS_LABELS: Record<string, string> = {
-  pending: "Chờ duyệt",
-  approved: "Đã duyệt",
-  rejected: "Từ chối"
-};
+const REVIEW_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "pending", label: "Chờ duyệt" },
+  { value: "approved", label: "Đã duyệt" },
+  { value: "rejected", label: "Từ chối" },
+  { value: "", label: "Tất cả trạng thái" }
+];
 
-const PAGE_SIZE = 20;
+function isSafeImageUrl(url?: string | null): url is string {
+  return Boolean(
+    url && !url.includes("\\") && (/^https:\/\//i.test(url) || /^\/(?!\/)/.test(url))
+  );
+}
+
+function resolveReviewBadge(status: string) {
+  return REVIEW_STATUS_BADGE[status] ?? { label: status, tone: "neu" as const };
+}
 
 export function ReviewsPanel() {
   const { api } = useAdmin();
   const cache = useQueryClient();
+  const toast = useToast();
   const [statusFilter, setStatusFilter] = useState<string>("pending");
-  const [page, setPage] = useState<number>(1);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20
+  });
+  const [rejectingItem, setRejectingItem] = useState<ReviewItem | null>(null);
   const [rejectReason, setRejectReason] = useState<string>("");
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const query = useQuery({
-    queryKey: ["content", "reviews", statusFilter, page],
+    queryKey: ["content", "reviews", statusFilter, pagination],
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
     queryFn: async ({ signal }) =>
       required(
         (
@@ -35,8 +69,7 @@ export function ReviewsPanel() {
             params: {
               query: {
                 status: statusFilter || undefined,
-                page,
-                pageSize: PAGE_SIZE
+                ...paginationParams(pagination)
               }
             },
             signal
@@ -45,7 +78,10 @@ export function ReviewsPanel() {
       )
   });
 
-  const refresh = () => cache.invalidateQueries({ queryKey: ["content", "reviews"] });
+  const refresh = useCallback(
+    () => cache.invalidateQueries({ queryKey: ["content", "reviews"] }),
+    [cache]
+  );
 
   const approve = useMutation({
     mutationFn: async (reviewId: string) =>
@@ -57,8 +93,8 @@ export function ReviewsPanel() {
         ).data
       ),
     onSuccess: async () => {
-      setActionNotice("Đã duyệt đánh giá và gửi yêu cầu làm mới trang sản phẩm.");
-      setRejectingId(null);
+      toast.success("Đã duyệt đánh giá và gửi yêu cầu làm mới trang sản phẩm.");
+      setRejectingItem(null);
       await refresh();
     }
   });
@@ -74,8 +110,8 @@ export function ReviewsPanel() {
         ).data
       ),
     onSuccess: async () => {
-      setActionNotice("Đã từ chối đánh giá.");
-      setRejectingId(null);
+      toast.success("Đã từ chối đánh giá.");
+      setRejectingItem(null);
       setRejectReason("");
       await refresh();
     }
@@ -83,163 +119,421 @@ export function ReviewsPanel() {
 
   const busy = approve.isPending || reject.isPending;
 
+  const openRejectModal = useCallback(
+    (item: ReviewItem) => {
+      reject.reset();
+      setRejectingItem(item);
+      setRejectReason("");
+    },
+    [reject]
+  );
+
+  const columns = useMemo<ColumnDef<ReviewItem>[]>(
+    () => [
+      {
+        accessorKey: "productName",
+        header: "Sản phẩm & Đơn",
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="min-w-[180px] max-w-[260px] space-y-1">
+              <CopyableText
+                value={item.productName}
+                label="tên sản phẩm"
+                variant="inline-hover"
+                textClassName="font-medium text-[var(--fg)]"
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <CopyableText
+                  value={item.orderCode}
+                  label="mã đơn hàng"
+                  variant="code-badge"
+                  size="xs"
+                />
+                <span className="truncate text-xs text-[var(--muted)]">{item.displayName}</span>
+              </div>
+            </div>
+          );
+        }
+      },
+      {
+        accessorKey: "rating",
+        header: "Đánh giá",
+        meta: { align: "center" as const },
+        cell: ({ row }) => (
+          <Badge tone="tea" className="tabular-nums">
+            <Star size={11} aria-hidden="true" className="fill-current" />
+            <span>{row.original.rating}/5</span>
+          </Badge>
+        )
+      },
+      {
+        accessorKey: "content",
+        header: "Nội dung & Ảnh",
+        cell: ({ row }) => {
+          const item = row.original;
+          const createdText = formatDateTime(item.createdAt);
+          return (
+            <div className="min-w-[220px] max-w-[420px] space-y-1.5">
+              <p className="break-words text-[13px] leading-snug text-[var(--fg)]">
+                {item.content}
+              </p>
+              {item.rejectReason && (
+                <p className="break-words text-xs text-[var(--bad-fg)]">
+                  Lý do từ chối: {item.rejectReason}
+                </p>
+              )}
+              {item.media.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {item.media.map((photo) =>
+                    isSafeImageUrl(photo.url) ? (
+                      <a
+                        key={photo.assetId}
+                        href={photo.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block h-11 w-11 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--canvas)] transition-opacity hover:opacity-85"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={photo.url}
+                          alt={photo.alt || item.productName}
+                          width={44}
+                          height={44}
+                          style={{ width: 44, height: 44 }}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full aspect-square object-cover"
+                        />
+                      </a>
+                    ) : null
+                  )}
+                </div>
+              )}
+              {createdText && (
+                <p className="text-[11px] text-[var(--faint)] tabular-nums">{createdText}</p>
+              )}
+            </div>
+          );
+        }
+      },
+      {
+        accessorKey: "status",
+        header: "Trạng thái",
+        cell: ({ row }) => {
+          const meta = resolveReviewBadge(row.original.status);
+          return <StatusBadge label={meta.label} tone={meta.tone} />;
+        }
+      },
+      {
+        id: "actions",
+        header: "Thao tác",
+        meta: { align: "right" as const },
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+              {item.status !== "approved" && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => approve.mutate(item.id)}
+                >
+                  <CheckCircle2 size={13} aria-hidden="true" />
+                  <span>Duyệt hiển thị</span>
+                </Button>
+              )}
+              {item.status !== "rejected" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => openRejectModal(item)}
+                >
+                  <XCircle size={13} aria-hidden="true" />
+                  <span>Từ chối</span>
+                </Button>
+              )}
+            </div>
+          );
+        }
+      }
+    ],
+    [approve, busy, openRejectModal]
+  );
+
+  const getRowContextMenu = useCallback(
+    (item: ReviewItem): { title: string; items: RowContextMenuItem[] } => {
+      const items: RowContextMenuItem[] = [
+        {
+          id: "copy-product",
+          label: "Sao chép tên sản phẩm",
+          copyValue: item.productName,
+          copyLabel: "tên sản phẩm",
+          icon: <Copy size={14} />
+        },
+        {
+          id: "copy-order",
+          label: "Sao chép mã đơn hàng",
+          hint: item.orderCode,
+          copyValue: item.orderCode,
+          copyLabel: "mã đơn hàng",
+          icon: <Copy size={14} />
+        },
+        {
+          id: "copy-content",
+          label: "Sao chép nội dung đánh giá",
+          copyValue: item.content,
+          copyLabel: "nội dung đánh giá",
+          icon: <Copy size={14} />
+        }
+      ];
+
+      if (item.status !== "approved") {
+        items.push({
+          id: "approve-review",
+          label: "Duyệt hiển thị",
+          icon: <CheckCircle2 size={14} />,
+          dividerBefore: true,
+          disabled: busy,
+          onSelect: () => approve.mutate(item.id)
+        });
+      }
+
+      if (item.status !== "rejected") {
+        items.push({
+          id: "reject-review",
+          label: "Từ chối đánh giá",
+          icon: <XCircle size={14} />,
+          tone: "danger",
+          dividerBefore: item.status === "approved",
+          disabled: busy,
+          onSelect: () => openRejectModal(item)
+        });
+      }
+
+      return { title: `${item.productName} · ${item.orderCode}`, items };
+    },
+    [approve, busy, openRejectModal]
+  );
+
   return (
-    <section aria-label="Đánh giá sản phẩm" className="catalog-card">
-      <header className="section-heading">
-        <h2>Đánh giá sản phẩm</h2>
-        <div className="catalog-actions" role="group" aria-label="Lọc trạng thái đánh giá">
-          {[
-            ["pending", "Chờ duyệt"],
-            ["approved", "Đã duyệt"],
-            ["rejected", "Từ chối"],
-            ["", "Tất cả"]
-          ].map(([value, label]) => (
-            <button
-              key={value || "all"}
-              type="button"
-              className={"button " + (statusFilter === value ? "" : "secondary")}
-              aria-pressed={statusFilter === value}
+    <section aria-label="Đánh giá sản phẩm" className="min-w-0 space-y-4">
+      {approve.isError && <FormErrorBanner error={approve.error} />}
+      {reject.isError && !rejectingItem && <FormErrorBanner error={reject.error} />}
+
+      <DataTable<ReviewItem>
+        caption="Danh sách đánh giá sản phẩm"
+        data={query.data?.items ?? []}
+        columns={columns}
+        totalItems={Number(query.data?.totalItems ?? 0)}
+        pagination={pagination}
+        onPaginationChange={setPagination}
+        loading={query.isPending && !query.data}
+        fetching={query.isFetching && Boolean(query.data)}
+        error={query.error}
+        onRetry={() => {
+          void query.refetch();
+        }}
+        onRefresh={() => {
+          void query.refetch();
+        }}
+        getRowId={(row) => row.id}
+        getRowContextMenu={getRowContextMenu}
+        itemUnitLabel="đánh giá"
+        emptyMessage="Không có đánh giá nào trong bộ lọc hiện tại."
+        toolbarFilters={
+          <div className="w-48 max-w-full">
+            <Select
+              size="sm"
+              searchable={false}
+              ariaLabel="Lọc trạng thái đánh giá"
+              value={statusFilter}
+              options={REVIEW_FILTER_OPTIONS}
+              onValueChange={(next) => {
+                setStatusFilter(next);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+              }}
+            />
+          </div>
+        }
+        renderMobileCard={(item, meta) => {
+          const statusMeta = resolveReviewBadge(item.status);
+          return (
+            <div className="min-w-0 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <CopyableText
+                    value={item.productName}
+                    label="tên sản phẩm"
+                    variant="inline-hover"
+                    textClassName="text-[13.5px] font-semibold text-[var(--fg)]"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <CopyableText
+                      value={item.orderCode}
+                      label="mã đơn hàng"
+                      variant="code-badge"
+                      size="xs"
+                    />
+                    <Badge tone="tea" className="tabular-nums">
+                      <Star size={11} aria-hidden="true" className="fill-current" />
+                      <span>{item.rating}/5</span>
+                    </Badge>
+                    <StatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+                  </div>
+                </div>
+                {meta.openContextMenu && (
+                  <RowContextMenuButton
+                    ariaLabel={`Tùy chọn cho đánh giá của ${item.displayName}`}
+                    onOpen={meta.openContextMenu}
+                  />
+                )}
+              </div>
+
+              <p className="text-xs text-[var(--muted)]">Khách hàng: {item.displayName}</p>
+              <p className="break-words text-[13px] leading-snug text-[var(--fg)]">
+                {item.content}
+              </p>
+
+              {item.rejectReason && (
+                <p className="break-words text-xs text-[var(--bad-fg)]">
+                  Lý do từ chối: {item.rejectReason}
+                </p>
+              )}
+
+              {item.media.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {item.media.map((photo) =>
+                    isSafeImageUrl(photo.url) ? (
+                      <a
+                        key={photo.assetId}
+                        href={photo.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block h-12 w-12 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--canvas)]"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={photo.url}
+                          alt={photo.alt || item.productName}
+                          width={48}
+                          height={48}
+                          style={{ width: 48, height: 48 }}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full aspect-square object-cover"
+                        />
+                      </a>
+                    ) : null
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {item.status !== "approved" && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => approve.mutate(item.id)}
+                  >
+                    <CheckCircle2 size={13} aria-hidden="true" />
+                    <span>Duyệt hiển thị</span>
+                  </Button>
+                )}
+                {item.status !== "rejected" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => openRejectModal(item)}
+                  >
+                    <XCircle size={13} aria-hidden="true" />
+                    <span>Từ chối</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        }}
+      />
+
+      <Modal
+        open={Boolean(rejectingItem)}
+        onOpenChange={(open) => {
+          if (!open && !reject.isPending) {
+            setRejectingItem(null);
+            setRejectReason("");
+            reject.reset();
+          }
+        }}
+        size="md"
+        title="Từ chối đánh giá sản phẩm"
+        subtitle={
+          rejectingItem
+            ? `${rejectingItem.productName} · Đơn ${rejectingItem.orderCode} (${rejectingItem.displayName})`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="md"
+              disabled={reject.isPending}
               onClick={() => {
-                setStatusFilter(value);
-                setPage(1);
-                setActionNotice(null);
+                setRejectingItem(null);
+                setRejectReason("");
+                reject.reset();
               }}
             >
-              {label}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      {actionNotice && <Feedback>{actionNotice}</Feedback>}
-      {approve.isError && <FormError error={approve.error} />}
-      {reject.isError && <FormError error={reject.error} />}
-
-      {query.isPending ? (
-        <Pending>Đang tải danh sách đánh giá…</Pending>
-      ) : query.isError ? (
-        <FormError error={query.error} />
-      ) : (
-        <>
-          {!query.data.items.length ? (
-            <p>Không có đánh giá nào trong mục này.</p>
-          ) : (
-            <ul className="catalog-image-list">
-              {query.data.items.map((item: ReviewItem) => (
-                <li key={item.id} className="catalog-card">
-                  <div>
-                    <strong>{item.productName}</strong> · Đơn <code>{item.orderCode}</code> ·{" "}
-                    <span>{item.displayName}</span> · <strong>{item.rating}/5 ★</strong> ·{" "}
-                    <span>{REVIEW_STATUS_LABELS[item.status] ?? item.status}</span>
-                  </div>
-                  <p>{item.content}</p>
-                  {item.rejectReason && (
-                    <p>
-                      <em>Lý do từ chối: {item.rejectReason}</em>
-                    </p>
-                  )}
-                  {item.media.length > 0 && (
-                    <div className="catalog-actions">
-                      {item.media.map((photo) => (
-                        <a
-                          key={photo.assetId}
-                          href={photo.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={photo.url}
-                            alt={photo.alt}
-                            width={72}
-                            height={72}
-                            style={{ objectFit: "cover", borderRadius: 6 }}
-                          />
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                  <div className="catalog-actions">
-                    {item.status !== "approved" && (
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={busy}
-                        onClick={() => approve.mutate(item.id)}
-                      >
-                        Duyệt hiển thị
-                      </button>
-                    )}
-                    {item.status !== "rejected" && (
-                      <button
-                        type="button"
-                        className="button secondary"
-                        disabled={busy}
-                        onClick={() => {
-                          setRejectingId(rejectingId === item.id ? null : item.id);
-                          setRejectReason("");
-                        }}
-                      >
-                        {rejectingId === item.id ? "Đóng lý do" : "Từ chối"}
-                      </button>
-                    )}
-                  </div>
-                  {rejectingId === item.id && (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const trimmed = rejectReason.trim();
-                        if (trimmed.length < 3) return;
-                        reject.mutate({ reviewId: item.id, reason: trimmed });
-                      }}
-                    >
-                      <label>
-                        Lý do từ chối (tối thiểu 3 ký tự)
-                        <input
-                          type="text"
-                          value={rejectReason}
-                          minLength={3}
-                          maxLength={500}
-                          required
-                          onChange={(e) => setRejectReason(e.target.value)}
-                          placeholder="Ví dụ: Spam hoặc chứa số điện thoại cá nhân"
-                        />
-                      </label>
-                      <button
-                        type="submit"
-                        className="button danger"
-                        disabled={busy || rejectReason.trim().length < 3}
-                      >
-                        Xác nhận từ chối
-                      </button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="catalog-actions">
-            <button
-              type="button"
-              className="button secondary"
-              disabled={page === 1}
-              onClick={() => setPage(page - 1)}
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="review-reject-form"
+              variant="danger"
+              size="md"
+              disabled={reject.isPending || rejectReason.trim().length < 3}
             >
-              Trang trước
-            </button>
-            <span>Trang {page}</span>
-            <button
-              type="button"
-              className="button secondary"
-              disabled={page * PAGE_SIZE >= Number(query.data.totalItems)}
-              onClick={() => setPage(page + 1)}
-            >
-              Trang sau
-            </button>
-          </div>
-        </>
-      )}
+              {reject.isPending && (
+                <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+              )}
+              <span>Xác nhận từ chối</span>
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="review-reject-form"
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const trimmed = rejectReason.trim();
+            if (!rejectingItem || trimmed.length < 3) return;
+            reject.mutate({ reviewId: rejectingItem.id, reason: trimmed });
+          }}
+        >
+          {reject.isError && <FormErrorBanner error={reject.error} />}
+
+          <FormField
+            id="review-reject-reason"
+            label="Lý do từ chối (tối thiểu 3 ký tự)"
+            required
+            hint="Ghi rõ lý do để nội bộ kiểm tra và đối chiếu khi cần."
+          >
+            <Textarea
+              id="review-reject-reason"
+              value={rejectReason}
+              minLength={3}
+              maxLength={500}
+              required
+              disabled={reject.isPending}
+              onChange={(event) => setRejectReason(event.target.value)}
+              placeholder="Ví dụ: Spam hoặc chứa số điện thoại cá nhân"
+            />
+          </FormField>
+        </form>
+      </Modal>
     </section>
   );
 }

@@ -7,6 +7,9 @@ import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
+import { Bold, Heading2, Italic, List, ListOrdered, Table2 } from "lucide-react";
+import { cn } from "../../lib/cn";
+import { Alert, Badge } from "../ui/index";
 
 const richImage = Image.extend({
   parseHTML() { return [{ tag: 'img[src^="https://"]' }]; }
@@ -163,16 +166,45 @@ function installSource(editor: Editor, html: string | null | undefined, json: st
   return !html || htmlStructure(html) === htmlStructure(htmlForSave(editor), true);
 }
 
-export function ProductRichText({ id, label, initialHtml, initialJson, onChange, disabled, productCards = false, contentTools }: {
-  id: string; label: string; initialHtml?: string | null; initialJson?: string | null; onChange?: (value: RichChange | undefined) => void; disabled?: boolean;
-  productCards?: boolean; contentTools?: (editor: Editor) => React.ReactNode;
+export function ProductRichText({
+  id,
+  label,
+  initialHtml,
+  initialJson,
+  onChange,
+  disabled,
+  productCards = false,
+  contentTools,
+  showWordCount = false,
+  minWords = 150,
+  error
+}: {
+  id: string;
+  label: string;
+  initialHtml?: string | null;
+  initialJson?: string | null;
+  onChange?: (value: RichChange | undefined) => void;
+  disabled?: boolean;
+  productCards?: boolean;
+  contentTools?: (editor: Editor) => React.ReactNode;
+  showWordCount?: boolean;
+  minWords?: number;
+  error?: string;
 }) {
   const [verified, setVerified] = useState<{ editor: Editor; html: typeof initialHtml; json: typeof initialJson; editing: boolean; supported: boolean }>();
   const baseline = useRef<DocumentNode | null>(null);
   const editing = !!onChange;
   const currentVerification = verified?.html === initialHtml && verified?.json === initialJson && verified?.editing === editing ? verified : undefined;
   const editor = useEditor({ extensions: productCards ? [...extensions, productCard] : extensions, immediatelyRender: false, editable: false,
-    editorProps: { attributes: { id, role: "textbox", "aria-multiline": "true", "aria-label": label, class: "product-rich-content" } },
+    editorProps: {
+      attributes: {
+        id,
+        role: "textbox",
+        "aria-multiline": "true",
+        "aria-label": label,
+        class: "product-rich-content m-0 min-h-[168px] max-h-[440px] overflow-y-auto rounded-none border-0 bg-transparent px-3.5 py-3 text-[13.5px] leading-relaxed text-[var(--fg)] focus:outline-none"
+      }
+    },
     onUpdate: ({ editor }) => {
       if (disabled || !editing || currentVerification?.editor !== editor || !currentVerification.supported || !baseline.current) return;
       if (baseline.current.eq(editor.state.doc)) onChange?.(undefined);
@@ -181,8 +213,20 @@ export function ProductRichText({ id, label, initialHtml, initialJson, onChange,
     } });
   const supported = currentVerification?.editor === editor && !!currentVerification?.supported;
   const editable = editing && supported && !disabled;
-  const marks = useEditorState({ editor, selector: ({ editor }) => ({ bold: editor?.isActive("bold"), italic: editor?.isActive("italic"),
-    heading: editor?.isActive("heading"), list: editor?.isActive("bulletList"), ordered: editor?.isActive("orderedList") }) });
+  const marks = useEditorState({
+    editor,
+    selector: ({ editor: current }) => {
+      const text = showWordCount ? current?.getText().trim() ?? "" : "";
+      return {
+        bold: current?.isActive("bold"),
+        italic: current?.isActive("italic"),
+        heading: current?.isActive("heading"),
+        list: current?.isActive("bulletList"),
+        ordered: current?.isActive("orderedList"),
+        wordCount: text ? text.split(/\s+/).filter(Boolean).length : 0
+      };
+    }
+  });
   useEffect(() => {
     if (!editor) return;
     editor.setEditable(editable, false);
@@ -198,19 +242,161 @@ export function ProductRichText({ id, label, initialHtml, initialJson, onChange,
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setVerified({ editor, html: initialHtml, json: initialJson, editing, supported });
   }, [editor, initialHtml, initialJson, editing]);
-  if (!editor) return <p role="status">Đang mở trình soạn thảo…</p>;
-  return <section className="product-rich" aria-label={label}>
-    <strong>{label}</strong>
-    {editing && currentVerification?.editor === editor && !supported && <p className="hint" role="status">Nội dung này có cấu trúc mà trình soạn thảo chưa thể lưu nguyên vẹn. Bạn vẫn có thể sửa và lưu các thông tin khác.</p>}
-    {editing && supported && <div className="catalog-actions" role="group" onMouseDown={event => { if (event.target instanceof HTMLButtonElement) event.preventDefault(); }} aria-label={`Định dạng ${label.toLowerCase()}`}>
-      <button type="button" disabled={disabled} className="button secondary" aria-pressed={marks?.bold} onClick={() => editor.chain().toggleBold().run()}>Đậm</button>
-      <button type="button" disabled={disabled} className="button secondary" aria-pressed={marks?.italic} onClick={() => editor.chain().toggleItalic().run()}>Nghiêng</button>
-      <button type="button" disabled={disabled} className="button secondary" aria-pressed={marks?.heading} onClick={() => editor.chain().toggleHeading({ level: 2 }).run()}>Tiêu đề</button>
-      <button type="button" disabled={disabled} className="button secondary" aria-pressed={marks?.list} onClick={() => editor.chain().toggleBulletList().run()}>Danh sách dấu đầu dòng</button>
-      <button type="button" disabled={disabled} className="button secondary" aria-pressed={marks?.ordered} onClick={() => editor.chain().toggleOrderedList().run()}>Danh sách đánh số</button>
-      <button type="button" disabled={disabled} className="button secondary" onClick={() => editor.chain().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run()}>Thêm bảng</button>
-    </div>}
-    {editable && contentTools?.(editor)}
-    <EditorContent editor={editor} />
-  </section>;
+
+  const words = marks?.wordCount ?? 0;
+
+  if (!editor) {
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium leading-5 text-[var(--fg)]">{label}</span>
+        </div>
+        <p
+          role="status"
+          className="rounded-[10px] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-6 text-xs text-[var(--muted)]"
+        >
+          Đang mở trình soạn thảo…
+        </p>
+      </div>
+    );
+  }
+
+  const toolbarBtnClass = (active?: boolean) =>
+    cn(
+      "inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] border px-2 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
+      active
+        ? "border-[var(--primary-border)] bg-[var(--primary-soft)] text-[var(--primary-ink)]"
+        : "border-transparent bg-transparent text-[var(--fg-2)] hover:border-[var(--border)] hover:bg-[var(--bg)] hover:text-[var(--fg)]"
+    );
+
+  return (
+    <section className="space-y-1.5" aria-label={label}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={id} className="text-[13px] font-medium leading-5 text-[var(--fg)]">
+          {label}
+        </label>
+        {showWordCount && (
+          <Badge tone={words >= minWords ? "ok" : "warn"} className="tabular-nums">
+            {words >= minWords
+              ? `${words} từ · đạt ngưỡng ${minWords}`
+              : `${words}/${minWords} từ · dễ noindex mỏng`}
+          </Badge>
+        )}
+      </div>
+
+      {editing && currentVerification?.editor === editor && !supported && (
+        <Alert tone="warn" role="status">
+          Nội dung này có cấu trúc mà trình soạn thảo chưa thể lưu nguyên vẹn. Bạn vẫn có thể sửa và lưu các thông tin khác.
+        </Alert>
+      )}
+
+      <div
+        className={cn(
+          "overflow-hidden rounded-[10px] border transition-colors",
+          error
+            ? "border-[var(--bad)] focus-within:border-[var(--bad)] focus-within:ring-2 focus-within:ring-[var(--bad-bg)]"
+            : "border-[var(--border)] focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--primary-soft)]",
+          editable ? "bg-[var(--bg)]" : "bg-[var(--canvas)]"
+        )}
+      >
+        {editing && supported && (
+          <div
+            className="flex flex-wrap items-center gap-1 border-b border-[var(--border-soft)] bg-[var(--canvas)] px-2 py-1.5"
+            role="group"
+            onMouseDown={(event) => {
+              if (event.target instanceof Element && event.target.closest("button")) {
+                event.preventDefault();
+              }
+            }}
+            aria-label={`Định dạng ${label.toLowerCase()}`}
+          >
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(marks?.bold)}
+              aria-pressed={marks?.bold}
+              aria-label="Đậm"
+              title="Đậm"
+              onClick={() => editor.chain().toggleBold().run()}
+            >
+              <Bold size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Đậm</span>
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(marks?.italic)}
+              aria-pressed={marks?.italic}
+              aria-label="Nghiêng"
+              title="Nghiêng"
+              onClick={() => editor.chain().toggleItalic().run()}
+            >
+              <Italic size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Nghiêng</span>
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(marks?.heading)}
+              aria-pressed={marks?.heading}
+              aria-label="Tiêu đề"
+              title="Tiêu đề H2"
+              onClick={() => editor.chain().toggleHeading({ level: 2 }).run()}
+            >
+              <Heading2 size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Tiêu đề</span>
+            </button>
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[var(--border)]" />
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(marks?.list)}
+              aria-pressed={marks?.list}
+              aria-label="Danh sách dấu đầu dòng"
+              title="Danh sách dấu đầu dòng"
+              onClick={() => editor.chain().toggleBulletList().run()}
+            >
+              <List size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(marks?.ordered)}
+              aria-pressed={marks?.ordered}
+              aria-label="Danh sách đánh số"
+              title="Danh sách đánh số"
+              onClick={() => editor.chain().toggleOrderedList().run()}
+            >
+              <ListOrdered size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(false)}
+              aria-label="Thêm bảng"
+              title="Thêm bảng 2×2"
+              onClick={() => editor.chain().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run()}
+            >
+              <Table2 size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Bảng</span>
+            </button>
+          </div>
+        )}
+
+        {editable && contentTools && (
+          <div className="border-b border-[var(--border-soft)] bg-[var(--canvas)]/60 px-2.5 py-1.5">
+            {contentTools(editor)}
+          </div>
+        )}
+
+        <EditorContent editor={editor} />
+      </div>
+
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-[12px] font-medium leading-relaxed text-[var(--bad-fg)]">
+          {error}
+        </p>
+      )}
+    </section>
+  );
 }

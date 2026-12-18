@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { AdminApi, type Auth } from "../lib/api";
 import { OrderAttempts } from "../lib/order-attempts";
+import { ToastProvider } from "./ui/toast";
 
 export const authKey = ["auth", "me"] as const;
 
@@ -57,7 +58,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [runtime] = useState(createAdminRuntime);
   const [notice, setNotice] = useState("");
   return <QueryClientProvider client={runtime.queries}><RuntimeContext.Provider value={{ ...runtime, notice, setNotice }}>
-    {children}
+    <ToastProvider>{children}</ToastProvider>
   </RuntimeContext.Provider></QueryClientProvider>;
 }
 

@@ -3,8 +3,19 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import {
+  BookOpen,
+  CheckCircle2,
+  ClipboardList,
+  Loader2,
+  PackageSearch,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  XCircle
+} from "lucide-react";
 import { ApiError, isConcurrencyConflict } from "../../lib/api";
+import { cn } from "../../lib/cn";
 import {
   InventoryApi,
   inventoryAlertsKey,
@@ -21,16 +32,59 @@ import {
   hasStaleStocktakeError,
   isInvalidStatusTransition,
   parseCountedQty,
+  shortVariantId,
   stocktakeDelta,
   stocktakeStatusLabels,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
 import { useProductNavigationGuard } from "../products/product-navigation";
 import { useAdmin } from "../providers";
-import { Confirmation, Feedback, FormError, Pending } from "../ui";
-import { VariantIdentity, VariantPicker, useHydratedVariantLabels } from "./variant-picker";
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyableText,
+  EmptyState,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Input,
+  PageHeader,
+  RowContextMenu,
+  RowContextMenuButton,
+  STOCKTAKE_STATUS_BADGE,
+  SectionCard,
+  SectionCardBody,
+  SectionCardHeader,
+  StatusBadge,
+  buttonClassName,
+  useRowContextMenu,
+  useToast,
+  type RowContextMenuItem
+} from "../ui/index";
+import {
+  VariantIdentity,
+  VariantPicker,
+  useHydratedVariantLabels
+} from "./variant-picker";
 
-export function StocktakeDetail({ id, perms }: { id: string; perms: InventoryPermissions }) {
+function resolveStocktakeBadge(status: string) {
+  return (
+    STOCKTAKE_STATUS_BADGE[status] ?? {
+      label: stocktakeStatusLabels[status] ?? status,
+      tone: "neu" as const
+    }
+  );
+}
+
+export function StocktakeDetail({
+  id,
+  perms
+}: {
+  id: string;
+  perms: InventoryPermissions;
+}) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -41,22 +95,35 @@ export function StocktakeDetail({ id, perms }: { id: string; perms: InventoryPer
     refetchOnWindowFocus: false
   });
 
-  if (query.isPending) return <Pending>Đang tải phiên kiểm kê…</Pending>;
+  if (query.isPending) {
+    return <InlineLoading label="Đang tải phiên kiểm kê…" />;
+  }
+
   if (query.isError) {
     if (query.error instanceof ApiError && query.error.status === 404) {
       return (
-        <section className="empty-state">
-          <h2>Không tìm thấy phiên kiểm kê</h2>
-          <p>Phiên kiểm kê không tồn tại hoặc đường dẫn không hợp lệ.</p>
-          <Link className="button" href="/inventory/stocktakes">Về danh sách kiểm kê</Link>
-        </section>
+        <EmptyState
+          icon={<ClipboardList size={22} />}
+          title="Không tìm thấy phiên kiểm kê"
+          description="Phiên kiểm kê không tồn tại hoặc đường dẫn không hợp lệ."
+          action={
+            <Link
+              href="/inventory/stocktakes"
+              className={buttonClassName({ variant: "primary", size: "md" })}
+            >
+              Về danh sách kiểm kê
+            </Link>
+          }
+        />
       );
     }
+
     return (
-      <div>
-        <FormError error={query.error} />
-        <button type="button" className="button secondary" onClick={() => void query.refetch()}>Thử tải lại</button>
-      </div>
+      <FormErrorBanner
+        error={query.error}
+        onReload={() => void query.refetch()}
+        reloadLabel="Thử tải lại"
+      />
     );
   }
 
@@ -67,7 +134,7 @@ export function StocktakeDetail({ id, perms }: { id: string; perms: InventoryPer
       perms={perms}
       onReloadLatest={async () => {
         const result = await query.refetch();
-        if (result.data) setReloadNonce(n => n + 1);
+        if (result.data) setReloadNonce((n) => n + 1);
       }}
     />
   );
@@ -84,6 +151,7 @@ function StocktakeDetailBody({
 }) {
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
+  const toast = useToast();
 
   const [doc, setDoc] = useState<StocktakeView>(initialDoc);
   const [selectedVariantId, setSelectedVariantId] = useState("");
@@ -91,12 +159,18 @@ function StocktakeDetailBody({
   const [qtyError, setQtyError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [apiError, setApiError] = useState<unknown>();
-  const [feedback, setFeedback] = useState("");
   const [staleConflict, setStaleConflict] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"count" | "submit" | "approve" | "cancel" | "reload" | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "count" | "submit" | "approve" | "cancel" | "reload" | null
+  >(null);
+  const [confirmAction, setConfirmAction] = useState<
+    "submit" | "approve" | "cancel" | null
+  >(null);
+  const lineContextMenu = useRowContextMenu<StocktakeView["lines"][number]>();
   const busy = useRef(false);
 
   const status = doc.document.status;
+  const statusMeta = resolveStocktakeBadge(status);
   const isCounting = status === "counting";
   const isSubmitted = status === "submitted";
   const canCancel = isCounting || isSubmitted;
@@ -105,10 +179,28 @@ function StocktakeDetailBody({
   const statusChanged = isInvalidStatusTransition(apiError);
 
   const allVariantIds = useMemo(
-    () => [...doc.lines.map(l => l.variantId), ...(selectedVariantId ? [selectedVariantId] : [])],
+    () => [
+      ...doc.lines.map((l) => l.variantId),
+      ...(selectedVariantId ? [selectedVariantId] : [])
+    ],
     [doc.lines, selectedVariantId]
   );
   const labels = useHydratedVariantLabels(allVariantIds, perms.canRead);
+
+  const summary = useMemo(() => {
+    let discrepancyCount = 0;
+    let totalDelta = 0;
+    for (const line of doc.lines) {
+      const delta = stocktakeDelta(line.countedQty, line.systemQtyAtCount);
+      if (delta !== 0) discrepancyCount += 1;
+      totalDelta += delta;
+    }
+    return {
+      lineCount: doc.lines.length,
+      discrepancyCount,
+      totalDelta
+    };
+  }, [doc.lines]);
 
   const countDirty = isCounting && Boolean(selectedVariantId || countedQty.trim());
   useProductNavigationGuard(countDirty, pendingAction !== null);
@@ -118,7 +210,6 @@ function StocktakeDetailBody({
     if (busy.current || staleConflict || !isCounting) return;
     setQtyError("");
     setApiError(undefined);
-    setFeedback("");
 
     if (!selectedVariantId) {
       setQtyError("Vui lòng chọn biến thể để nhập số đếm.");
@@ -132,19 +223,40 @@ function StocktakeDetailBody({
       return;
     }
 
+    const savedVariantKey = selectedVariantId.toLowerCase();
+    const savedLabel = labels[savedVariantKey];
+
     // Serialize count writes per session so rowVersion advances cleanly without self-conflict (RISK-01).
     busy.current = true;
     setPendingAction("count");
     try {
-      const updated = await api.countStocktakeLine(doc.document.id, selectedVariantId, doc.document.rowVersion, parsedQty);
+      const updated = await api.countStocktakeLine(
+        doc.document.id,
+        selectedVariantId,
+        doc.document.rowVersion,
+        parsedQty
+      );
       setDoc(updated);
       queries.setQueryData(inventoryStocktakeKey(updated.document.id), updated);
       setSelectedVariantId("");
       setCountedQty("");
-      setFeedback("Đã lưu số đếm kiểm kê.");
+      toast.success(
+        "Đã lưu số đếm kiểm kê.",
+        savedLabel
+          ? `${savedLabel.sku} · Thực đếm: ${formatInt(parsedQty)}`
+          : `Thực đếm: ${formatInt(parsedQty)}`
+      );
     } catch (error) {
       setApiError(error);
-      if (isConcurrencyConflict(error)) setStaleConflict(true);
+      if (isConcurrencyConflict(error)) {
+        setStaleConflict(true);
+        toast.error(
+          "Xung đột phiên bản",
+          "Phiên kiểm kê đã thay đổi ở phiên làm việc khác."
+        );
+      } else {
+        toast.error("Không thể lưu số đếm kiểm kê");
+      }
     } finally {
       busy.current = false;
       setPendingAction(null);
@@ -154,35 +266,57 @@ function StocktakeDetailBody({
   async function handleTransition(action: "submit" | "approve" | "cancel") {
     if (busy.current || staleConflict) return;
     setApiError(undefined);
-    setFeedback("");
     busy.current = true;
     setPendingAction(action);
     try {
-      const updated = action === "submit"
-        ? await api.submitStocktake(doc.document.id, doc.document.rowVersion)
-        : action === "approve"
-          ? await api.approveStocktake(doc.document.id, doc.document.rowVersion)
-          : await api.cancelStocktake(doc.document.id, doc.document.rowVersion);
+      const updated =
+        action === "submit"
+          ? await api.submitStocktake(doc.document.id, doc.document.rowVersion)
+          : action === "approve"
+            ? await api.approveStocktake(doc.document.id, doc.document.rowVersion)
+            : await api.cancelStocktake(doc.document.id, doc.document.rowVersion);
       setDoc(updated);
       queries.setQueryData(inventoryStocktakeKey(updated.document.id), updated);
       void queries.invalidateQueries({ queryKey: [...inventoryStocktakesKey, "list"] });
+      void queries.invalidateQueries({ queryKey: [...inventoryStocktakesKey, "summary"] });
       if (action === "approve") {
         void queries.invalidateQueries({ queryKey: inventoryStockKey });
         void queries.invalidateQueries({ queryKey: inventoryAlertsKey });
       }
-      setFeedback(
-        action === "submit"
-          ? `Đã gửi duyệt phiên kiểm kê ${updated.document.code}.`
-          : action === "approve"
-            ? `Đã duyệt phiên kiểm kê ${updated.document.code} và áp chênh lệch vào tồn kho.`
-            : `Đã hủy phiên kiểm kê ${updated.document.code}.`
-      );
+      if (action === "submit") {
+        toast.success(`Đã gửi duyệt phiên kiểm kê ${updated.document.code}.`);
+      } else if (action === "approve") {
+        toast.success(
+          `Đã duyệt phiên kiểm kê ${updated.document.code}.`,
+          "Đã áp chênh lệch vào tồn kho hiện tại."
+        );
+      } else {
+        toast.info(
+          `Đã hủy phiên kiểm kê ${updated.document.code}.`,
+          "Phiên kiểm kê không làm thay đổi tồn kho."
+        );
+      }
     } catch (error) {
       setApiError(error);
-      if (isConcurrencyConflict(error)) setStaleConflict(true);
+      if (isConcurrencyConflict(error)) {
+        setStaleConflict(true);
+        toast.error(
+          "Xung đột phiên bản",
+          "Phiên kiểm kê đã thay đổi ở phiên làm việc khác."
+        );
+      } else {
+        toast.error(
+          action === "submit"
+            ? "Không thể gửi duyệt phiên kiểm kê"
+            : action === "approve"
+              ? "Không thể duyệt phiên kiểm kê"
+              : "Không thể hủy phiên kiểm kê"
+        );
+      }
     } finally {
       busy.current = false;
       setPendingAction(null);
+      setConfirmAction(null);
     }
   }
 
@@ -192,245 +326,763 @@ function StocktakeDetailBody({
     setPendingAction("reload");
     try {
       await onReloadLatest();
+      toast.info("Đã tải phiên bản mới nhất của phiên kiểm kê.");
+    } catch (error) {
+      setApiError(error);
+      toast.error("Không thể tải lại phiên kiểm kê");
     } finally {
       busy.current = false;
       setPendingAction(null);
     }
   }
 
-  return (
-    <section className="inventory-panel" aria-labelledby="stocktake-detail-heading">
-      <div className="inventory-section-header">
-        <div>
-          <Link className="product-link-button" href="/inventory/stocktakes">← Danh sách kiểm kê</Link>
-          <h2 id="stocktake-detail-heading">Phiên kiểm kê {doc.document.code}</h2>
-          <div className="inventory-badges">
-            <span className={`inventory-badge ${status === "approved" ? "is-ok" : status === "cancelled" ? "is-muted" : "is-warning"}`}>
-              {stocktakeStatusLabels[status] ?? status}
-            </span>
-            <span className="hint">Tạo lúc {formatVnDateTime(doc.document.createdAt)}</span>
-            {doc.document.submittedAt && <span className="hint">Gửi duyệt: {formatVnDateTime(doc.document.submittedAt)}</span>}
-            {doc.document.approvedAt && <span className="hint">Duyệt lúc: {formatVnDateTime(doc.document.approvedAt)}</span>}
-          </div>
-          {doc.document.note && <p className="hint">Ghi chú: {doc.document.note}</p>}
-        </div>
-      </div>
+  const confirmConfig =
+    confirmAction === "submit"
+      ? {
+          title: `Gửi duyệt phiên kiểm kê ${doc.document.code}?`,
+          description:
+            "Sau khi gửi duyệt, bạn không thể chỉnh sửa thêm số đếm trên phiên này.",
+          confirmLabel: "Xác nhận gửi duyệt",
+          tone: "primary" as const
+        }
+      : confirmAction === "approve"
+        ? {
+            title: `Duyệt phiên kiểm kê ${doc.document.code}?`,
+            description:
+              "Hệ thống sẽ áp toàn bộ chênh lệch kiểm kê vào tồn kho hiện tại và ghi bút toán sổ kho. Thao tác này không thể hoàn tác.",
+            confirmLabel: "Xác nhận duyệt kiểm kê",
+            tone: "primary" as const
+          }
+        : confirmAction === "cancel"
+          ? {
+              title: `Hủy phiên kiểm kê ${doc.document.code}?`,
+              description:
+                "Phiên kiểm kê sẽ chuyển sang trạng thái Đã hủy và không làm thay đổi tồn kho.",
+              confirmLabel: "Xác nhận hủy phiên",
+              tone: "danger" as const
+            }
+          : null;
 
-      {feedback && <Feedback>{feedback}</Feedback>}
-      <FormError error={apiError} />
+  const activeLineMenu = useMemo(() => {
+    const line = lineContextMenu.state?.payload;
+    if (!line) return null;
+    const label = labels[line.variantId.toLowerCase()];
+    const fullName = label
+      ? label.variantName
+        ? `${label.productName} · ${label.variantName}`
+        : label.productName
+      : undefined;
+    const items: RowContextMenuItem[] = [
+      ...(label?.sku
+        ? [
+            {
+              id: "copy-sku",
+              label: "Sao chép SKU",
+              hint: label.sku,
+              copyValue: label.sku,
+              copyLabel: "SKU"
+            }
+          ]
+        : []),
+      ...(label?.productName
+        ? [
+            {
+              id: "copy-product-name",
+              label: "Sao chép tên sản phẩm",
+              copyValue: label.productName,
+              copyLabel: "tên sản phẩm"
+            }
+          ]
+        : []),
+      ...(label?.variantName && fullName
+        ? [
+            {
+              id: "copy-variant-name",
+              label: "Sao chép tên biến thể",
+              copyValue: fullName,
+              copyLabel: "tên biến thể"
+            }
+          ]
+        : []),
+      {
+        id: "copy-variant-id",
+        label: "Sao chép mã biến thể",
+        hint: shortVariantId(line.variantId),
+        copyValue: line.variantId,
+        copyLabel: "mã biến thể"
+      },
+      {
+        id: "copy-stocktake-code",
+        label: "Sao chép mã phiên kiểm kê",
+        hint: doc.document.code,
+        copyValue: doc.document.code,
+        copyLabel: "mã phiên kiểm kê"
+      },
+      ...(perms.canViewMovements
+        ? [
+            {
+              id: "open-movements",
+              label: "Xem sổ kho",
+              href: `/inventory/${line.variantId}/movements`,
+              icon: <BookOpen size={14} aria-hidden="true" className="opacity-70" />,
+              dividerBefore: true
+            }
+          ]
+        : []),
+      ...(isCounting
+        ? [
+            {
+              id: "recount-line",
+              label: "Đếm lại dòng này",
+              icon: <RotateCcw size={14} aria-hidden="true" className="opacity-70" />,
+              disabled: pendingAction !== null || staleConflict,
+              dividerBefore: !perms.canViewMovements,
+              onSelect: () => {
+                setSelectedVariantId(line.variantId);
+                setCountedQty(String(line.countedQty));
+                setQtyError("");
+              }
+            }
+          ]
+        : [])
+    ];
+    return { title: label?.sku ?? shortVariantId(line.variantId), items };
+  }, [
+    doc.document.code,
+    isCounting,
+    labels,
+    lineContextMenu.state,
+    pendingAction,
+    perms.canViewMovements,
+    staleConflict
+  ]);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        backHref="/inventory/stocktakes"
+        backLabel="Danh sách kiểm kê"
+        title={`Phiên kiểm kê ${doc.document.code}`}
+        badge={
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyableText
+              variant="code-badge"
+              size="sm"
+              value={doc.document.code}
+              label="mã phiên kiểm kê"
+            />
+            <StatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+          </div>
+        }
+        description={
+          doc.document.note ? `Ghi chú: ${doc.document.note}` : undefined
+        }
+        meta={
+          <>
+            <span>Tạo lúc {formatVnDateTime(doc.document.createdAt)}</span>
+            {doc.document.submittedAt && (
+              <span>Gửi duyệt: {formatVnDateTime(doc.document.submittedAt)}</span>
+            )}
+            {doc.document.approvedAt && (
+              <span>Duyệt lúc: {formatVnDateTime(doc.document.approvedAt)}</span>
+            )}
+          </>
+        }
+      />
+
+      <FormErrorBanner error={apiError} />
 
       {hasStaleLines && (
-        <div className="alert" role="alert">
-          <AlertTriangle size={19} aria-hidden="true" />
-          <div>
-            <p>
-              Một hoặc nhiều dòng có số đếm đã lỗi thời vì có phiên kiểm kê khác duyệt trước.
-              Vui lòng hủy phiên kiểm kê hiện tại và tạo phiên mới để đếm lại.
-            </p>
-          </div>
-        </div>
+        <Alert tone="warn" role="alert" title="Số đếm kiểm kê đã lỗi thời">
+          <p>
+            Một hoặc nhiều dòng có số đếm đã lỗi thời vì có phiên kiểm kê khác duyệt
+            trước. Vui lòng hủy phiên kiểm kê hiện tại và tạo phiên mới để đếm lại.
+          </p>
+        </Alert>
       )}
 
       {(staleConflict || statusChanged) && (
-        <div className="inventory-conflict-bar" role="status">
+        <Alert
+          tone="warn"
+          role="status"
+          title={
+            staleConflict
+              ? "Phiên kiểm kê đã thay đổi ở phiên làm việc khác"
+              : "Trạng thái phiên kiểm kê đã thay đổi"
+          }
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pendingAction !== null}
+              onClick={() => void handleReload()}
+            >
+              <RefreshCw
+                size={13}
+                aria-hidden="true"
+                className={cn(pendingAction === "reload" && "animate-spin")}
+              />
+              <span>
+                {pendingAction === "reload"
+                  ? "Đang tải…"
+                  : "Bỏ thay đổi và tải phiên bản mới"}
+              </span>
+            </Button>
+          }
+        >
           <p>
             {staleConflict
-              ? "Phiên kiểm kê đã thay đổi ở phiên làm việc khác. Số liệu bạn đang nhập vẫn được giữ nguyên trên màn hình."
-              : "Trạng thái phiên kiểm kê đã thay đổi. Hãy tải lại phiên bản mới nhất."}
+              ? "Số liệu bạn đang nhập vẫn được giữ nguyên trên màn hình để đối chiếu trước khi tải bản mới."
+              : "Hãy tải lại phiên bản mới nhất trước khi tiếp tục thao tác."}
           </p>
-          <button
-            type="button"
-            className="button secondary"
-            disabled={pendingAction !== null}
-            onClick={() => void handleReload()}
-          >
-            {pendingAction === "reload" ? "Đang tải…" : "Bỏ thay đổi và tải phiên bản mới"}
-          </button>
-        </div>
+        </Alert>
       )}
 
-      {isCounting && (
-        <form className="catalog-form inventory-form-card" onSubmit={handleSaveCount} noValidate>
-          <h3>Ghi nhận số đếm biến thể</h3>
-          <fieldset className="catalog-fieldset" disabled={pendingAction !== null || staleConflict}>
-            <div className="product-field">
-              <span className="inventory-field-label">Biến thể cần đếm</span>
-              <div className="inventory-selected-box">
-                {selectedVariantId ? (
-                  <VariantIdentity variantId={selectedVariantId} label={labels[selectedVariantId.toLowerCase()]} />
-                ) : (
-                  <span className="hint">Chưa chọn biến thể.</span>
-                )}
-                <button type="button" className="button secondary" onClick={() => setPickerOpen(true)}>
-                  {selectedVariantId ? "Đổi biến thể" : "Chọn biến thể"}
-                </button>
-              </div>
-            </div>
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-5">
+          {isCounting && (
+            <SectionCard aria-labelledby="stocktake-count-heading">
+              <SectionCardHeader>
+                <div>
+                  <h2
+                    id="stocktake-count-heading"
+                    className="text-[15px] font-semibold leading-5 text-[var(--fg)]"
+                  >
+                    Ghi nhận số đếm biến thể
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--muted)]">
+                    Chọn biến thể và nhập số lượng đếm thực tế tại kho.
+                  </p>
+                </div>
+              </SectionCardHeader>
 
-            <div className="product-field">
-              <label htmlFor="stocktake-counted-qty">Số đếm thực tế (nguyên ≥ 0)</label>
-              <input
-                id="stocktake-counted-qty"
-                type="text"
-                inputMode="numeric"
-                value={countedQty}
-                aria-invalid={Boolean(qtyError)}
-                onChange={event => setCountedQty(event.target.value)}
-                placeholder="Nhập số lượng đếm được…"
-              />
-              {qtyError && <p className="field-error" role="alert">{qtyError}</p>}
-            </div>
-          </fieldset>
+              <SectionCardBody>
+                <form onSubmit={handleSaveCount} noValidate className="space-y-4">
+                  <fieldset
+                    disabled={pendingAction !== null || staleConflict}
+                    className="m-0 space-y-4 border-0 p-0"
+                  >
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[13px] font-medium leading-5 text-[var(--fg)]">
+                        Biến thể cần đếm{" "}
+                        <span aria-hidden="true" className="text-[var(--bad)]">
+                          *
+                        </span>
+                      </span>
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          {selectedVariantId ? (
+                            <VariantIdentity
+                              variantId={selectedVariantId}
+                              label={labels[selectedVariantId.toLowerCase()]}
+                            />
+                          ) : (
+                            <span className="text-[13px] text-[var(--muted)]">
+                              Chưa chọn biến thể.
+                            </span>
+                          )}
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="md"
+                          onClick={() => setPickerOpen(true)}
+                        >
+                          <PackageSearch size={14} aria-hidden="true" />
+                          <span>
+                            {selectedVariantId ? "Đổi biến thể" : "Chọn biến thể"}
+                          </span>
+                        </Button>
+                      </div>
+                    </div>
 
-          <div className="catalog-actions">
-            <button type="submit" className="button" disabled={pendingAction !== null || staleConflict}>
-              {pendingAction === "count" ? "Đang lưu…" : "Lưu số đếm"}
-            </button>
-          </div>
-        </form>
-      )}
+                    <FormField
+                      id="stocktake-counted-qty"
+                      label="Số đếm thực tế (nguyên ≥ 0)"
+                      required
+                      error={qtyError || undefined}
+                    >
+                      <Input
+                        id="stocktake-counted-qty"
+                        type="text"
+                        inputMode="numeric"
+                        value={countedQty}
+                        invalid={Boolean(qtyError)}
+                        onChange={(event) => {
+                          setCountedQty(event.target.value);
+                          if (qtyError) setQtyError("");
+                        }}
+                        placeholder="Nhập số lượng đếm được…"
+                      />
+                    </FormField>
+                  </fieldset>
 
-      <div className="inventory-lines-section">
-        <h3>Các dòng đã đếm ({doc.lines.length})</h3>
-        <div className="table-scroll" role="region" aria-label="Bảng các dòng kiểm kê" tabIndex={0}>
-          <table>
-            <caption>Danh sách biến thể đã đếm trong phiên {doc.document.code}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Biến thể</th>
-                <th scope="col">Tồn hệ thống lúc đếm</th>
-                <th scope="col">Thực đếm</th>
-                <th scope="col">Chênh lệch</th>
-                <th scope="col">Thời điểm đếm (VN)</th>
-                {isCounting && <th scope="col">Thao tác</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {doc.lines.length === 0 ? (
-                <tr><td colSpan={isCounting ? 6 : 5} className="table-empty">Chưa có biến thể nào được đếm.</td></tr>
-              ) : (
-                doc.lines.map(line => {
-                  const key = line.variantId.toLowerCase();
-                  const delta = stocktakeDelta(line.countedQty, line.systemQtyAtCount);
-                  const lineErr = lineErrors[key];
-                  return (
-                    <tr key={line.variantId} className={lineErr ? "inventory-row-error" : undefined}>
-                      <td>
-                        <VariantIdentity variantId={line.variantId} label={labels[key]} />
-                        {lineErr && (
-                          <div className="inventory-line-alert" role="alert">
-                            {lineErr.messages.map((msg, i) => <p key={i}>{msg}</p>)}
-                          </div>
-                        )}
-                      </td>
-                      <td>{formatInt(line.systemQtyAtCount)}</td>
-                      <td><strong>{formatInt(line.countedQty)}</strong></td>
-                      <td>
-                        <strong className={delta > 0 ? "inventory-delta-pos" : delta < 0 ? "inventory-delta-neg" : undefined}>
-                          {formatSignedDelta(delta)}
-                        </strong>
-                      </td>
-                      <td>{formatVnDateTime(line.countedAt)}</td>
-                      {isCounting && (
-                        <td>
-                          <button
-                            type="button"
-                            className="button secondary"
-                            disabled={pendingAction !== null || staleConflict}
-                            onClick={() => {
-                              setSelectedVariantId(line.variantId);
-                              setCountedQty(String(line.countedQty));
-                              setQtyError("");
-                            }}
-                          >
-                            Đếm lại
-                          </button>
-                        </td>
+                  <div className="flex items-center justify-end border-t border-[var(--border-soft)] pt-3.5">
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      disabled={pendingAction !== null || staleConflict}
+                      aria-busy={pendingAction === "count" || undefined}
+                    >
+                      {pendingAction === "count" && (
+                        <Loader2
+                          size={14}
+                          className="animate-spin"
+                          aria-hidden="true"
+                        />
                       )}
+                      <span>
+                        {pendingAction === "count" ? "Đang lưu…" : "Lưu số đếm"}
+                      </span>
+                    </Button>
+                  </div>
+                </form>
+              </SectionCardBody>
+            </SectionCard>
+          )}
+
+          <SectionCard
+            aria-labelledby="stocktake-lines-heading"
+            className="overflow-hidden"
+          >
+            <SectionCardHeader>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id="stocktake-lines-heading"
+                  className="text-[15px] font-semibold leading-5 text-[var(--fg)]"
+                >
+                  Các dòng đã đếm ({doc.lines.length})
+                </h2>
+                {summary.discrepancyCount > 0 && (
+                  <Badge tone="warn">
+                    {formatInt(summary.discrepancyCount)} dòng lệch
+                  </Badge>
+                )}
+              </div>
+            </SectionCardHeader>
+
+            <div
+              className="hidden w-full overflow-x-auto md:block"
+              role="region"
+              aria-label="Bảng các dòng kiểm kê"
+              tabIndex={0}
+            >
+              <table className="w-full border-collapse text-left text-sm">
+                <caption className="sr-only">
+                  Danh sách biến thể đã đếm trong phiên {doc.document.code}
+                </caption>
+                <thead>
+                  <tr className="h-10 border-b border-[var(--border)] bg-[var(--head)]">
+                    <th
+                      scope="col"
+                      className="w-12 whitespace-nowrap py-2 pl-4 pr-2 text-center text-[13px] font-medium text-[var(--fg)]"
+                    >
+                      STT
+                    </th>
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap px-2.5 py-2 text-[13px] font-medium text-[var(--fg)]"
+                    >
+                      Biến thể
+                    </th>
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap px-2.5 py-2 text-right text-[13px] font-medium text-[var(--fg)]"
+                    >
+                      Tồn hệ thống lúc đếm
+                    </th>
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap px-2.5 py-2 text-right text-[13px] font-medium text-[var(--fg)]"
+                    >
+                      Thực đếm
+                    </th>
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap px-2.5 py-2 text-right text-[13px] font-medium text-[var(--fg)]"
+                    >
+                      Chênh lệch
+                    </th>
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap px-2.5 py-2 text-[13px] font-medium text-[var(--fg)] last:pr-4"
+                    >
+                      Thời điểm đếm (VN)
+                    </th>
+                    {isCounting && (
+                      <th
+                        scope="col"
+                        className="whitespace-nowrap py-2 pl-2.5 pr-4 text-right text-[13px] font-medium text-[var(--fg)]"
+                      >
+                        Thao tác
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {doc.lines.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={isCounting ? 7 : 6}
+                        className="px-4 py-10 text-center text-sm text-[var(--muted)]"
+                      >
+                        Chưa có biến thể nào được đếm.
+                      </td>
                     </tr>
+                  ) : (
+                    doc.lines.map((line, lineIndex) => {
+                      const key = line.variantId.toLowerCase();
+                      const delta = stocktakeDelta(
+                        line.countedQty,
+                        line.systemQtyAtCount
+                      );
+                      const lineErr = lineErrors[key];
+                      const deltaTone =
+                        delta > 0 ? "ok" : delta < 0 ? "bad" : "neu";
+                      return (
+                        <tr
+                          key={line.variantId}
+                          onContextMenu={(event) =>
+                            lineContextMenu.handleContextMenu(event, line)
+                          }
+                          className={cn(
+                            "group/row border-b border-[var(--border-soft)] last:border-b-0 transition-colors hover:bg-[var(--canvas)]",
+                            lineErr && "bg-[var(--bad-bg)]/45 hover:bg-[var(--bad-bg)]/55"
+                          )}
+                        >
+                          <td className="w-12 py-3 pl-4 pr-2 text-center align-top text-[12.5px] font-medium tabular-nums text-[var(--muted)]">
+                            {lineIndex + 1}
+                          </td>
+                          <td className="px-2.5 py-3 align-top">
+                            <VariantIdentity
+                              variantId={line.variantId}
+                              label={labels[key]}
+                            />
+                            {lineErr && (
+                              <Alert
+                                tone="bad"
+                                role="alert"
+                                className="mt-2 px-2.5 py-2 text-[12px]"
+                              >
+                                {lineErr.messages.map((msg, i) => (
+                                  <p key={i}>{msg}</p>
+                                ))}
+                              </Alert>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-2.5 py-3 text-right align-top text-[13px] tabular-nums text-[var(--fg-2)]">
+                            {formatInt(line.systemQtyAtCount)}
+                          </td>
+                          <td className="whitespace-nowrap px-2.5 py-3 text-right align-top text-[13px] font-semibold tabular-nums text-[var(--fg)]">
+                            {formatInt(line.countedQty)}
+                          </td>
+                          <td className="whitespace-nowrap px-2.5 py-3 text-right align-top">
+                            <Badge tone={deltaTone} className="tabular-nums">
+                              {formatSignedDelta(delta)}
+                            </Badge>
+                          </td>
+                          <td className="whitespace-nowrap px-2.5 py-3 align-top text-[12.5px] tabular-nums text-[var(--muted)] last:pr-4">
+                            {formatVnDateTime(line.countedAt)}
+                          </td>
+                          {isCounting && (
+                            <td className="whitespace-nowrap py-3 pl-2.5 pr-4 text-right align-top">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={pendingAction !== null || staleConflict}
+                                onClick={() => {
+                                  setSelectedVariantId(line.variantId);
+                                  setCountedQty(String(line.countedQty));
+                                  setQtyError("");
+                                }}
+                              >
+                                Đếm lại
+                              </Button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="divide-y divide-[var(--border-soft)] md:hidden">
+              {doc.lines.length === 0 ? (
+                <p className="px-4 py-10 text-center text-sm text-[var(--muted)]">
+                  Chưa có biến thể nào được đếm.
+                </p>
+              ) : (
+                doc.lines.map((line, lineIndex) => {
+                  const key = line.variantId.toLowerCase();
+                  const delta = stocktakeDelta(
+                    line.countedQty,
+                    line.systemQtyAtCount
+                  );
+                  const lineErr = lineErrors[key];
+                  const deltaTone = delta > 0 ? "ok" : delta < 0 ? "bad" : "neu";
+                  return (
+                    <div
+                      key={line.variantId}
+                      onContextMenu={(event) =>
+                        lineContextMenu.handleContextMenu(event, line)
+                      }
+                      className={cn(
+                        "space-y-2.5 p-3.5",
+                        lineErr && "bg-[var(--bad-bg)]/35"
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              data-mobile-row-number={lineIndex + 1}
+                              className="inline-flex items-center rounded-[5px] border border-[var(--border-soft)] bg-[var(--canvas)] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 tabular-nums text-[var(--muted)]"
+                            >
+                              #{lineIndex + 1}
+                            </span>
+                            <Badge tone={deltaTone} className="tabular-nums">
+                              Lệch {formatSignedDelta(delta)}
+                            </Badge>
+                          </div>
+                          <VariantIdentity
+                            variantId={line.variantId}
+                            label={labels[key]}
+                            compact
+                          />
+                        </div>
+                        <RowContextMenuButton
+                          ariaLabel={`Tùy chọn sao chép dòng kiểm kê ${lineIndex + 1}`}
+                          onOpen={(anchor) =>
+                            lineContextMenu.openAtElement(anchor, line)
+                          }
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/70 px-3 py-2 text-xs tabular-nums">
+                        <div>
+                          <span className="text-[var(--muted)]">Tồn hệ thống</span>
+                          <p className="font-semibold text-[var(--fg)]">
+                            {formatInt(line.systemQtyAtCount)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[var(--muted)]">Thực đếm</span>
+                          <p className="font-semibold text-[var(--fg)]">
+                            {formatInt(line.countedQty)}
+                          </p>
+                        </div>
+                        <div className="col-span-2 text-[var(--muted)]">
+                          Đếm lúc: {formatVnDateTime(line.countedAt)}
+                        </div>
+                      </div>
+
+                      {lineErr && (
+                        <Alert
+                          tone="bad"
+                          role="alert"
+                          className="px-2.5 py-2 text-[12px]"
+                        >
+                          {lineErr.messages.map((msg, i) => (
+                            <p key={i}>{msg}</p>
+                          ))}
+                        </Alert>
+                      )}
+
+                      {isCounting && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={pendingAction !== null || staleConflict}
+                          onClick={() => {
+                            setSelectedVariantId(line.variantId);
+                            setCountedQty(String(line.countedQty));
+                            setQtyError("");
+                          }}
+                        >
+                          Đếm lại
+                        </Button>
+                      )}
+                    </div>
                   );
                 })
               )}
-            </tbody>
-          </table>
+            </div>
+          </SectionCard>
         </div>
+
+        <aside className="space-y-4 xl:sticky xl:top-[76px]">
+          <SectionCard aria-labelledby="stocktake-workflow-heading">
+            <SectionCardHeader>
+              <h2
+                id="stocktake-workflow-heading"
+                className="text-[15px] font-semibold leading-5 text-[var(--fg)]"
+              >
+                Tiến độ &amp; Luồng duyệt
+              </h2>
+              <StatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+            </SectionCardHeader>
+
+            <SectionCardBody className="space-y-4">
+              <dl className="m-0 divide-y divide-[var(--border-soft)] rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3.5">
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <dt className="text-[12.5px] text-[var(--muted)]">
+                    Số dòng đã đếm
+                  </dt>
+                  <dd className="m-0 text-[14px] font-semibold tabular-nums text-[var(--fg)]">
+                    {formatInt(summary.lineCount)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <dt className="text-[12.5px] text-[var(--muted)]">
+                    Dòng có chênh lệch
+                  </dt>
+                  <dd
+                    className={cn(
+                      "m-0 text-[14px] font-semibold tabular-nums",
+                      summary.discrepancyCount > 0
+                        ? "text-[var(--warn-fg)]"
+                        : "text-[var(--fg)]"
+                    )}
+                  >
+                    {formatInt(summary.discrepancyCount)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2 py-2.5">
+                  <dt className="text-[12.5px] text-[var(--muted)]">
+                    Tổng chênh lệch
+                  </dt>
+                  <dd className="m-0">
+                    <Badge
+                      tone={
+                        summary.totalDelta > 0
+                          ? "ok"
+                          : summary.totalDelta < 0
+                            ? "bad"
+                            : "neu"
+                      }
+                      className="tabular-nums"
+                    >
+                      {formatSignedDelta(summary.totalDelta)}
+                    </Badge>
+                  </dd>
+                </div>
+              </dl>
+
+              <dl className="m-0 space-y-1.5 text-[12.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Tạo lúc (VN)</dt>
+                  <dd className="m-0 tabular-nums text-[var(--fg-2)]">
+                    {formatVnDateTime(doc.document.createdAt)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Gửi duyệt</dt>
+                  <dd className="m-0 tabular-nums text-[var(--fg-2)]">
+                    {formatVnDateTime(doc.document.submittedAt)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Duyệt lúc</dt>
+                  <dd className="m-0 tabular-nums text-[var(--fg-2)]">
+                    {formatVnDateTime(doc.document.approvedAt)}
+                  </dd>
+                </div>
+              </dl>
+
+              {(isCounting || isSubmitted) && (
+                <div className="space-y-2.5 border-t border-[var(--border-soft)] pt-3.5">
+                  {isCounting && (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        className="w-full"
+                        disabled={
+                          pendingAction !== null ||
+                          staleConflict ||
+                          doc.lines.length === 0
+                        }
+                        onClick={() => setConfirmAction("submit")}
+                      >
+                        <Send size={14} aria-hidden="true" />
+                        <span>Gửi duyệt</span>
+                      </Button>
+                      {doc.lines.length === 0 && (
+                        <p className="text-[12px] text-[var(--muted)]">
+                          Cần ghi nhận ít nhất 1 biến thể trước khi gửi duyệt.
+                        </p>
+                      )}
+                    </>
+                  )}
+
+                  {isSubmitted && perms.canApproveStocktake && (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      className="w-full"
+                      disabled={pendingAction !== null || staleConflict}
+                      onClick={() => setConfirmAction("approve")}
+                    >
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      <span>Duyệt kiểm kê</span>
+                    </Button>
+                  )}
+
+                  {isSubmitted && !perms.canApproveStocktake && (
+                    <Alert tone="info" role="status">
+                      <p>
+                        Chờ quản lý có quyền{" "}
+                        <code className="font-mono text-[12px]">
+                          inventory.approve
+                        </code>{" "}
+                        duyệt phiên kiểm kê này.
+                      </p>
+                    </Alert>
+                  )}
+
+                  {canCancel && (
+                    <Button
+                      variant="outline"
+                      size="md"
+                      className="w-full"
+                      disabled={pendingAction !== null || staleConflict}
+                      onClick={() => setConfirmAction("cancel")}
+                    >
+                      <XCircle
+                        size={14}
+                        aria-hidden="true"
+                        className="text-[var(--bad-fg)]"
+                      />
+                      <span>Hủy phiên</span>
+                    </Button>
+                  )}
+                </div>
+              )}
+            </SectionCardBody>
+          </SectionCard>
+        </aside>
       </div>
 
-      {(isCounting || isSubmitted) && (
-        <div className="catalog-actions inventory-form-actions">
-          {isCounting && (
-            <Confirmation
-              title={`Gửi duyệt phiên kiểm kê ${doc.document.code}?`}
-              confirmLabel="Xác nhận gửi duyệt"
-              pending={pendingAction === "submit"}
-              trigger={
-                <button
-                  type="button"
-                  className="button"
-                  disabled={pendingAction !== null || staleConflict || doc.lines.length === 0}
-                >
-                  Gửi duyệt
-                </button>
-              }
-              onConfirm={async () => {
-                await handleTransition("submit");
-              }}
-            >
-              Sau khi gửi duyệt, bạn không thể chỉnh sửa thêm số đếm trên phiên này.
-            </Confirmation>
-          )}
-
-          {isSubmitted && perms.canApproveStocktake && (
-            <Confirmation
-              title={`Duyệt phiên kiểm kê ${doc.document.code}?`}
-              confirmLabel="Xác nhận duyệt kiểm kê"
-              pending={pendingAction === "approve"}
-              trigger={
-                <button
-                  type="button"
-                  className="button"
-                  disabled={pendingAction !== null || staleConflict}
-                >
-                  Duyệt kiểm kê
-                </button>
-              }
-              onConfirm={async () => {
-                await handleTransition("approve");
-              }}
-            >
-              Hệ thống sẽ áp toàn bộ chênh lệch kiểm kê vào tồn kho hiện tại và ghi bút toán sổ kho. Thao tác này không thể hoàn tác.
-            </Confirmation>
-          )}
-
-          {isSubmitted && !perms.canApproveStocktake && (
-            <p className="inventory-muted-note" role="status">
-              Chờ quản lý có quyền <code>inventory.approve</code> duyệt phiên kiểm kê này.
-            </p>
-          )}
-
-          {canCancel && (
-            <Confirmation
-              title={`Hủy phiên kiểm kê ${doc.document.code}?`}
-              confirmLabel="Xác nhận hủy phiên"
-              pending={pendingAction === "cancel"}
-              trigger={
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={pendingAction !== null || staleConflict}
-                >
-                  Hủy phiên
-                </button>
-              }
-              onConfirm={async () => {
-                await handleTransition("cancel");
-              }}
-            >
-              Phiên kiểm kê sẽ chuyển sang trạng thái Đã hủy và không làm thay đổi tồn kho.
-            </Confirmation>
-          )}
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmConfig !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && pendingAction === null) {
+            setConfirmAction(null);
+          }
+        }}
+        title={confirmConfig?.title ?? ""}
+        description={confirmConfig?.description ?? ""}
+        confirmLabel={confirmConfig?.confirmLabel ?? "Xác nhận"}
+        tone={confirmConfig?.tone ?? "primary"}
+        busy={confirmAction !== null && pendingAction === confirmAction}
+        onConfirm={() => {
+          if (confirmAction) {
+            void handleTransition(confirmAction);
+          }
+        }}
+      />
 
       <VariantPicker
         open={pickerOpen}
@@ -438,15 +1090,26 @@ function StocktakeDetailBody({
         canWrite={perms.canWrite}
         title="Chọn biến thể kiểm kê"
         onClose={() => setPickerOpen(false)}
-        onSelect={items => {
+        onSelect={(items) => {
           if (items[0]) {
             setSelectedVariantId(items[0].variantId);
-            const existing = doc.lines.find(l => l.variantId.toLowerCase() === items[0].variantId.toLowerCase());
+            const existing = doc.lines.find(
+              (l) =>
+                l.variantId.toLowerCase() === items[0].variantId.toLowerCase()
+            );
             setCountedQty(existing ? String(existing.countedQty) : "");
             setQtyError("");
           }
         }}
       />
-    </section>
+
+      <RowContextMenu
+        open={Boolean(lineContextMenu.state && activeLineMenu)}
+        position={lineContextMenu.state?.position ?? null}
+        title={activeLineMenu?.title}
+        items={activeLineMenu?.items ?? []}
+        onClose={lineContextMenu.close}
+      />
+    </div>
   );
 }

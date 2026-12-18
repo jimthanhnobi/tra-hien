@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, Mail, MessageCircle, Phone } from "lucide-react";
 import type { CustomerTag } from "../../lib/customers-api";
 import {
   buildSafeZaloUrl,
@@ -15,71 +15,120 @@ import {
   type CustomerContactStatus,
   type CustomerGroup
 } from "../../lib/customers-forms";
+import {
+  Alert,
+  Badge,
+  Button,
+  CUSTOMER_CONTACT_STATUS_BADGE,
+  CUSTOMER_GROUP_BADGE,
+  CopyableText,
+  StatusBadge,
+  buttonClassName,
+  copyTextToClipboard,
+  useToast
+} from "../ui/index";
 
 export function TagChip({ tag }: { tag: Pick<CustomerTag, "name" | "color"> }) {
-  const dotColor = tag.color && isValidHexColor(tag.color) ? tag.color : "#5a7956";
+  const dotColor = tag.color && isValidHexColor(tag.color) ? tag.color : "#208368";
   return (
-    <span className="customer-tag-chip">
-      <span className="customer-tag-dot" style={{ backgroundColor: dotColor }} aria-hidden="true" />
-      <span>{tag.name}</span>
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 text-[11.5px] font-medium leading-4 text-[var(--fg-2)]">
+      <span
+        className="h-2 w-2 shrink-0 rounded-full"
+        style={{ backgroundColor: dotColor }}
+        aria-hidden="true"
+      />
+      <span className="truncate">{tag.name}</span>
     </span>
   );
 }
 
 export function ContactStatusBadge({ status }: { status: CustomerContactStatus | string }) {
-  const tone =
-    status === "active"
-      ? "is-ok"
-      : status === "do_not_contact"
-        ? "is-warning"
-        : status === "erased"
-          ? "is-danger"
-          : "is-muted";
-  const label = contactStatusLabels[status as CustomerContactStatus] ?? status;
-  return <span className={`inventory-badge ${tone}`}>{label}</span>;
+  const meta = CUSTOMER_CONTACT_STATUS_BADGE[status] ?? {
+    label: contactStatusLabels[status as CustomerContactStatus] ?? status,
+    tone: "neu" as const
+  };
+  return <StatusBadge label={meta.label} tone={meta.tone} />;
 }
 
-export function CustomerGroupBadge({ group, isVip }: { group: CustomerGroup | string; isVip?: boolean }) {
-  const label = customerGroupLabels[group as CustomerGroup] ?? group;
+export function CustomerGroupBadge({
+  group,
+  isVip
+}: {
+  group: CustomerGroup | string;
+  isVip?: boolean;
+}) {
+  const meta = CUSTOMER_GROUP_BADGE[group] ?? {
+    label: customerGroupLabels[group as CustomerGroup] ?? group,
+    tone: "neu" as const
+  };
   return (
-    <>
-      <span className="inventory-badge is-muted">{label}</span>
-      {isVip && <span className="customer-vip-badge">VIP</span>}
-    </>
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <StatusBadge label={meta.label} tone={meta.tone} showDot={false} />
+      {isVip && <Badge tone="tea">VIP</Badge>}
+    </span>
   );
 }
 
 export function CopyButton({
   value,
   label,
-  ariaLabel
+  ariaLabel,
+  toastLabel
 }: {
   value: string;
   label: string;
   ariaLabel?: string;
+  toastLabel?: string;
 }) {
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
 
   async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (!mountedRef.current) return;
+    if (ok) {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard API may be unavailable in restricted contexts.
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (mountedRef.current) setCopied(false);
+      }, 1800);
+      toast.success(`Đã sao chép ${toastLabel ?? label.toLowerCase()}`, value);
+    } else {
+      toast.error(
+        `Không thể sao chép ${toastLabel ?? label.toLowerCase()}`,
+        "Trình duyệt chặn truy cập bộ nhớ tạm."
+      );
     }
   }
 
   return (
-    <button
-      type="button"
-      className="inventory-copy-button"
+    <Button
+      variant="outline"
+      size="sm"
       aria-label={copied ? "Đã sao chép" : (ariaLabel ?? label)}
       onClick={() => void handleCopy()}
     >
-      {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+      {copied ? (
+        <Check size={13} aria-hidden="true" className="text-[var(--primary)]" />
+      ) : (
+        <Copy size={13} aria-hidden="true" />
+      )}
       <span>{copied ? "Đã sao chép" : label}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -96,42 +145,59 @@ export function QuickContactStrip({
   const zaloUrl = buildSafeZaloUrl(phoneE164);
 
   return (
-    <div className="customer-contact-strip">
-      {localPhone ? (
-        <div className="customer-contact-item">
-          <span className="customer-contact-value">{formatPhoneDisplay(phoneE164)}</span>
-          <div className="inventory-inline-actions">
-            <CopyButton value={localPhone} label="Sao chép SĐT" ariaLabel={`Sao chép SĐT ${localPhone}`} />
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Phone size={14} aria-hidden="true" className="shrink-0 text-[var(--muted)]" />
+        {localPhone ? (
+          <>
+            <CopyableText
+              variant="code-badge"
+              size="sm"
+              tone="primary"
+              value={localPhone}
+              displayText={formatPhoneDisplay(phoneE164)}
+              label="số điện thoại"
+            />
             {zaloUrl && (
               <a
-                className="inventory-copy-button"
+                className={buttonClassName({ variant: "outline", size: "sm" })}
                 href={zaloUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Mở Zalo ${localPhone}`}
               >
-                <ExternalLink size={15} aria-hidden="true" />
+                <ExternalLink size={13} aria-hidden="true" />
                 <span>Mở Zalo</span>
               </a>
             )}
-          </div>
-        </div>
-      ) : (
-        <div className="customer-contact-item">
-          <span className="hint">Chưa có số điện thoại</span>
-        </div>
-      )}
+          </>
+        ) : (
+          <span className="text-xs text-[var(--muted)]">Chưa có số điện thoại</span>
+        )}
+      </div>
 
       {zaloName && (
-        <div className="customer-contact-item">
-          <span className="customer-contact-label">Zalo: <strong>{zaloName}</strong></span>
-          <CopyButton value={zaloName} label="Sao chép Zalo" ariaLabel={`Sao chép Zalo ${zaloName}`} />
+        <div className="flex min-w-0 items-center gap-2 text-[13px] text-[var(--fg-2)]">
+          <MessageCircle size={14} aria-hidden="true" className="shrink-0 text-[var(--muted)]" />
+          <span className="shrink-0 text-xs text-[var(--muted)]">Zalo:</span>
+          <CopyableText
+            variant="inline-hover"
+            value={zaloName}
+            label="tên Zalo"
+            textClassName="font-medium text-[var(--fg)]"
+          />
         </div>
       )}
 
       {email && (
-        <div className="customer-contact-item">
-          <span className="customer-contact-label">Email: <strong>{email}</strong></span>
+        <div className="flex min-w-0 items-center gap-2 text-[13px] text-[var(--fg-2)]">
+          <Mail size={14} aria-hidden="true" className="shrink-0 text-[var(--muted)]" />
+          <CopyableText
+            variant="code-badge"
+            size="xs"
+            value={email}
+            label="email"
+          />
         </div>
       )}
     </div>
@@ -142,11 +208,19 @@ export function DuplicatePhoneLink({ error }: { error: unknown }) {
   const existingId = extractExistingCustomerId(error);
   if (!existingId) return null;
   return (
-    <div className="customer-duplicate-link" role="status">
-      <span>Số điện thoại này đang thuộc một hồ sơ khách hàng khác.</span>
-      <Link className="button secondary" href={`/customers/${existingId}`}>
-        Mở hồ sơ khách trùng
-      </Link>
-    </div>
+    <Alert
+      tone="warn"
+      role="status"
+      title="Số điện thoại đã tồn tại trên hệ thống"
+      description="Số điện thoại này đang thuộc một hồ sơ khách hàng khác."
+      action={
+        <Link
+          className={buttonClassName({ variant: "outline", size: "sm" })}
+          href={`/customers/${existingId}`}
+        >
+          Mở hồ sơ khách trùng
+        </Link>
+      }
+    />
   );
 }

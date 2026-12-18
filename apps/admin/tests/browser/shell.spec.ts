@@ -107,10 +107,49 @@ test("T08 expired session hides stale content before redirect", async ({ page })
   expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
 });
 
+test("T08 background auth/me focus recheck keeps active workspace visible without full-page spinner", async ({ page }) => {
+  await iam(page, ready);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Chào Minh An," })).toBeVisible();
+
+  let markStarted!: () => void;
+  let releaseMe!: () => void;
+  const meStarted = new Promise<void>(resolve => { markStarted = resolve; });
+  const meGate = new Promise<void>(resolve => { releaseMe = resolve; });
+
+  await page.route("**/api/v1/admin/auth/me", async route => {
+    markStarted();
+    await meGate;
+    await route.fallback();
+  });
+
+  const meResponse = page.waitForResponse(
+    response => response.url().endsWith("/api/v1/admin/auth/me") && response.status() === 200
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await meStarted;
+
+  await expect(page.getByRole("heading", { name: "Chào Minh An," })).toBeVisible();
+  await expect(page.getByText("Đang kiểm tra phiên làm việc…")).toHaveCount(0);
+
+  releaseMe();
+  await meResponse;
+  await expect(page.getByRole("heading", { name: "Chào Minh An," })).toBeVisible();
+  await expect(page.getByText("Đang kiểm tra phiên làm việc…")).toHaveCount(0);
+});
+
 test("T09/T10 backend permissions filter menus despite owner role, forbidden direct route, unknown route", async ({ page }, testInfo) => {
   await iam(page, { ...ready, user: { ...ready.user, roles: ["owner", "content"], permissions: ["catalog.read", "content.write"] } });
   await page.goto("/"); const nav = page.getByRole("navigation", { name: "Điều hướng chính" });
-  await expect(nav.getByRole("link", { name: "Nội dung" })).toBeVisible(); await expect(nav.getByRole("link", { name: "Tài chính" })).toHaveCount(0);
+  const contentGroup = nav.getByRole("button", { name: "Nội dung & SEO", exact: true });
+  await expect(contentGroup).toBeVisible();
+  await contentGroup.click();
+  await expect(nav.getByRole("link", { name: "Nội dung", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Báo cáo", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Tài chính", exact: true })).toHaveCount(0);
   await page.goto("/finance"); await expect(page.getByRole("heading", { name: "Bạn chưa có quyền truy cập" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("forbidden-desktop.png"), fullPage: true });
   await page.goto("/unknown"); await expect(page.getByRole("heading", { name: "Không tìm thấy trang" })).toBeVisible();
@@ -168,13 +207,20 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 768, height: 102
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const findings = await new AxeBuilder({ page }).analyze(); expect(findings.violations).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`shell-${viewport.width}.png`), fullPage: true });
-    if (viewport.width < 801) {
+    if (viewport.width < 768) {
       const trigger = page.getByRole("button", { name: "Mở điều hướng" }); await trigger.click(); await expect(page.getByRole("dialog")).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`drawer-${viewport.width}.png`), fullPage: true });
       await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0); await expect(trigger).toBeFocused();
+    } else if (viewport.width < 1024) {
+      await expect(page.getByRole("link", { name: "Báo cáo", exact: true }).first()).toHaveAccessibleName("Báo cáo");
+      await page.getByRole("button", { name: "Mở rộng thanh điều hướng" }).click();
+      await expect(page.getByRole("button", { name: "Thu gọn thanh điều hướng" })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`sidebar-expanded-${viewport.width}.png`), fullPage: true });
+      await page.getByRole("button", { name: "Thu gọn thanh điều hướng" }).click();
+      await expect(page.getByRole("link", { name: "Báo cáo", exact: true }).first()).toHaveAccessibleName("Báo cáo");
     } else {
       await page.getByRole("button", { name: "Thu gọn thanh điều hướng" }).click();
-      await expect(page.getByRole("link", { name: "Tài chính", exact: true }).first()).toHaveAccessibleName("Tài chính");
+      await expect(page.getByRole("link", { name: "Báo cáo", exact: true }).first()).toHaveAccessibleName("Báo cáo");
     }
   });
 }

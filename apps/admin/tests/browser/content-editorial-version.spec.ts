@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clickSegmentedTab, confirmDialog, getModal } from "./ui-helpers";
 
 const first = "00000000-0000-7000-8000-000000000001";
 const second = "00000000-0000-7000-8000-000000000002";
@@ -69,7 +70,7 @@ async function mockEditorial(page: Page, resource: Resource = "articles") {
 
 async function openEditor(page: Page, resource: Resource = "articles") {
   await page.goto("/content");
-  if (resource !== "articles") await page.getByRole("button", { name: tabs[resource], exact: true }).click();
+  if (resource !== "articles") await clickSegmentedTab(page, tabs[resource], { exact: true });
   await page.getByRole("button", { name: "Version 1", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Version 1", exact: true })).toBeVisible();
 }
@@ -81,7 +82,7 @@ async function refreshOnFocus(page: Page, mock: Awaited<ReturnType<typeof mockEd
   await expect(page.getByText(/Nội dung đã thay đổi trên máy chủ/)).toBeVisible();
 }
 
-const title = (page: Page) => page.getByLabel("Tiêu đề", { exact: true });
+const title = (page: Page) => page.getByRole("textbox", { name: /^Tiêu đề\s*\*?$/ });
 const reload = (page: Page) => page.getByRole("button", { name: "Nạp và xem bản mới" });
 const publish = (page: Page) => page.getByRole("button", { name: "Xuất bản", exact: true });
 
@@ -98,11 +99,14 @@ test("article refetch preserves title, Tiptap and metadata until deliberate relo
   await expect(editor).toHaveText("Unsaved rich text");
   await expect(page.getByLabel("Tiêu đề SEO", { exact: true })).toHaveValue("Unsaved SEO");
   await expect(publish(page)).toBeDisabled();
-  page.once("dialog", dialog => dialog.dismiss());
   await reload(page).click();
+  const reloadDialog = getModal(page, "Nạp bản mới và bỏ thay đổi chưa lưu?");
+  await expect(reloadDialog).toBeVisible();
+  await reloadDialog.getByRole("button", { name: "Hủy", exact: true }).click();
+  await expect(reloadDialog).toBeHidden();
   await expect(title(page)).toHaveValue("Unsaved title");
-  page.once("dialog", dialog => dialog.accept());
   await reload(page).click();
+  await confirmDialog(page, "Nạp và xem bản mới", "Nạp bản mới và bỏ thay đổi chưa lưu?");
   await expect(title(page)).toHaveValue("Version 2 from reviewer");
   await expect(editor).toHaveText("Saved version 2");
   await expect(page.getByLabel("Tiêu đề SEO", { exact: true })).toHaveValue("Saved SEO");
@@ -133,7 +137,7 @@ test("a stale article save sends the opened version and preserves the draft on 4
   await title(page).fill("Unsaved conflict");
   await page.locator("#content-document").fill("Unsaved body");
   mock.newer();
-  const save = page.getByRole("button", { name: "Lưu nội dung" });
+  const save = page.getByRole("button", { name: "Lưu nội dung" }).first();
   await save.click();
   await expect(page.getByText(/Dữ liệu có xung đột phiên bản/)).toBeVisible();
   await expect(title(page)).toHaveValue("Unsaved conflict");
@@ -145,10 +149,11 @@ test("a stale article save sends the opened version and preserves the draft on 4
 test("category background changes preserve local fields", async ({ page }) => {
   const mock = await mockEditorial(page, "article-categories");
   await openEditor(page, "article-categories");
-  await page.getByLabel("Tên", { exact: true }).fill("Unsaved category");
+  const categoryName = page.getByRole("textbox", { name: /^Tên\s*\*?$/ });
+  await categoryName.fill("Unsaved category");
   mock.newer();
   await refreshOnFocus(page, mock);
-  await expect(page.getByLabel("Tên", { exact: true })).toHaveValue("Unsaved category");
+  await expect(categoryName).toHaveValue("Unsaved category");
   await expect(page.getByRole("button", { name: "Lưu", exact: true })).toBeDisabled();
   expect(mock.writes).toHaveLength(0);
 });
@@ -158,9 +163,10 @@ test("a pending save response cannot replace the editor for another entity", asy
   await openEditor(page);
   const release = mock.hold();
   await title(page).fill("First entity saved");
-  await page.getByRole("button", { name: "Lưu nội dung" }).click();
+  await page.getByRole("button", { name: "Lưu nội dung" }).first().click();
   await expect.poll(() => mock.writes).toEqual([{ id: first, version: "1" }]);
-  await page.getByRole("button", { name: "Second entity" }).click();
+  await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.getByRole("button", { name: "Second entity", exact: true }).click();
   await expect(title(page)).toHaveValue("Second entity");
   await title(page).fill("Unsaved second entity");
   const completed = page.waitForResponse(response => response.request().method() === "PATCH");

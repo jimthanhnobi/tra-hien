@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { clickSegmentedTab, confirmDialog, getModal, selectCustomOption } from "./ui-helpers";
 
 const landingId = "00000000-0000-7000-8000-000000000141";
 const authorId = "00000000-0000-7000-8000-000000000142";
@@ -72,30 +73,37 @@ test("Landing page form previews <4 warning, publishes without toggling robotsNo
   });
 
   await page.goto("/content");
-  await page.getByRole("button", { name: "Trang chủ đề", exact: true }).click();
+  await clickSegmentedTab(page, "Trang chủ đề", { exact: true });
   await page.getByRole("button", { name: "Ấm chu nê", exact: true }).click();
   await expect(page.getByLabel("Đếm từ giới thiệu")).toContainText("150 / 150 từ tối thiểu");
   await page.getByRole("button", { name: "Xem trước sản phẩm khớp" }).click();
   await expect(page.getByRole("region", { name: "Xem trước sản phẩm khớp" })).toContainText("Dưới 4 sản phẩm khớp");
 
+  const statusRegion = page.getByRole("region", { name: "Trạng thái trang chủ đề" });
   await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Đã xuất bản" })).toBeVisible();
-  await expect(page.getByLabel("Ẩn khỏi chỉ mục (thủ công)")).not.toBeChecked();
+  await expect(statusRegion.getByRole("status")).toContainText("Đã xuất bản");
+  await expect(page.getByRole("switch", { name: "Ẩn khỏi chỉ mục (thủ công)" })).not.toBeChecked();
 
   // Trigger 409 conflict on save -> EditorialWarning appears and disables save.
   forceConflict = true;
-  await page.getByLabel("Tiêu đề", { exact: true }).fill("Ấm chu nê xung đột");
-  await page.getByRole("button", { name: "Lưu trang chủ đề" }).click();
+  const landingTitle = page.getByRole("textbox", { name: /^Tiêu đề\s*\*?$/ });
+  const saveLanding = page.getByRole("button", { name: "Lưu trang chủ đề" }).first();
+  await landingTitle.fill("Ấm chu nê xung đột");
+  await saveLanding.click();
   await expect(page.getByText(/Nội dung đã thay đổi trên máy chủ/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Lưu trang chủ đề" })).toBeDisabled();
+  await expect(saveLanding).toBeDisabled();
   forceConflict = false;
-  page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Nạp và xem bản mới" }).click();
-  await expect(page.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Ấm chu nê");
+  await confirmDialog(page, "Nạp và xem bản mới", "Nạp bản mới và bỏ thay đổi chưa lưu?");
+  await expect(landingTitle).toHaveValue("Ấm chu nê");
 
-  await page.getByLabel("Đích chuyển hướng 301 (tùy chọn)").fill("/danh-muc/am-tra");
   await page.getByRole("button", { name: "Lưu trữ", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Đã lưu trữ" })).toBeVisible();
+  const archiveModal = getModal(page, "Lưu trữ trang chủ đề");
+  await expect(archiveModal).toBeVisible();
+  await archiveModal.getByLabel("Đích chuyển hướng 301 (tùy chọn)").fill("/danh-muc/am-tra");
+  await archiveModal.getByRole("button", { name: "Xác nhận lưu trữ", exact: true }).click();
+  await expect(archiveModal).toBeHidden();
+  await expect(statusRegion.getByRole("status")).toContainText("Đã lưu trữ");
   expect(writes.at(-1)?.body.redirectTo).toBe("/danh-muc/am-tra");
 });
 
@@ -134,11 +142,14 @@ test("Content editor without staff.manage never calls /admin/staff and omits sta
   });
 
   await page.goto("/content");
-  await page.getByRole("button", { name: "Tác giả", exact: true }).click();
+  await clickSegmentedTab(page, "Tác giả", { exact: true });
   await page.getByRole("button", { name: "Biên tập viên", exact: true }).click();
-  await expect(page.getByLabel("Tài khoản nhân viên liên kết")).toHaveCount(0);
-  await page.getByLabel("Tên", { exact: true }).fill("Biên tập viên mới");
-  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  const authorModal = getModal(page, "Biên tập viên");
+  await expect(authorModal).toBeVisible();
+  await expect(authorModal.getByRole("combobox", { name: "Tài khoản nhân viên liên kết" })).toHaveCount(0);
+  await expect(authorModal.getByLabel("Tài khoản nhân viên liên kết")).toHaveCount(0);
+  await authorModal.getByRole("textbox", { name: /^Tên\s*\*?$/ }).fill("Biên tập viên mới");
+  await authorModal.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect.poll(() => patchBody).toBeDefined();
   expect(Object.prototype.hasOwnProperty.call(patchBody, "staffId")).toBe(false);
 });
@@ -179,14 +190,18 @@ test("Owner with staff.manage sees staff selector, gets 409 author_staff_already
   });
 
   await page.goto("/content");
-  await page.getByRole("button", { name: "Tác giả", exact: true }).click();
+  await clickSegmentedTab(page, "Tác giả", { exact: true });
   await page.getByRole("button", { name: "Nghệ nhân X", exact: true }).click();
-  await page.getByLabel("Tài khoản nhân viên liên kết").selectOption(staffId);
-  await page.getByRole("button", { name: "Lưu", exact: true }).click();
-  await expect(page.getByText(/Nhân viên đã được liên kết với tác giả khác/)).toBeVisible();
-  await page.getByLabel("Tài khoản nhân viên liên kết").selectOption("");
-  await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  const authorModal = getModal(page, "Nghệ nhân X");
+  await expect(authorModal).toBeVisible();
+  await selectCustomOption(authorModal, "Tài khoản nhân viên liên kết", { value: staffId });
+  await authorModal.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(authorModal.getByText(/Nhân viên đã được liên kết với tác giả khác/)).toBeVisible();
+  await selectCustomOption(authorModal, "Tài khoản nhân viên liên kết", { value: "" });
+  await authorModal.getByRole("button", { name: "Đóng", exact: true }).click();
+  await expect(authorModal).toBeHidden();
   await page.getByRole("button", { name: "Nghệ nhân X", exact: true }).click();
-  await page.getByRole("button", { name: "Xuất bản tác giả" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Đã xuất bản" })).toBeVisible();
+  await expect(authorModal).toBeVisible();
+  await authorModal.getByRole("button", { name: "Xuất bản tác giả" }).click();
+  await expect(authorModal.getByRole("status").filter({ hasText: "Đã xuất bản" })).toBeVisible();
 });

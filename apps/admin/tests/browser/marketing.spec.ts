@@ -10,6 +10,7 @@ import type {
   TrackingLinkView,
   VoucherView
 } from "../../src/lib/marketing-api";
+import { closeModal, confirmDialog, getModal, selectCustomOption } from "./ui-helpers";
 
 const STAFF_MARKETING_ID = "00000000-0000-7000-8000-000000000501";
 const STAFF_CONTENT_ID = "00000000-0000-7000-8000-000000000502";
@@ -847,12 +848,16 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
 
     // Edit campaign -> trigger 409 xmin conflict -> reload fresh -> save succeeds
     await page.getByRole("button", { name: "Sửa thông tin" }).click();
-    await page.getByLabel("Tên chiến dịch *").fill("Ấm Tử Sa tháng 12 (bản mới)");
-    await page.getByRole("button", { name: "Lưu thay đổi" }).click();
-    await expect(page.getByText(/Xung đột phiên bản \(409\)/)).toBeVisible();
-    await page.getByRole("button", { name: "Tải lại bản mới nhất" }).click();
-    await page.getByLabel("Tên chiến dịch *").fill("Ấm Tử Sa tháng 12 (đã đồng bộ)");
-    await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+    const editCampaignModal = getModal(page, "Sửa chiến dịch am-tu-sa-thang-12");
+    await expect(editCampaignModal).toBeVisible();
+    await editCampaignModal.getByLabel("Tên chiến dịch").fill("Ấm Tử Sa tháng 12 (bản mới)");
+    await editCampaignModal.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(editCampaignModal.getByText(/Xung đột phiên bản \(409\)/)).toBeVisible();
+    await editCampaignModal.getByRole("button", { name: "Tải lại bản mới nhất" }).click();
+    await expect(editCampaignModal.getByText(/Xung đột phiên bản \(409\)/)).toBeHidden();
+    await editCampaignModal.getByLabel("Tên chiến dịch").fill("Ấm Tử Sa tháng 12 (đã đồng bộ)");
+    await editCampaignModal.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(editCampaignModal).toBeHidden();
     await expect(page.getByText(/Đã cập nhật chiến dịch "Ấm Tử Sa tháng 12 \(đã đồng bộ\)"/)).toBeVisible();
 
     // Save products
@@ -866,14 +871,14 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByText("Nguyễn Thị Trà")).toBeVisible();
 
     await page.getByRole("button", { name: "Sinh người nhận & Tracking Links" }).click();
-    await expect(page.getByText(/Đã sinh 2 người nhận và liên kết theo dõi cá nhân hóa/)).toBeVisible();
+    await expect(page.getByText(/Đã sinh 2 người nhận & liên kết cá nhân hóa/)).toBeVisible();
     await expect(page.getByText("/r/CmpLk88A", { exact: true })).toBeVisible();
 
     // Draft disables mark-sent/skip until activated; activate -> run full P5-03 manual send flow!
     await expect(page.getByRole("button", { name: "Đã gửi cho Nguyễn Thị Trà" })).toBeDisabled();
 
     await page.getByRole("button", { name: "Kích hoạt chiến dịch" }).click();
-    await expect(page.getByText(/sang Đang chạy/)).toBeVisible();
+    await expect(page.getByText(/Trạng thái mới: Đang chạy/)).toBeVisible();
 
     // P5-03: verify progress bar, rendered message, Copy confirmation, safe Zalo link, and null-phone fallback.
     const progressBar = page.getByRole("progressbar", { name: "Tiến độ gửi tay chiến dịch" });
@@ -890,7 +895,7 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
 
     // Recipient #2 has zaloUrl = null -> NO broken Zalo link, displays fallback + copy Zalo name button.
     await expect(page.getByRole("link", { name: "Mở Zalo cho Trần Minh Đạo" })).toHaveCount(0);
-    await expect(page.getByText("Không có SĐT hợp lệ để mở link Zalo")).toBeVisible();
+    await expect(page.getByText("Không có SĐT Zalo")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sao chép tên Zalo của Trần Minh Đạo" })).toBeVisible();
 
     // Mark-sent #1 succeeds -> progress 1/2 (50%).
@@ -913,10 +918,11 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
 
     await page.getByRole("button", { name: "Khách đã rút đồng ý nhận tin" }).click();
     await page.getByRole("button", { name: "Xác nhận bỏ qua" }).click();
-    await expect(page.getByText("Đã bỏ qua người nhận Trần Minh Đạo.")).toBeVisible();
+    await expect(page.getByText("Đã bỏ qua người nhận Trần Minh Đạo")).toBeVisible();
     await expect(progressBar).toHaveAttribute("aria-valuenow", "2");
 
     await page.getByRole("button", { name: "Đánh dấu hoàn tất" }).click();
+    await confirmDialog(page, "Xác nhận hoàn tất", /Đánh dấu hoàn tất/);
     await expect(page.getByText(/Trạng thái cuối — khóa thêm người nhận/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Sinh người nhận & Tracking Links" })).toBeDisabled();
 
@@ -944,45 +950,52 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
 
     // Open Create dialog -> test Open Redirect client validation -> then create valid link
     await page.getByRole("button", { name: "Tạo liên kết mới" }).click();
-    await expect(page.getByRole("heading", { name: "Tạo liên kết theo dõi mới" })).toBeVisible();
+    const createLinkModal = getModal(page, "Tạo liên kết theo dõi mới");
+    await expect(createLinkModal).toBeVisible();
 
-    await page.getByLabel("Đường dẫn đích *").fill("https://evil.example/phish");
-    await page.getByRole("button", { name: "Tạo liên kết", exact: true }).click();
-    await expect(page.getByText(/Đường dẫn đích phải là đường dẫn nội bộ hợp lệ/)).toBeVisible();
+    await createLinkModal.getByLabel("Đường dẫn đích").fill("https://evil.example/phish");
+    await createLinkModal.getByRole("button", { name: "Tạo liên kết", exact: true }).click();
+    await expect(createLinkModal.getByText(/Đường dẫn đích phải là đường dẫn nội bộ hợp lệ/)).toBeVisible();
 
-    await page.getByLabel("Đường dẫn đích *").fill("/danh-muc/am-tu-sa");
-    await page.getByLabel("Kênh tiếp thị").selectOption("offline");
-    await page.getByLabel("Nhãn mô tả (nội bộ)").fill("QR thẻ cảm ơn hộp quà");
-    await page.getByLabel(/Mã rút gọn tùy chọn/).fill("QrHopQua1");
-    await page.getByRole("button", { name: "Tạo liên kết", exact: true }).click();
+    await createLinkModal.getByLabel("Đường dẫn đích").fill("/danh-muc/am-tu-sa");
+    await selectCustomOption(createLinkModal, "Kênh tiếp thị", "offline");
+    await createLinkModal.getByLabel("Nhãn mô tả (nội bộ)").fill("QR thẻ cảm ơn hộp quà");
+    await createLinkModal.getByLabel(/Mã rút gọn tùy chọn/).fill("QrHopQua1");
+    await createLinkModal.getByRole("button", { name: "Tạo liên kết", exact: true }).click();
+    await expect(createLinkModal).toBeHidden();
 
-    await expect(page.getByText("Đã tạo liên kết theo dõi /r/QrHopQua1.")).toBeVisible();
+    await expect(page.getByText("Đã tạo liên kết theo dõi /r/QrHopQua1")).toBeVisible();
     await expect(page.getByText("/r/QrHopQua1", { exact: true })).toBeVisible();
 
     // Open QR Code dialog -> verify local data URI image generated by qrcode package + download link + axe-core
     await page.getByRole("button", { name: "Xem mã QR của /r/QrHopQua1" }).click();
-    const qrImg = page.getByRole("img", { name: "Mã QR cho liên kết /r/QrHopQua1" });
+    const qrModal = getModal(page, "Mã QR — /r/QrHopQua1");
+    await expect(qrModal).toBeVisible();
+    const qrImg = qrModal.getByRole("img", { name: "Mã QR cho liên kết /r/QrHopQua1" });
     await expect(qrImg).toBeVisible();
     await expect(qrImg).toHaveAttribute("src", /^data:image\/png;base64,/);
-    await expect(page.getByRole("link", { name: "Tải ảnh PNG" })).toHaveAttribute("download", "qr-QrHopQua1.png");
+    await expect(qrModal.getByRole("link", { name: "Tải ảnh PNG" })).toHaveAttribute("download", "qr-QrHopQua1.png");
 
     const qrA11y = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
     expect(qrA11y.violations).toEqual([]);
-    await page.getByRole("button", { name: "Đóng hộp thoại mã QR" }).click();
+    await closeModal(qrModal);
 
     // Edit newly created link
     await page.getByRole("button", { name: "Sửa liên kết /r/QrHopQua1" }).click();
-    await page.getByLabel("Đường dẫn đích *").fill("/chu-de/qua-bieu-tet");
-    await page.getByRole("button", { name: "Lưu thay đổi" }).click();
-    await expect(page.getByText("Đã cập nhật liên kết /r/QrHopQua1.")).toBeVisible();
+    const editLinkModal = getModal(page, "Sửa liên kết /r/QrHopQua1");
+    await expect(editLinkModal).toBeVisible();
+    await editLinkModal.getByLabel("Đường dẫn đích").fill("/chu-de/qua-bieu-tet");
+    await editLinkModal.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(editLinkModal).toBeHidden();
+    await expect(page.getByText("Đã cập nhật liên kết /r/QrHopQua1")).toBeVisible();
     await expect(page.getByText("/chu-de/qua-bieu-tet")).toBeVisible();
 
     // Delete link
     await page.getByRole("button", { name: "Xóa liên kết /r/QrHopQua1" }).click();
-    await page.getByRole("button", { name: "Xác nhận xóa", exact: true }).click();
-    await expect(page.getByText("Đã xóa liên kết /r/QrHopQua1.")).toBeVisible();
+    await confirmDialog(page, "Xác nhận xóa", "Xóa liên kết /r/QrHopQua1?");
+    await expect(page.getByText("Đã xóa liên kết /r/QrHopQua1")).toBeVisible();
     await expect(page.getByText("/r/QrHopQua1", { exact: true })).toHaveCount(0);
   });
 
@@ -1021,7 +1034,7 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
       page.getByRole("alert").getByText(/Không thể tự sao chép nội dung tin nhắn cho Nguyễn Thị Trà/)
     ).toBeVisible();
     // Button must stay in uncopied state (never flip to "Đã chép").
-    await expect(copyBtn).toHaveText("Sao chép tin nhắn");
+    await expect(copyBtn).toHaveText("Chép tin");
     await expect(page.getByRole("button", { name: "Đã chép tin nhắn cho Nguyễn Thị Trà" })).toHaveCount(0);
 
     // Also trigger a 409 actionError on Campaign 1 before switching to cached Campaign 2.
@@ -1034,7 +1047,9 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByText("Lê Hoàng Long", { exact: true })).toBeVisible();
     const manualSendRegion = page.getByRole("region", { name: /Màn hình gửi tay chiến dịch/ });
     await expect(manualSendRegion.getByRole("alert")).toHaveCount(0);
-    await expect(manualSendRegion.getByRole("status")).toHaveCount(0);
+    await expect(
+      manualSendRegion.getByRole("status").filter({ hasNotText: /^Trang \d+ \/ \d+/ })
+    ).toHaveCount(0);
     await expect(page.getByText(/Khách hàng không còn đủ điều kiện liên hệ/)).toHaveCount(0);
     await expect(page.getByText(/Không thể tự sao chép/)).toHaveCount(0);
   });
@@ -1050,7 +1065,7 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByRole("heading", { name: /Hiệu quả chiến dịch \(BR-MKT-10\)/ })).toBeVisible();
     await expect(page.getByRole("img", { name: /Biểu đồ phễu chuyển đổi chiến dịch/ })).toBeVisible();
     await expect(page.getByRole("img", { name: /Biểu đồ cơ cấu doanh thu thuần/ })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Lãi chưa chính xác" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
     await expect(page.getByText("-1.520.000 ₫", { exact: true })).toBeVisible();
     await expect(page.getByText("-152,0%", { exact: true })).toBeVisible();
     await expect(page.getByText(/chưa trừ chi phí vận hành \(F\)/).first()).toBeVisible();
@@ -1106,22 +1121,25 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
 
     await expect(page.getByText("THGT98AB")).toBeVisible();
     await page.getByRole("button", { name: "Tạo voucher mới" }).click();
-    await page.fill("#voucher-code", "TET2026");
+    const voucherModal = getModal(page, "Tạo mã giảm giá (Voucher) mới");
+    await expect(voucherModal).toBeVisible();
+    await voucherModal.locator("#voucher-code").fill("TET2026");
     // Exercise switching percent (with maxDiscountVnd) -> fixed: must clear maxDiscountVnd and NOT fail backend 400 validation.
-    await page.selectOption("#voucher-discount-type", "percent");
-    await page.fill("#voucher-discount-value", "20");
-    await page.fill("#voucher-max-discount", "300000");
-    await page.selectOption("#voucher-discount-type", "fixed");
-    await expect(page.locator("#voucher-max-discount")).toHaveCount(0);
-    await page.fill("#voucher-discount-value", "200000");
-    await page.fill("#voucher-min-order", "1000000");
-    await page.getByRole("button", { name: "Tạo voucher" }).click();
+    await selectCustomOption(voucherModal, "Loại giảm giá", "percent");
+    await voucherModal.locator("#voucher-discount-value").fill("20");
+    await voucherModal.locator("#voucher-max-discount").fill("300000");
+    await selectCustomOption(voucherModal, "Loại giảm giá", "fixed");
+    await expect(voucherModal.locator("#voucher-max-discount")).toHaveCount(0);
+    await voucherModal.locator("#voucher-discount-value").fill("200000");
+    await voucherModal.locator("#voucher-min-order").fill("1000000");
+    await voucherModal.getByRole("button", { name: "Tạo voucher" }).click();
+    await expect(voucherModal).toBeHidden();
 
-    await expect(page.getByText("Đã tạo mã giảm giá TET2026.")).toBeVisible();
+    await expect(page.getByText("Đã tạo mã giảm giá TET2026")).toBeVisible();
     await expect(page.getByText("TET2026", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Tạm tắt voucher TET2026" }).click();
-    await expect(page.getByText("Đã tạm tắt mã giảm giá TET2026.")).toBeVisible();
+    await expect(page.getByText("Đã tạm tắt mã giảm giá TET2026")).toBeVisible();
 
     const voucherA11y = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])

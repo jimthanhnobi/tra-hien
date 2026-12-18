@@ -15,6 +15,24 @@ function required<T>(data: T | undefined): T {
   return data;
 }
 
+function variantPriceRange(variants?: readonly Variant[]) {
+  if (!variants || variants.length === 0) {
+    return { priceMinVnd: null as number | null, priceMaxVnd: null as number | null };
+  }
+  const activeVariants = variants.filter((variant) => variant.status === "active");
+  const source = activeVariants.length > 0 ? activeVariants : variants;
+  const prices = source
+    .map((variant) => (variant.priceVnd == null ? null : Number(variant.priceVnd)))
+    .filter((value): value is number => value !== null && Number.isFinite(value));
+  if (prices.length === 0) {
+    return { priceMinVnd: null as number | null, priceMaxVnd: null as number | null };
+  }
+  return {
+    priceMinVnd: Math.min(...prices),
+    priceMaxVnd: Math.max(...prices)
+  };
+}
+
 export const productsKey = ["products-admin"] as const;
 export const editorKey = (id: string) => [...productsKey, "detail", id] as const;
 export const productRoute = "/catalog/products";
@@ -38,11 +56,68 @@ export class ProductsApi {
 
   async list(query: ProductQuery, signal?: AbortSignal) {
     const result = required((await this.admin.client.GET("/api/v1/admin/products", { params: { query }, signal })).data);
-    return { ...result, items: result.items.map(({ id, name, skuBase, status, productTypeId, media, variants, updatedAt }) => ({
-      id, name, skuBase, status, productTypeId, updatedAt,
-      cover: media?.find(image => image.isCover), variantsCount: variants?.length ?? 0,
-      activeCount: variants?.filter(variant => variant.status === "active").length ?? 0
-    })) };
+    return {
+      ...result,
+      items: result.items.map((item) => {
+        const {
+          id,
+          name,
+          slug,
+          skuBase,
+          status,
+          productTypeId,
+          primaryCategoryId,
+          categoryIds,
+          materialId,
+          artisanId,
+          soldOutAt,
+          seoKeepAfterSold,
+          archivedRedirectPath,
+          seoTitle,
+          seoDescription,
+          focusKeyword,
+          descriptionWordCount,
+          thinDescription,
+          indexable,
+          robotsNoindex,
+          warnings,
+          media,
+          variants,
+          updatedAt
+        } = item;
+        const { priceMinVnd, priceMaxVnd } = variantPriceRange(variants);
+        return {
+          id,
+          name,
+          slug,
+          skuBase,
+          status,
+          productTypeId,
+          primaryCategoryId: primaryCategoryId ?? null,
+          categoryIds: categoryIds ?? [],
+          materialId: materialId ?? null,
+          artisanId: artisanId ?? null,
+          soldOutAt: soldOutAt ?? null,
+          seoKeepAfterSold: Boolean(seoKeepAfterSold),
+          archivedRedirectPath: archivedRedirectPath ?? null,
+          seoTitle: seoTitle ?? null,
+          seoDescription: seoDescription ?? null,
+          focusKeyword: focusKeyword ?? null,
+          descriptionWordCount: descriptionWordCount == null ? null : Number(descriptionWordCount),
+          thinDescription: Boolean(thinDescription),
+          indexable: Boolean(indexable),
+          robotsNoindex: Boolean(robotsNoindex),
+          warningsCount: warnings?.length ?? 0,
+          isUniquePiece: Boolean(variants?.some((variant) => variant.isUniquePiece)),
+          priceMinVnd,
+          priceMaxVnd,
+          updatedAt,
+          cover: media?.find((image) => image.isCover) ?? media?.[0],
+          variantsCount: variants?.length ?? 0,
+          activeCount: variants?.filter((variant) => variant.status === "active").length ?? 0
+        };
+      })
+    };
   }
 
   async get(id: string, signal?: AbortSignal) {
@@ -125,3 +200,5 @@ export class ProductsApi {
     return asset;
   }
 }
+
+export type ProductListRow = Awaited<ReturnType<ProductsApi["list"]>>["items"][number];

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { clickSegmentedTab, getModal } from "./ui-helpers";
 
 const staffId = "00000000-0000-7000-8000-000000000001";
 const reviewId1 = "00000000-0000-7000-8000-000000000101";
@@ -102,15 +103,20 @@ test("P5-07 Admin /content Reviews tab lists pending reviews, approves, and reje
   });
 
   await page.goto("/content");
-  await page.getByRole("button", { name: "Đánh giá", exact: true }).click();
+  await clickSegmentedTab(page, "Đánh giá", { exact: true });
   await expect(page.getByText("Ấm tử sa đất chu nê hoàn thiện rất tinh xảo")).toBeVisible();
 
-  await page.getByRole("button", { name: "Duyệt hiển thị" }).first().click();
+  const firstReviewRow = page.getByRole("row", { name: /TP261201RV01/ });
+  await firstReviewRow.getByRole("button", { name: "Duyệt hiển thị" }).click();
   await expect(page.getByText("Đã duyệt đánh giá")).toBeVisible();
 
-  await page.locator("li").getByRole("button", { name: "Từ chối", exact: true }).first().click();
-  await page.getByLabel("Lý do từ chối (tối thiểu 3 ký tự)").fill("Spam quảng cáo số điện thoại");
-  await page.getByRole("button", { name: "Xác nhận từ chối" }).click();
+  const secondReviewRow = page.getByRole("row", { name: /TP261201RV02/ });
+  await secondReviewRow.getByRole("button", { name: "Từ chối", exact: true }).click();
+  const rejectModal = getModal(page, "Từ chối đánh giá sản phẩm");
+  await expect(rejectModal).toBeVisible();
+  await rejectModal.getByLabel(/Lý do từ chối \(tối thiểu 3 ký tự\)/).fill("Spam quảng cáo số điện thoại");
+  await rejectModal.getByRole("button", { name: "Xác nhận từ chối" }).click();
+  await expect(rejectModal).toBeHidden();
   await expect(page.getByText("Đã từ chối đánh giá.")).toBeVisible();
 });
 

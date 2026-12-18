@@ -91,8 +91,13 @@ export class CatalogApi {
   async orderProducts(id: string, rowVersion: string, items: Schemas["CollectionProductView"][]) {
     return required((await this.api.client.PUT("/api/v1/admin/collections/{id}/products", { params: { path: { id } }, body: { rowVersion, items } })).data);
   }
-  async media(page: number, q: string, signal?: AbortSignal) {
-    return required((await this.api.client.GET("/api/v1/admin/media", { params: { query: { page, pageSize: 20, q } }, signal })).data);
+  async media(page: number, q: string, signal?: AbortSignal, pageSize = 20, purpose?: string) {
+    return required(
+      (await this.api.client.GET("/api/v1/admin/media", {
+        params: { query: { page, pageSize, ...(q ? { q } : {}), ...(purpose ? { purpose } : {}) } },
+        signal
+      })).data
+    );
   }
   async references(scope: ReferenceScope, query: { page: number; pageSize: number }, signal?: AbortSignal) {
     if (scope.kind === "types") return required((await this.api.client.GET("/api/v1/admin/product-types", { params: { query }, signal })).data);

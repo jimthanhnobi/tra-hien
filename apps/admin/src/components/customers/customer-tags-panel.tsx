@@ -1,272 +1,445 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
-import { CustomersApi, customerTagsKey, customersRootKey, type CustomerTag } from "../../lib/customers-api";
-import { presetTagColors, validateTagForm } from "../../lib/customers-forms";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+import { Loader2, Pencil, Plus } from "lucide-react";
+import {
+  CustomersApi,
+  customerTagsKey,
+  customersRootKey,
+  type CustomerTag
+} from "../../lib/customers-api";
+import { isValidHexColor, presetTagColors, validateTagForm } from "../../lib/customers-forms";
 import { useAdmin } from "../providers";
-import { Feedback, FormError, Pending } from "../ui";
+import {
+  Alert,
+  Button,
+  CopyableText,
+  DataTable,
+  FormErrorBanner,
+  FormField,
+  Input,
+  Modal,
+  RowContextMenuButton,
+  useToast,
+  type RowContextMenuItem
+} from "../ui/index";
 import { TagChip } from "./customer-badges";
 
 export function CustomerTagsPanel() {
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new CustomersApi(admin), [admin]);
+  const toast = useToast();
 
-  const [newName, setNewName] = useState("");
-  const [newColor, setNewColor] = useState("#214f40");
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createServerError, setCreateServerError] = useState<unknown>();
-  const [createPending, setCreatePending] = useState(false);
+  const [search, setSearch] = useState("");
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editColor, setEditColor] = useState("");
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editServerError, setEditServerError] = useState<unknown>();
-  const [editPending, setEditPending] = useState(false);
-
-  const [notice, setNotice] = useState("");
+  const [modalMode, setModalMode] = useState<"closed" | "create" | "edit">("closed");
+  const [editingTag, setEditingTag] = useState<CustomerTag | null>(null);
+  const [tagName, setTagName] = useState("");
+  const [tagColor, setTagColor] = useState("#214f40");
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<unknown>();
+  const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
-  // Page is strictly gated by `customers.write` in CustomersScreen (GAP-P202-02 = B).
+  // Page is strictly gated by `customers.write` in CustomersModuleLayout / CustomersScreen (GAP-P202-02 = B).
   const tagsQuery = useQuery({
     queryKey: customerTagsKey,
-    queryFn: ({ signal }) => api.listTags(signal)
+    queryFn: ({ signal }) => api.listTags(signal),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false
   });
 
-  function startEdit(tag: CustomerTag) {
-    setEditingId(tag.id);
-    setEditName(tag.name);
-    setEditColor(tag.color ?? "");
-    setEditError(null);
-    setEditServerError(undefined);
-    setNotice("");
-  }
+  const filteredTags = useMemo(() => {
+    const all = tagsQuery.data ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (tag) =>
+        tag.name.toLowerCase().includes(q) ||
+        (tag.color ?? "").toLowerCase().includes(q)
+    );
+  }, [tagsQuery.data, search]);
 
-  function cancelEdit() {
-    setEditingId(null);
-    setEditError(null);
-    setEditServerError(undefined);
-  }
+  const pagedTags = useMemo(() => {
+    const start = pagination.pageIndex * pagination.pageSize;
+    return filteredTags.slice(start, start + pagination.pageSize);
+  }, [filteredTags, pagination]);
 
-  async function handleCreate(event: React.FormEvent) {
+  const openCreate = useCallback(() => {
+    setModalMode("create");
+    setEditingTag(null);
+    setTagName("");
+    setTagColor("#214f40");
+    setValidationError(null);
+    setServerError(undefined);
+  }, []);
+
+  const openEdit = useCallback((tag: CustomerTag) => {
+    setModalMode("edit");
+    setEditingTag(tag);
+    setTagName(tag.name);
+    setTagColor(tag.color ?? "");
+    setValidationError(null);
+    setServerError(undefined);
+  }, []);
+
+  const closeModal = useCallback(() => {
+    if (pending) return;
+    setModalMode("closed");
+    setEditingTag(null);
+    setValidationError(null);
+    setServerError(undefined);
+  }, [pending]);
+
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (busy.current) return;
-    setNotice("");
-    setCreateServerError(undefined);
-    const check = validateTagForm(newName, newColor);
+    setServerError(undefined);
+    const check = validateTagForm(tagName, tagColor);
     if (check.error || !check.payload) {
-      setCreateError(check.error ?? "Thông tin nhãn chưa hợp lệ.");
+      setValidationError(check.error ?? "Thông tin nhãn chưa hợp lệ.");
       return;
     }
-    setCreateError(null);
-    busy.current = true;
-    setCreatePending(true);
-    try {
-      const created = await api.createTag(check.payload);
-      setNewName("");
-      setNotice(`Đã tạo nhãn "${created.name}".`);
-      await queries.invalidateQueries({ queryKey: customerTagsKey });
-    } catch (error) {
-      setCreateServerError(error);
-    } finally {
-      busy.current = false;
-      setCreatePending(false);
+    setValidationError(null);
+
+    if (modalMode === "create") {
+      busy.current = true;
+      setPending(true);
+      try {
+        const created = await api.createTag(check.payload);
+        setModalMode("closed");
+        toast.success("Đã tạo nhãn khách hàng mới", created.name);
+        await queries.invalidateQueries({ queryKey: customerTagsKey });
+      } catch (error) {
+        setServerError(error);
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
+      return;
+    }
+
+    if (modalMode === "edit" && editingTag) {
+      const patch: { name?: string; color?: string | null } = {};
+      if (check.payload.name !== editingTag.name) patch.name = check.payload.name;
+      if ((check.payload.color ?? null) !== (editingTag.color ?? null)) {
+        patch.color = check.payload.color;
+      }
+      if (Object.keys(patch).length === 0) {
+        setModalMode("closed");
+        setEditingTag(null);
+        toast.info("Chưa có thay đổi nào để lưu");
+        return;
+      }
+      busy.current = true;
+      setPending(true);
+      try {
+        const updated = await api.patchTag(editingTag.id, patch);
+        setModalMode("closed");
+        setEditingTag(null);
+        toast.success("Đã cập nhật nhãn khách hàng", updated.name);
+        await queries.invalidateQueries({ queryKey: customersRootKey });
+      } catch (error) {
+        setServerError(error);
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
     }
   }
 
-  async function handleSaveEdit(tag: CustomerTag) {
-    if (busy.current) return;
-    setNotice("");
-    setEditServerError(undefined);
-    const check = validateTagForm(editName, editColor);
-    if (check.error || !check.payload) {
-      setEditError(check.error ?? "Thông tin nhãn chưa hợp lệ.");
-      return;
-    }
-    setEditError(null);
-    const patch: { name?: string; color?: string | null } = {};
-    if (check.payload.name !== tag.name) patch.name = check.payload.name;
-    if ((check.payload.color ?? null) !== (tag.color ?? null)) patch.color = check.payload.color;
-    if (Object.keys(patch).length === 0) {
-      cancelEdit();
-      return;
-    }
-    busy.current = true;
-    setEditPending(true);
-    try {
-      const updated = await api.patchTag(tag.id, patch);
-      setEditingId(null);
-      setNotice(`Đã cập nhật nhãn "${updated.name}".`);
-      await queries.invalidateQueries({ queryKey: customersRootKey });
-    } catch (error) {
-      setEditServerError(error);
-    } finally {
-      busy.current = false;
-      setEditPending(false);
-    }
-  }
+  const getRowContextMenu = useCallback(
+    (tag: CustomerTag) => {
+      const items: RowContextMenuItem[] = [
+        {
+          id: "copy-tag-name",
+          label: "Sao chép tên nhãn",
+          copyValue: tag.name,
+          copyLabel: "tên nhãn"
+        },
+        ...(tag.color
+          ? [
+              {
+                id: "copy-tag-color",
+                label: "Sao chép mã màu",
+                hint: tag.color,
+                copyValue: tag.color,
+                copyLabel: "mã màu nhãn"
+              }
+            ]
+          : []),
+        {
+          id: "edit-tag",
+          label: "Đổi tên / màu nhãn",
+          icon: <Pencil size={14} aria-hidden="true" />,
+          onSelect: () => openEdit(tag),
+          dividerBefore: true
+        }
+      ];
+      return { title: tag.name, items };
+    },
+    [openEdit]
+  );
+
+  const columns = useMemo<ColumnDef<CustomerTag>[]>(
+    () => [
+      {
+        id: "tag",
+        header: "Nhãn khách hàng",
+        cell: ({ row: { original: tag } }) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyableText
+              variant="inline-hover"
+              value={tag.name}
+              label="tên nhãn"
+              displayText={<TagChip tag={tag} />}
+            />
+          </div>
+        )
+      },
+      {
+        id: "color",
+        header: "Mã màu hiển thị",
+        cell: ({ row: { original: tag } }) =>
+          tag.color ? (
+            <CopyableText
+              variant="code-badge"
+              size="xs"
+              value={tag.color}
+              label="mã màu nhãn"
+            />
+          ) : (
+            <span className="text-xs text-[var(--muted)]">Màu mặc định</span>
+          )
+      },
+      {
+        id: "actions",
+        header: "Thao tác",
+        enableHiding: false,
+        meta: { align: "right" as const },
+        cell: ({ row: { original: tag } }) => (
+          <div className="flex items-center justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Đổi tên / màu nhãn ${tag.name}`}
+              onClick={() => openEdit(tag)}
+            >
+              <Pencil size={13} aria-hidden="true" />
+              <span>Đổi tên / màu</span>
+            </Button>
+          </div>
+        )
+      }
+    ],
+    [openEdit]
+  );
+
+  const previewColor = isValidHexColor(tagColor.trim()) ? tagColor.trim() : null;
 
   return (
-    <section className="inventory-panel" aria-labelledby="customer-tags-heading">
-      <div className="inventory-section-header">
-        <div>
-          <h2 id="customer-tags-heading">Quản lý nhãn khách hàng</h2>
-          <p className="hint">
-            Tạo và đổi tên nhãn dùng chung cho toàn bộ hồ sơ khách hàng, bộ lọc danh sách và import khách cũ.
-          </p>
-        </div>
-      </div>
-
-      {notice && <Feedback>{notice}</Feedback>}
-
-      <form className="catalog-form inventory-form-card" onSubmit={event => void handleCreate(event)} noValidate>
-        <h3>Tạo nhãn mới</h3>
-        <FormError error={createServerError} />
-        {createError && <div className="alert" role="alert"><div><p>{createError}</p></div></div>}
-
-        <div className="catalog-fields">
-          <div className="product-field">
-            <label htmlFor="tag-new-name">Tên nhãn *</label>
-            <input
-              id="tag-new-name"
-              type="text"
-              maxLength={60}
-              disabled={createPending}
-              value={newName}
-              onChange={e => setNewName(e.target.value)}
-              placeholder="Ví dụ: Yêu thích tử sa, Quà biếu Tết…"
-            />
-          </div>
-
-          <div className="product-field">
-            <label htmlFor="tag-new-color">Màu hiển thị (#RRGGBB, tùy chọn)</label>
-            <input
-              id="tag-new-color"
-              type="text"
-              maxLength={7}
-              disabled={createPending}
-              value={newColor}
-              onChange={e => setNewColor(e.target.value)}
-              placeholder="#214f40"
-            />
-            <div className="customer-color-swatches" role="group" aria-label="Chọn nhanh màu nhãn">
-              {presetTagColors.map(color => (
-                <button
-                  key={color}
-                  type="button"
-                  className={`customer-swatch ${newColor.toLowerCase() === color ? "is-selected" : ""}`}
-                  style={{ backgroundColor: color }}
-                  aria-label={`Chọn màu ${color}`}
-                  aria-pressed={newColor.toLowerCase() === color}
-                  onClick={() => setNewColor(color)}
+    <section className="min-w-0 space-y-3" aria-label="Quản lý nhãn khách hàng">
+      <DataTable<CustomerTag>
+        caption="Danh sách nhãn khách hàng Trà Hiên"
+        data={pagedTags}
+        columns={columns}
+        totalItems={filteredTags.length}
+        pagination={pagination}
+        onPaginationChange={setPagination}
+        loading={tagsQuery.isPending}
+        fetching={tagsQuery.isFetching && !tagsQuery.isPending}
+        error={tagsQuery.error}
+        onRetry={() => void tagsQuery.refetch()}
+        onRefresh={() => void tagsQuery.refetch()}
+        getRowId={(row) => row.id}
+        showRowNumbers={true}
+        searchValue={search}
+        onSearchChange={(next) => {
+          setSearch(next);
+          setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+        }}
+        searchPlaceholder="Tìm theo tên nhãn hoặc mã màu…"
+        searchLabel="Tìm nhãn khách hàng"
+        toolbarEnd={
+          <Button variant="primary" size="sm" onClick={openCreate}>
+            <Plus size={14} aria-hidden="true" />
+            <span>Thêm nhãn mới</span>
+          </Button>
+        }
+        getRowContextMenu={getRowContextMenu}
+        itemUnitLabel="nhãn"
+        emptyMessage={
+          search.trim()
+            ? "Không tìm thấy nhãn nào khớp từ khóa."
+            : "Chưa có nhãn nào. Bấm Thêm nhãn mới để tạo nhãn phân nhóm khách hàng."
+        }
+        renderMobileCard={(tag, meta) => (
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <CopyableText
+                  variant="inline-hover"
+                  value={tag.name}
+                  label="tên nhãn"
+                  displayText={<TagChip tag={tag} />}
                 />
-              ))}
-              <button
-                type="button"
-                className="inventory-copy-button"
-                onClick={() => setNewColor("")}
-              >
-                Không màu
-              </button>
+                <div>
+                  {tag.color ? (
+                    <CopyableText
+                      variant="code-badge"
+                      size="xs"
+                      value={tag.color}
+                      label="mã màu nhãn"
+                    />
+                  ) : (
+                    <span className="text-xs text-[var(--muted)]">Màu mặc định</span>
+                  )}
+                </div>
+              </div>
+              {meta.openContextMenu && (
+                <RowContextMenuButton
+                  ariaLabel={`Tùy chọn nhãn ${tag.name}`}
+                  onOpen={meta.openContextMenu}
+                />
+              )}
+            </div>
+            <div className="flex justify-end border-t border-[var(--border-soft)] pt-2">
+              <Button variant="outline" size="sm" onClick={() => openEdit(tag)}>
+                <Pencil size={13} aria-hidden="true" />
+                <span>Đổi tên / màu</span>
+              </Button>
             </div>
           </div>
-        </div>
+        )}
+      />
 
-        <div className="catalog-actions">
-          <button type="submit" className="button" disabled={createPending}>
-            <Plus size={17} aria-hidden="true" />
-            <span>{createPending ? "Đang tạo…" : "Thêm nhãn"}</span>
-          </button>
-        </div>
-      </form>
+      <Modal
+        open={modalMode !== "closed"}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeModal();
+        }}
+        size="md"
+        title={modalMode === "create" ? "Tạo nhãn khách hàng mới" : "Đổi tên / màu nhãn"}
+        subtitle="Nhãn dùng chung cho toàn bộ hồ sơ khách hàng, bộ lọc danh sách và import khách cũ."
+        footer={
+          <>
+            <Button variant="outline" size="md" disabled={pending} onClick={closeModal}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="customer-tag-form"
+              variant="primary"
+              size="md"
+              disabled={pending}
+            >
+              {pending && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
+              <span>
+                {pending
+                  ? "Đang lưu…"
+                  : modalMode === "create"
+                    ? "Thêm nhãn"
+                    : "Lưu thay đổi"}
+              </span>
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="customer-tag-form"
+          onSubmit={(event) => void handleSubmit(event)}
+          noValidate
+          className="min-w-0 space-y-4"
+        >
+          <FormErrorBanner error={serverError} />
+          {validationError && (
+            <Alert tone="bad" role="alert">
+              {validationError}
+            </Alert>
+          )}
 
-      {tagsQuery.isPending ? (
-        <Pending>Đang tải danh sách nhãn…</Pending>
-      ) : tagsQuery.isError ? (
-        <div>
-          <FormError error={tagsQuery.error} />
-          <button type="button" className="button secondary" onClick={() => void tagsQuery.refetch()}>
-            Thử tải lại
-          </button>
-        </div>
-      ) : (tagsQuery.data?.length ?? 0) === 0 ? (
-        <div className="empty-state">
-          <h3>Chưa có nhãn nào</h3>
-          <p>Tạo nhãn đầu tiên ở biểu mẫu phía trên để phân nhóm khách hàng nhanh hơn.</p>
-        </div>
-      ) : (
-        <ul className="customer-card-list" aria-label="Danh sách nhãn khách hàng">
-          {(tagsQuery.data ?? []).map(tag => {
-            const isEditing = editingId === tag.id;
-            return (
-              <li key={tag.id} className="customer-card">
-                {isEditing ? (
-                  <div className="inventory-stack">
-                    <FormError error={editServerError} />
-                    {editError && <p className="field-error" role="alert">{editError}</p>}
-                    <div className="catalog-fields">
-                      <div className="product-field">
-                        <label htmlFor={`edit-tag-name-${tag.id}`}>Tên nhãn</label>
-                        <input
-                          id={`edit-tag-name-${tag.id}`}
-                          type="text"
-                          maxLength={60}
-                          disabled={editPending}
-                          value={editName}
-                          onChange={e => setEditName(e.target.value)}
-                        />
-                      </div>
-                      <div className="product-field">
-                        <label htmlFor={`edit-tag-color-${tag.id}`}>Màu hiển thị (#RRGGBB)</label>
-                        <input
-                          id={`edit-tag-color-${tag.id}`}
-                          type="text"
-                          maxLength={7}
-                          disabled={editPending}
-                          value={editColor}
-                          onChange={e => setEditColor(e.target.value)}
-                          placeholder="Để trống nếu không màu"
-                        />
-                      </div>
-                    </div>
-                    <div className="catalog-actions">
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={editPending}
-                        onClick={() => void handleSaveEdit(tag)}
-                      >
-                        {editPending ? "Đang lưu…" : "Lưu thay đổi"}
-                      </button>
-                      <button type="button" className="button secondary" disabled={editPending} onClick={cancelEdit}>
-                        Hủy
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="customer-card-row">
-                    <div className="customer-tag-preview">
-                      <TagChip tag={tag} />
-                      <span className="hint">{tag.color ?? "Màu mặc định"}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      aria-label={`Đổi tên / màu nhãn ${tag.name}`}
-                      onClick={() => startEdit(tag)}
-                    >
-                      <Pencil size={15} aria-hidden="true" />
-                      <span>Đổi tên / màu</span>
-                    </button>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+          <FormField id="tag-modal-name" label="Tên nhãn" required>
+            <Input
+              id="tag-modal-name"
+              type="text"
+              maxLength={60}
+              disabled={pending}
+              invalid={Boolean(validationError)}
+              value={tagName}
+              onChange={(e) => {
+                setTagName(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              placeholder="Ví dụ: Yêu thích tử sa, Quà biếu Tết…"
+            />
+          </FormField>
+
+          <FormField
+            id="tag-modal-color"
+            label="Màu hiển thị (#RRGGBB, tùy chọn)"
+            hint="Để trống nếu muốn dùng màu mặc định của hệ thống."
+          >
+            <Input
+              id="tag-modal-color"
+              type="text"
+              maxLength={7}
+              disabled={pending}
+              value={tagColor}
+              onChange={(e) => {
+                setTagColor(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              placeholder="#214f40"
+            />
+          </FormField>
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-[var(--muted)]">Chọn nhanh màu nhãn</p>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chọn nhanh màu nhãn">
+              {presetTagColors.map((color) => {
+                const selected = tagColor.toLowerCase() === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    disabled={pending}
+                    style={{ backgroundColor: color }}
+                    aria-label={`Chọn màu ${color}`}
+                    aria-pressed={selected}
+                    onClick={() => setTagColor(color)}
+                    className={`h-7 w-7 cursor-pointer rounded-full border-2 transition-transform hover:scale-105 ${
+                      selected
+                        ? "border-[var(--fg)] ring-2 ring-[var(--primary-soft)]"
+                        : "border-white shadow-[var(--shadow-xs)]"
+                    }`}
+                  />
+                );
+              })}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                onClick={() => setTagColor("")}
+              >
+                Không màu
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3 py-2.5">
+            <span className="text-xs text-[var(--muted)]">Xem trước:</span>
+            <TagChip
+              tag={{
+                name: tagName.trim() || "Nhãn khách hàng",
+                color: previewColor
+              }}
+            />
+          </div>
+        </form>
+      </Modal>
     </section>
   );
 }

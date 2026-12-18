@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { Calendar } from "lucide-react";
 import type { Auth } from "../../lib/api";
 import { FinanceApi } from "../../lib/finance-api";
 import {
@@ -18,18 +19,38 @@ import {
   type PeriodMode
 } from "../../lib/finance-utils";
 import { useAdmin } from "../providers";
+import {
+  Alert,
+  Badge,
+  Button,
+  CheckboxField,
+  DatePicker,
+  Input,
+  MonthPicker,
+  PageHeader,
+  SectionCard,
+  SectionCardBody,
+  SegmentedTabs,
+  type SegmentedTabItem
+} from "../ui/index";
 import { PnlTab } from "./pnl-tab";
 import { ChannelsCashflowTab } from "./channels-cashflow-tab";
 import { ProductsCustomersTab } from "./products-customers-tab";
 import { ExpensesTab } from "./expenses-tab";
 import { RevenueExportTab } from "./revenue-export-tab";
 
-const FINANCE_TABS: readonly { id: FinanceTabId; label: string }[] = [
-  { id: "pnl", label: "Lãi / Lỗ (P&L)" },
-  { id: "channels-cashflow", label: "Kênh & Dòng tiền" },
-  { id: "products-customers", label: "Sản phẩm, Tồn chậm & Khách hàng" },
-  { id: "expenses", label: "Chi phí" },
-  { id: "export", label: "Xuất Excel" }
+const FINANCE_TABS: readonly SegmentedTabItem[] = [
+  { value: "pnl", label: "Lãi / Lỗ (P&L)" },
+  { value: "channels-cashflow", label: "Kênh & Dòng tiền" },
+  { value: "products-customers", label: "Sản phẩm & Khách hàng" },
+  { value: "expenses", label: "Chi phí vận hành" },
+  { value: "export", label: "Xuất dữ liệu doanh thu" }
+] as const;
+
+const PERIOD_MODE_TABS: readonly SegmentedTabItem[] = [
+  { value: "month", label: "Theo tháng" },
+  { value: "year", label: "Theo năm" },
+  { value: "custom", label: "Tùy chọn" }
 ] as const;
 
 export function FinanceScreen({ user }: { user: Auth["user"] }) {
@@ -39,7 +60,13 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
 
   const today = useMemo(() => getVietnamToday(), []);
   const initialPeriod = useMemo(
-    () => buildMonthPeriod(today.ym) ?? { from: `${today.year}-01-01`, to: `${today.year + 1}-01-01`, endInclusive: `${today.year}-12-31`, label: `Năm ${today.year}` },
+    () =>
+      buildMonthPeriod(today.ym) ?? {
+        from: `${today.year}-01-01`,
+        to: `${today.year + 1}-01-01`,
+        endInclusive: `${today.year}-12-31`,
+        label: `Năm ${today.year}`
+      },
     [today]
   );
 
@@ -93,7 +120,7 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
     }
   };
 
-  const handleApplyCustom = (event: React.FormEvent) => {
+  const handleApplyCustom = (event: FormEvent) => {
     event.preventDefault();
     const res = buildCustomPeriod(customStart, customEnd);
     if ("period" in res) {
@@ -107,132 +134,155 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
   const showPeriodBar = activeTab !== "export";
 
   return (
-    <section className="finance-workspace">
-      <div className="page-heading">
-        <span className="eyebrow">TÀI CHÍNH &amp; BÁO CÁO</span>
-        <h1>Báo cáo tài chính &amp; Quản lý chi phí</h1>
-        <p>
-          Số liệu ghi nhận theo múi giờ Việt Nam (Asia/Ho_Chi_Minh), khoảng nửa mở [từ ngày, đến ngày) theo chuẩn BR-FIN-01..08.
-        </p>
-      </div>
+    <div className="min-w-0 space-y-5">
+      <PageHeader
+        title="Báo cáo tài chính & Quản lý chi phí"
+        description="Số liệu ghi nhận theo múi giờ Việt Nam (Asia/Ho_Chi_Minh), khoảng nửa mở [từ ngày, đến ngày) theo chuẩn BR-FIN-01..08."
+        badge={<Badge tone="primary">Tài chính</Badge>}
+      />
 
-      <div className="finance-tabs" role="tablist" aria-label="Các mục tài chính">
-        {FINANCE_TABS.map(tab => (
-          <button
-            key={tab.id}
-            id={`finance-tab-${tab.id}`}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            aria-controls={`finance-panel-${tab.id}`}
-            className={`customer-segment-button ${activeTab === tab.id ? "is-active" : ""}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="min-w-0">
+        <SegmentedTabs
+          items={FINANCE_TABS}
+          value={activeTab}
+          onChange={(next) => setActiveTab(next as FinanceTabId)}
+          ariaLabel="Các mục báo cáo tài chính"
+        />
       </div>
 
       {showPeriodBar && (
-        <section className="finance-period-bar" aria-label="Bộ chọn kỳ báo cáo theo giờ Việt Nam">
-          <div className="finance-period-modes" role="group" aria-label="Loại kỳ báo cáo">
-            <button
-              type="button"
-              className={`button secondary ${periodMode === "month" ? "is-selected-preset" : ""}`}
-              aria-pressed={periodMode === "month"}
-              onClick={() => handleModeChange("month")}
-            >
-              Theo tháng
-            </button>
-            <button
-              type="button"
-              className={`button secondary ${periodMode === "year" ? "is-selected-preset" : ""}`}
-              aria-pressed={periodMode === "year"}
-              onClick={() => handleModeChange("year")}
-            >
-              Theo năm
-            </button>
-            <button
-              type="button"
-              className={`button secondary ${periodMode === "custom" ? "is-selected-preset" : ""}`}
-              aria-pressed={periodMode === "custom"}
-              onClick={() => handleModeChange("custom")}
-            >
-              Tùy chọn
-            </button>
-          </div>
-
-          <div className="finance-period-inputs">
-            {periodMode === "month" && (
-              <label className="finance-inline-field" htmlFor="finance-period-month">
-                <span>Chọn tháng (giờ VN)</span>
-                <input
-                  id="finance-period-month"
-                  type="month"
-                  value={selectedMonth}
-                  onChange={event => handleMonthChange(event.target.value)}
-                />
-              </label>
-            )}
-
-            {periodMode === "year" && (
-              <label className="finance-inline-field" htmlFor="finance-period-year">
-                <span>Chọn năm (giờ VN)</span>
-                <input
-                  id="finance-period-year"
-                  type="number"
-                  min={FINANCE_MIN_YEAR}
-                  max={FINANCE_MAX_YEAR}
-                  value={selectedYear}
-                  onChange={event => handleYearChange(event.target.value)}
-                />
-              </label>
-            )}
-
-            {periodMode === "custom" && (
-              <form className="finance-custom-range" onSubmit={handleApplyCustom}>
-                <label className="finance-inline-field" htmlFor="finance-custom-start">
-                  <span>Từ ngày (gồm ngày này)</span>
-                  <input
-                    id="finance-custom-start"
-                    type="date"
-                    value={customStart}
-                    onChange={event => setCustomStart(event.target.value)}
+        <SectionCard aria-label="Bộ chọn kỳ báo cáo theo giờ Việt Nam" className="min-w-0">
+          <SectionCardBody className="space-y-3 p-3.5 sm:p-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                <div className="min-w-0">
+                  <SegmentedTabs
+                    items={PERIOD_MODE_TABS}
+                    value={periodMode}
+                    onChange={(next) => handleModeChange(next as PeriodMode)}
+                    ariaLabel="Loại kỳ báo cáo"
                   />
-                </label>
-                <label className="finance-inline-field" htmlFor="finance-custom-end">
-                  <span>Đến ngày (gồm ngày này)</span>
-                  <input
-                    id="finance-custom-end"
-                    type="date"
-                    value={customEnd}
-                    onChange={event => setCustomEnd(event.target.value)}
+                </div>
+
+                {periodMode === "month" && (
+                  <div className="flex min-w-0 flex-col gap-1 sm:w-[190px]">
+                    <label
+                      htmlFor="finance-period-month"
+                      className="text-[12px] font-medium text-[var(--muted)]"
+                    >
+                      Chọn tháng (giờ VN)
+                    </label>
+                    <MonthPicker
+                      id="finance-period-month"
+                      size="sm"
+                      clearable={false}
+                      value={selectedMonth}
+                      onValueChange={handleMonthChange}
+                    />
+                  </div>
+                )}
+
+                {periodMode === "year" && (
+                  <div className="flex min-w-0 flex-col gap-1 sm:w-[150px]">
+                    <label
+                      htmlFor="finance-period-year"
+                      className="text-[12px] font-medium text-[var(--muted)]"
+                    >
+                      Chọn năm (giờ VN)
+                    </label>
+                    <Input
+                      id="finance-period-year"
+                      type="number"
+                      size="sm"
+                      min={FINANCE_MIN_YEAR}
+                      max={FINANCE_MAX_YEAR}
+                      value={selectedYear}
+                      onChange={(event) => handleYearChange(event.target.value)}
+                    />
+                  </div>
+                )}
+
+                {periodMode === "custom" && (
+                  <form
+                    className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-end"
+                    onSubmit={handleApplyCustom}
+                  >
+                    <div className="flex min-w-0 flex-col gap-1 sm:w-[165px]">
+                      <label
+                        htmlFor="finance-custom-start"
+                        className="text-[12px] font-medium text-[var(--muted)]"
+                      >
+                        Từ ngày (gồm ngày này)
+                      </label>
+                      <DatePicker
+                        id="finance-custom-start"
+                        size="sm"
+                        clearable={false}
+                        max={customEnd || undefined}
+                        value={customStart}
+                        onValueChange={setCustomStart}
+                      />
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-1 sm:w-[165px]">
+                      <label
+                        htmlFor="finance-custom-end"
+                        className="text-[12px] font-medium text-[var(--muted)]"
+                      >
+                        Đến ngày (gồm ngày này)
+                      </label>
+                      <DatePicker
+                        id="finance-custom-end"
+                        size="sm"
+                        clearable={false}
+                        min={customStart || undefined}
+                        value={customEnd}
+                        onValueChange={setCustomEnd}
+                      />
+                    </div>
+                    <div className="shrink-0">
+                      <Button type="submit" variant="primary" size="md">
+                        Áp dụng kỳ
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              {activeTab !== "expenses" && (
+                <div className="shrink-0 pb-1">
+                  <CheckboxField
+                    id="finance-include-backfilled"
+                    label="Gồm đơn lịch sử (backfill)"
+                    checked={includeBackfilled}
+                    onChange={setIncludeBackfilled}
                   />
-                </label>
-                <button type="submit" className="button">
-                  Áp dụng kỳ
-                </button>
-              </form>
-            )}
+                </div>
+              )}
+            </div>
 
-            {activeTab !== "expenses" && (
-              <label className="order-check" htmlFor="finance-include-backfilled">
-                <input
-                  id="finance-include-backfilled"
-                  type="checkbox"
-                  checked={includeBackfilled}
-                  onChange={event => setIncludeBackfilled(event.target.checked)}
-                />
-                <span>Gồm đơn lịch sử (backfill)</span>
-              </label>
-            )}
-          </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border-soft)] pt-2.5 text-[12.5px] text-[var(--muted)]">
+              <Calendar size={14} aria-hidden="true" className="shrink-0 text-[var(--primary)]" />
+              <span className="min-w-0 break-words">
+                Kỳ đang xem:{" "}
+                <strong className="font-semibold text-[var(--fg)]">{period.label}</strong> (
+                <span className="tabular-nums">
+                  {formatVietnamDate(period.from)} – {formatVietnamDate(period.endInclusive)}
+                </span>
+                , giờ VN · API{" "}
+                <code className="rounded bg-[var(--canvas)] px-1 py-0.5 font-mono text-[11.5px] text-[var(--fg-2)]">
+                  [{period.from}, {period.to})
+                </code>
+                )
+              </span>
+            </div>
 
-          <p className="finance-period-summary">
-            Kỳ đang xem: <strong>{period.label}</strong> ({formatVietnamDate(period.from)} – {formatVietnamDate(period.endInclusive)}, giờ VN · API [{period.from}, {period.to}))
-          </p>
-          {periodError && <p className="field-error" role="alert">{periodError}</p>}
-        </section>
+            {periodError && (
+              <Alert tone="bad" role="alert">
+                {periodError}
+              </Alert>
+            )}
+          </SectionCardBody>
+        </SectionCard>
       )}
 
       {activeTab === "pnl" && (
@@ -265,6 +315,6 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
       {activeTab === "export" && (
         <RevenueExportTab api={financeApi} permissions={permissions} />
       )}
-    </section>
+    </div>
   );
 }

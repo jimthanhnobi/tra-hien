@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Eye, Lock, Package, Pencil, Plus, Users, X } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
+import { Check, Eye, Lock, Package, Pencil, Plus, Users } from "lucide-react";
 import { isConcurrencyConflict, type Auth } from "../../lib/api";
+import { cn } from "../../lib/cn";
 import {
   allowedNextCampaignStatuses,
   buildCampaignFilterPayload,
@@ -34,8 +35,33 @@ import {
 import { ProductsApi } from "../../lib/products-api";
 import { CustomersApi, customerTagsKey } from "../../lib/customers-api";
 import { useAdmin } from "../providers";
-import { DataTable, paginationParams } from "../data-table";
-import { Feedback, FormError, Pending } from "../ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  CAMPAIGN_STATUS_BADGE,
+  ConfirmDialog,
+  CopyableText,
+  CUSTOMER_GROUP_BADGE,
+  DataTable,
+  DateTimePicker,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Input,
+  Modal,
+  paginationParams,
+  RowContextMenuButton,
+  SectionCard,
+  SectionCardBody,
+  SectionCardHeader,
+  Select,
+  StatusBadge,
+  Textarea,
+  useToast,
+  type RowContextMenuItem,
+  type SelectOption
+} from "../ui/index";
 import { CampaignMetricsPanel } from "./campaign-metrics-panel";
 import { ManualSendPanel } from "./manual-send-panel";
 
@@ -44,6 +70,37 @@ const CUSTOMER_GROUP_OPTIONS = [
   { value: "wholesale", label: "Khách sỉ" },
   { value: "reseller", label: "Đại lý / Cộng tác viên" }
 ] as const;
+
+const CAMPAIGN_STATUS_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả trạng thái" },
+  ...CAMPAIGN_STATUSES.map((item) => ({ value: item.value, label: item.label }))
+];
+
+const CAMPAIGN_KIND_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả loại chiến dịch" },
+  ...CAMPAIGN_KINDS.map((item) => ({ value: item.value, label: item.label }))
+];
+
+const CAMPAIGN_CHANNEL_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả kênh" },
+  ...TRACKING_CHANNELS.map((item) => ({ value: item.value, label: item.label }))
+];
+
+const CAMPAIGN_KIND_FORM_OPTIONS: readonly SelectOption[] = CAMPAIGN_KINDS.map((item) => ({
+  value: item.value,
+  label: item.label
+}));
+
+const CAMPAIGN_CHANNEL_FORM_OPTIONS: readonly SelectOption[] = TRACKING_CHANNELS.map((item) => ({
+  value: item.value,
+  label: item.label
+}));
+
+const VIP_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả khách hàng" },
+  { value: "true", label: "Chỉ khách VIP" },
+  { value: "false", label: "Không phải VIP" }
+];
 
 function emptyCampaignForm(): CampaignFormValues {
   return {
@@ -93,15 +150,8 @@ function formFromCampaign(detail: CampaignDetailView): CampaignFormValues {
   };
 }
 
-function statusBadgeTone(status: string): string {
-  if (status === "active") return "success";
-  if (status === "completed") return "muted";
-  if (status === "cancelled") return "warning";
-  return "";
-}
-
 function formatVnd(amount: number | null | undefined): string {
-  if (amount == null) return "—";
+  if (amount == null) return "Chưa đặt";
   return `${Number(amount).toLocaleString("vi-VN")} ₫`;
 }
 
@@ -114,6 +164,7 @@ export function CampaignsTab({
 }) {
   const { api: adminApi } = useAdmin();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const canReadCatalog = user.permissions.includes("catalog.read");
   const canReadTags = user.permissions.includes("customers.write");
@@ -125,18 +176,29 @@ export function CampaignsTab({
   const [channelFilter, setChannelFilter] = useState("");
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
 
-  // Create / Edit campaign dialog
+  // Create / Edit campaign modal
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<CampaignDetailView | null>(null);
   const [formValues, setFormValues] = useState<CampaignFormValues>(() => emptyCampaignForm());
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof CampaignFormValues, string>>>({});
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<keyof CampaignFormValues, string>>
+  >({});
   const [conflictActive, setConflictActive] = useState(false);
+
+  // Confirm irreversible terminal status transition
+  const [pendingTransition, setPendingTransition] = useState<{
+    id: string;
+    name: string;
+    rowVersion: string;
+    status: CampaignStatus;
+  } | null>(null);
 
   // Selected campaign products & audience state
   const [selectedProductIds, setSelectedProductIds] = useState<string[] | null>(null);
-  const [filterDraft, setFilterDraft] = useState<CampaignAudienceFilterDraft>(() => emptyFilterDraft());
+  const [filterDraft, setFilterDraft] = useState<CampaignAudienceFilterDraft>(() =>
+    emptyFilterDraft()
+  );
   const [filterError, setFilterError] = useState("");
   const [previewResult, setPreviewResult] = useState<CampaignRecipientPreviewView | null>(null);
   const [recipientStatusFilter, setRecipientStatusFilter] = useState("");
@@ -163,13 +225,18 @@ export function CampaignsTab({
           pageSize: pageParams.pageSize
         },
         signal
-      )
+      ),
+    staleTime: 15_000,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false
   });
 
   const detailQuery = useQuery<CampaignDetailView>({
     queryKey: marketingQueryKeys.campaignDetail(selectedCampaignId ?? "none"),
     queryFn: ({ signal }) => marketingApi.getCampaign(selectedCampaignId!, signal),
-    enabled: selectedCampaignId !== null
+    enabled: selectedCampaignId !== null,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
   });
 
   const recipientsQuery = useQuery<CampaignRecipientPage>({
@@ -189,13 +256,17 @@ export function CampaignsTab({
         },
         signal
       ),
-    enabled: selectedCampaignId !== null
+    enabled: selectedCampaignId !== null,
+    staleTime: 15_000,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false
   });
 
   const productsQuery = useQuery({
     queryKey: ["marketing", "catalog-products-picker"],
     queryFn: ({ signal }) => productsApi.list({ page: 1, pageSize: 100 }, signal),
     enabled: selectedCampaignId !== null && canReadCatalog,
+    staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
 
@@ -203,12 +274,13 @@ export function CampaignsTab({
     queryKey: customerTagsKey,
     queryFn: ({ signal }) => customersApi.listTags(signal),
     enabled: selectedCampaignId !== null && canReadTags,
+    staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
 
-  const invalidateMarketing = async () => {
+  const invalidateMarketing = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: marketingQueryKeys.root });
-  };
+  }, [queryClient]);
 
   const createMutation = useMutation({
     mutationFn: (values: CampaignFormValues) =>
@@ -223,19 +295,30 @@ export function CampaignsTab({
         endsAt: values.endsAt.trim() ? new Date(values.endsAt.trim()).toISOString() : null,
         budgetVnd: values.budgetVnd.trim() ? Number(values.budgetVnd.trim()) : null
       }),
-    onSuccess: async created => {
+    onSuccess: async (created) => {
       setEditorOpen(false);
       setEditingCampaign(null);
       setSelectedCampaignId(created.id);
       setSelectedProductIds(null);
       setPreviewResult(null);
-      setNotice(`Đã tạo chiến dịch "${created.name}" (${created.code}) ở trạng thái Nháp.`);
+      toast.success(
+        `Đã tạo chiến dịch "${created.name}"`,
+        `Mã ${created.code} — khởi tạo ở trạng thái Nháp.`
+      );
       await invalidateMarketing();
     }
   });
 
   const patchMutation = useMutation({
-    mutationFn: ({ id, rowVersion, values }: { id: string; rowVersion: string; values: CampaignFormValues }) =>
+    mutationFn: ({
+      id,
+      rowVersion,
+      values
+    }: {
+      id: string;
+      rowVersion: string;
+      values: CampaignFormValues;
+    }) =>
       marketingApi.patchCampaign(id, {
         rowVersion,
         name: values.name.trim(),
@@ -247,14 +330,14 @@ export function CampaignsTab({
         endsAt: values.endsAt.trim() ? new Date(values.endsAt.trim()).toISOString() : null,
         budgetVnd: values.budgetVnd.trim() ? Number(values.budgetVnd.trim()) : null
       }),
-    onSuccess: async updated => {
+    onSuccess: async (updated) => {
       setEditorOpen(false);
       setEditingCampaign(null);
       setConflictActive(false);
-      setNotice(`Đã cập nhật chiến dịch "${updated.name}".`);
+      toast.success(`Đã cập nhật chiến dịch "${updated.name}"`);
       await invalidateMarketing();
     },
-    onError: error => {
+    onError: (error) => {
       if (isConcurrencyConflict(error)) {
         setConflictActive(true);
       }
@@ -263,31 +346,55 @@ export function CampaignsTab({
 
   const reloadFreshCampaignMutation = useMutation({
     mutationFn: (id: string) => marketingApi.getCampaign(id),
-    onSuccess: fresh => {
+    onSuccess: (fresh) => {
       setEditingCampaign(fresh);
       setFormValues(formFromCampaign(fresh));
       setFieldErrors({});
       setConflictActive(false);
       patchMutation.reset();
-      setNotice("Đã tải phiên bản chiến dịch mới nhất. Vui lòng kiểm tra rồi lưu lại.");
+      toast.info(
+        "Đã tải phiên bản chiến dịch mới nhất",
+        "Vui lòng kiểm tra lại thông tin rồi lưu."
+      );
     }
   });
 
   const statusTransitionMutation = useMutation({
-    mutationFn: ({ id, rowVersion, status }: { id: string; rowVersion: string; status: CampaignStatus }) =>
-      marketingApi.patchCampaign(id, { rowVersion, status }),
-    onSuccess: async updated => {
-      setNotice(`Đã chuyển trạng thái chiến dịch "${updated.name}" sang ${campaignStatusLabel(updated.status)}.`);
+    mutationFn: ({
+      id,
+      rowVersion,
+      status
+    }: {
+      id: string;
+      rowVersion: string;
+      status: CampaignStatus;
+    }) => marketingApi.patchCampaign(id, { rowVersion, status }),
+    onSuccess: async (updated) => {
+      setPendingTransition(null);
+      toast.success(
+        `Đã chuyển trạng thái chiến dịch "${updated.name}"`,
+        `Trạng thái mới: ${campaignStatusLabel(updated.status)}.`
+      );
       await invalidateMarketing();
     }
   });
 
   const putProductsMutation = useMutation({
-    mutationFn: ({ id, productIds, rowVersion }: { id: string; productIds: string[]; rowVersion: string }) =>
-      marketingApi.putCampaignProducts(id, { productIds, rowVersion }),
-    onSuccess: async updated => {
+    mutationFn: ({
+      id,
+      productIds,
+      rowVersion
+    }: {
+      id: string;
+      productIds: string[];
+      rowVersion: string;
+    }) => marketingApi.putCampaignProducts(id, { productIds, rowVersion }),
+    onSuccess: async (updated) => {
       setSelectedProductIds(null);
-      setNotice(`Đã cập nhật ${updated.products.length} sản phẩm gắn chiến dịch "${updated.name}".`);
+      toast.success(
+        `Đã cập nhật ${updated.products.length} sản phẩm gắn chiến dịch`,
+        updated.name
+      );
       await invalidateMarketing();
     }
   });
@@ -302,7 +409,7 @@ export function CampaignsTab({
       setFilterError("");
       return marketingApi.previewCampaignRecipients(id, built.payload);
     },
-    onSuccess: result => {
+    onSuccess: (result) => {
       setPreviewResult(result);
     }
   });
@@ -317,17 +424,17 @@ export function CampaignsTab({
       setFilterError("");
       return marketingApi.generateCampaignRecipients(id, built.payload);
     },
-    onSuccess: async result => {
+    onSuccess: async (result) => {
       setPreviewResult(null);
-      setNotice(
-        `Đã sinh ${Number(result.createdCount).toLocaleString("vi-VN")} người nhận và liên kết theo dõi cá nhân hóa (tổng ${Number(result.totalRecipientsCount).toLocaleString("vi-VN")} người nhận).`
+      toast.success(
+        `Đã sinh ${Number(result.createdCount).toLocaleString("vi-VN")} người nhận & liên kết cá nhân hóa`,
+        `Tổng danh sách chiến dịch hiện có ${Number(result.totalRecipientsCount).toLocaleString("vi-VN")} người nhận.`
       );
       await invalidateMarketing();
     }
   });
 
   const openCreateDialog = () => {
-    setNotice("");
     setFieldErrors({});
     setConflictActive(false);
     createMutation.reset();
@@ -339,7 +446,6 @@ export function CampaignsTab({
   };
 
   const openEditDialog = (detail: CampaignDetailView) => {
-    setNotice("");
     setFieldErrors({});
     setConflictActive(false);
     createMutation.reset();
@@ -349,6 +455,21 @@ export function CampaignsTab({
     setFormValues(formFromCampaign(detail));
     setEditorOpen(true);
   };
+
+  const selectCampaign = useCallback(
+    (campaignId: string) => {
+      setSelectedCampaignId(campaignId);
+      setSelectedProductIds(null);
+      setPreviewResult(null);
+      setFilterError("");
+      setRecipientPagination({ pageIndex: 0, pageSize: 20 });
+      statusTransitionMutation.reset();
+      putProductsMutation.reset();
+      previewMutation.reset();
+      generateMutation.reset();
+    },
+    [generateMutation, previewMutation, putProductsMutation, statusTransitionMutation]
+  );
 
   const handleSubmitCampaign = (event: React.FormEvent) => {
     event.preventDefault();
@@ -372,9 +493,11 @@ export function CampaignsTab({
 
   const activeDetail = detailQuery.data ?? null;
   const activeProductIds =
-    selectedProductIds ?? (activeDetail ? activeDetail.products.map(p => p.productId) : []);
+    selectedProductIds ?? (activeDetail ? activeDetail.products.map((p) => p.productId) : []);
   const detailIsTerminal = activeDetail ? isTerminalCampaignStatus(activeDetail.status) : false;
-  const nextStatuses = activeDetail ? allowedNextCampaignStatuses(activeDetail.status as CampaignStatus) : [];
+  const nextStatuses = activeDetail
+    ? allowedNextCampaignStatuses(activeDetail.status as CampaignStatus)
+    : [];
 
   const isSaving = createMutation.isPending || patchMutation.isPending;
   const activeEditorError = editingCampaign ? patchMutation.error : createMutation.error;
@@ -384,289 +507,506 @@ export function CampaignsTab({
       ? null
       : previewMutation.error;
   const generateMutationError =
-    generateMutation.error instanceof Error && generateMutation.error.message === "CLIENT_VALIDATION"
+    generateMutation.error instanceof Error &&
+    generateMutation.error.message === "CLIENT_VALIDATION"
       ? null
       : generateMutation.error;
 
   const toggleGroup = (group: string) => {
-    setFilterDraft(prev => ({
+    setFilterDraft((prev) => ({
       ...prev,
       customerGroups: prev.customerGroups.includes(group)
-        ? prev.customerGroups.filter(g => g !== group)
+        ? prev.customerGroups.filter((g) => g !== group)
         : [...prev.customerGroups, group]
     }));
   };
 
   const toggleTag = (tagId: string) => {
-    setFilterDraft(prev => ({
+    setFilterDraft((prev) => ({
       ...prev,
       tagIds: prev.tagIds.includes(tagId)
-        ? prev.tagIds.filter(id => id !== tagId)
+        ? prev.tagIds.filter((id) => id !== tagId)
         : [...prev.tagIds, tagId]
     }));
   };
 
   const toggleProduct = (productId: string) => {
-    setSelectedProductIds(prev => {
-      const base = prev ?? (activeDetail ? activeDetail.products.map(p => p.productId) : []);
-      return base.includes(productId) ? base.filter(id => id !== productId) : [...base, productId];
+    setSelectedProductIds((prev) => {
+      const base = prev ?? (activeDetail ? activeDetail.products.map((p) => p.productId) : []);
+      return base.includes(productId)
+        ? base.filter((id) => id !== productId)
+        : [...base, productId];
     });
   };
 
   const catalogProducts = productsQuery.data?.items ?? [];
+  const campaignItems = campaignsQuery.data?.items ?? [];
+  const totalCampaigns = Number(campaignsQuery.data?.totalItems ?? 0);
+
+  const getRowContextMenu = useCallback(
+    (c: CampaignSummaryView): { title: string; items: RowContextMenuItem[] } => ({
+      title: `${c.name} (${c.code})`,
+      items: [
+        {
+          id: "copy-code",
+          label: "Sao chép mã chiến dịch",
+          hint: c.code,
+          copyValue: c.code,
+          copyLabel: "mã chiến dịch"
+        },
+        {
+          id: "copy-name",
+          label: "Sao chép tên chiến dịch",
+          hint: c.name,
+          copyValue: c.name,
+          copyLabel: "tên chiến dịch"
+        },
+        {
+          id: "manage",
+          label: "Mở quản lý chiến dịch",
+          icon: <Eye size={14} aria-hidden="true" />,
+          dividerBefore: true,
+          onSelect: () => selectCampaign(c.id)
+        }
+      ]
+    }),
+    [selectCampaign]
+  );
+
+  const columns = useMemo<ColumnDef<CampaignSummaryView>[]>(
+    () => [
+      {
+        id: "name",
+        header: "Chiến dịch",
+        cell: ({ row }) => {
+          const c = row.original;
+          const isSelected = selectedCampaignId === c.id;
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <CopyableText
+                  value={c.name}
+                  label="tên chiến dịch"
+                  variant="inline-hover"
+                  textClassName={cn(
+                    "font-semibold",
+                    isSelected ? "text-[var(--primary-hover)]" : "text-[var(--fg)]"
+                  )}
+                />
+                {isSelected && <Badge tone="primary">Đang mở</Badge>}
+              </div>
+              <CopyableText
+                value={c.code}
+                label="mã chiến dịch"
+                variant="code-badge"
+                size="xs"
+              />
+            </div>
+          );
+        }
+      },
+      {
+        id: "kind",
+        header: "Loại / Kênh",
+        cell: ({ row }) => (
+          <div className="space-y-1">
+            <div className="text-[13px] font-medium text-[var(--fg-2)]">
+              {campaignKindLabel(row.original.kind)}
+            </div>
+            <Badge tone="neu">{trackingChannelLabel(row.original.channel)}</Badge>
+          </div>
+        )
+      },
+      {
+        id: "status",
+        header: "Trạng thái",
+        cell: ({ row }) => {
+          const meta = CAMPAIGN_STATUS_BADGE[row.original.status] ?? {
+            label: campaignStatusLabel(row.original.status),
+            tone: "neu" as const
+          };
+          return <StatusBadge label={meta.label} tone={meta.tone} />;
+        }
+      },
+      {
+        id: "counts",
+        header: "Sản phẩm / Người nhận",
+        cell: ({ row }) => (
+          <div className="space-y-0.5 text-xs tabular-nums">
+            <div className="font-medium text-[var(--fg)]">
+              {Number(row.original.productCount).toLocaleString("vi-VN")} sản phẩm
+            </div>
+            <div className="text-[var(--muted)]">
+              {Number(row.original.recipientCount).toLocaleString("vi-VN")} người nhận ·{" "}
+              {Number(row.original.sentCount).toLocaleString("vi-VN")} đã gửi
+            </div>
+          </div>
+        )
+      },
+      {
+        id: "budget",
+        header: "Ngân sách",
+        meta: { align: "right" as const },
+        cell: ({ row }) => (
+          <span className="text-[13px] font-medium tabular-nums text-[var(--fg-2)]">
+            {formatVnd(row.original.budgetVnd)}
+          </span>
+        )
+      },
+      {
+        id: "actions",
+        header: "Thao tác",
+        cell: ({ row }) => {
+          const isSelected = selectedCampaignId === row.original.id;
+          return (
+            <Button
+              variant={isSelected ? "primary" : "outline"}
+              size="sm"
+              onClick={() => selectCampaign(row.original.id)}
+            >
+              <Eye size={14} aria-hidden="true" />
+              <span>{isSelected ? "Đang xem" : "Quản lý"}</span>
+            </Button>
+          );
+        }
+      }
+    ],
+    [selectCampaign, selectedCampaignId]
+  );
 
   return (
-    <div className="inventory-stack" role="tabpanel" id="marketing-panel-campaigns" aria-labelledby="marketing-tab-campaigns">
-      <div className="finance-section-head">
-        <div>
-          <h2>Chiến dịch tiếp thị &amp; Consent Gate</h2>
-          <p className="hint">
-            Tạo chiến dịch, gắn sản phẩm, lọc tập khách hàng qua cổng Consent Gate (BR-MKT-01 / BR-CRM-09),
-            xem rõ lý do loại trừ và sinh liên kết theo dõi cá nhân hóa cho từng người nhận.
+    <div
+      className="min-w-0 space-y-5"
+      role="tabpanel"
+      id="marketing-panel-campaigns"
+      aria-label="Chiến dịch tiếp thị"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="text-[16px] font-semibold text-[var(--fg)]">
+            Chiến dịch tiếp thị &amp; Consent Gate
+          </h2>
+          <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--muted)]">
+            Tạo chiến dịch, gắn sản phẩm, lọc tập khách hàng qua cổng Consent Gate (BR-MKT-01 /
+            BR-CRM-09), xem rõ lý do loại trừ và sinh liên kết theo dõi cá nhân hóa cho từng người
+            nhận.
           </p>
         </div>
-        <div className="finance-actions">
-          <button type="button" className="button" onClick={openCreateDialog}>
-            <Plus size={17} aria-hidden="true" />
+        <div className="shrink-0">
+          <Button variant="primary" size="md" onClick={openCreateDialog}>
+            <Plus size={16} aria-hidden="true" />
             <span>Tạo chiến dịch mới</span>
-          </button>
+          </Button>
         </div>
       </div>
 
-      {notice && <Feedback>{notice}</Feedback>}
-      {campaignsQuery.isError && <FormError error={campaignsQuery.error} />}
-
-      <div className="toolbar" role="search" aria-label="Lọc danh sách chiến dịch">
-        <div className="field">
-          <label htmlFor="campaigns-status-filter">Trạng thái</label>
-          <select
-            id="campaigns-status-filter"
-            value={statusFilter}
-            onChange={event => {
-              setStatusFilter(event.target.value);
-              setPagination(prev => ({ ...prev, pageIndex: 0 }));
-            }}
-          >
-            <option value="">Tất cả trạng thái</option>
-            {CAMPAIGN_STATUSES.map(item => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="field">
-          <label htmlFor="campaigns-kind-filter">Loại chiến dịch</label>
-          <select
-            id="campaigns-kind-filter"
-            value={kindFilter}
-            onChange={event => {
-              setKindFilter(event.target.value);
-              setPagination(prev => ({ ...prev, pageIndex: 0 }));
-            }}
-          >
-            <option value="">Tất cả loại</option>
-            {CAMPAIGN_KINDS.map(item => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="field">
-          <label htmlFor="campaigns-channel-filter">Kênh</label>
-          <select
-            id="campaigns-channel-filter"
-            value={channelFilter}
-            onChange={event => {
-              setChannelFilter(event.target.value);
-              setPagination(prev => ({ ...prev, pageIndex: 0 }));
-            }}
-          >
-            <option value="">Tất cả kênh</option>
-            {TRACKING_CHANNELS.map(ch => (
-              <option key={ch.value} value={ch.value}>
-                {ch.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      {campaignsQuery.isError && campaignItems.length > 0 && (
+        <FormErrorBanner
+          error={campaignsQuery.error}
+          onReload={() => void campaignsQuery.refetch()}
+        />
+      )}
 
       <DataTable<CampaignSummaryView>
         caption="Danh sách chiến dịch marketing"
-        data={campaignsQuery.data?.items ?? []}
-        totalItems={Number(campaignsQuery.data?.totalItems ?? 0)}
+        data={campaignItems}
+        totalItems={totalCampaigns}
         pagination={pagination}
         onPaginationChange={setPagination}
         loading={campaignsQuery.isPending}
+        fetching={campaignsQuery.isFetching && !campaignsQuery.isPending}
         error={campaignsQuery.error}
         onRetry={() => void campaignsQuery.refetch()}
-        getRowId={row => row.id}
-        columns={[
-          {
-            id: "name",
-            header: "Chiến dịch",
-            cell: ({ row }) => (
-              <div>
-                <strong>{row.original.name}</strong>
-                <div className="hint"><code>{row.original.code}</code></div>
-              </div>
-            )
-          },
-          {
-            id: "kind",
-            header: "Loại / Kênh",
-            cell: ({ row }) => (
-              <div>
-                <div>{campaignKindLabel(row.original.kind)}</div>
-                <span className="section-tag">{trackingChannelLabel(row.original.channel)}</span>
-              </div>
-            )
-          },
-          {
-            id: "status",
-            header: "Trạng thái",
-            cell: ({ row }) => (
-              <span className={`badge ${statusBadgeTone(row.original.status)}`}>
-                {campaignStatusLabel(row.original.status)}
-              </span>
-            )
-          },
-          {
-            id: "counts",
-            header: "Sản phẩm / Người nhận",
-            cell: ({ row }) => (
-              <div>
-                <div>{Number(row.original.productCount).toLocaleString("vi-VN")} sản phẩm</div>
-                <div className="hint">
-                  {Number(row.original.recipientCount).toLocaleString("vi-VN")} người nhận ·{" "}
-                  {Number(row.original.sentCount).toLocaleString("vi-VN")} đã gửi
+        onRefresh={() => void campaignsQuery.refetch()}
+        getRowId={(row) => row.id}
+        showRowNumbers
+        itemUnitLabel="chiến dịch"
+        emptyMessage="Chưa có chiến dịch marketing nào khớp bộ lọc."
+        getRowContextMenu={getRowContextMenu}
+        toolbarFilters={
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="w-full sm:w-44">
+              <Select
+                id="campaigns-status-filter"
+                ariaLabel="Lọc theo trạng thái chiến dịch"
+                size="sm"
+                value={statusFilter}
+                options={CAMPAIGN_STATUS_FILTER_OPTIONS}
+                onValueChange={(next) => {
+                  setStatusFilter(next);
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+              />
+            </div>
+            <div className="w-full sm:w-48">
+              <Select
+                id="campaigns-kind-filter"
+                ariaLabel="Lọc theo loại chiến dịch"
+                size="sm"
+                value={kindFilter}
+                options={CAMPAIGN_KIND_FILTER_OPTIONS}
+                onValueChange={(next) => {
+                  setKindFilter(next);
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+              />
+            </div>
+            <div className="w-full sm:w-48">
+              <Select
+                id="campaigns-channel-filter"
+                ariaLabel="Lọc theo kênh chiến dịch"
+                size="sm"
+                value={channelFilter}
+                options={CAMPAIGN_CHANNEL_FILTER_OPTIONS}
+                onValueChange={(next) => {
+                  setChannelFilter(next);
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+              />
+            </div>
+          </div>
+        }
+        columns={columns}
+        renderMobileCard={(c, meta) => {
+          const statusMeta = CAMPAIGN_STATUS_BADGE[c.status] ?? {
+            label: campaignStatusLabel(c.status),
+            tone: "neu" as const
+          };
+          const isSelected = selectedCampaignId === c.id;
+          return (
+            <div className="min-w-0 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <CopyableText
+                    value={c.name}
+                    label="tên chiến dịch"
+                    variant="inline-hover"
+                    textClassName="font-semibold text-[var(--fg)]"
+                  />
+                  <CopyableText
+                    value={c.code}
+                    label="mã chiến dịch"
+                    variant="code-badge"
+                    size="xs"
+                  />
                 </div>
-              </div>
-            )
-          },
-          {
-            id: "budget",
-            header: "Ngân sách",
-            cell: ({ row }) => formatVnd(row.original.budgetVnd)
-          },
-          {
-            id: "actions",
-            header: "Thao tác",
-            cell: ({ row }) => (
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button secondary small"
-                  onClick={() => {
-                    setSelectedCampaignId(row.original.id);
-                    setSelectedProductIds(null);
-                    setPreviewResult(null);
-                    setFilterError("");
-                    setRecipientPagination({ pageIndex: 0, pageSize: 20 });
-                    statusTransitionMutation.reset();
-                    putProductsMutation.reset();
-                    previewMutation.reset();
-                    generateMutation.reset();
-                  }}
-                >
-                  <Eye size={15} aria-hidden="true" />
-                  <span>Quản lý</span>
-                </button>
-              </div>
-            )
-          }
-        ]}
-      />
-
-      {selectedCampaignId && (
-        <section className="catalog-form inventory-form-card" aria-labelledby="campaign-workspace-heading">
-          {detailQuery.isPending ? (
-            <Pending>Đang tải chi tiết chiến dịch…</Pending>
-          ) : detailQuery.isError || !activeDetail ? (
-            <FormError error={detailQuery.error} />
-          ) : (
-            <div className="inventory-stack">
-              <div className="inventory-section-header">
-                <div>
-                  <span className="eyebrow">CHI TIẾT CHIẾN DỊCH</span>
-                  <h3 id="campaign-workspace-heading">
-                    {activeDetail.name} <code>({activeDetail.code})</code>
-                  </h3>
-                  <p className="hint">
-                    Loại: <strong>{campaignKindLabel(activeDetail.kind)}</strong> · Kênh:{" "}
-                    <strong>{trackingChannelLabel(activeDetail.channel)}</strong> · Đích:{" "}
-                    <code>{activeDetail.landingPath ?? "/"}</code> · Ngân sách:{" "}
-                    <strong>{formatVnd(activeDetail.budgetVnd)}</strong>
-                  </p>
-                </div>
-                <div className="finance-actions">
-                  <span className={`badge ${statusBadgeTone(activeDetail.status)}`}>
-                    {campaignStatusLabel(activeDetail.status)}
-                  </span>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => openEditDialog(activeDetail)}
-                  >
-                    <Pencil size={15} aria-hidden="true" />
-                    <span>Sửa thông tin</span>
-                  </button>
-                  {nextStatuses.map(nextStatus => (
-                    <button
-                      key={nextStatus}
-                      type="button"
-                      className={nextStatus === "cancelled" ? "button secondary" : "button"}
-                      disabled={statusTransitionMutation.isPending}
-                      onClick={() =>
-                        statusTransitionMutation.mutate({
-                          id: activeDetail.id,
-                          rowVersion: activeDetail.rowVersion,
-                          status: nextStatus
-                        })
-                      }
-                    >
-                      <span>
-                        {nextStatus === "active"
-                          ? "Kích hoạt chiến dịch"
-                          : nextStatus === "completed"
-                            ? "Đánh dấu hoàn tất"
-                            : "Hủy chiến dịch"}
-                      </span>
-                    </button>
-                  ))}
-                  {detailIsTerminal && (
-                    <span className="customer-readonly-pill">
-                      <Lock size={14} aria-hidden="true" />
-                      <span>Trạng thái cuối — khóa thêm người nhận</span>
-                    </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <StatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+                  {meta.openContextMenu && (
+                    <RowContextMenuButton
+                      ariaLabel={`Tùy chọn cho chiến dịch ${c.code}`}
+                      onOpen={meta.openContextMenu}
+                    />
                   )}
                 </div>
               </div>
 
-              {statusTransitionMutation.error && <FormError error={statusTransitionMutation.error} />}
-
-              <div className="inventory-summary-grid">
-                <div className="inventory-stat-card">
-                  <span>Tổng người nhận</span>
-                  <strong>{Number(activeDetail.recipientStats.total).toLocaleString("vi-VN")}</strong>
+              <div className="grid grid-cols-1 gap-1.5 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/70 p-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--muted)]">Loại / Kênh:</span>
+                  <span className="font-medium text-[var(--fg-2)]">
+                    {campaignKindLabel(c.kind)} · {trackingChannelLabel(c.channel)}
+                  </span>
                 </div>
-                <div className="inventory-stat-card">
-                  <span>Chờ gửi</span>
-                  <strong>{Number(activeDetail.recipientStats.selected).toLocaleString("vi-VN")}</strong>
+                <div className="flex items-center justify-between gap-2 tabular-nums">
+                  <span className="text-[var(--muted)]">Sản phẩm / Người nhận:</span>
+                  <span className="text-[var(--fg-2)]">
+                    {Number(c.productCount).toLocaleString("vi-VN")} SP ·{" "}
+                    {Number(c.recipientCount).toLocaleString("vi-VN")} người nhận (
+                    {Number(c.sentCount).toLocaleString("vi-VN")} đã gửi)
+                  </span>
                 </div>
-                <div className="inventory-stat-card">
-                  <span>Đã gửi</span>
-                  <strong>{Number(activeDetail.recipientStats.sent).toLocaleString("vi-VN")}</strong>
-                </div>
-                <div className="inventory-stat-card">
-                  <span>Bỏ qua</span>
-                  <strong>{Number(activeDetail.recipientStats.skipped).toLocaleString("vi-VN")}</strong>
+                <div className="flex items-center justify-between gap-2 tabular-nums">
+                  <span className="text-[var(--muted)]">Ngân sách:</span>
+                  <strong className="font-semibold text-[var(--fg)]">
+                    {formatVnd(c.budgetVnd)}
+                  </strong>
                 </div>
               </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant={isSelected ? "primary" : "outline"}
+                  size="sm"
+                  onClick={() => selectCampaign(c.id)}
+                >
+                  <Eye size={14} aria-hidden="true" />
+                  <span>{isSelected ? "Đang quản lý" : "Quản lý chiến dịch"}</span>
+                </Button>
+              </div>
+            </div>
+          );
+        }}
+      />
+
+      {/* Selected Campaign Detail Workspace */}
+      {selectedCampaignId && (
+        <div className="min-w-0 space-y-4" aria-labelledby="campaign-workspace-heading">
+          {detailQuery.isPending ? (
+            <SectionCard>
+              <SectionCardBody>
+                <InlineLoading label="Đang tải chi tiết chiến dịch…" />
+              </SectionCardBody>
+            </SectionCard>
+          ) : detailQuery.isError || !activeDetail ? (
+            <FormErrorBanner
+              error={detailQuery.error}
+              onReload={() => void detailQuery.refetch()}
+            />
+          ) : (
+            <>
+              {/* Campaign Summary & Status Header Card */}
+              <SectionCard className="min-w-0">
+                <SectionCardHeader>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--faint)]">
+                        Chi tiết chiến dịch
+                      </span>
+                      <StatusBadge
+                        {...(CAMPAIGN_STATUS_BADGE[activeDetail.status] ?? {
+                          label: campaignStatusLabel(activeDetail.status),
+                          tone: "neu" as const
+                        })}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        id="campaign-workspace-heading"
+                        className="text-[17px] font-semibold text-[var(--fg)]"
+                      >
+                        {activeDetail.name}
+                      </h3>
+                      <CopyableText
+                        value={activeDetail.code}
+                        label="mã chiến dịch"
+                        variant="code-badge"
+                        tone="primary"
+                        size="xs"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+                      <span>
+                        Loại:{" "}
+                        <strong className="font-medium text-[var(--fg-2)]">
+                          {campaignKindLabel(activeDetail.kind)}
+                        </strong>
+                      </span>
+                      <span>
+                        Kênh:{" "}
+                        <strong className="font-medium text-[var(--fg-2)]">
+                          {trackingChannelLabel(activeDetail.channel)}
+                        </strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        Đích:
+                        <CopyableText
+                          value={activeDetail.landingPath ?? "/"}
+                          label="đường dẫn đích"
+                          variant="code-badge"
+                          size="xs"
+                        />
+                      </span>
+                      <span className="tabular-nums">
+                        Ngân sách:{" "}
+                        <strong className="font-medium text-[var(--fg-2)]">
+                          {formatVnd(activeDetail.budgetVnd)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openEditDialog(activeDetail)}
+                    >
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Sửa thông tin</span>
+                    </Button>
+                    {nextStatuses.map((nextStatus) => {
+                      const isTerminalNext = isTerminalCampaignStatus(nextStatus);
+                      return (
+                        <Button
+                          key={nextStatus}
+                          variant={
+                            nextStatus === "cancelled"
+                              ? "danger"
+                              : nextStatus === "active"
+                                ? "primary"
+                                : "outline"
+                          }
+                          size="sm"
+                          disabled={statusTransitionMutation.isPending}
+                          onClick={() => {
+                            if (isTerminalNext) {
+                              statusTransitionMutation.reset();
+                              setPendingTransition({
+                                id: activeDetail.id,
+                                name: activeDetail.name,
+                                rowVersion: activeDetail.rowVersion,
+                                status: nextStatus
+                              });
+                            } else {
+                              statusTransitionMutation.mutate({
+                                id: activeDetail.id,
+                                rowVersion: activeDetail.rowVersion,
+                                status: nextStatus
+                              });
+                            }
+                          }}
+                        >
+                          {nextStatus === "active"
+                            ? "Kích hoạt chiến dịch"
+                            : nextStatus === "completed"
+                              ? "Đánh dấu hoàn tất"
+                              : "Hủy chiến dịch"}
+                        </Button>
+                      );
+                    })}
+                    {detailIsTerminal && (
+                      <Badge tone="neu">
+                        <Lock size={12} aria-hidden="true" />
+                        <span>Trạng thái cuối — khóa thêm người nhận</span>
+                      </Badge>
+                    )}
+                  </div>
+                </SectionCardHeader>
+
+                <SectionCardBody className="min-w-0 space-y-4">
+                  {statusTransitionMutation.error && !pendingTransition && (
+                    <FormErrorBanner error={statusTransitionMutation.error} />
+                  )}
+
+                  <div className="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)]/60 p-3">
+                      <p className="text-xs text-[var(--muted)]">Tổng người nhận</p>
+                      <p className="mt-1 text-lg font-bold tabular-nums text-[var(--fg)]">
+                        {Number(activeDetail.recipientStats.total).toLocaleString("vi-VN")}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)]/60 p-3">
+                      <p className="text-xs text-[var(--muted)]">Chờ gửi</p>
+                      <p className="mt-1 text-lg font-bold tabular-nums text-[var(--warn-fg)]">
+                        {Number(activeDetail.recipientStats.selected).toLocaleString("vi-VN")}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius)] border border-[var(--primary-border)] bg-[var(--primary-soft)]/45 p-3">
+                      <p className="text-xs text-[var(--primary-ink)]">Đã gửi</p>
+                      <p className="mt-1 text-lg font-bold tabular-nums text-[var(--ok-fg)]">
+                        {Number(activeDetail.recipientStats.sent).toLocaleString("vi-VN")}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)]/60 p-3">
+                      <p className="text-xs text-[var(--muted)]">Bỏ qua</p>
+                      <p className="mt-1 text-lg font-bold tabular-nums text-[var(--muted)]">
+                        {Number(activeDetail.recipientStats.skipped).toLocaleString("vi-VN")}
+                      </p>
+                    </div>
+                  </div>
+                </SectionCardBody>
+              </SectionCard>
 
               {/* P5-04 Campaign Effectiveness Metrics (BR-MKT-10, GAP-P5-08) */}
               <CampaignMetricsPanel
@@ -677,20 +1017,32 @@ export function CampaignsTab({
               />
 
               {/* Campaign Products */}
-              <section className="inventory-stack" aria-labelledby="campaign-products-heading">
-                <div className="inventory-section-header">
-                  <div>
-                    <h4 id="campaign-products-heading">
-                      <Package size={16} aria-hidden="true" /> Sản phẩm gắn chiến dịch ({activeDetail.products.length})
+              <SectionCard aria-labelledby="campaign-products-heading" className="min-w-0">
+                <SectionCardHeader>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h4
+                      id="campaign-products-heading"
+                      className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--fg)]"
+                    >
+                      <Package
+                        size={16}
+                        aria-hidden="true"
+                        className="shrink-0 text-[var(--primary)]"
+                      />
+                      <span>Sản phẩm gắn chiến dịch ({activeDetail.products.length})</span>
                     </h4>
-                    <p className="hint">
-                      Sản phẩm gắn chiến dịch dùng cho biến <code>&#123;san_pham&#125;</code> trong mẫu tin nhắn.
+                    <p className="text-xs text-[var(--muted)]">
+                      Sản phẩm gắn chiến dịch dùng cho biến{" "}
+                      <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px]">
+                        &#123;san_pham&#125;
+                      </code>{" "}
+                      trong mẫu tin nhắn.
                     </p>
                   </div>
                   {canReadCatalog && !detailIsTerminal && (
-                    <button
-                      type="button"
-                      className="button secondary"
+                    <Button
+                      variant="outline"
+                      size="sm"
                       disabled={putProductsMutation.isPending}
                       onClick={() =>
                         putProductsMutation.mutate({
@@ -700,260 +1052,427 @@ export function CampaignsTab({
                         })
                       }
                     >
-                      <Check size={15} aria-hidden="true" />
-                      <span>{putProductsMutation.isPending ? "Đang lưu…" : "Lưu sản phẩm chiến dịch"}</span>
-                    </button>
+                      <Check size={14} aria-hidden="true" />
+                      <span>
+                        {putProductsMutation.isPending ? "Đang lưu…" : "Lưu sản phẩm chiến dịch"}
+                      </span>
+                    </Button>
                   )}
-                </div>
+                </SectionCardHeader>
 
-                {putProductsMutation.error && <FormError error={putProductsMutation.error} />}
+                <SectionCardBody className="min-w-0 space-y-3">
+                  {putProductsMutation.error && (
+                    <FormErrorBanner error={putProductsMutation.error} />
+                  )}
 
-                {canReadCatalog ? (
-                  productsQuery.isPending ? (
-                    <Pending>Đang tải danh sách sản phẩm…</Pending>
-                  ) : catalogProducts.length === 0 ? (
-                    <p className="hint">Chưa có sản phẩm nào trong danh mục.</p>
+                  {canReadCatalog ? (
+                    productsQuery.isPending ? (
+                      <InlineLoading label="Đang tải danh sách sản phẩm…" />
+                    ) : catalogProducts.length === 0 ? (
+                      <p className="text-xs text-[var(--muted)]">
+                        Chưa có sản phẩm nào trong danh mục.
+                      </p>
+                    ) : (
+                      <div
+                        className="flex flex-wrap gap-2"
+                        role="group"
+                        aria-label="Chọn sản phẩm gắn chiến dịch"
+                      >
+                        {catalogProducts
+                          .filter(
+                            (product): product is typeof product & { id: string } =>
+                              Boolean(product.id)
+                          )
+                          .map((product) => {
+                            const checked = activeProductIds.includes(product.id);
+                            return (
+                              <label
+                                key={product.id}
+                                className={cn(
+                                  "inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                                  checked
+                                    ? "border-[var(--primary-border)] bg-[var(--primary-soft)] text-[var(--primary-ink)]"
+                                    : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-2)] hover:bg-[var(--canvas)]",
+                                  (detailIsTerminal || putProductsMutation.isPending) &&
+                                    "cursor-not-allowed opacity-60"
+                                )}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={detailIsTerminal || putProductsMutation.isPending}
+                                  checked={checked}
+                                  onChange={() => toggleProduct(product.id)}
+                                  className="h-3.5 w-3.5 rounded border-[var(--border)] accent-[var(--primary)]"
+                                />
+                                <span>{product.name}</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    )
+                  ) : activeDetail.products.length === 0 ? (
+                    <p className="text-xs text-[var(--muted)]">
+                      Chưa gắn sản phẩm nào (cần quyền{" "}
+                      <code className="font-mono">catalog.read</code> để duyệt danh mục sản phẩm).
+                    </p>
                   ) : (
-                    <div className="customer-tag-picker" role="group" aria-label="Chọn sản phẩm gắn chiến dịch">
-                      {catalogProducts
-                        .filter((product): product is typeof product & { id: string } => Boolean(product.id))
-                        .map(product => (
-                          <label key={product.id} className="customer-tag-option">
-                            <input
-                              type="checkbox"
-                              disabled={detailIsTerminal || putProductsMutation.isPending}
-                              checked={activeProductIds.includes(product.id)}
-                              onChange={() => toggleProduct(product.id)}
-                            />
-                            <span>{product.name}</span>
-                          </label>
-                        ))}
-                    </div>
-                  )
-                ) : activeDetail.products.length === 0 ? (
-                  <p className="hint">Chưa gắn sản phẩm nào (cần quyền catalog.read để duyệt danh mục sản phẩm).</p>
-                ) : (
-                  <ul className="customer-tag-list">
-                    {activeDetail.products.map(p => (
-                      <li key={p.productId} className="section-tag">
-                        {p.name}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+                    <ul className="flex flex-wrap gap-1.5">
+                      {activeDetail.products.map((p) => (
+                        <li key={p.productId}>
+                          <Badge tone="neu">{p.name}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </SectionCardBody>
+              </SectionCard>
 
               {/* Audience Filter & Consent Gate Preview */}
-              <section className="inventory-stack" aria-labelledby="campaign-audience-heading">
-                <div>
-                  <h4 id="campaign-audience-heading">
-                    <Users size={16} aria-hidden="true" /> Bộ lọc khách hàng &amp; Cổng Consent Gate (BR-MKT-01 / BR-CRM-09)
-                  </h4>
-                  <p className="hint">
-                    Hệ thống tự động loại khách <code>do_not_contact</code>, <code>erased</code>, đã gộp, thiếu kênh liên hệ,
-                    chưa có hoặc đã rút đồng ý nhận tin (Consent Gate), và khách vừa nhận tin trong thời gian giãn cách.
-                  </p>
-                </div>
+              <SectionCard aria-labelledby="campaign-audience-heading" className="min-w-0">
+                <SectionCardHeader>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h4
+                      id="campaign-audience-heading"
+                      className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--fg)]"
+                    >
+                      <Users
+                        size={16}
+                        aria-hidden="true"
+                        className="shrink-0 text-[var(--primary)]"
+                      />
+                      <span>Bộ lọc khách hàng &amp; Cổng Consent Gate (BR-MKT-01 / BR-CRM-09)</span>
+                    </h4>
+                    <p className="text-xs leading-relaxed text-[var(--muted)]">
+                      Hệ thống tự động loại khách{" "}
+                      <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px]">
+                        do_not_contact
+                      </code>
+                      ,{" "}
+                      <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px]">
+                        erased
+                      </code>
+                      , đã gộp, thiếu kênh liên hệ, chưa có hoặc đã rút đồng ý nhận tin (Consent
+                      Gate), và khách vừa nhận tin trong thời gian giãn cách.
+                    </p>
+                  </div>
+                </SectionCardHeader>
 
-                {filterError && <div className="alert" role="alert"><p>{filterError}</p></div>}
-                {previewMutationError && <FormError error={previewMutationError} />}
-                {generateMutationError && <FormError error={generateMutationError} />}
+                <SectionCardBody className="min-w-0 space-y-4">
+                  {filterError && (
+                    <Alert tone="bad" role="alert">
+                      {filterError}
+                    </Alert>
+                  )}
+                  {previewMutationError && <FormErrorBanner error={previewMutationError} />}
+                  {generateMutationError && <FormErrorBanner error={generateMutationError} />}
 
-                <div className="catalog-fields">
-                  <div className="product-field">
-                    <span className="inventory-field-label">Nhóm khách hàng</span>
-                    <div className="customer-tag-picker" role="group" aria-label="Lọc theo nhóm khách hàng">
-                      {CUSTOMER_GROUP_OPTIONS.map(opt => (
-                        <label key={opt.value} className="customer-tag-option">
-                          <input
-                            type="checkbox"
-                            checked={filterDraft.customerGroups.includes(opt.value)}
-                            onChange={() => toggleGroup(opt.value)}
-                          />
-                          <span>{opt.label}</span>
-                        </label>
-                      ))}
+                  <div className="space-y-1.5">
+                    <span className="block text-[13px] font-medium text-[var(--fg)]">
+                      Nhóm khách hàng
+                    </span>
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="group"
+                      aria-label="Lọc theo nhóm khách hàng"
+                    >
+                      {CUSTOMER_GROUP_OPTIONS.map((opt) => {
+                        const checked = filterDraft.customerGroups.includes(opt.value);
+                        return (
+                          <label
+                            key={opt.value}
+                            className={cn(
+                              "inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                              checked
+                                ? "border-[var(--primary-border)] bg-[var(--primary-soft)] text-[var(--primary-ink)]"
+                                : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-2)] hover:bg-[var(--canvas)]"
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleGroup(opt.value)}
+                              className="h-3.5 w-3.5 rounded border-[var(--border)] accent-[var(--primary)]"
+                            />
+                            <span>{opt.label}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  <div className="product-field">
-                    <label htmlFor="campaign-filter-vip">Khách hàng VIP</label>
-                    <select
-                      id="campaign-filter-vip"
-                      value={filterDraft.vipFilter}
-                      onChange={event =>
-                        setFilterDraft(prev => ({
-                          ...prev,
-                          vipFilter: event.target.value as "" | "true" | "false"
-                        }))
+                  <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <FormField id="campaign-filter-vip" label="Khách hàng VIP">
+                      <Select
+                        id="campaign-filter-vip"
+                        ariaLabel="Lọc theo khách hàng VIP"
+                        value={filterDraft.vipFilter}
+                        options={VIP_FILTER_OPTIONS}
+                        onValueChange={(value) =>
+                          setFilterDraft((prev) => ({
+                            ...prev,
+                            vipFilter: value as "" | "true" | "false"
+                          }))
+                        }
+                      />
+                    </FormField>
+
+                    <FormField id="campaign-filter-within" label="Đã mua trong X ngày">
+                      <Input
+                        id="campaign-filter-within"
+                        type="number"
+                        min={1}
+                        max={36500}
+                        placeholder="Ví dụ: 90"
+                        value={filterDraft.purchasedWithinDays}
+                        onChange={(event) =>
+                          setFilterDraft((prev) => ({
+                            ...prev,
+                            purchasedWithinDays: event.target.value
+                          }))
+                        }
+                      />
+                    </FormField>
+
+                    <FormField id="campaign-filter-not-for" label="Chưa mua từ Y ngày">
+                      <Input
+                        id="campaign-filter-not-for"
+                        type="number"
+                        min={1}
+                        max={36500}
+                        placeholder="Ví dụ: 60"
+                        value={filterDraft.notPurchasedForDays}
+                        onChange={(event) =>
+                          setFilterDraft((prev) => ({
+                            ...prev,
+                            notPurchasedForDays: event.target.value
+                          }))
+                        }
+                      />
+                    </FormField>
+
+                    <FormField id="campaign-filter-min-ltv" label="Chi tiêu tối thiểu (VND)">
+                      <Input
+                        id="campaign-filter-min-ltv"
+                        type="number"
+                        min={0}
+                        placeholder="Ví dụ: 1000000"
+                        value={filterDraft.minLtvVnd}
+                        onChange={(event) =>
+                          setFilterDraft((prev) => ({ ...prev, minLtvVnd: event.target.value }))
+                        }
+                      />
+                    </FormField>
+
+                    <FormField id="campaign-filter-max-ltv" label="Chi tiêu tối đa (VND)">
+                      <Input
+                        id="campaign-filter-max-ltv"
+                        type="number"
+                        min={0}
+                        placeholder="Để trống nếu không giới hạn"
+                        value={filterDraft.maxLtvVnd}
+                        onChange={(event) =>
+                          setFilterDraft((prev) => ({ ...prev, maxLtvVnd: event.target.value }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+
+                  {canReadTags && (tagsQuery.data?.length ?? 0) > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-[13px] font-medium text-[var(--fg)]">
+                        Lọc theo nhãn (Tags)
+                      </span>
+                      <div
+                        className="flex flex-wrap gap-2"
+                        role="group"
+                        aria-label="Lọc theo nhãn khách hàng"
+                      >
+                        {(tagsQuery.data ?? []).map((tag) => {
+                          const checked = filterDraft.tagIds.includes(tag.id);
+                          return (
+                            <label
+                              key={tag.id}
+                              className={cn(
+                                "inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                                checked
+                                  ? "border-[var(--primary-border)] bg-[var(--primary-soft)] text-[var(--primary-ink)]"
+                                  : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-2)] hover:bg-[var(--canvas)]"
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleTag(tag.id)}
+                                className="h-3.5 w-3.5 rounded border-[var(--border)] accent-[var(--primary)]"
+                              />
+                              <span>{tag.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      variant="outline"
+                      size="md"
+                      disabled={previewMutation.isPending}
+                      onClick={() =>
+                        previewMutation.mutate({ id: activeDetail.id, draft: filterDraft })
                       }
                     >
-                      <option value="">Tất cả</option>
-                      <option value="true">Chỉ khách VIP</option>
-                      <option value="false">Không phải VIP</option>
-                    </select>
-                  </div>
-
-                  <div className="product-field">
-                    <label htmlFor="campaign-filter-within">Đã mua trong X ngày</label>
-                    <input
-                      id="campaign-filter-within"
-                      type="number"
-                      min={1}
-                      max={36500}
-                      placeholder="Ví dụ: 90"
-                      value={filterDraft.purchasedWithinDays}
-                      onChange={event =>
-                        setFilterDraft(prev => ({ ...prev, purchasedWithinDays: event.target.value }))
+                      {previewMutation.isPending
+                        ? "Đang tính toán…"
+                        : "Xem trước & Kiểm Consent Gate"}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={detailIsTerminal || generateMutation.isPending}
+                      onClick={() =>
+                        generateMutation.mutate({ id: activeDetail.id, draft: filterDraft })
                       }
-                    />
+                    >
+                      {generateMutation.isPending
+                        ? "Đang sinh danh sách…"
+                        : "Sinh người nhận & Tracking Links"}
+                    </Button>
                   </div>
 
-                  <div className="product-field">
-                    <label htmlFor="campaign-filter-not-for">Chưa mua từ Y ngày</label>
-                    <input
-                      id="campaign-filter-not-for"
-                      type="number"
-                      min={1}
-                      max={36500}
-                      placeholder="Ví dụ: 60"
-                      value={filterDraft.notPurchasedForDays}
-                      onChange={event =>
-                        setFilterDraft(prev => ({ ...prev, notPurchasedForDays: event.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="product-field">
-                    <label htmlFor="campaign-filter-min-ltv">Chi tiêu tối thiểu (VND)</label>
-                    <input
-                      id="campaign-filter-min-ltv"
-                      type="number"
-                      min={0}
-                      placeholder="Ví dụ: 1000000"
-                      value={filterDraft.minLtvVnd}
-                      onChange={event => setFilterDraft(prev => ({ ...prev, minLtvVnd: event.target.value }))}
-                    />
-                  </div>
-
-                  <div className="product-field">
-                    <label htmlFor="campaign-filter-max-ltv">Chi tiêu tối đa (VND)</label>
-                    <input
-                      id="campaign-filter-max-ltv"
-                      type="number"
-                      min={0}
-                      placeholder="Để trống nếu không giới hạn"
-                      value={filterDraft.maxLtvVnd}
-                      onChange={event => setFilterDraft(prev => ({ ...prev, maxLtvVnd: event.target.value }))}
-                    />
-                  </div>
-                </div>
-
-                {canReadTags && (tagsQuery.data?.length ?? 0) > 0 && (
-                  <div className="product-field">
-                    <span className="inventory-field-label">Lọc theo nhãn (Tags)</span>
-                    <div className="customer-tag-picker" role="group" aria-label="Lọc theo nhãn khách hàng">
-                      {(tagsQuery.data ?? []).map(tag => (
-                        <label key={tag.id} className="customer-tag-option">
-                          <input
-                            type="checkbox"
-                            checked={filterDraft.tagIds.includes(tag.id)}
-                            onChange={() => toggleTag(tag.id)}
-                          />
-                          <span>{tag.name}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="finance-actions">
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={previewMutation.isPending}
-                    onClick={() => previewMutation.mutate({ id: activeDetail.id, draft: filterDraft })}
-                  >
-                    {previewMutation.isPending ? "Đang tính toán…" : "Xem trước & Kiểm Consent Gate"}
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={detailIsTerminal || generateMutation.isPending}
-                    onClick={() => generateMutation.mutate({ id: activeDetail.id, draft: filterDraft })}
-                  >
-                    {generateMutation.isPending
-                      ? "Đang sinh danh sách…"
-                      : "Sinh người nhận & Tracking Links"}
-                  </button>
-                </div>
-
-                {previewResult && (
-                  <div className="finance-subpanel" aria-label="Kết quả xem trước người nhận">
-                    <div className="inventory-summary-grid">
-                      <div className="inventory-stat-card">
-                        <span>Khớp bộ lọc</span>
-                        <strong>{Number(previewResult.matchedCount).toLocaleString("vi-VN")}</strong>
+                  {previewResult && (
+                    <div
+                      className="min-w-0 space-y-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)]/60 p-4"
+                      aria-label="Kết quả xem trước người nhận"
+                    >
+                      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+                          <p className="text-xs text-[var(--muted)]">Khớp bộ lọc</p>
+                          <p className="mt-1 text-lg font-bold tabular-nums text-[var(--fg)]">
+                            {Number(previewResult.matchedCount).toLocaleString("vi-VN")}
+                          </p>
+                        </div>
+                        <div className="rounded-[var(--radius)] border border-[var(--primary-border)] bg-[var(--primary-soft)]/50 p-3">
+                          <p className="text-xs text-[var(--primary-ink)]">Đủ điều kiện gửi</p>
+                          <p className="mt-1 text-lg font-bold tabular-nums text-[var(--ok-fg)]">
+                            {Number(previewResult.eligibleCount).toLocaleString("vi-VN")}
+                          </p>
+                        </div>
+                        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3">
+                          <p className="text-xs text-[var(--muted)]">Bị loại trừ</p>
+                          <p className="mt-1 text-lg font-bold tabular-nums text-[var(--warn-fg)]">
+                            {Number(
+                              previewResult.matchedCount - previewResult.eligibleCount
+                            ).toLocaleString("vi-VN")}
+                          </p>
+                        </div>
                       </div>
-                      <div className="inventory-stat-card">
-                        <span>Đủ điều kiện gửi</span>
-                        <strong>{Number(previewResult.eligibleCount).toLocaleString("vi-VN")}</strong>
-                      </div>
-                      <div className="inventory-stat-card">
-                        <span>Bị loại trừ</span>
-                        <strong>
-                          {Number(previewResult.matchedCount - previewResult.eligibleCount).toLocaleString("vi-VN")}
-                        </strong>
-                      </div>
-                    </div>
 
-                    {Object.keys(previewResult.excluded).length > 0 && (
-                      <div>
-                        <h5>Chi tiết lý do loại trừ</h5>
-                        <ul className="inventory-stack">
-                          {Object.entries(previewResult.excluded).map(([reason, count]) => (
-                            <li key={reason}>
-                              <strong>{Number(count).toLocaleString("vi-VN")}</strong> khách —{" "}
-                              {exclusionReasonLabel(reason)} (<code>{reason}</code>)
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {previewResult.sample.length > 0 && (
-                      <div className="table-scroll" role="region" aria-label="Mẫu khách hàng đủ điều kiện" tabIndex={0}>
-                        <table className="finance-table">
-                          <caption>Mẫu tối đa 20 khách hàng đủ điều kiện</caption>
-                          <thead>
-                            <tr>
-                              <th scope="col">Mã KH</th>
-                              <th scope="col">Khách hàng</th>
-                              <th scope="col">Nhóm</th>
-                              <th scope="col" className="num">LTV</th>
-                              <th scope="col">Mua gần nhất</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {previewResult.sample.map(item => (
-                              <tr key={item.customerId}>
-                                <td><code>{item.customerCode}</code></td>
-                                <td>
-                                  {item.fullName}
-                                  {item.isVip && <> <span className="badge success">VIP</span></>}
-                                </td>
-                                <td>{item.customerGroup}</td>
-                                <td className="num">{formatVnd(item.lifetimeValueVnd)}</td>
-                                <td>{formatVietnamDateTime(item.lastDeliveredAt)}</td>
-                              </tr>
+                      {Object.keys(previewResult.excluded).length > 0 && (
+                        <div className="space-y-1.5">
+                          <h5 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                            Chi tiết lý do loại trừ
+                          </h5>
+                          <ul className="space-y-1 text-xs text-[var(--fg-2)]">
+                            {Object.entries(previewResult.excluded).map(([reason, count]) => (
+                              <li key={reason} className="flex flex-wrap items-center gap-1.5">
+                                <Badge tone="warn" className="tabular-nums">
+                                  {Number(count).toLocaleString("vi-VN")} khách
+                                </Badge>
+                                <span>{exclusionReasonLabel(reason)}</span>
+                                <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px] text-[var(--muted)]">
+                                  {reason}
+                                </code>
+                              </li>
                             ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </section>
+                          </ul>
+                        </div>
+                      )}
+
+                      {previewResult.sample.length > 0 && (
+                        <div
+                          className="w-full overflow-x-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)]"
+                          role="region"
+                          aria-label="Mẫu khách hàng đủ điều kiện"
+                          tabIndex={0}
+                        >
+                          <table className="w-full border-collapse text-left text-xs">
+                            <caption className="border-b border-[var(--border-soft)] bg-[var(--head)] px-3 py-2 text-left text-xs font-medium text-[var(--muted)]">
+                              Mẫu tối đa 20 khách hàng đủ điều kiện
+                            </caption>
+                            <thead>
+                              <tr className="border-b border-[var(--border)] bg-[var(--head)] text-[var(--fg)]">
+                                <th scope="col" className="w-12 px-3 py-2 text-center font-medium">
+                                  STT
+                                </th>
+                                <th scope="col" className="px-3 py-2 font-medium">
+                                  Mã KH
+                                </th>
+                                <th scope="col" className="px-3 py-2 font-medium">
+                                  Khách hàng
+                                </th>
+                                <th scope="col" className="px-3 py-2 font-medium">
+                                  Nhóm
+                                </th>
+                                <th scope="col" className="px-3 py-2 text-right font-medium">
+                                  LTV
+                                </th>
+                                <th scope="col" className="px-3 py-2 font-medium">
+                                  Mua gần nhất
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--border-soft)]">
+                              {previewResult.sample.map((item, idx) => {
+                                const groupMeta = CUSTOMER_GROUP_BADGE[item.customerGroup];
+                                return (
+                                  <tr
+                                    key={item.customerId}
+                                    className="hover:bg-[var(--canvas)]"
+                                  >
+                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--muted)]">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <CopyableText
+                                        value={item.customerCode}
+                                        label="mã khách hàng"
+                                        variant="code-badge"
+                                        size="xs"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-medium text-[var(--fg)]">
+                                          {item.fullName}
+                                        </span>
+                                        {item.isVip && <Badge tone="ok">VIP</Badge>}
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      {groupMeta ? (
+                                        <Badge tone={groupMeta.tone}>{groupMeta.label}</Badge>
+                                      ) : (
+                                        <Badge tone="neu">{item.customerGroup}</Badge>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-medium tabular-nums text-[var(--fg)]">
+                                      {formatVnd(item.lifetimeValueVnd)}
+                                    </td>
+                                    <td className="px-3 py-2 tabular-nums text-[var(--muted)]">
+                                      {formatVietnamDateTime(item.lastDeliveredAt)}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </SectionCardBody>
+              </SectionCard>
 
               {/* P5-03 Manual Send Screen & Personalized Tracking Links */}
               <ManualSendPanel
@@ -967,212 +1486,301 @@ export function CampaignsTab({
                 onPaginationChange={setRecipientPagination}
                 onMutated={invalidateMarketing}
               />
-            </div>
+            </>
           )}
-        </section>
+        </div>
       )}
 
-      {/* Create / Edit Campaign Dialog */}
-      <Dialog.Root
+      {/* Create / Edit Campaign Centered Modal (z-50) */}
+      <Modal
         open={editorOpen}
-        onOpenChange={open => {
+        onOpenChange={(open) => {
           if (!isSaving) {
             setEditorOpen(open);
             if (!open) setEditingCampaign(null);
           }
         }}
+        title={
+          editingCampaign
+            ? `Sửa chiến dịch ${editingCampaign.code}`
+            : "Tạo chiến dịch marketing mới"
+        }
+        subtitle="Chiến dịch mới khởi tạo ở trạng thái Nháp (draft). Kiểm soát xung đột chỉnh sửa đồng thời bằng phiên bản xmin."
+        size="xl"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="md"
+              disabled={isSaving}
+              onClick={() => {
+                setEditorOpen(false);
+                setEditingCampaign(null);
+              }}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              type="submit"
+              form="campaign-editor-form"
+              disabled={isSaving}
+            >
+              {isSaving ? "Đang lưu…" : editingCampaign ? "Lưu thay đổi" : "Tạo chiến dịch"}
+            </Button>
+          </>
+        }
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="overlay" />
-          <Dialog.Content className="dialog finance-dialog">
-            <Dialog.Title>
-              {editingCampaign ? `Sửa chiến dịch ${editingCampaign.code}` : "Tạo chiến dịch marketing mới"}
-            </Dialog.Title>
-            <Dialog.Description>
-              Chiến dịch mới khởi tạo ở trạng thái Nháp (draft). Kiểm soát xung đột chỉnh sửa đồng thời bằng phiên bản xmin.
-            </Dialog.Description>
-
-            {conflictActive && editingCampaign && (
-              <div className="inventory-conflict-bar" role="alert">
-                <div>
-                  <strong>Xung đột phiên bản (409):</strong> Chiến dịch vừa bị cập nhật ở nơi khác. Hãy tải bản mới nhất trước khi lưu.
-                </div>
-                <button
-                  type="button"
-                  className="button secondary"
+        <form
+          id="campaign-editor-form"
+          className="min-w-0 space-y-4"
+          onSubmit={handleSubmitCampaign}
+          noValidate
+        >
+          {conflictActive && editingCampaign && (
+            <Alert
+              tone="warn"
+              role="alert"
+              title="Xung đột phiên bản (409)"
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
                   disabled={reloadFreshCampaignMutation.isPending}
                   onClick={() => reloadFreshCampaignMutation.mutate(editingCampaign.id)}
                 >
                   {reloadFreshCampaignMutation.isPending ? "Đang tải…" : "Tải lại bản mới nhất"}
-                </button>
-              </div>
+                </Button>
+              }
+            >
+              Chiến dịch vừa bị cập nhật ở nơi khác. Hãy tải bản mới nhất trước khi lưu.
+            </Alert>
+          )}
+
+          {activeEditorError && <FormErrorBanner error={activeEditorError} />}
+          {reloadFreshCampaignMutation.error && (
+            <FormErrorBanner error={reloadFreshCampaignMutation.error} />
+          )}
+
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            {!editingCampaign && (
+              <FormField
+                id="campaign-code"
+                label="Mã chiến dịch"
+                required
+                hint="3–40 ký tự chữ thường, số hoặc dấu gạch ngang."
+                error={fieldErrors.code}
+              >
+                <Input
+                  id="campaign-code"
+                  type="text"
+                  required
+                  maxLength={40}
+                  placeholder="am-tu-sa-tet-2026"
+                  value={formValues.code}
+                  invalid={Boolean(fieldErrors.code)}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    setFormValues((prev) => ({ ...prev, code: event.target.value }))
+                  }
+                />
+              </FormField>
             )}
 
-            {activeEditorError && <FormError error={activeEditorError} />}
-            {reloadFreshCampaignMutation.error && <FormError error={reloadFreshCampaignMutation.error} />}
+            <FormField
+              id="campaign-name"
+              label="Tên chiến dịch"
+              required
+              error={fieldErrors.name}
+            >
+              <Input
+                id="campaign-name"
+                type="text"
+                required
+                maxLength={200}
+                placeholder="Giới thiệu lô Ấm Tử Sa Chu Nê"
+                value={formValues.name}
+                invalid={Boolean(fieldErrors.name)}
+                disabled={isSaving}
+                onChange={(event) =>
+                  setFormValues((prev) => ({ ...prev, name: event.target.value }))
+                }
+              />
+            </FormField>
 
-            <form className="finance-form" onSubmit={handleSubmitCampaign} noValidate>
-              <div className="finance-form-grid">
-                {!editingCampaign && (
-                  <div className="product-field">
-                    <label htmlFor="campaign-code">Mã chiến dịch *</label>
-                    <input
-                      id="campaign-code"
-                      type="text"
-                      required
-                      maxLength={40}
-                      placeholder="am-tu-sa-tet-2026"
-                      value={formValues.code}
-                      aria-invalid={!!fieldErrors.code}
-                      disabled={isSaving}
-                      onChange={event => setFormValues(prev => ({ ...prev, code: event.target.value }))}
-                    />
-                    {fieldErrors.code && <p className="field-error">{fieldErrors.code}</p>}
-                  </div>
-                )}
+            <FormField
+              id="campaign-kind"
+              label="Loại chiến dịch"
+              required
+              error={fieldErrors.kind}
+            >
+              <Select
+                id="campaign-kind"
+                ariaLabel="Loại chiến dịch"
+                value={formValues.kind}
+                options={CAMPAIGN_KIND_FORM_OPTIONS}
+                invalid={Boolean(fieldErrors.kind)}
+                disabled={isSaving}
+                onValueChange={(value) =>
+                  setFormValues((prev) => ({ ...prev, kind: value as CampaignKind }))
+                }
+              />
+            </FormField>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-name">Tên chiến dịch *</label>
-                  <input
-                    id="campaign-name"
-                    type="text"
-                    required
-                    maxLength={200}
-                    placeholder="Giới thiệu lô Ấm Tử Sa Chu Nê"
-                    value={formValues.name}
-                    aria-invalid={!!fieldErrors.name}
-                    disabled={isSaving}
-                    onChange={event => setFormValues(prev => ({ ...prev, name: event.target.value }))}
-                  />
-                  {fieldErrors.name && <p className="field-error">{fieldErrors.name}</p>}
-                </div>
+            <FormField
+              id="campaign-channel"
+              label="Kênh gửi"
+              required
+              error={fieldErrors.channel}
+            >
+              <Select
+                id="campaign-channel"
+                ariaLabel="Kênh gửi chiến dịch"
+                value={formValues.channel}
+                options={CAMPAIGN_CHANNEL_FORM_OPTIONS}
+                invalid={Boolean(fieldErrors.channel)}
+                disabled={isSaving}
+                onValueChange={(value) =>
+                  setFormValues((prev) => ({ ...prev, channel: value as TrackingChannel }))
+                }
+              />
+            </FormField>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-kind">Loại chiến dịch *</label>
-                  <select
-                    id="campaign-kind"
-                    value={formValues.kind}
-                    disabled={isSaving}
-                    onChange={event =>
-                      setFormValues(prev => ({ ...prev, kind: event.target.value as CampaignKind }))
-                    }
-                  >
-                    {CAMPAIGN_KINDS.map(item => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            <FormField
+              id="campaign-landing-path"
+              label="Đường dẫn đích nội bộ"
+              error={fieldErrors.landingPath}
+            >
+              <Input
+                id="campaign-landing-path"
+                type="text"
+                maxLength={500}
+                placeholder="/san-pham/am-tu-sa"
+                value={formValues.landingPath}
+                invalid={Boolean(fieldErrors.landingPath)}
+                disabled={isSaving}
+                onChange={(event) =>
+                  setFormValues((prev) => ({ ...prev, landingPath: event.target.value }))
+                }
+              />
+            </FormField>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-channel">Kênh gửi *</label>
-                  <select
-                    id="campaign-channel"
-                    value={formValues.channel}
-                    disabled={isSaving}
-                    onChange={event =>
-                      setFormValues(prev => ({ ...prev, channel: event.target.value as TrackingChannel }))
-                    }
-                  >
-                    {TRACKING_CHANNELS.map(item => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            <FormField
+              id="campaign-budget"
+              label="Ngân sách dự kiến (VND)"
+              error={fieldErrors.budgetVnd}
+            >
+              <Input
+                id="campaign-budget"
+                type="number"
+                min={0}
+                step={1}
+                placeholder="2000000"
+                value={formValues.budgetVnd}
+                invalid={Boolean(fieldErrors.budgetVnd)}
+                disabled={isSaving}
+                onChange={(event) =>
+                  setFormValues((prev) => ({ ...prev, budgetVnd: event.target.value }))
+                }
+              />
+            </FormField>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-landing-path">Đường dẫn đích nội bộ</label>
-                  <input
-                    id="campaign-landing-path"
-                    type="text"
-                    maxLength={500}
-                    placeholder="/san-pham/am-tu-sa"
-                    value={formValues.landingPath}
-                    aria-invalid={!!fieldErrors.landingPath}
-                    disabled={isSaving}
-                    onChange={event => setFormValues(prev => ({ ...prev, landingPath: event.target.value }))}
-                  />
-                  {fieldErrors.landingPath && <p className="field-error">{fieldErrors.landingPath}</p>}
-                </div>
+            <FormField id="campaign-starts-at" label="Bắt đầu" error={fieldErrors.startsAt}>
+              <DateTimePicker
+                id="campaign-starts-at"
+                ariaLabel="Thời điểm bắt đầu"
+                ariaDescribedBy={fieldErrors.startsAt ? "campaign-starts-at-error" : undefined}
+                value={formValues.startsAt}
+                clearable
+                invalid={Boolean(fieldErrors.startsAt)}
+                disabled={isSaving}
+                onValueChange={(value) =>
+                  setFormValues((prev) => ({ ...prev, startsAt: value }))
+                }
+              />
+            </FormField>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-budget">Ngân sách dự kiến (VND)</label>
-                  <input
-                    id="campaign-budget"
-                    type="number"
-                    min={0}
-                    step={1}
-                    placeholder="2000000"
-                    value={formValues.budgetVnd}
-                    aria-invalid={!!fieldErrors.budgetVnd}
-                    disabled={isSaving}
-                    onChange={event => setFormValues(prev => ({ ...prev, budgetVnd: event.target.value }))}
-                  />
-                  {fieldErrors.budgetVnd && <p className="field-error">{fieldErrors.budgetVnd}</p>}
-                </div>
+            <FormField id="campaign-ends-at" label="Kết thúc" error={fieldErrors.endsAt}>
+              <DateTimePicker
+                id="campaign-ends-at"
+                ariaLabel="Thời điểm kết thúc"
+                ariaDescribedBy={fieldErrors.endsAt ? "campaign-ends-at-error" : undefined}
+                value={formValues.endsAt}
+                min={formValues.startsAt || undefined}
+                clearable
+                invalid={Boolean(fieldErrors.endsAt)}
+                disabled={isSaving}
+                onValueChange={(value) =>
+                  setFormValues((prev) => ({ ...prev, endsAt: value }))
+                }
+              />
+            </FormField>
+          </div>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-starts-at">Bắt đầu</label>
-                  <input
-                    id="campaign-starts-at"
-                    type="datetime-local"
-                    value={formValues.startsAt}
-                    aria-invalid={!!fieldErrors.startsAt}
-                    disabled={isSaving}
-                    onChange={event => setFormValues(prev => ({ ...prev, startsAt: event.target.value }))}
-                  />
-                  {fieldErrors.startsAt && <p className="field-error">{fieldErrors.startsAt}</p>}
-                </div>
+          <FormField
+            id="campaign-template"
+            label="Mẫu tin nhắn"
+            hint="Hỗ trợ các biến tự ghép: {ten}, {link}, {san_pham}."
+            error={fieldErrors.messageTemplate}
+          >
+            <Textarea
+              id="campaign-template"
+              rows={3}
+              maxLength={4000}
+              value={formValues.messageTemplate}
+              invalid={Boolean(fieldErrors.messageTemplate)}
+              disabled={isSaving}
+              onChange={(event) =>
+                setFormValues((prev) => ({ ...prev, messageTemplate: event.target.value }))
+              }
+            />
+          </FormField>
+        </form>
+      </Modal>
 
-                <div className="product-field">
-                  <label htmlFor="campaign-ends-at">Kết thúc</label>
-                  <input
-                    id="campaign-ends-at"
-                    type="datetime-local"
-                    value={formValues.endsAt}
-                    aria-invalid={!!fieldErrors.endsAt}
-                    disabled={isSaving}
-                    onChange={event => setFormValues(prev => ({ ...prev, endsAt: event.target.value }))}
-                  />
-                  {fieldErrors.endsAt && <p className="field-error">{fieldErrors.endsAt}</p>}
-                </div>
-              </div>
-
-              <div className="product-field">
-                <label htmlFor="campaign-template">Mẫu tin nhắn (hỗ trợ &#123;ten&#125;, &#123;link&#125;, &#123;san_pham&#125;)</label>
-                <textarea
-                  id="campaign-template"
-                  rows={3}
-                  maxLength={4000}
-                  value={formValues.messageTemplate}
-                  aria-invalid={!!fieldErrors.messageTemplate}
-                  disabled={isSaving}
-                  onChange={event => setFormValues(prev => ({ ...prev, messageTemplate: event.target.value }))}
-                />
-                {fieldErrors.messageTemplate && <p className="field-error">{fieldErrors.messageTemplate}</p>}
-              </div>
-
-              <div className="dialog-actions">
-                <Dialog.Close asChild>
-                  <button type="button" className="button secondary" disabled={isSaving}>
-                    Hủy
-                  </button>
-                </Dialog.Close>
-                <button type="submit" className="button" disabled={isSaving}>
-                  {isSaving ? "Đang lưu…" : editingCampaign ? "Lưu thay đổi" : "Tạo chiến dịch"}
-                </button>
-              </div>
-            </form>
-
-            <Dialog.Close className="close-button" aria-label="Đóng hộp thoại chiến dịch" disabled={isSaving}>
-              <X size={20} />
-            </Dialog.Close>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      {/* Confirm Terminal Campaign Status Transition (z-[80]) */}
+      <ConfirmDialog
+        open={pendingTransition !== null}
+        onOpenChange={(open) => {
+          if (!open && !statusTransitionMutation.isPending) {
+            setPendingTransition(null);
+            statusTransitionMutation.reset();
+          }
+        }}
+        title={
+          pendingTransition?.status === "cancelled"
+            ? `Hủy chiến dịch "${pendingTransition.name}"?`
+            : `Đánh dấu hoàn tất "${pendingTransition?.name ?? ""}"?`
+        }
+        description={
+          <div className="space-y-3">
+            <p>
+              {pendingTransition?.status === "cancelled"
+                ? "Hành động này đưa chiến dịch về trạng thái cuối (Đã hủy), khóa thêm người nhận và không thể kích hoạt lại."
+                : "Hành động này đóng chiến dịch ở trạng thái Hoàn tất, khóa thêm người nhận và thao tác gửi tay."}
+            </p>
+            {statusTransitionMutation.error && (
+              <FormErrorBanner error={statusTransitionMutation.error} />
+            )}
+          </div>
+        }
+        confirmLabel={
+          pendingTransition?.status === "cancelled" ? "Xác nhận hủy" : "Xác nhận hoàn tất"
+        }
+        cancelLabel="Quay lại"
+        tone={pendingTransition?.status === "cancelled" ? "danger" : "primary"}
+        busy={statusTransitionMutation.isPending}
+        onConfirm={() => {
+          if (pendingTransition) {
+            statusTransitionMutation.mutate({
+              id: pendingTransition.id,
+              rowVersion: pendingTransition.rowVersion,
+              status: pendingTransition.status
+            });
+          }
+        }}
+      />
     </div>
   );
 }

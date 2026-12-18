@@ -8,7 +8,6 @@
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}
 	encode zstd gzip
@@ -25,6 +24,7 @@ https://{$TP_SHOP_HOST} {
 	import /etc/caddy/tls.caddy
 	import security
 	import /etc/caddy/shop-robots.caddy
+	header Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	@publicApi path_regexp (?i)^/api/v1/(store|account)(/|$)
 	route {
 		handle /health/ready {
@@ -48,6 +48,7 @@ https://{$TP_ADMIN_HOST} {
 	import /etc/caddy/tls.caddy
 	import security
 	header {
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
 		X-Frame-Options "DENY"
 		Cache-Control "no-store"
 		X-Robots-Tag "noindex, nofollow"

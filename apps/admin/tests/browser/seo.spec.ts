@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { clickSectionAnchor, confirmDialog, getModal, selectCustomOption } from "./ui-helpers";
 
 const staffId = "00000000-0000-7000-8000-000000000317";
 const prodId = "00000000-0000-7000-8000-000000000318";
@@ -253,7 +254,7 @@ test("GAP-P317-05: sales (catalog.read only) sees /seo Audit tab, runs & filters
   expect(mock.getNotFoundCalls()).toBe(0);
 
   await expect(page.getByText("Trùng tiêu đề với 1 trang khác.")).toBeVisible();
-  await page.getByLabel("Mức độ").selectOption("error");
+  await selectCustomOption(page, "Mức độ", { value: "error" });
   await expect(page.getByText("Trùng tiêu đề với 1 trang khác.")).toBeVisible();
   await expect(page.getByText("Sản phẩm không thuộc danh mục")).toHaveCount(0);
 
@@ -275,13 +276,17 @@ test("AC-P3-16 / GAP-P317-02: content editor resolves 404 via 301 redirect and d
   // Create redirect for first row
   const firstRow = page.getByRole("row", { name: /\/san-pham\/am-cu-khong-con/ });
   await firstRow.getByRole("button", { name: "Tạo redirect" }).click();
-  await page.getByLabel(/Đích chuyển hướng/).fill("/danh-muc/am-tu-sa");
-  await page.getByRole("button", { name: "Xác nhận tạo redirect" }).click();
+  const redirectModal = getModal(page, "Tạo chuyển hướng 301 từ lỗi 404");
+  await expect(redirectModal).toBeVisible();
+  await redirectModal.getByLabel(/Đích chuyển hướng/).fill("/danh-muc/am-tu-sa");
+  await redirectModal.getByRole("button", { name: "Xác nhận tạo redirect" }).click();
+  await expect(redirectModal).toBeHidden();
   await expect(page.getByText(/Đã tạo chuyển hướng 301 từ \/san-pham\/am-cu-khong-con sang \/danh-muc\/am-tu-sa/)).toBeVisible();
 
   // Dismiss second row
   const secondRow = page.getByRole("row", { name: /\/kien-thuc\/bai-bo-qua/ });
   await secondRow.getByRole("button", { name: "Bỏ qua" }).click();
+  await confirmDialog(page, "Xác nhận bỏ qua", "Bỏ qua đường dẫn 404 này?");
   await expect(page.getByText(/Đã đánh dấu bỏ qua đường dẫn \/kien-thuc\/bai-bo-qua/)).toBeVisible();
 
   expect(mock.getResolves()).toEqual([
@@ -296,10 +301,18 @@ test("BR-SEO-61: SeoPageCheckPanel displays SEO Score, checklist, SERP & OG prev
   await mockSeoBackend(page, { roles: ["content"], permissions: ["catalog.read", "catalog.write", "content.write"] });
   await page.goto(`/catalog/products/${prodId}`);
 
-  await page.getByRole("tab", { name: "SEO" }).click();
-  await expect(page.getByTestId("seo-score-badge")).toContainText("Điểm SEO: 72/100");
-  await expect(page.getByText("Ảnh bìa thiếu văn bản thay thế (ALT).")).toBeVisible();
-  await expect(page.getByText("Sản phẩm hiện có 1 ảnh (khuyến nghị ít nhất 3 ảnh).")).toBeVisible();
-  await expect(page.getByLabel("Xem trước kết quả Google")).toContainText("Ấm Văn Lộ Chu Nê Thủ Công");
-  await expect(page.getByLabel("Xem trước chia sẻ mạng xã hội (OG)")).toContainText("Open Graph · product");
+  await clickSectionAnchor(page, "SEO", { exact: true });
+  const seoPanel = page.getByRole("region", { name: "Xem trước trên Google và điểm SEO" });
+  const scoreBadge = seoPanel.getByTestId("seo-score-badge");
+  await expect(scoreBadge).toContainText("SEO 72");
+  await expect(scoreBadge).toHaveAttribute("title", /Điểm SEO: 72\/100/);
+
+  await seoPanel.getByRole("button", { name: /Kiểm tra SEO/ }).click();
+  await expect(seoPanel.getByText("Ảnh bìa thiếu văn bản thay thế (ALT).")).toBeVisible();
+  await expect(seoPanel.getByText("Sản phẩm hiện có 1 ảnh (khuyến nghị ít nhất 3 ảnh).")).toBeVisible();
+
+  await expect(seoPanel.getByLabel("Xem trước kết quả Google")).toContainText("Ấm Văn Lộ Chu Nê Thủ Công");
+  await seoPanel.getByRole("tab", { name: "MXH (OG)" }).click();
+  await expect(seoPanel.getByLabel("Xem trước chia sẻ mạng xã hội (OG)")).toContainText("shop.trahien.vn · product");
+  await expect(seoPanel.getByLabel("Xem trước chia sẻ mạng xã hội (OG)")).toContainText("Ấm Văn Lộ Chu Nê Thủ Công");
 });

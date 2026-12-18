@@ -2,14 +2,58 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { address, customerId, evidenceId, evidencePng, name, nextId, orderId, owner, payment, paymentIds, phone, readOnly,
   returnData, returnId, root, setup, shipment, shipmentId, time, uuid, variantId } from "./orders-fixture";
+import { closeModal, clickSegmentedTab, getModal, selectCustomOption } from "./ui-helpers";
+
+async function selectDateTime(page: Page, label: string, isoDateTime: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(isoDateTime);
+  if (!match) throw new Error(`Invalid ISO datetime: ${isoDateTime}`);
+  const [, yyyy, mm, dd, hh, min] = match;
+  const year = Number(yyyy);
+  const month = Number(mm);
+
+  const trigger = page.getByRole("combobox", { name: label });
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+
+  const dialogId = await trigger.getAttribute("aria-controls");
+  const dialog = dialogId
+    ? page.locator(`[id="${dialogId}"]`)
+    : page.locator('[data-ui-picker-content="true"]').last();
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole("button", { name: /^Chọn nhanh tháng và năm/ }).click();
+  const yearSwitch = dialog.getByRole("button", { name: "Chọn nhanh năm" });
+  if ((await yearSwitch.innerText()).trim() !== `Năm ${year}`) {
+    await yearSwitch.click();
+    while ((await dialog.getByRole("button", { name: String(year), exact: true }).count()) === 0) {
+      const rangeText = (await dialog.getByRole("button", { name: "Quay lại chọn tháng" }).innerText()).trim();
+      const decadeStart = Number.parseInt(rangeText, 10);
+      if (year < decadeStart) {
+        await dialog.getByRole("button", { name: "Thập kỷ trước" }).click();
+      } else {
+        await dialog.getByRole("button", { name: "Thập kỷ sau" }).click();
+      }
+    }
+    await dialog.getByRole("button", { name: String(year), exact: true }).click();
+  }
+  await dialog.getByRole("button", { name: `Thg ${month}`, exact: true }).click();
+  await dialog.getByRole("button", { name: `${dd}/${mm}/${yyyy}`, exact: true }).click();
+
+  await dialog.getByRole("textbox", { name: "Giờ", exact: true }).fill(hh);
+  await dialog.getByRole("textbox", { name: "Phút", exact: true }).fill(min);
+  await dialog.getByRole("button", { name: "Xong", exact: true }).click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toContainText(`${dd}/${mm}/${yyyy} ${hh}:${min}`);
+}
 
 async function fillOrder(page: Page) {
   await page.getByRole("searchbox", { name: "Tìm sản phẩm theo tên hoặc SKU" }).fill("Trà");
   await page.getByRole("button", { name: /Trà sen · 100 g/ }).click();
   await page.getByLabel("Tên người nhận").fill(name);
   await page.getByLabel("Số điện thoại nhận hàng").fill(phone);
-  await page.getByLabel("Tỉnh hoặc thành phố").selectOption("01");
-  await page.getByLabel("Phường hoặc xã", { exact: true }).selectOption("00001");
+  await selectCustomOption(page, "Tỉnh hoặc thành phố", { value: "01" });
+  await selectCustomOption(page, "Phường hoặc xã", { value: "00001" }, { exact: true });
   await page.getByLabel("Địa chỉ giao hàng").fill(address);
 }
 
@@ -18,17 +62,22 @@ test("list uses private POST search, structured GET, filters, pagination and shi
   await page.goto("/");
   await page.getByRole("link", { name: "Đơn hàng Tạo đơn, giao hàng và đối soát" }).click();
   await expect(page.getByRole("link", { name: "DH-001" })).toBeVisible();
-  await page.locator(".order-desktop-table summary").click();
-  await expect(page.getByText("Hãng A · Đã tạo vận đơn")).toBeVisible();
-  const preview = page.locator(".order-desktop-table summary");
+  const preview = page.getByRole("button", { name: "Vận đơn", exact: true });
   await preview.click();
+  const shipmentDialog = page.getByRole("dialog", { name: "Thông tin vận đơn" });
+  await expect(shipmentDialog.getByText("Hãng A", { exact: true })).toBeVisible();
+  await expect(shipmentDialog.getByText("Đã tạo vận đơn", { exact: true })).toBeVisible();
   await preview.click();
-  await expect(page.getByText("Hãng A · Đã tạo vận đơn")).toBeVisible();
+  await expect(shipmentDialog).toBeHidden();
+  await preview.click();
+  await expect(shipmentDialog.getByText("Hãng A", { exact: true })).toBeVisible();
+  await expect(shipmentDialog.getByText("Đã tạo vận đơn", { exact: true })).toBeVisible();
   expect(fixture.attempts(root + "/orders/" + orderId, "GET")).toHaveLength(1);
+  await preview.click();
+  await expect(shipmentDialog).toBeHidden();
   await page.getByRole("button", { name: "Đang giao" }).click();
   const privateTerm = "Tên riêng kiểm thử";
   await page.getByRole("searchbox").fill(privateTerm);
-  await page.getByRole("button", { name: "Tìm đơn", exact: true }).click();
   await expect.poll(() => fixture.attempts(root + "/orders/search", "POST").length).toBe(1);
   expect(fixture.attempts(root + "/orders/search", "POST")[0]).toMatchObject({
     search: "", csrf: "test-csrf", body: { q: privateTerm, status: "shipping", page: 1 }
@@ -36,7 +85,7 @@ test("list uses private POST search, structured GET, filters, pagination and shi
   await page.getByRole("button", { name: "Trang sau" }).click();
   await expect(page.getByRole("link", { name: "DH-002" })).toBeVisible();
   expect(fixture.attempts(root + "/orders/search", "POST").at(-1)?.body.page).toBe(2);
-  await page.getByRole("button", { name: "Xóa từ khóa" }).click();
+  await page.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }).click();
   await expect(page.getByRole("link", { name: "DH-001" })).toBeVisible();
   expect(fixture.attempts(root + "/orders", "GET").every(call => !new URLSearchParams(call.search).has("q"))).toBe(true);
   expect(new URL(page.url()).search).toBe("");
@@ -52,7 +101,7 @@ test("mobile selects existing customer and retries creation with unchanged key a
   await page.getByRole("button", { name: name + " · " + phone }).click();
   await fillOrder(page);
   expect(await page.locator("body").evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(390);
-  const axe = await new AxeBuilder({ page }).include(".orders-workspace").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(axe.violations).toEqual([]);
   await page.getByRole("button", { name: "Tạo đơn", exact: true }).click();
   await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
@@ -150,13 +199,18 @@ test("payment retries without duplicates, then owner can void and view scoped au
   const fixture = await setup(page, { permissions: owner, roles: ["owner"] });
   await page.goto("/orders/" + orderId);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  await page.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
-  await expect(page.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await expect(page.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true })).toHaveValue("");
-  await expect(page.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  await paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await expect(paymentModal).toBeHidden();
+  await page.getByRole("button", { name: "Ghi nhận thanh toán", exact: true }).click();
+  await expect(paymentModal).toBeVisible();
+  await expect(paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await expect(paymentModal.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true })).toHaveValue("");
+  await expect(paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
+  await closeModal(paymentModal);
   const [first, second] = fixture.attempts(root + "/orders/" + orderId + "/payments", "POST");
   expect(first.key).toBeTruthy();
   expect(first.mode).toBeUndefined();
@@ -177,7 +231,7 @@ test("shipment lifecycle and packing slip follow price visibility and COD", asyn
   await page.goto("/orders/" + orderId);
   await page.getByLabel("Ẩn giá trên phiếu").check();
   const opening = page.waitForEvent("popup");
-  await page.getByRole("link", { name: "Mở phiếu đóng gói" }).click();
+  await page.getByRole("link", { name: "Mở phiếu đóng gói", exact: true }).click();
   const slip = await opening;
   await expect(slip).toHaveURL(root + "/orders/" + orderId + "/packing-slip?hidePrices=true");
   await expect(slip.getByRole("heading", { name: /COD/ })).toBeVisible();
@@ -190,11 +244,15 @@ test("shipment lifecycle and packing slip follow price visibility and COD", asyn
   await page.getByRole("button", { name: "Lưu mã và phí" }).click();
   await expect(page.getByText("TRACK-NEW", { exact: true })).toBeVisible();
   await page.getByText("Cập nhật trạng thái vận đơn", { exact: true }).click();
-  await page.getByLabel("Trạng thái vận đơn mới").selectOption("failed");
-  await page.getByLabel("Lý do giao thất bại").fill("Không liên lạc được");
-  await page.getByRole("button", { name: "Lưu trạng thái vận đơn" }).click();
-  await page.getByRole("button", { name: "Xác nhận hàng đã về kho" }).click();
-  await expect(page.locator(".order-status").filter({ hasText: /^Đã nhận hàng hoàn$/ })).toBeVisible();
+  const progressModal = getModal(page, "Cập nhật trạng thái vận đơn");
+  await selectCustomOption(progressModal, "Trạng thái vận đơn mới", { value: "failed" });
+  await progressModal.getByLabel("Lý do giao thất bại").fill("Không liên lạc được");
+  await progressModal.getByRole("button", { name: "Lưu trạng thái vận đơn" }).click();
+  await expect(progressModal).toBeHidden();
+  await page.getByRole("button", { name: "Cập nhật trạng thái vận đơn" }).click();
+  await expect(progressModal).toBeVisible();
+  await progressModal.getByRole("button", { name: "Xác nhận hàng đã về kho" }).click();
+  await expect(page.locator("#order-shipments").getByText("Đã nhận hàng hoàn", { exact: true })).toBeVisible();
   expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST").map(call => call.body.status)).toEqual(["failed", "returned"]);
 });
 
@@ -212,23 +270,25 @@ test("return evidence, approval, receiving and positive owner refund use approve
   await page.getByLabel("Ảnh hoặc video bằng chứng").setInputFiles({ name: "gia-lap.png", mimeType: "image/png", buffer: evidencePng });
   await expect(page.getByText("gia-lap.png", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
-  await expect(page.getByText("Phiếu DT-001 đã có trong đơn.")).toBeVisible();
-  await page.getByRole("button", { name: "Xem bằng chứng 1" }).click();
-  const preview = page.getByAltText("Ảnh bằng chứng 1");
+  await expect(page.getByText("Đã tạo phiếu đổi trả DT-001")).toBeVisible();
+  const returnPanel = page.getByRole("article", { name: "Chi tiết phiếu DT-001" });
+  await expect(returnPanel).toBeVisible();
+  await returnPanel.getByRole("button", { name: "Xem bằng chứng 1" }).click();
+  const preview = returnPanel.getByAltText("Ảnh bằng chứng 1");
   await expect(preview).toHaveAttribute("src", /^blob:/);
   await expect.poll(() => preview.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
-  await page.getByText("Duyệt phiếu", { exact: true }).click();
+  await returnPanel.getByText("Duyệt phiếu", { exact: true }).click();
   await page.getByLabel("Có thể nhập lại · TRA-01").check();
   await page.getByRole("button", { name: "Duyệt đổi trả" }).click();
-  await page.getByText("Nhận hàng gốc về kho", { exact: true }).click();
+  await returnPanel.getByText("Nhận hàng gốc về kho", { exact: true }).click();
   await page.getByRole("button", { name: "Xác nhận đã nhận hàng gốc" }).click();
-  await expect(page.getByText("Đã nhận hàng gốc về kho.")).toBeVisible();
-  await page.getByText("Hoàn tiền cho phiếu", { exact: true }).click();
-  const returnPanel = page.getByRole("article", { name: "Chi tiết phiếu DT-001" });
-  await returnPanel.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true }).fill("50000");
-  await returnPanel.getByLabel("Lý do hoàn tiền").fill("Hàng lỗi");
-  await returnPanel.getByRole("button", { name: "Ghi nhận khoản hoàn" }).click();
-  await expect(page.locator(".order-status").filter({ hasText: /^Đã xử lý$/ }).first()).toBeVisible();
+  await expect(returnPanel.getByText("Đã nhận hàng gốc về kho", { exact: true })).toBeVisible();
+  await returnPanel.getByText("Hoàn tiền cho phiếu", { exact: true }).click();
+  const refundModal = getModal(page, "Hoàn tiền cho phiếu đổi trả");
+  await refundModal.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true }).fill("50000");
+  await refundModal.getByLabel("Lý do hoàn tiền").fill("Hàng lỗi");
+  await refundModal.getByRole("button", { name: "Ghi nhận khoản hoàn" }).click();
+  await expect(returnPanel.getByText("Đã xử lý", { exact: true })).toBeVisible();
   expect(fixture.attempts(root + "/returns", "POST")[0]).toMatchObject({ csrf: "test-csrf", body: { evidenceAssetIds: [evidenceId] } });
   expect(fixture.attempts(root + "/returns/" + returnId + "/approve", "POST")[0].body).toMatchObject({ rowVersion: "r1", resolution: "refund" });
   expect(fixture.attempts(root + "/orders/" + orderId + "/refunds", "POST")[0]).toMatchObject({ body: { kind: "return", returnRequestId: returnId, amountVnd: 50000 } });
@@ -238,11 +298,11 @@ test("zero-value return closes without a positive refund", async ({ page }) => {
   const fixture = await setup(page, { permissions: owner, roles: ["owner"], returnDetail: returnData(),
     order: { status: "delivered", deliveredAt: time, totalVnd: 0, netPaidVnd: 0 } });
   await page.goto("/orders/" + orderId);
-  await page.getByRole("button", { name: /DT-001/ }).click();
+  await page.getByRole("button", { name: /^DT-001 ·/ }).click();
   await expect(page.getByText("Hoàn tiền cho phiếu", { exact: true })).toHaveCount(0);
   await page.getByText("Chốt phiếu hoàn 0 ₫", { exact: true }).click();
   await page.getByRole("button", { name: "Xác nhận chốt 0 ₫" }).click();
-  await expect(page.locator(".order-status").filter({ hasText: /^Đã xử lý$/ }).first()).toBeVisible();
+  await expect(page.getByRole("article", { name: "Chi tiết phiếu DT-001" }).getByText("Đã xử lý", { exact: true })).toBeVisible();
   expect(fixture.attempts(root + "/returns/" + returnId + "/resolve", "POST")[0]).toMatchObject({ body: { rowVersion: "r1" } });
   expect(fixture.attempts(root + "/orders/" + orderId + "/refunds", "POST")).toEqual([]);
 });
@@ -250,15 +310,18 @@ test("zero-value return closes without a positive refund", async ({ page }) => {
 test("sales sends replacement and can record its delivery without finance controls", async ({ page }) => {
   const fixture = await setup(page, { returnDetail: returnData({ resolution: "replacement" }), order: { status: "delivered", deliveredAt: time } });
   await page.goto("/orders/" + orderId);
-  await page.getByRole("button", { name: /DT-001/ }).click();
+  await page.getByRole("button", { name: /^DT-001 ·/ }).click();
   await page.getByText("Gửi hàng thay thế", { exact: true }).click();
   await page.getByLabel("Hãng vận chuyển").fill("Hãng A");
   await page.getByRole("button", { name: "Tạo vận đơn thay thế" }).click();
-  await expect(page.getByText("Hãng A · Gửi hàng thay thế", { exact: true })).toBeVisible();
-  await expect(page.getByText("Gửi hàng thay thế", { exact: true })).toHaveCount(0);
+  const shipmentsSection = page.locator("#order-shipments");
+  await expect(shipmentsSection.getByText("Hãng A", { exact: true })).toBeVisible();
+  await expect(shipmentsSection.getByText("Gửi hàng thay thế", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi hàng thay thế", exact: true })).toHaveCount(0);
   await page.getByText("Cập nhật trạng thái vận đơn", { exact: true }).click();
-  await page.getByLabel("Trạng thái vận đơn mới").selectOption("delivered");
-  await page.getByRole("button", { name: "Lưu trạng thái vận đơn" }).click();
+  const progressModal = getModal(page, "Cập nhật trạng thái vận đơn");
+  await selectCustomOption(progressModal, "Trạng thái vận đơn mới", { value: "delivered" });
+  await progressModal.getByRole("button", { name: "Lưu trạng thái vận đơn" }).click();
   await expect.poll(() => fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST").length).toBe(1);
   expect(fixture.attempts(root + "/returns/" + returnId + "/shipments", "POST")[0].body).toMatchObject({ rowVersion: "r1", carrierName: "Hãng A" });
   await expect(page.getByText("Chốt phiếu hoàn 0 ₫", { exact: true })).toHaveCount(0);
@@ -271,16 +334,22 @@ test("COD batch enforces one carrier and replays gross, fee and net from the ser
   await expect(page.getByLabel("Chọn COD-4")).toBeDisabled();
   await page.getByLabel("Chọn COD-2").check();
   await page.getByLabel("Chọn COD-3").check();
-  await page.getByLabel("Phí đối soát (₫)").fill("300001");
-  await expect(page.getByRole("button", { name: "Xác nhận đối soát", exact: true })).toBeDisabled();
-  await page.getByLabel("Phí đối soát (₫)").fill("15000");
-  await page.getByRole("button", { name: "Xác nhận đối soát", exact: true }).click();
+  await page.getByRole("button", { name: "Đối soát lô đã chọn" }).click();
+  const settleModal = getModal(page, "Đối soát lô COD");
+  await settleModal.getByLabel("Phí đối soát (₫)").fill("300001");
+  await expect(settleModal.getByRole("button", { name: "Xác nhận đối soát", exact: true })).toBeDisabled();
+  await settleModal.getByLabel("Phí đối soát (₫)").fill("15000");
+  await settleModal.getByRole("button", { name: "Xác nhận đối soát", exact: true }).click();
+  await expect(settleModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  await closeModal(settleModal);
   await expect(page.getByLabel("Chọn COD-1")).toBeDisabled();
-  await page.getByRole("link", { name: "Về danh sách đơn" }).click();
-  await page.getByRole("link", { name: "Chờ thanh toán và đối soát" }).click();
-  await page.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
-  await expect(page.getByText("Đã đối soát 3 khoản theo kết quả hệ thống.")).toBeVisible();
-  await expect(page.getByText(/285\.000.*₫/)).toBeVisible();
+  await clickSegmentedTab(page.getByRole("main"), "Đơn hàng", { exact: true });
+  await clickSegmentedTab(page.getByRole("main"), "Đối soát", { exact: true });
+  await page.getByRole("button", { name: "Mở hộp thoại đối soát" }).click();
+  await settleModal.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await expect(page.getByRole("heading", { name: "Kết quả đối soát vừa ghi nhận" })).toBeVisible();
+  await expect(page.getByText("3 khoản đã đối soát", { exact: true })).toBeVisible();
+  await expect(page.locator("dd").filter({ hasText: /285\.000.*₫/ })).toBeVisible();
   const [first, second] = fixture.attempts(root + "/cod-settlements", "POST");
   expect(first.body).toMatchObject({ carrierName: "Hãng A", paymentIds: paymentIds.slice(0, 3), feeVnd: 15000 });
   expect(first.key).toBeTruthy();
@@ -296,7 +365,7 @@ test("owner can backfill a delivered historical order using the Vietnam time off
   await page.getByLabel("Số điện thoại khách mới").fill(phone);
   await fillOrder(page);
   await page.getByRole("checkbox", { name: "Nhập đơn lịch sử đã giao" }).check();
-  await page.getByLabel("Đã giao lúc (giờ Việt Nam)").fill("2026-11-20T10:20");
+  await selectDateTime(page, "Đã giao lúc (giờ Việt Nam)", "2026-11-20T10:20");
   await expect(page.getByRole("checkbox", { name: "Xác nhận đơn ngay" })).toHaveCount(0);
   await page.getByRole("button", { name: "Tạo đơn", exact: true }).click();
   await expect(page).toHaveURL("/orders/" + nextId);
@@ -309,11 +378,11 @@ test("sales can reject a requested return with the stated reason and version", a
   const fixture = await setup(page, { returnDetail: returnData({ status: "requested", resolution: null }),
     order: { status: "delivered", deliveredAt: time } });
   await page.goto("/orders/" + orderId);
-  await page.getByRole("button", { name: /DT-001/ }).click();
+  await page.getByRole("button", { name: /^DT-001 ·/ }).click();
   await page.getByText("Từ chối phiếu", { exact: true }).click();
   await page.getByLabel("Lý do từ chối").fill("Bằng chứng chưa phù hợp");
   await page.getByRole("button", { name: "Xác nhận từ chối" }).click();
-  await expect(page.locator(".order-status").filter({ hasText: /^Đã từ chối$/ }).first()).toBeVisible();
+  await expect(page.getByRole("article", { name: "Chi tiết phiếu DT-001" }).getByText("Đã từ chối", { exact: true })).toBeVisible();
   expect(fixture.attempts(root + "/returns/" + returnId + "/reject", "POST")[0].body)
     .toEqual({ rowVersion: "r1", note: "Bằng chứng chưa phù hợp" });
 });
@@ -345,7 +414,7 @@ test("F1 merges other lines and requires a decision again after a second 409", a
   await save.click();
   await page.getByRole("button", { name: "Tải phiên bản mới" }).click();
   await expect(save).toBeDisabled();
-  await page.getByRole("combobox", { name: "Xung đột · TRA-A" }).selectOption("local");
+  await selectCustomOption(page, "Xung đột · TRA-A", { value: "local" });
   await expect(review.getByText("TRA-B × 7")).toBeVisible();
   await save.click();
   await expect.poll(() => fixture.attempts(root + "/orders/" + orderId, "PATCH").length).toBe(3);
@@ -385,20 +454,22 @@ test("F3 retries a pending return across navigation without treating a similar r
     returnDetail: returnData({ code: "DT-SIMILAR" }), order: { status: "delivered", deliveredAt: time } });
   await page.goto("/orders/" + orderId);
   await page.getByText("Tạo phiếu đổi trả", { exact: true }).click();
-  await page.getByLabel("Mô tả tình trạng").fill("Hàng lỗi");
-  await page.getByLabel("Trà sen · TRA-01").fill("1");
-  await page.getByLabel("Áp dụng ngoại lệ khi quá hạn hoặc thiếu bằng chứng").check();
-  await page.getByLabel("Lý do ngoại lệ").fill("Kiểm thử nghiệp vụ");
-  await page.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
-  await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  const returnModal = getModal(page, "Tạo phiếu đổi trả");
+  await returnModal.getByLabel("Mô tả tình trạng").fill("Hàng lỗi");
+  await returnModal.getByLabel("Trà sen · TRA-01").fill("1");
+  await returnModal.getByLabel("Áp dụng ngoại lệ khi quá hạn hoặc thiếu bằng chứng").check();
+  await returnModal.getByLabel("Lý do ngoại lệ").fill("Kiểm thử nghiệp vụ");
+  await returnModal.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
+  await expect(returnModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  await closeModal(returnModal);
   await page.getByRole("link", { name: "Về danh sách đơn" }).click();
   await page.getByRole("link", { name: "DH-001" }).click();
-  await page.getByText("Tạo phiếu đổi trả", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: /DT-SIMILAR/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^DT-SIMILAR ·/ })).toBeVisible();
+  await page.getByRole("button", { name: "Đối chiếu phiếu đổi trả" }).click();
+  await expect(returnModal.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeDisabled();
   expect(fixture.attempts(root + "/returns", "POST")).toHaveLength(1);
-  await page.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
-  await expect(page.getByText("Phiếu DT-001 đã có trong đơn.")).toBeVisible();
+  await returnModal.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await expect(page.getByText("Đã tạo phiếu đổi trả DT-001")).toBeVisible();
   const [original, replay] = fixture.attempts(root + "/returns", "POST");
   expect(original.key).toBeTruthy();
   expect(original.mode).toBeUndefined();
@@ -417,14 +488,16 @@ test("F5 reconciles a 100-item COD batch after 409 and confirms the revised 99",
     for (const item of items.slice(pageNo * 20, (pageNo + 1) * 20)) await page.getByLabel("Chọn " + item.orderCode, { exact: true }).check();
     if (pageNo < 4) await page.getByRole("button", { name: "Trang sau" }).click();
   }
-  await page.getByLabel("Phí đối soát (₫)").fill("15000");
-  await page.getByLabel("Mã phiên của hãng").fill("REF-100");
-  await page.getByRole("button", { name: "Xác nhận đối soát", exact: true }).click();
-  await expect(page.getByText(/Đã đối chiếu 99 khoản còn đủ điều kiện, bỏ 1 khoản/)).toBeVisible();
+  await page.getByRole("button", { name: "Đối soát lô đã chọn" }).click();
+  const settleModal = getModal(page, "Đối soát lô COD");
+  await settleModal.getByLabel("Phí đối soát (₫)").fill("15000");
+  await settleModal.getByLabel("Mã phiên của hãng").fill("REF-100");
+  await settleModal.getByRole("button", { name: "Xác nhận đối soát", exact: true }).click();
+  await expect(settleModal.getByText(/Đã đối chiếu 99 khoản còn đủ điều kiện, bỏ 1 khoản/)).toBeVisible();
   expect(fixture.attempts(root + "/cod-settlements", "POST")).toHaveLength(1);
-  await expect(page.getByLabel("Mã phiên của hãng")).toHaveValue("REF-100");
-  await expect(page.getByLabel("Phí đối soát (₫)")).toHaveValue("15000");
-  await page.getByRole("button", { name: "Xác nhận lô đã đối chiếu" }).click();
+  await expect(settleModal.getByLabel("Mã phiên của hãng")).toHaveValue("REF-100");
+  await expect(settleModal.getByLabel("Phí đối soát (₫)")).toHaveValue("15000");
+  await settleModal.getByRole("button", { name: "Xác nhận lô đã đối chiếu" }).click();
   await expect.poll(() => fixture.attempts(root + "/cod-settlements", "POST").length).toBe(2);
   const [original, revised] = fixture.attempts(root + "/cod-settlements", "POST");
   expect(original.body.paymentIds).toHaveLength(100);
@@ -489,17 +562,19 @@ test("N2 a rejected payment replay remains blocked across navigation", async ({ 
   const url = "/orders/" + orderId;
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
   await page.route("**" + url + "/payments", route => route.fulfill({ status: 403, json: { code: "forbidden" } }));
   const rejected = page.waitForResponse(response => response.url().endsWith(url + "/payments") && response.status() === 403);
-  await page.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
   await rejected;
+  await closeModal(paymentModal);
   await page.getByRole("link", { name: "Về danh sách đơn" }).click();
   await page.getByRole("link", { name: "DH-001" }).click();
-  await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled({ timeout: 3000 });
+  await page.getByRole("button", { name: "Đối chiếu khoản thu" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled({ timeout: 3000 });
   expect(fixture.attempts(root + url + "/payments", "POST")).toHaveLength(1);
 });
 
@@ -511,7 +586,7 @@ test("N3 a payment marker survives tab closure and blocks a peer tab", async ({ 
   await peer.goto(url);
   for (const tab of [page, peer]) {
     await tab.getByText("Ghi nhận thanh toán", { exact: true }).click();
-    await tab.getByLabel("Cách giao dịch").selectOption("cash");
+    await selectCustomOption(getModal(tab, "Ghi nhận thanh toán"), "Cách giao dịch", { value: "cash" });
   }
   await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
   await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
@@ -519,7 +594,7 @@ test("N3 a payment marker survives tab closure and blocks a peer tab", async ({ 
   await page.close();
   const reopened = await context.newPage();
   await reopened.goto(url);
-  await reopened.getByText("Ghi nhận thanh toán", { exact: true }).click();
+  await reopened.getByRole("button", { name: "Đối chiếu khoản thu" }).click();
   await expect(reopened.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
   expect(fixture.attempts(root + url + "/payments", "POST")).toHaveLength(1);
 });
@@ -541,25 +616,30 @@ test("N5 delayed in_transit event stays blocked until the old event is reconcile
   const path = root + "/shipments/" + shipmentId + "/events";
   await page.goto("/orders/" + orderId);
   await page.getByText("Cập nhật trạng thái vận đơn", { exact: true }).click();
-  const submit = page.getByRole("button", { name: "Lưu trạng thái vận đơn" });
-  const refresh = page.getByRole("button", { name: "Tải lại để đối chiếu" });
-  const acknowledge = page.getByRole("button", { name: "Kết thúc đối chiếu" });
-  await page.getByLabel("Ghi chú trạng thái").fill("Mốc cập nhật đầu");
+  const progressModal = getModal(page, "Cập nhật trạng thái vận đơn");
+  const submit = progressModal.getByRole("button", { name: "Lưu trạng thái vận đơn" });
+  const refresh = progressModal.getByRole("button", { name: "Tải lại để đối chiếu" });
+  const acknowledge = progressModal.getByRole("button", { name: "Kết thúc đối chiếu" });
+  await progressModal.getByLabel("Ghi chú trạng thái").fill("Mốc cập nhật đầu");
   await submit.click();
   await refresh.click();
   await expect(submit).toBeDisabled();
   await expect(acknowledge).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toHaveCount(0);
+  await expect(progressModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toHaveCount(0);
   expect(fixture.attempts(path, "POST")).toHaveLength(1);
 
   fixture.commitLostShipmentEvent();
   await refresh.click();
-  await page.getByText("Lịch sử vận đơn", { exact: true }).click();
+  await closeModal(progressModal);
+  await page.getByRole("button", { name: /Lịch sử vận đơn/ }).click();
   await expect(page.getByText(/Mốc cập nhật đầu/)).toBeVisible();
-  await page.getByLabel("Kết quả đã đối chiếu").selectOption("committed");
-  await page.getByRole("checkbox", { name: /Tôi đã xác minh kết quả/ }).check();
+  await page.getByRole("button", { name: "Cập nhật trạng thái vận đơn" }).click();
+  await expect(progressModal).toBeVisible();
+  await refresh.click();
+  await selectCustomOption(progressModal, "Kết quả đã đối chiếu", { value: "committed" });
+  await progressModal.getByRole("checkbox", { name: /Tôi đã xác minh kết quả/ }).check();
   await acknowledge.click();
-  await page.getByLabel("Ghi chú trạng thái").fill("Mốc cập nhật tiếp theo");
+  await progressModal.getByLabel("Ghi chú trạng thái").fill("Mốc cập nhật tiếp theo");
   await submit.click();
   await expect(page.getByText(/Mốc cập nhật tiếp theo/)).toBeVisible();
   expect(fixture.attempts(path, "POST").map(call => call.body.status)).toEqual(["in_transit", "in_transit"]);
@@ -572,9 +652,10 @@ test("N1 a cookie change after CSRF issuance keeps the original request blocked"
   const path = root + url + "/payments";
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
   await page.route("**/admin/auth/csrf", async route => {
     await context.addCookies([{ name: "fixture-actor", value: uuid(102), url: new URL("/", page.url()).href }]);
     await route.fulfill({ json: { token: "issued-for-original-actor", actorId: uuid(101) } });
@@ -587,8 +668,8 @@ test("N1 a cookie change after CSRF issuance keeps the original request blocked"
     // The HTTP integration test exercises this principal check in the real middleware.
     await route.fulfill({ status: 400, json: { code: "csrf_invalid" } });
   });
-  await page.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
-  await expect(page.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeVisible();
+  await paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeVisible();
   expect(received).toEqual([{ token: "issued-for-original-actor", cookie: expect.stringContaining(uuid(102)) }]);
 });
 
@@ -597,8 +678,8 @@ test("N1 concurrent Orders writes use the token from their own CSRF response", a
   const url = "/orders/" + orderId;
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByText("Cập nhật trạng thái vận đơn", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
   const first = Promise.withResolvers<void>();
   const second = Promise.withResolvers<void>();
   let issued = 0;
@@ -608,9 +689,12 @@ test("N1 concurrent Orders writes use the token from their own CSRF response", a
     await route.fulfill({ json: { token: "csrf-" + number, actorId: uuid(101) } });
     if (number === 2) second.resolve();
   });
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
   await first.promise;
-  await page.getByRole("button", { name: "Lưu trạng thái vận đơn" }).click();
+  await closeModal(paymentModal);
+  await page.getByText("Cập nhật trạng thái vận đơn", { exact: true }).click();
+  const shipmentModal = getModal(page, "Cập nhật trạng thái vận đơn");
+  await shipmentModal.getByRole("button", { name: "Lưu trạng thái vận đơn" }).click();
   await expect.poll(() => fixture.attempts(root + url + "/payments", "POST")[0]?.csrf).toBe("csrf-1");
   await expect.poll(() => fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST")[0]?.csrf).toBe("csrf-2");
 });
@@ -621,19 +705,20 @@ test("N2 a 401 replay keeps reconciliation after login is restored", async ({ pa
   const paymentsPath = root + url + "/payments";
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
   await page.route("**" + paymentsPath, route => route.fulfill({ status: 401, json: { code: "unauthenticated" } }));
   const mePattern = "**/admin/auth/me";
   await page.route(mePattern, route => route.fulfill({ status: 401, json: { code: "unauthenticated" } }));
-  await page.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await page.unroute(mePattern);
   await page.goto(url);
-  await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeDisabled();
+  await page.getByRole("button", { name: "Đối chiếu khoản thu" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
+  await expect(paymentModal.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeDisabled();
   expect(fixture.attempts(paymentsPath, "POST")).toHaveLength(1);
 });
 
@@ -648,25 +733,29 @@ test("N2 refund and reorder retain the original request after navigation", async
   };
   const retry = page.getByRole("button", { name: "Thử lại yêu cầu cũ" });
   await page.getByText("Ghi nhận hoàn tiền", { exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true }).fill("10000");
-  await page.getByLabel("Lý do hoàn tiền").fill("Điều chỉnh kiểm thử");
-  await page.getByRole("button", { name: "Ghi nhận khoản hoàn" }).click();
+  const refundModal = getModal(page, "Ghi nhận hoàn tiền");
+  await refundModal.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true }).fill("10000");
+  await refundModal.getByLabel("Lý do hoàn tiền").fill("Điều chỉnh kiểm thử");
+  await refundModal.getByRole("button", { name: "Ghi nhận khoản hoàn" }).click();
   await expect(retry).toBeVisible();
+  await closeModal(refundModal);
   await returnToOrder();
-  await page.getByText("Ghi nhận hoàn tiền", { exact: true }).click();
+  await page.getByRole("button", { name: "Đối chiếu khoản hoàn" }).click();
   await retry.click();
-  await expect(page.locator("details").filter({ has: page.getByText("Ghi nhận hoàn tiền", { exact: true }) })
-    .getByText("Đã lưu.", { exact: true })).toBeVisible();
+  await expect(refundModal).toBeHidden();
+  await expect(page.getByText("Đã ghi nhận khoản hoàn.", { exact: true })).toBeVisible();
   const [originalRefund, repeatedRefund] = fixture.attempts(root + url + "/refunds", "POST");
   expect(originalRefund.mode).toBeUndefined();
   expect(repeatedRefund).toEqual({ ...originalRefund, mode: "replay-only" });
   expect(originalRefund.key).toBeTruthy();
 
   await page.getByText("Tạo lại đơn", { exact: true }).click();
-  await page.getByRole("button", { name: "Tạo đơn mới từ đơn này" }).click();
+  const reorderModal = getModal(page, "Tạo lại đơn hàng");
+  await reorderModal.getByRole("button", { name: "Tạo đơn mới từ đơn này" }).click();
   await expect(retry).toBeVisible();
+  await closeModal(reorderModal);
   await returnToOrder();
-  await page.getByText("Tạo lại đơn", { exact: true }).click();
+  await page.getByRole("button", { name: "Đối chiếu tạo lại đơn" }).click();
   await retry.click();
   await expect(page.getByRole("heading", { name: "DH-002" })).toBeVisible();
   const [originalReorder, repeatedReorder] = fixture.attempts(root + url + "/reorder", "POST");
@@ -687,14 +776,15 @@ test("N3 storage failure and unavailable cross-tab locking prevent dispatch", as
   });
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  await expect(page.getByText(/Trình duyệt chưa thể lưu hoặc điều phối/)).toBeVisible();
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  await expect(paymentModal.getByText(/Trình duyệt chưa thể lưu hoặc điều phối/)).toBeVisible();
 
   const peer = await context.newPage();
   await peer.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
   await peer.goto(url);
-  await peer.getByText("Ghi nhận thanh toán", { exact: true }).click();
+  await peer.getByRole("button", { name: "Đối chiếu khoản thu" }).click();
   await expect(peer.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
   expect(fixture.attempts(root + url + "/payments", "POST")).toHaveLength(0);
 });
@@ -704,16 +794,17 @@ test("N3 retention expiry moves a pending replay to manual reconciliation", asyn
   const url = "/orders/" + orderId;
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  const retry = page.getByRole("button", { name: "Thử lại yêu cầu cũ" });
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  const retry = paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" });
   await expect(retry).toBeVisible();
   await page.evaluate(() => {
     const now = Date.now;
     Date.now = () => now() + 48 * 60 * 60 * 1000;
   });
   await retry.click();
-  await expect(page.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeDisabled();
+  await expect(paymentModal.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeDisabled();
   expect(fixture.attempts(root + url + "/payments", "POST")).toHaveLength(1);
 });
 
@@ -722,9 +813,10 @@ test("N3 retention expiring during CSRF retrieval prevents mutation dispatch", a
   const url = "/orders/" + orderId;
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  const retry = page.getByRole("button", { name: "Thử lại yêu cầu cũ" });
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  const retry = paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" });
   await expect(retry).toBeVisible();
   await page.route("**/admin/auth/csrf", async route => {
     await page.evaluate(() => {
@@ -734,7 +826,7 @@ test("N3 retention expiring during CSRF retrieval prevents mutation dispatch", a
     await route.fulfill({ json: { token: "csrf-after-deadline", actorId: uuid(101) } });
   });
   await retry.click();
-  await expect(page.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeDisabled();
+  await expect(paymentModal.getByRole("button", { name: "Kết thúc đối chiếu" })).toBeDisabled();
   expect(fixture.attempts(root + url + "/payments", "POST")).toHaveLength(1);
 });
 
@@ -773,7 +865,7 @@ test("N3 simultaneous submits in two tabs reserve one pending operation", async 
   for (const tab of [page, peer]) {
     await tab.goto(url);
     await tab.getByText("Ghi nhận thanh toán", { exact: true }).click();
-    await tab.getByLabel("Cách giao dịch").selectOption("cash");
+    await selectCustomOption(getModal(tab, "Ghi nhận thanh toán"), "Cách giao dịch", { value: "cash" });
   }
   const buttons = [page, peer].map(tab => tab.getByRole("button", { name: "Ghi nhận khoản thu" }));
   await Promise.all(buttons.map(button => button.evaluate(element => (element as HTMLButtonElement).form!.requestSubmit())));
@@ -792,12 +884,14 @@ test("F3 an unresolved return remains blocked after logout and reopening", async
   const url = "/orders/" + orderId;
   await page.goto(url);
   await page.getByText("Tạo phiếu đổi trả", { exact: true }).click();
-  await page.getByLabel("Mô tả tình trạng").fill("Mô tả riêng của phiếu");
-  await page.getByLabel("Trà sen · TRA-01").fill("1");
-  await page.getByLabel("Áp dụng ngoại lệ khi quá hạn hoặc thiếu bằng chứng").check();
-  await page.getByLabel("Lý do ngoại lệ").fill("Lý do ngoại lệ riêng");
-  await page.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
-  await expect(page.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  const returnModal = getModal(page, "Tạo phiếu đổi trả");
+  await returnModal.getByLabel("Mô tả tình trạng").fill("Mô tả riêng của phiếu");
+  await returnModal.getByLabel("Trà sen · TRA-01").fill("1");
+  await returnModal.getByLabel("Áp dụng ngoại lệ khi quá hạn hoặc thiếu bằng chứng").check();
+  await returnModal.getByLabel("Lý do ngoại lệ").fill("Lý do ngoại lệ riêng");
+  await returnModal.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
+  await expect(returnModal.getByRole("button", { name: "Thử lại yêu cầu cũ" })).toBeVisible();
+  await closeModal(returnModal);
 
   let signedOut = false;
   await context.route("**/admin/auth/me", route => signedOut
@@ -819,7 +913,7 @@ test("F3 an unresolved return remains blocked after logout and reopening", async
   signedOut = false;
   const reopened = await context.newPage();
   await reopened.goto(url);
-  await reopened.getByText("Tạo phiếu đổi trả", { exact: true }).click();
+  await reopened.getByRole("button", { name: "Đối chiếu phiếu đổi trả" }).click();
   await expect(reopened.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeDisabled();
   expect(fixture.attempts(root + "/returns", "POST")).toHaveLength(1);
 });
@@ -841,9 +935,10 @@ test("expired payment replay keeps its marker and requires manual reconciliation
   });
   await page.goto(url);
   await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await page.getByLabel("Cách giao dịch").selectOption("cash");
-  await page.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
-  const retry = page.getByRole("button", { name: "Thử lại yêu cầu cũ" });
+  const paymentModal = getModal(page, "Ghi nhận thanh toán");
+  await selectCustomOption(paymentModal, "Cách giao dịch", { value: "cash" });
+  await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+  const retry = paymentModal.getByRole("button", { name: "Thử lại yêu cầu cũ" });
   await expect(retry).toBeVisible();
   const markers = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes(":payment:")));
   const before = await markers();
@@ -853,7 +948,7 @@ test("expired payment replay keeps its marker and requires manual reconciliation
     Date.now = () => now() + (48 * 60 * 60 - 60) * 1000;
   });
   await retry.click();
-  const acknowledge = page.getByRole("button", { name: "Kết thúc đối chiếu" });
+  const acknowledge = paymentModal.getByRole("button", { name: "Kết thúc đối chiếu" });
   await expect(acknowledge).toBeDisabled();
   await expect(retry).toHaveCount(0);
   expect(writes[0].key).toBeTruthy();
@@ -861,8 +956,8 @@ test("expired payment replay keeps its marker and requires manual reconciliation
   expect(writes).toEqual([writes[0], { ...writes[0], mode: "replay-only" }]);
   expect(await markers()).toEqual(before);
   await page.reload();
-  await page.getByText("Ghi nhận thanh toán", { exact: true }).click();
-  await expect(page.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
+  await page.getByRole("button", { name: "Đối chiếu khoản thu" }).click();
+  await expect(paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" })).toBeDisabled();
   await expect(acknowledge).toBeDisabled();
   expect(writes).toHaveLength(2);
 });

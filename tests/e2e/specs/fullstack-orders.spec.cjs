@@ -114,13 +114,19 @@ async function loginAdminOverHttps(adminPage) {
 async function openAdminOrderByCode(adminPage, orderCode) {
   await adminPage.goto(`${runtime.adminOrigin}/orders`, { waitUntil: "networkidle" });
   await adminPage.getByLabel("Tìm đơn theo mã, tên hoặc số điện thoại").fill(orderCode);
-  await adminPage.getByRole("button", { name: "Tìm đơn" }).click();
   const orderLink = adminPage.getByRole("link", { name: orderCode }).first();
   await expect(orderLink).toBeVisible({ timeout: 15_000 });
   await orderLink.click();
   await expect(adminPage.getByRole("heading", { level: 1, name: orderCode })).toBeVisible({
     timeout: 15_000
   });
+}
+
+function adminOrderHeader(adminPage, orderCode) {
+  return adminPage
+    .locator("#main-content header")
+    .filter({ has: adminPage.getByRole("heading", { level: 1, name: orderCode }) })
+    .first();
 }
 
 async function placeStoreOrder(page, { productSlug, contactName, contactPhone, contactEmail, addressLine, paymentMethod }) {
@@ -198,11 +204,10 @@ test.describe.serial("P3-11 Full-Stack E2E (COD, QR -> auto-confirm, QR expiry)"
 
       // Admin verifies the COD order over HTTPS + TOTP session.
       await openAdminOrderByCode(adminPage, orderCode);
-      await expect(adminPage.locator("header.order-heading")).toContainText("Chờ xác nhận");
-      await expect(adminPage.locator("header.order-heading")).toContainText("Chưa thanh toán");
-      await expect(adminPage.locator("section.order-panel", { hasText: "Thanh toán và hoàn tiền" })).toContainText(
-        "Thu hộ COD"
-      );
+      const orderHeader = adminOrderHeader(adminPage, orderCode);
+      await expect(orderHeader).toContainText("Chờ xác nhận");
+      await expect(orderHeader).toContainText("Chưa thanh toán");
+      await expect(adminPage.locator("#order-payments")).toContainText("Thu hộ COD");
     } finally {
       await shopContext.close();
     }
@@ -241,16 +246,27 @@ test.describe.serial("P3-11 Full-Stack E2E (COD, QR -> auto-confirm, QR expiry)"
 
       // Admin records full bank_transfer payment -> order auto-transitions to confirmed + paid.
       await openAdminOrderByCode(adminPage, orderCode);
-      const paymentSection = adminPage.locator("section.order-panel", { hasText: "Thanh toán và hoàn tiền" });
+      const orderHeader = adminOrderHeader(adminPage, orderCode);
+      const paymentSection = adminPage.locator("#order-payments");
       await expect(paymentSection).toContainText("Chuyển khoản");
-      await paymentSection.locator("details > summary", { hasText: "Ghi nhận thanh toán" }).click();
-      await paymentSection.locator('select[name="method"]').selectOption("bank_transfer");
-      await paymentSection.locator('input[name="bankReference"]').fill(`VCB-E2E-${orderCode}`);
-      await paymentSection.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
+      await paymentSection.getByRole("button", { name: "Ghi nhận thanh toán" }).click();
+      const paymentModal = adminPage.getByRole("dialog", { name: "Ghi nhận thanh toán" });
+      await expect(paymentModal).toBeVisible();
+      const methodTrigger = paymentModal.getByRole("combobox", { name: "Cách giao dịch" });
+      await methodTrigger.click();
+      const methodListboxId = await methodTrigger.getAttribute("aria-controls");
+      const methodListbox = methodListboxId
+        ? adminPage.locator(`[id="${methodListboxId}"]`)
+        : adminPage.locator('[data-ui-select-content="true"] [role="listbox"]').last();
+      await methodListbox.locator('[role="option"][data-value="bank_transfer"]').click();
+      await expect(methodTrigger).toHaveAttribute("aria-expanded", "false");
+      await paymentModal.locator('input[name="bankReference"]').fill(`VCB-E2E-${orderCode}`);
+      await paymentModal.getByRole("button", { name: "Ghi nhận khoản thu" }).click();
 
-      await expect(paymentSection).toContainText("Đã ghi nhận khoản thu.", { timeout: 15_000 });
-      await expect(adminPage.locator("header.order-heading")).toContainText("Đã xác nhận", { timeout: 15_000 });
-      await expect(adminPage.locator("header.order-heading")).toContainText("Đã thanh toán", { timeout: 15_000 });
+      await expect(paymentModal).toBeHidden({ timeout: 15_000 });
+      await expect(adminPage.getByText("Đã ghi nhận khoản thu.")).toBeVisible({ timeout: 15_000 });
+      await expect(orderHeader).toContainText("Đã xác nhận", { timeout: 15_000 });
+      await expect(orderHeader).toContainText("Đã thanh toán", { timeout: 15_000 });
 
       // Fake SMTP must receive a second distinct email for payment received / auto-confirmation.
       const paymentEmail = await waitForEmail(
@@ -365,10 +381,8 @@ test.describe.serial("P3-11 Full-Stack E2E (COD, QR -> auto-confirm, QR expiry)"
 
       // Verify cancellation is visible in Admin UI with payment_expired reason.
       await openAdminOrderByCode(adminPage, orderCode);
-      await expect(adminPage.locator("header.order-heading")).toContainText("Đã hủy");
-      await expect(adminPage.locator("section.order-panel", { hasText: "Lịch sử trạng thái" })).toContainText(
-        "payment_expired"
-      );
+      await expect(adminOrderHeader(adminPage, orderCode)).toContainText("Đã hủy");
+      await expect(adminPage.locator("#order-history")).toContainText("payment_expired");
 
       // Verify cancellation email delivered to customer via fake SMTP.
       const cancelEmail = await waitForEmail(

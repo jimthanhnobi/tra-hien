@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clickSegmentedTab, confirmDialog, getModal } from "./ui-helpers";
 
 const id = "00000000-0000-7000-8000-000000000001";
 const authorId = "00000000-0000-7000-8000-000000000002";
@@ -55,31 +56,35 @@ test("Content opens Tiptap, saves a card with the current version, previews and 
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = await mockContent(page, true);
   await page.goto("/content");
-  await page.getByRole("button", { name: article.title }).click();
+  await page.getByRole("button", { name: article.title, exact: true }).click();
   await expect(page.locator("#content-document")).toHaveAttribute("contenteditable", "true");
   await page.getByLabel("ID sản phẩm").fill(productId);
   await page.getByRole("button", { name: "Chèn thẻ sản phẩm" }).click();
   await expect(page.locator("#content-document").getByLabel("Thẻ sản phẩm")).toContainText(productId);
-  await page.getByRole("button", { name: "Lưu nội dung" }).click();
+  await page.getByRole("button", { name: "Lưu nội dung" }).first().click();
   await expect.poll(() => mock.writes.length).toBe(1);
   expect(mock.writes[0].body.contentJson).toEqual(expect.objectContaining({
     content: expect.arrayContaining([{ type: "productCard", attrs: { productId } }])
   }));
   await page.getByRole("button", { name: "Xem bản đã lưu" }).click();
-  await expect(page.getByRole("region", { name: "Xem trước" })).toContainText("Nội dung thử");
+  await expect(page.getByRole("region", { name: "Xem trước", exact: true })).toContainText("Nội dung thử");
   expect(mock.previewReads()).toBe(1);
   await page.getByRole("button", { name: "Gửi duyệt" }).click();
   await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Đã xuất bản" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Trạng thái xuất bản" }).getByRole("status")
+  ).toContainText("Đã xuất bản");
   expect(mock.writes.map(write => write.body.rowVersion)).toEqual(["1", "2", "3"]);
 });
 
 test("An editor can send to review and has no publish control", async ({ page }) => {
   const mock = await mockContent(page, false);
   await page.goto("/content");
-  await page.getByRole("button", { name: article.title }).click();
+  await page.getByRole("button", { name: article.title, exact: true }).click();
   await page.getByRole("button", { name: "Gửi duyệt" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Chờ duyệt" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Trạng thái xuất bản" }).getByRole("status")
+  ).toContainText("Chờ duyệt");
   await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toHaveCount(0);
   expect(mock.writes).toHaveLength(1);
 });
@@ -112,12 +117,18 @@ test("Redirect editor preserves the nested source path when deleting an alias", 
     return route.fulfill({ json: pageOf(present ? [{ sourcePath, targetPath, createdAt: "2026-12-01T00:00:00Z", hitCount: 0 }] : []) });
   });
   await page.goto("/content");
-  await page.getByRole("button", { name: "Chuyển hướng", exact: true }).click();
-  await page.getByLabel("Đường dẫn nguồn").fill(sourcePath);
-  await page.getByLabel("Đường dẫn đích").fill(targetPath);
+  await clickSegmentedTab(page, "Chuyển hướng", { exact: true });
   await page.getByRole("button", { name: "Tạo chuyển hướng" }).click();
-  await expect(page.getByText(sourcePath + " → " + targetPath)).toBeVisible();
-  page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("button", { name: "Xóa", exact: true }).click();
-  await expect(page.getByText(sourcePath + " → " + targetPath)).toHaveCount(0);
+  const redirectModal = getModal(page, "Tạo chuyển hướng 301");
+  await expect(redirectModal).toBeVisible();
+  await redirectModal.getByRole("textbox", { name: /^Đường dẫn nguồn\s*\*?$/ }).fill(sourcePath);
+  await redirectModal.getByRole("textbox", { name: /^Đường dẫn đích\s*\*?$/ }).fill(targetPath);
+  await redirectModal.getByRole("button", { name: "Tạo chuyển hướng" }).click();
+  await expect(redirectModal).toBeHidden();
+  const redirectRow = page.getByRole("row").filter({ hasText: sourcePath });
+  await expect(redirectRow).toBeVisible();
+  await expect(redirectRow.getByText(targetPath, { exact: true })).toBeVisible();
+  await redirectRow.getByRole("button", { name: "Xóa", exact: true }).click();
+  await confirmDialog(page, "Xác nhận xóa", "Xóa chuyển hướng 301 này?");
+  await expect(redirectRow).toHaveCount(0);
 });

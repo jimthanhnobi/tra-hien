@@ -8,10 +8,10 @@ Tên file giữ nguyên để không gãy các liên kết cũ. Tài liệu này
 |---|---|---|
 | Luật chung `AGENTS.md` | Có | Có (nạp như rule ở mọi lượt) |
 | Skills `.agents/skills/*/SKILL.md` | Có, gọi bằng `$tên-skill` | Có, gọi bằng tên skill hoặc đường dẫn file |
-| Subagent `.codex/agents/*.toml`, `.codex/config.toml` | Có (tùy chọn; trần kỹ thuật trong `.codex/config.toml` là `3` thread/session, không phải hạn mức cố định toàn quy trình) | **Không đọc**. Mở hội thoại mới cho G4 độc lập |
+| Subagent `.codex/agents/*.toml`, `.codex/config.toml` | Có (tùy chọn: `spec_analyst`, `planner`, `implementer`, `ui_implementer`, `reviewer`; trần kỹ thuật trong `.codex/config.toml` là `3` thread/session, không phải hạn mức cố định toàn quy trình) | **Không đọc**. Dùng trực tiếp `.agents/skills/*/SKILL.md` và mở hội thoại mới cho G4 độc lập |
 | Sandbox | Theo cấu hình Codex | Mặc định chặn mạng/Docker/ghi `.git`: các lệnh git fetch/worktree/commit/push và `verify-linux.ps1` cần bypass hoặc approval |
 
-Sáu skill dùng chung: `spec-audit` (G1), `architecture-plan` (G2 & Design Spike), `implementation-slice` (G3 & remediation), `review-gate` (G4 & re-review), `base-integration`, `publish-pr`. Tất cả dùng chung **Unified Handoff Contract** ([WORKFLOW.md](WORKFLOW.md) §3).
+Bảy skill dùng chung: `spec-audit` (G1), `architecture-plan` (G2 & Design Spike), `implementation-slice` (G3 & remediation), `admin-ui-screen` (Admin UI Design System), `review-gate` (G4 & re-review), `base-integration`, `publish-pr`. Tất cả dùng chung **Unified Handoff Contract** ([WORKFLOW.md](WORKFLOW.md) §3).
 
 ## 2. Đồng bộ và tạo worktree
 
@@ -102,6 +102,17 @@ Follow scripts/task-integrate.ps1 (unpublished) or git merge --no-ff --no-commit
 Use $publish-pr (.agents/skills/publish-pr/SKILL.md) for <P*-* or chore> at <D:\tra-hien-slug>.
 Mode: <initial | republish>. G4 PASS for manifest artifacts/<slug>/candidate.manifest sha256 <digest>.
 Owner explicitly authorizes publishing this task in this session. Pass all 4 publish checkpoints (A–D), verify all 4 GitHub Actions jobs at published HEAD, return one Unified Handoff Contract. Do not merge.
+```
+
+**Triển khai / Nâng cấp màn hình Admin theo Design System (`$admin-ui-screen`):**
+
+```text
+Use $admin-ui-screen (.agents/skills/admin-ui-screen/SKILL.md) together with $implementation-slice for <P*-* or Admin UI scope>.
+Worktree: <D:\tra-hien-slug> (branch <branch>, base <approved BASE sha>).
+Read docs/design-system/ADMIN_UI_FOUNDATION.md, apps/admin/src/styles/tokens.css, apps/admin/src/components/ui/index.ts, apps/admin/src/components/shell/nav-config.ts, and apps/admin/src/app/layout.tsx before editing.
+Enforce all 11 Hard Bans: persistent Root/Module layouts (zero full-screen reload on tab/route switch while preserving T08/T16 auth invariants), scoped loading skeletons & 2px progress bars, 3-layer Quick-Copy (CopyableText inline-hover + code-badge + RowContextMenu z-[70] + copyTextToClipboard HTTP fallback), continuous STT row numbers on DataTable, ToastProvider/useToast z-[90], Centered Modal + layer="nested", custom Select z-[75], ConfirmDialog z-[80], 450ms search debounce, zero raw <select>, zero window.confirm, zero localStorage/sessionStorage, zero new npm packages without Owner approval.
+Split parallel work across subagents with 100% exclusive file ownership (Shell/Layouts, Shared UI Primitives, Feature Screens, Browser QA).
+Run typecheck, lint (--max-warnings=0), test:unit, build, static 11-Ban audit, and Browser QA (1440x900, 768x1024, 390x844). Return one Vietnamese handoff report, then STOP (no commit/push/PR).
 ```
 
 ## 5. Kiểm chứng trên Windows
