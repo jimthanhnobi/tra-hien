@@ -50,16 +50,18 @@ export function AccountLoginRegisterClient({
   }
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-5">
-      <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#FAF7F2] p-1">
+    <div className="mx-auto max-w-md space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6">
+      <div className="grid grid-cols-2 gap-1 rounded-[2px] border border-[#EAEAEA] bg-[#F7F7F7] p-1">
         <button
           type="button"
           onClick={() => {
             setMode("login");
             setError(null);
           }}
-          className={`rounded-lg py-2 text-sm font-semibold ${
-            mode === "login" ? "bg-[#7C2D12] text-white" : "text-[#1C1917]"
+          className={`rounded-[2px] py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] ${
+            mode === "login"
+              ? "bg-[#3B1F11] text-white"
+              : "text-[#0A0A0A] hover:bg-[#EAEAEA]"
           }`}
         >
           Đăng nhập
@@ -70,8 +72,10 @@ export function AccountLoginRegisterClient({
             setMode("register");
             setError(null);
           }}
-          className={`rounded-lg py-2 text-sm font-semibold ${
-            mode === "register" ? "bg-[#7C2D12] text-white" : "text-[#1C1917]"
+          className={`rounded-[2px] py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] ${
+            mode === "register"
+              ? "bg-[#3B1F11] text-white"
+              : "text-[#0A0A0A] hover:bg-[#EAEAEA]"
           }`}
         >
           Đăng ký mới
@@ -79,7 +83,11 @@ export function AccountLoginRegisterClient({
       </div>
 
       {error ? (
-        <p role="alert" data-testid="auth-error" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+        <p
+          role="alert"
+          data-testid="auth-error"
+          className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[var(--bad-fg)]"
+        >
           {error}
         </p>
       ) : null}
@@ -87,7 +95,7 @@ export function AccountLoginRegisterClient({
       <form onSubmit={handleSubmit} className="space-y-4">
         {mode === "register" ? (
           <div>
-            <label htmlFor="auth-fullname" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="auth-fullname" className="block text-sm font-medium text-[#0A0A0A]">
               Họ và tên *
             </label>
             <input
@@ -96,13 +104,13 @@ export function AccountLoginRegisterClient({
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
         ) : null}
 
         <div>
-          <label htmlFor="auth-phone" className="block text-sm font-medium text-[#1C1917]">
+          <label htmlFor="auth-phone" className="block text-sm font-medium text-[#0A0A0A]">
             Số điện thoại *
           </label>
           <input
@@ -112,12 +120,12 @@ export function AccountLoginRegisterClient({
             placeholder="09xxxxxxxx"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           />
         </div>
 
         <div>
-          <label htmlFor="auth-password" className="block text-sm font-medium text-[#1C1917]">
+          <label htmlFor="auth-password" className="block text-sm font-medium text-[#0A0A0A]">
             Mật khẩu {mode === "register" ? "(tối thiểu 8 ký tự) *" : "*"}
           </label>
           <input
@@ -127,13 +135,13 @@ export function AccountLoginRegisterClient({
             minLength={mode === "register" ? 8 : 1}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           />
         </div>
 
         {mode === "register" ? (
           <div>
-            <label htmlFor="auth-email" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="auth-email" className="block text-sm font-medium text-[#0A0A0A]">
               Email (tùy chọn, dùng khi cần đặt lại mật khẩu)
             </label>
             <input
@@ -141,7 +149,7 @@ export function AccountLoginRegisterClient({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
         ) : null}
@@ -150,7 +158,7 @@ export function AccountLoginRegisterClient({
           type="submit"
           disabled={submitting}
           data-testid="auth-submit-btn"
-          className="w-full rounded-lg bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+          className="w-full rounded-[2px] bg-[#3B1F11] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
         >
           {submitting
             ? "Đang xử lý..."
@@ -160,15 +168,15 @@ export function AccountLoginRegisterClient({
         </button>
       </form>
 
-      <div className="border-t border-[#EFE7DB] pt-4 space-y-3">
+      <div className="space-y-3 border-t border-[#EAEAEA] pt-4">
         <a
           href={`/api/v1/account/auth/google/start?returnUrl=${encodeURIComponent(safeReturnUrl)}`}
-          className="block w-full rounded-lg border border-[#DFD6C8] bg-[#FAF7F2] px-4 py-2.5 text-center text-sm font-semibold text-[#1C1917] hover:border-[#7C2D12]"
+          className="block w-full rounded-[2px] border border-[#3B1F11] bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
         >
           Tiếp tục với Google
         </a>
         <div className="text-center text-xs">
-          <Link href="/tai-khoan/quen-mat-khau" className="font-medium text-[#7C2D12] hover:underline">
+          <Link href="/tai-khoan/quen-mat-khau" className="font-medium text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
             Quên mật khẩu?
           </Link>
         </div>
@@ -203,18 +211,18 @@ export function CompleteProfileClient() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-auto max-w-md rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
+      className="mx-auto max-w-md space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
     >
-      <p className="text-sm text-[#57534E]">
-        Để liên kết tài khoản Google với hồ sơ mua hàng tại Trà Hiên, vui lòng nhập họ tên và số điện thoại di động của bạn.
+      <p className="text-sm text-[#474747]">
+        Để liên kết tài khoản Google với hồ sơ mua hàng tại Trà Tâm Giao, vui lòng nhập họ tên và số điện thoại di động của bạn.
       </p>
       {error ? (
-        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+        <p role="alert" className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[var(--bad-fg)]">
           {error}
         </p>
       ) : null}
       <div>
-        <label htmlFor="cp-fullname" className="block text-sm font-medium text-[#1C1917]">
+        <label htmlFor="cp-fullname" className="block text-sm font-medium text-[#0A0A0A]">
           Họ và tên *
         </label>
         <input
@@ -223,11 +231,11 @@ export function CompleteProfileClient() {
           required
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+          className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
         />
       </div>
       <div>
-        <label htmlFor="cp-phone" className="block text-sm font-medium text-[#1C1917]">
+        <label htmlFor="cp-phone" className="block text-sm font-medium text-[#0A0A0A]">
           Số điện thoại *
         </label>
         <input
@@ -237,13 +245,13 @@ export function CompleteProfileClient() {
           placeholder="09xxxxxxxx"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+          className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
         />
       </div>
       <button
         type="submit"
         disabled={submitting}
-        className="w-full rounded-lg bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+        className="w-full rounded-[2px] bg-[#3B1F11] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
       >
         {submitting ? "Đang lưu..." : "Hoàn tất hồ sơ"}
       </button>
@@ -272,29 +280,29 @@ export function ForgotPasswordClient() {
   }
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+    <div className="mx-auto max-w-md space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
       {submitted ? (
-        <div role="status" className="space-y-3 text-sm text-[#14532D]">
+        <div role="status" className="space-y-3 rounded-[2px] border border-[var(--ok-fg)]/30 bg-[var(--ok-bg)] p-4 text-sm text-[var(--ok-fg)]">
           <p className="font-semibold">Yêu cầu đã được tiếp nhận.</p>
-          <p className="text-[#57534E]">
+          <p className="text-[#474747]">
             Nếu địa chỉ email đã được xác minh trên hệ thống, bạn sẽ nhận được liên kết đặt lại mật khẩu (có hiệu lực 30 phút).
           </p>
-          <Link href="/tai-khoan/dang-nhap" className="inline-block font-semibold text-[#7C2D12] underline">
+          <Link href="/tai-khoan/dang-nhap" className="inline-block font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
             Quay lại trang đăng nhập
           </Link>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <p className="text-sm text-[#57534E]">
+          <p className="text-sm text-[#474747]">
             Nhập email đã xác minh của tài khoản để nhận liên kết đặt lại mật khẩu.
           </p>
           {error ? (
-            <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            <p role="alert" className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[var(--bad-fg)]">
               {error}
             </p>
           ) : null}
           <div>
-            <label htmlFor="fp-email" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="fp-email" className="block text-sm font-medium text-[#0A0A0A]">
               Email *
             </label>
             <input
@@ -303,13 +311,13 @@ export function ForgotPasswordClient() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+            className="w-full rounded-[2px] bg-[#3B1F11] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
           >
             {submitting ? "Đang gửi..." : "Gửi liên kết đặt lại mật khẩu"}
           </button>
@@ -340,20 +348,20 @@ export function ResetPasswordClient({ token }: { token: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
+    <div className="mx-auto max-w-md space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
       {!token ? (
-        <p role="alert" className="text-sm text-red-900">
+        <p role="alert" className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[var(--bad-fg)]">
           Thiếu mã xác thực đặt lại mật khẩu. Vui lòng mở đúng đường dẫn trong email.
         </p>
       ) : done ? (
         <div role="status" className="space-y-3 text-sm">
-          <p className="font-semibold text-[#14532D]">Đặt lại mật khẩu thành công!</p>
-          <p className="text-[#57534E]">
+          <p className="font-semibold text-[var(--ok-fg)]">Đặt lại mật khẩu thành công!</p>
+          <p className="text-[#474747]">
             Tất cả phiên đăng nhập trước đó đã được thu hồi. Bạn có thể đăng nhập bằng mật khẩu mới.
           </p>
           <Link
             href="/tai-khoan/dang-nhap"
-            className="inline-block rounded-lg bg-[#7C2D12] px-4 py-2 font-semibold text-white"
+            className="inline-block rounded-[2px] bg-[#3B1F11] px-4 py-2 font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           >
             Đăng nhập ngay
           </Link>
@@ -361,12 +369,12 @@ export function ResetPasswordClient({ token }: { token: string }) {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error ? (
-            <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            <p role="alert" className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[var(--bad-fg)]">
               {error}
             </p>
           ) : null}
           <div>
-            <label htmlFor="rp-password" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="rp-password" className="block text-sm font-medium text-[#0A0A0A]">
               Mật khẩu mới (tối thiểu 8 ký tự) *
             </label>
             <input
@@ -376,13 +384,13 @@ export function ResetPasswordClient({ token }: { token: string }) {
               minLength={8}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-50"
+            className="w-full rounded-[2px] bg-[#3B1F11] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
           >
             {submitting ? "Đang cập nhật..." : "Đặt lại mật khẩu"}
           </button>
@@ -423,21 +431,21 @@ export function VerifyEmailClient({ token }: { token: string }) {
   }, [token]);
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-[#DFD6C8] bg-white p-6 text-center space-y-4">
+    <div className="mx-auto max-w-md space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6 text-center">
       {status === "loading" ? (
-        <p className="text-sm text-[#57534E]">Đang xác minh email của bạn...</p>
+        <p className="text-sm text-[#474747]">Đang xác minh email của bạn...</p>
       ) : status === "ok" ? (
-        <p role="status" className="text-sm font-semibold text-[#14532D]">
+        <p role="status" className="rounded-[2px] border border-[var(--ok-fg)]/30 bg-[var(--ok-bg)] p-3 text-sm font-semibold text-[var(--ok-fg)]">
           {message}
         </p>
       ) : (
-        <p role="alert" className="text-sm font-semibold text-red-900">
+        <p role="alert" className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm font-semibold text-[var(--bad-fg)]">
           {message}
         </p>
       )}
       <Link
         href="/tai-khoan"
-        className="inline-block rounded-lg bg-[#7C2D12] px-4 py-2 text-sm font-semibold text-white"
+        className="inline-block rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
       >
         Về trang tài khoản
       </Link>

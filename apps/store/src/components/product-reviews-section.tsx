@@ -28,11 +28,13 @@ function renderStarsText(rating: number): string {
 export function ProductReviewsSection({
   reviews,
   productSlug,
-  currentPage
+  currentPage,
+  embeddedInTab = false
 }: {
   reviews: StoreProductReviewsView | null;
   productSlug: string;
   currentPage: number;
+  embeddedInTab?: boolean;
 }) {
   const approvedCount = reviews ? toNumber(reviews.aggregate.count) : 0;
   const average =
@@ -49,14 +51,21 @@ export function ProductReviewsSection({
       id="danh-gia"
       aria-labelledby="pdp-reviews-heading"
       data-testid="pdp-reviews-section"
-      className="space-y-6 rounded-2xl border border-[#DFD6C8] bg-white p-6"
+      className={
+        embeddedInTab
+          ? "space-y-6"
+          : "space-y-6 rounded-none border border-[#EAEAEA] bg-white p-6"
+      }
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#EFE7DB] pb-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#EAEAEA] pb-4">
         <div>
-          <h2 id="pdp-reviews-heading" className="text-xl font-bold text-[#1C1917]">
+          <h2
+            id="pdp-reviews-heading"
+            className="text-lg font-bold uppercase tracking-wide text-[#3B1F11]"
+          >
             Đánh giá từ người mua thật
           </h2>
-          <p className="mt-1 text-xs text-[#57534E]">
+          <p className="mt-1 text-xs text-[#474747]">
             Chỉ khách hàng đã nhận đơn thành công mới nhận được liên kết đánh giá xác thực.
           </p>
         </div>
@@ -64,26 +73,26 @@ export function ProductReviewsSection({
         {approvedCount >= 1 && average !== null ? (
           <div
             data-testid="pdp-reviews-summary"
-            className="flex items-center gap-2 rounded-xl bg-[#FAF7F2] px-4 py-2"
+            className="flex items-center gap-2 rounded-none border border-[#EAEAEA] bg-[#FAF6F0] px-4 py-2"
           >
-            <span className="text-lg font-bold text-[#7C2D12]">{average.toFixed(1)}/5</span>
+            <span className="text-lg font-bold text-[#3B1F11]">{average.toFixed(1)}/5</span>
             <span
-              className="text-base tracking-tight text-[#B45309]"
+              className="text-base tracking-tight text-[#8A4F00]"
               aria-label={`Điểm trung bình ${average.toFixed(1)} trên 5 sao`}
             >
               {renderStarsText(average)}
             </span>
-            <span className="text-sm text-[#57534E]">({approvedCount} đánh giá)</span>
+            <span className="text-sm text-[#474747]">({approvedCount} đánh giá)</span>
           </div>
         ) : null}
       </div>
 
       {items.length === 0 ? (
-        <p data-testid="pdp-reviews-empty" className="text-sm text-[#57534E]">
+        <p data-testid="pdp-reviews-empty" className="text-sm text-[#474747]">
           Chưa có đánh giá nào được duyệt cho sản phẩm này.
         </p>
       ) : (
-        <ul className="divide-y divide-[#EFE7DB]">
+        <ul className="divide-y divide-[#EAEAEA]">
           {items.map((review) => {
             const rating = toNumber(review.rating);
             return (
@@ -94,29 +103,29 @@ export function ProductReviewsSection({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-[#1C1917]">{review.displayName}</span>
+                    <span className="font-semibold text-[#0A0A0A]">{review.displayName}</span>
                     {review.verifiedPurchase ? (
-                      <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-medium text-[#065F46]">
+                      <span className="rounded-[2px] bg-[#E6F5EF] px-2 py-0.5 text-xs font-semibold text-[#1B6B53]">
                         Đã mua hàng
                       </span>
                     ) : null}
                   </div>
                   <time
                     dateTime={review.createdAt}
-                    className="text-xs text-[#57534E]"
+                    className="text-xs text-[#474747]"
                   >
                     {formatVietnamDate(review.createdAt)}
                   </time>
                 </div>
 
                 <div
-                  className="text-sm tracking-tight text-[#B45309]"
+                  className="text-sm tracking-tight text-[#8A4F00]"
                   aria-label={`${rating} trên 5 sao`}
                 >
                   {renderStarsText(rating)}
                 </div>
 
-                <p className="whitespace-pre-line text-sm leading-relaxed text-[#292524]">
+                <p className="whitespace-pre-line text-sm leading-relaxed text-[#222222]">
                   {review.content}
                 </p>
 
@@ -133,7 +142,7 @@ export function ProductReviewsSection({
                         sizes: "120px",
                         loading: "lazy",
                         className:
-                          "h-24 w-24 rounded-lg border border-[#EFE7DB] object-cover"
+                          "h-24 w-24 rounded-none border border-[#EAEAEA] object-cover"
                       });
                       return (
                         <a
@@ -141,7 +150,7 @@ export function ProductReviewsSection({
                           href={photo.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="block overflow-hidden rounded-lg"
+                          className="block overflow-hidden rounded-none"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img {...imgProps} alt={photo.alt || "Ảnh đánh giá sản phẩm"} />
@@ -159,25 +168,25 @@ export function ProductReviewsSection({
       {totalPages > 1 ? (
         <nav
           aria-label="Phân trang đánh giá"
-          className="flex items-center justify-between border-t border-[#EFE7DB] pt-4 text-sm"
+          className="flex items-center justify-between border-t border-[#EAEAEA] pt-4 text-sm"
         >
           {currentPage > 1 ? (
             <Link
               href={`/san-pham/${productSlug}?trang-danh-gia=${currentPage - 1}#danh-gia`}
-              className="font-medium text-[#7C2D12] hover:underline"
+              className="font-medium text-[#3B1F11] transition-colors hover:text-[#8A4B16]"
             >
               ← Trang trước
             </Link>
           ) : (
             <span />
           )}
-          <span className="text-xs text-[#57534E]">
+          <span className="text-xs text-[#474747]">
             Trang {currentPage} / {totalPages}
           </span>
           {currentPage < totalPages ? (
             <Link
               href={`/san-pham/${productSlug}?trang-danh-gia=${currentPage + 1}#danh-gia`}
-              className="font-medium text-[#7C2D12] hover:underline"
+              className="font-medium text-[#3B1F11] transition-colors hover:text-[#8A4B16]"
             >
               Trang sau →
             </Link>

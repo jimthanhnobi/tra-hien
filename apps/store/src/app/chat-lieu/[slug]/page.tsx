@@ -20,9 +20,9 @@ import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
 import { RelatedArticles } from "@/components/related-articles";
-import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
 
@@ -97,7 +97,7 @@ export default async function MaterialDetailPage({
   ]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
       <div>
         <Breadcrumbs
@@ -107,11 +107,14 @@ export default async function MaterialDetailPage({
             { label: material.name }
           ]}
         />
-        <div className="grid gap-6 rounded-2xl border border-[#DFD6C8] bg-white p-6 md:grid-cols-[1fr_280px] md:items-center">
+        <div className="grid gap-6 rounded-none border border-[#EAEAEA] bg-white p-5 sm:p-6 md:grid-cols-[1fr_280px] md:items-center">
           <div>
-            <h1 className="text-3xl font-bold text-[#1C1917]">{material.name}</h1>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#8A4B16]">
+              Chất liệu &amp; chất đất
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-[#3B1F11] sm:text-3xl">{material.name}</h1>
             {material.summary ? (
-              <p className="mt-2 text-base text-[#57534E]">{material.summary}</p>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#474747]">{material.summary}</p>
             ) : null}
           </div>
           {material.image?.url ? (
@@ -122,7 +125,7 @@ export default async function MaterialDetailPage({
               height={toNumber(material.image.height) || 300}
               sizes="(max-width: 768px) 100vw, 280px"
               priority
-              className="aspect-[4/3] w-full rounded-xl object-cover"
+              className="aspect-[4/3] w-full rounded-none border border-[#EAEAEA] object-cover"
             />
           ) : null}
         </div>
@@ -135,16 +138,15 @@ export default async function MaterialDetailPage({
         listName={material.name}
         relatedLandings={relatedLandings}
         hideMaterialFacet
+        afterProducts={
+          material.descriptionHtml || material.bodyHtml ? (
+            <CollapsibleRichContent
+              html={material.descriptionHtml || material.bodyHtml}
+              ariaLabel={`Thông tin chi tiết về ${material.name}`}
+            />
+          ) : null
+        }
       />
-
-      {material.descriptionHtml || material.bodyHtml ? (
-        <section
-          aria-label={`Thông tin chi tiết về ${material.name}`}
-          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8"
-        >
-          <RichHtml html={material.descriptionHtml || material.bodyHtml} />
-        </section>
-      ) : null}
 
       <RelatedArticles
         articles={material.relatedArticles}

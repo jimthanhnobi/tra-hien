@@ -13,6 +13,7 @@ export function StoreImage({
   height,
   sizes,
   priority = false,
+  loading,
   className
 }: {
   src: string;
@@ -21,6 +22,7 @@ export function StoreImage({
   height: number;
   sizes: string;
   priority?: boolean;
+  loading?: "eager" | "lazy";
   className?: string;
 }) {
   const { props } = getImageProps({
@@ -30,6 +32,7 @@ export function StoreImage({
     height,
     sizes,
     priority,
+    ...(loading ? { loading } : {}),
     className
   });
 

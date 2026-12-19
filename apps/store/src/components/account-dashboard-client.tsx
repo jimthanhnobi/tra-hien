@@ -1,8 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, Copy, Gift, LogOut, ShieldAlert, Trash2 } from "lucide-react";
+type IconProps = { className?: string; "aria-hidden"?: boolean | "true" | "false" };
+const mkIcon = (d: string) =>
+  function Icon({ className }: IconProps) {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path d={d} />
+      </svg>
+    );
+  };
+const Check = mkIcon("M20 6 9 17l-5-5");
+const Copy = mkIcon("M8 8h12v12H8zM4 16V4h12");
+const Gift = mkIcon("M20 12v10H4V12M2 7h20v5H2zM12 22V7m0 0H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7Zm0 0h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7Z");
+const LogOut = mkIcon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9");
+const ShieldAlert = mkIcon("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1ZM12 8v4m0 4h.01");
+const SlidersHorizontal = mkIcon("M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4");
+const Trash2 = mkIcon("M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6h10ZM10 11v6M14 11v6");
 import {
   StoreApiError,
   storeApi,
@@ -28,6 +43,62 @@ import {
 import { formatDateTimeVn, formatVnd, paymentMethodLabel, paymentStatusLabel } from "@/lib/format";
 import { useStoreCart } from "@/components/store-cart-context";
 import { VietQrCard } from "@/components/vietqr-card";
+import {
+  getServerStudioVisibleSnapshot,
+  readStudioVisibleSnapshot,
+  subscribeStudioVisible,
+  toggleStudioVisible
+} from "@/lib/preview-runtime";
+
+function AccountStudioToggleCard() {
+  const studioVisible = useSyncExternalStore(
+    subscribeStudioVisible,
+    readStudioVisibleSnapshot,
+    getServerStudioVisibleSnapshot
+  );
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#DFDCD4] bg-[#FAF8F4] px-5 py-4 text-left">
+      <div className="flex min-w-0 items-start gap-3">
+        <SlidersHorizontal
+          className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
+          aria-hidden="true"
+        />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-[#232220]">Tùy chỉnh giao diện</p>
+          <p className="mt-0.5 text-xs text-[#63605A]">
+            {studioVisible
+              ? "Đang bật nút «Tùy chỉnh giao diện» ở góc dưới trái màn hình."
+              : "Đang ẩn để hiển thị giao diện chuẩn. Bật lên nếu cần thử các phương án khác."}
+          </p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={studioVisible}
+        data-testid="account-page-studio-toggle"
+        onClick={() => toggleStudioVisible()}
+        className="inline-flex cursor-pointer items-center gap-2.5 rounded-full border border-[#DFDCD4] bg-white px-3 py-1.5 text-xs font-semibold text-[#232220] transition-colors hover:border-[var(--primary)]"
+      >
+        <span>{studioVisible ? "Đang bật" : "Đang tắt"}</span>
+        <span
+          aria-hidden="true"
+          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
+            studioVisible ? "bg-[#1B5E3F]" : "bg-[#D4CFC5]"
+          }`}
+        >
+          <span
+            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+              studioVisible ? "translate-x-[18px]" : "translate-x-[3px]"
+            }`}
+          />
+        </span>
+      </button>
+    </div>
+  );
+}
 
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
@@ -288,7 +359,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-[#DFD6C8] bg-white p-8 text-center text-sm text-[#57534E]">
+      <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
         Đang tải thông tin tài khoản...
       </div>
     );
@@ -302,43 +373,47 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           ? "/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dreferral"
           : "/tai-khoan/dang-nhap";
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-[#DFD6C8] bg-white p-8 text-center space-y-4">
-        <h2 className="text-xl font-bold text-[#1C1917]">Bạn chưa đăng nhập tài khoản</h2>
-        <p className="text-sm text-[#57534E]">
-          Đăng nhập bằng số điện thoại hoặc Google để quản lý sổ địa chỉ, theo dõi đơn hàng và tùy chọn nhận tin của bạn.
-        </p>
-        <div className="flex flex-wrap justify-center gap-3 pt-2">
-          <Link
-            href={loginHref}
-            data-testid="account-goto-login"
-            className="rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D]"
-          >
-            Đăng nhập / Đăng ký
-          </Link>
-          <Link
-            href="/tra-cuu-don"
-            className="rounded-lg border border-[#DFD6C8] px-5 py-2.5 text-sm font-semibold text-[#1C1917]"
-          >
-            Tra cứu đơn không cần đăng nhập
-          </Link>
+      <div className="mx-auto max-w-xl space-y-5">
+        <div className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-8 text-center">
+          <h2 className="text-xl font-bold text-[#0A0A0A]">Bạn chưa đăng nhập tài khoản</h2>
+          <p className="text-sm text-[#474747]">
+            Đăng nhập bằng số điện thoại hoặc Google để quản lý sổ địa chỉ, theo dõi đơn hàng và tùy chọn nhận tin của bạn.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <Link
+              href={loginHref}
+              data-testid="account-goto-login"
+              className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+            >
+              Đăng nhập / Đăng ký
+            </Link>
+            <Link
+              href="/tra-cuu-don"
+              className="rounded-[2px] border border-[#3B1F11] bg-white px-5 py-2.5 text-sm font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+            >
+              Tra cứu đơn không cần đăng nhập
+            </Link>
+          </div>
         </div>
+        <AccountStudioToggleCard />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      <AccountStudioToggleCard />
       {!profile.historyUnlockedAt ? (
         <div
           role="status"
           data-testid="history-locked-banner"
-          className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          className="flex items-start gap-3 rounded-[2px] border border-[var(--warn-fg)]/30 bg-[var(--warn-bg)] p-4 text-sm text-[var(--warn-fg)]"
         >
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
+          <div className="min-w-0">
             <p className="font-semibold">Lịch sử đơn hàng cũ trước khi tạo tài khoản đang được bảo vệ</p>
             <p className="mt-1">
-              Theo quy định bảo mật, tài khoản mới chỉ hiển thị đơn hàng và địa chỉ tạo sau khi đăng ký. Để mở khóa lịch sử đơn hàng cũ từng mua qua Zalo/điện thoại, vui lòng nhắn cho nhân viên Trà Hiên xác minh số điện thoại{" "}
+              Theo quy định bảo mật, tài khoản mới chỉ hiển thị đơn hàng và địa chỉ tạo sau khi đăng ký. Để mở khóa lịch sử đơn hàng cũ từng mua qua Zalo/điện thoại, vui lòng nhắn cho nhân viên Trà Tâm Giao xác minh số điện thoại{" "}
               <strong className="font-mono">{profile.phoneE164}</strong>.
             </p>
           </div>
@@ -346,17 +421,17 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       ) : null}
 
       {statusMessage ? (
-        <div role="status" className="rounded-xl border border-[#14532D]/30 bg-[#DCFCE7] p-4 text-sm text-[#14532D]">
+        <div role="status" className="rounded-[2px] border border-[var(--ok-fg)]/30 bg-[var(--ok-bg)] p-4 text-sm text-[var(--ok-fg)]">
           {statusMessage}
         </div>
       ) : null}
       {errorMessage ? (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+        <div role="alert" className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-4 text-sm text-[var(--bad-fg)]">
           {errorMessage}
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFD6C8] bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#EAEAEA] bg-white p-4">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Mục tài khoản">
           {(
             [
@@ -381,10 +456,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 setErrorMessage(null);
               }}
               data-testid={`account-tab-${id}`}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+              className={`rounded-[2px] px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] ${
                 tab === id
-                  ? "bg-[#7C2D12] text-white"
-                  : "bg-[#FAF7F2] text-[#1C1917] hover:bg-[#F3EDE4]"
+                  ? "bg-[#3B1F11] text-white"
+                  : "border border-[#EAEAEA] bg-[#F7F7F7] text-[#0A0A0A] hover:border-[#3B1F11]"
               }`}
             >
               {label}
@@ -395,7 +470,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         <button
           type="button"
           onClick={handleLogout}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD6C8] px-3.5 py-2 text-sm font-medium text-[#1C1917] hover:border-red-400 hover:text-red-800"
+          className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#CCCCCC] bg-white px-3.5 py-2 text-sm font-medium text-[#0A0A0A] transition-colors hover:border-[var(--bad-fg)] hover:text-[var(--bad-fg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
           Đăng xuất
@@ -408,12 +483,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           role="tabpanel"
           aria-labelledby="account-tab-profile"
           onSubmit={handleSaveProfile}
-          className="max-w-2xl rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
+          className="max-w-2xl space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
         >
-          <h2 className="text-xl font-bold text-[#1C1917]">Thông tin cá nhân</h2>
+          <h2 className="border-b border-[#EAEAEA] pb-3 text-xl font-bold text-[#0A0A0A]">Thông tin cá nhân</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="profile-fullname" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="profile-fullname" className="block text-sm font-medium text-[#0A0A0A]">
                 Họ và tên
               </label>
               <input
@@ -422,17 +497,17 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
             </div>
             <div>
-              <p className="text-sm font-medium text-[#1C1917]">Số điện thoại</p>
-              <p className="mt-1 rounded-lg border border-[#EFE7DB] bg-[#FAF7F2] px-3 py-2 font-mono text-sm text-[#57534E]">
+              <p className="text-sm font-medium text-[#0A0A0A]">Số điện thoại</p>
+              <p className="mt-1 rounded-[2px] border border-[#EAEAEA] bg-[#F7F7F7] px-3 py-2 font-mono text-sm text-[#474747]">
                 {profile.phoneE164}
               </p>
             </div>
             <div className="sm:col-span-2">
-              <label htmlFor="profile-email" className="block text-sm font-medium text-[#1C1917]">
+              <label htmlFor="profile-email" className="block text-sm font-medium text-[#0A0A0A]">
                 Email
               </label>
               <input
@@ -440,18 +515,18 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               />
               {profile.email ? (
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                  <span className={profile.emailVerifiedAt ? "text-[#14532D] font-medium" : "text-[#7C2D12]"}>
+                  <span className={profile.emailVerifiedAt ? "font-medium text-[var(--ok-fg)]" : "font-medium text-[#8A4B16]"}>
                     {profile.emailVerifiedAt ? "Email đã xác minh" : "Email chưa xác minh"}
                   </span>
                   {!profile.emailVerifiedAt ? (
                     <button
                       type="button"
                       onClick={handleSendVerification}
-                      className="font-semibold text-[#7C2D12] underline"
+                      className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                     >
                       Gửi email xác minh
                     </button>
@@ -463,7 +538,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
           <button
             type="submit"
-            className="rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D]"
+            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           >
             Lưu thay đổi
           </button>
@@ -477,28 +552,28 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           aria-labelledby="account-tab-addresses"
           className="grid gap-6 lg:grid-cols-2"
         >
-          <div className="space-y-3">
-            <h2 className="text-xl font-bold text-[#1C1917]">Sổ địa chỉ đã lưu</h2>
+          <div className="min-w-0 space-y-3">
+            <h2 className="text-xl font-bold text-[#0A0A0A]">Sổ địa chỉ đã lưu</h2>
             {addresses.length === 0 ? (
-              <p className="rounded-xl border border-[#DFD6C8] bg-white p-6 text-sm text-[#57534E]">
+              <p className="rounded-none border border-[#EAEAEA] bg-white p-6 text-sm text-[#474747]">
                 Chưa có địa chỉ nào được lưu.
               </p>
             ) : (
               addresses.map((addr) => (
                 <div
                   key={addr.id}
-                  className="flex items-start justify-between gap-4 rounded-xl border border-[#DFD6C8] bg-white p-4 text-sm"
+                  className="flex items-start justify-between gap-4 rounded-none border border-[#EAEAEA] bg-white p-4 text-sm"
                 >
-                  <div>
-                    <p className="font-semibold text-[#1C1917]">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#0A0A0A]">
                       {addr.receiverName} · {addr.receiverPhone}
                       {addr.isDefault ? (
-                        <span className="ml-2 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-xs text-[#14532D]">
+                        <span className="ml-2 inline-block rounded-[2px] bg-[var(--ok-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--ok-fg)]">
                           Mặc định
                         </span>
                       ) : null}
                     </p>
-                    <p className="mt-1 text-[#57534E]">
+                    <p className="mt-1 break-words text-[#474747]">
                       {addr.addressLine}, {addr.wardName || addr.wardNameText}, {addr.provinceName}
                     </p>
                   </div>
@@ -506,7 +581,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                     type="button"
                     onClick={() => handleDeleteAddress(addr.id)}
                     aria-label={`Xóa địa chỉ ${addr.addressLine}`}
-                    className="rounded border border-[#DFD6C8] p-1.5 text-[#57534E] hover:text-red-800"
+                    className="shrink-0 rounded-[2px] border border-[#CCCCCC] bg-white p-1.5 text-[#474747] transition-colors hover:border-[var(--bad-fg)] hover:text-[var(--bad-fg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -517,12 +592,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
           <form
             onSubmit={handleCreateAddress}
-            className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
+            className="min-w-0 space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
           >
-            <h2 className="text-xl font-bold text-[#1C1917]">Thêm địa chỉ mới</h2>
+            <h2 className="border-b border-[#EAEAEA] pb-3 text-xl font-bold text-[#0A0A0A]">Thêm địa chỉ mới</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="addr-label" className="block text-xs font-medium text-[#1C1917]">
+                <label htmlFor="addr-label" className="block text-xs font-medium text-[#0A0A0A]">
                   Nhãn (Nhà riêng, Văn phòng...)
                 </label>
                 <input
@@ -530,11 +605,11 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   type="text"
                   value={addrLabel}
                   onChange={(e) => setAddrLabel(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 />
               </div>
               <div>
-                <label htmlFor="addr-receiver" className="block text-xs font-medium text-[#1C1917]">
+                <label htmlFor="addr-receiver" className="block text-xs font-medium text-[#0A0A0A]">
                   Người nhận *
                 </label>
                 <input
@@ -543,11 +618,11 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   required
                   value={addrReceiver}
                   onChange={(e) => setAddrReceiver(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="addr-phone" className="block text-xs font-medium text-[#1C1917]">
+                <label htmlFor="addr-phone" className="block text-xs font-medium text-[#0A0A0A]">
                   Số điện thoại nhận hàng *
                 </label>
                 <input
@@ -556,18 +631,18 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   required
                   value={addrPhone}
                   onChange={(e) => setAddrPhone(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 />
               </div>
               <div>
-                <label htmlFor="addr-province" className="block text-xs font-medium text-[#1C1917]">
+                <label htmlFor="addr-province" className="block text-xs font-medium text-[#0A0A0A]">
                   Tỉnh / Thành phố *
                 </label>
                 <select
                   id="addr-province"
                   value={addrProvince}
                   onChange={(e) => handleProvinceChange(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] bg-white px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   {provinces.map((p) => (
                     <option key={p.code} value={p.code}>
@@ -577,14 +652,14 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </select>
               </div>
               <div>
-                <label htmlFor="addr-ward" className="block text-xs font-medium text-[#1C1917]">
+                <label htmlFor="addr-ward" className="block text-xs font-medium text-[#0A0A0A]">
                   Phường / Xã *
                 </label>
                 <select
                   id="addr-ward"
                   value={addrWard}
                   onChange={(e) => setAddrWard(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] bg-white px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   {wards.map((w) => (
                     <option key={w.code} value={w.code}>
@@ -594,7 +669,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="addr-line" className="block text-xs font-medium text-[#1C1917]">
+                <label htmlFor="addr-line" className="block text-xs font-medium text-[#0A0A0A]">
                   Địa chỉ chi tiết *
                 </label>
                 <input
@@ -603,22 +678,22 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   required
                   value={addrLine}
                   onChange={(e) => setAddrLine(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-sm text-[#0A0A0A]">
               <input
                 type="checkbox"
                 checked={addrDefault}
                 onChange={(e) => setAddrDefault(e.target.checked)}
-                className="h-4 w-4 accent-[#7C2D12]"
+                className="h-4 w-4 accent-[#3B1F11]"
               />
               Đặt làm địa chỉ mặc định
             </label>
             <button
               type="submit"
-              className="rounded-lg bg-[#7C2D12] px-4 py-2 text-sm font-semibold text-white hover:bg-[#62220D]"
+              className="rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             >
               Lưu địa chỉ
             </button>
@@ -633,9 +708,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           aria-labelledby="account-tab-orders"
           className="space-y-6"
         >
-          <h2 className="text-xl font-bold text-[#1C1917]">Lịch sử đơn hàng</h2>
+          <h2 className="text-xl font-bold text-[#0A0A0A]">Lịch sử đơn hàng</h2>
           {orders.length === 0 ? (
-            <p className="rounded-xl border border-[#DFD6C8] bg-white p-6 text-sm text-[#57534E]">
+            <p className="rounded-none border border-[#EAEAEA] bg-white p-6 text-sm text-[#474747]">
               Chưa có đơn hàng nào trong danh sách hiện tại.
             </p>
           ) : (
@@ -643,24 +718,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               {orders.map((order) => (
                 <div
                   key={order.orderCode}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#DFD6C8] bg-white p-4 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#EAEAEA] bg-white p-4 text-sm"
                 >
-                  <div>
-                    <p className="font-mono font-bold text-[#1C1917]">{order.orderCode}</p>
-                    <p className="text-xs text-[#57534E]">
+                  <div className="min-w-0">
+                    <p className="font-mono font-bold text-[#0A0A0A]">{order.orderCode}</p>
+                    <p className="text-xs text-[#474747]">
                       {formatDateTimeVn(order.placedAt)} · {order.itemCount} sản phẩm ·{" "}
                       {paymentMethodLabel(order.paymentMethod)}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="text-right">
-                      <p className="font-bold text-[#7C2D12]">{formatVnd(order.totalVnd)}</p>
-                      <p className="text-xs text-[#57534E]">{order.statusLabel}</p>
+                      <p className="font-bold text-[#DF0000]">{formatVnd(order.totalVnd)}</p>
+                      <p className="text-xs text-[#474747]">{order.statusLabel}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleOpenOrder(order.orderCode)}
-                      className="rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+                      className="rounded-[2px] border border-[#3B1F11] bg-white px-3 py-1.5 text-xs font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                     >
                       Chi tiết
                     </button>
@@ -671,27 +746,27 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           )}
 
           {selectedOrder ? (
-            <section className="rounded-2xl border border-[#7C2D12]/40 bg-white p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE7DB] pb-3">
-                <h3 className="font-mono text-lg font-bold text-[#1C1917]">
+            <section className="space-y-4 rounded-none border border-[#3B1F11]/40 bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEA] pb-3">
+                <h3 className="break-all font-mono text-lg font-bold text-[#0A0A0A]">
                   Đơn hàng {selectedOrder.orderCode}
                 </h3>
-                <span className="rounded-full bg-[#F3EDE4] px-3 py-1 text-xs font-semibold text-[#7C2D12]">
+                <span className="rounded-[2px] border border-[var(--info-fg)]/25 bg-[var(--info-bg)] px-3 py-1 text-xs font-semibold text-[var(--info-fg)]">
                   {selectedOrder.statusLabel} · {paymentStatusLabel(selectedOrder.paymentStatus)}
                 </span>
               </div>
-              <p className="text-sm text-[#57534E]">
+              <p className="break-words text-sm text-[#474747]">
                 Giao tới: {selectedOrder.shipping.receiverName} ({selectedOrder.shipping.receiverPhone}) —{" "}
                 {selectedOrder.shipping.addressLine}, {selectedOrder.shipping.wardName},{" "}
                 {selectedOrder.shipping.provinceName}
               </p>
-              <ul className="divide-y divide-[#EFE7DB] text-sm">
+              <ul className="divide-y divide-[#EAEAEA] text-sm">
                 {selectedOrder.lines.map((line) => (
-                  <li key={line.sku} className="flex justify-between py-2">
-                    <span>
+                  <li key={line.sku} className="flex justify-between gap-4 py-2">
+                    <span className="min-w-0 text-[#0A0A0A]">
                       {line.productName} × {line.quantity}
                     </span>
-                    <span className="font-medium">{formatVnd(line.lineTotalVnd)}</span>
+                    <span className="shrink-0 font-bold text-[#DF0000]">{formatVnd(line.lineTotalVnd)}</span>
                   </li>
                 ))}
               </ul>
@@ -702,7 +777,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 <button
                   type="button"
                   onClick={() => handleCancelAccountOrder(selectedOrder.orderCode)}
-                  className="rounded-lg border border-red-700 px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-50"
+                  className="rounded-[2px] border border-[var(--bad-fg)] bg-white px-4 py-2 text-sm font-semibold text-[var(--bad-fg)] transition-colors hover:bg-[var(--bad-bg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   Hủy đơn hàng này
                 </button>
@@ -717,12 +792,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           id="account-panel-privacy"
           role="tabpanel"
           aria-labelledby="account-tab-privacy"
-          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-5"
+          className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6"
         >
           <div className="space-y-1">
-            <h2 className="text-xl font-bold text-[#1C1917]">Quyền riêng tư &amp; Nhận tin</h2>
-            <p className="text-sm text-[#57534E]">
-              Chọn kênh và loại thông tin tiếp thị bạn muốn nhận từ Trà Hiên. Bạn có thể bật, tắt hoặc rút lại sự đồng ý bất cứ lúc nào; mọi lần rút lại đồng ý sẽ được ghi nhận tự động trong hệ thống.
+            <h2 className="text-xl font-bold text-[#0A0A0A]">Quyền riêng tư &amp; Nhận tin</h2>
+            <p className="text-sm text-[#474747]">
+              Chọn kênh và loại thông tin tiếp thị bạn muốn nhận từ Trà Tâm Giao. Bạn có thể bật, tắt hoặc rút lại sự đồng ý bất cứ lúc nào; mọi lần rút lại đồng ý sẽ được ghi nhận tự động trong hệ thống.
             </p>
           </div>
 
@@ -730,9 +805,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             <div
               role="status"
               data-testid="consents-do-not-contact-banner"
-              className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+              className="rounded-[2px] border border-[var(--warn-fg)]/30 bg-[var(--warn-bg)] p-4 text-sm text-[var(--warn-fg)]"
             >
-              Hồ sơ của bạn hiện đang bật chế độ <strong>ngừng liên hệ mọi kênh</strong>. Trà Hiên sẽ không gửi tin tiếp thị qua bất kỳ kênh nào cho tới khi bạn liên hệ trực tiếp để mở lại.
+              Hồ sơ của bạn hiện đang bật chế độ <strong>ngừng liên hệ mọi kênh</strong>. Trà Tâm Giao sẽ không gửi tin tiếp thị qua bất kỳ kênh nào cho tới khi bạn liên hệ trực tiếp để mở lại.
             </div>
           ) : null}
 
@@ -749,12 +824,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 return (
                   <fieldset
                     key={channel.code}
-                    className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4 space-y-3"
+                    className="min-w-0 space-y-3 rounded-none border border-[#EAEAEA] bg-[#FAF6F0] p-4"
                   >
-                    <legend className="px-1 text-base font-semibold text-[#1C1917]">
+                    <legend className="px-1 text-base font-semibold text-[#0A0A0A]">
                       {channel.label}
                     </legend>
-                    <p className="text-xs text-[#57534E]">{channel.description}</p>
+                    <p className="text-xs text-[#474747]">{channel.description}</p>
                     <div className="space-y-3">
                       {ACCOUNT_CONSENT_PURPOSES.map((purpose) => {
                         const key = consentPairKey(channel.code, purpose.code);
@@ -765,20 +840,20 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                         const sourceText = item ? consentSourceLabel(item.source) : null;
                         const statusBadgeClass =
                           status === "granted"
-                            ? "bg-[#DCFCE7] text-[#14532D]"
+                            ? "bg-[var(--ok-bg)] text-[var(--ok-fg)]"
                             : status === "revoked"
-                              ? "bg-[#FEE2E2] text-[#991B1B]"
-                              : "bg-[#EFE7DB] text-[#57534E]";
+                              ? "bg-[var(--bad-bg)] text-[var(--bad-fg)]"
+                              : "bg-[#F7F7F7] text-[#474747] border border-[#EAEAEA]";
 
                         return (
                           <div
                             key={key}
-                            className="rounded-lg border border-[#DFD6C8] bg-white p-3 space-y-1.5"
+                            className="space-y-1.5 rounded-none border border-[#EAEAEA] bg-white p-3"
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <label
                                 htmlFor={inputId}
-                                className="flex items-start gap-2.5 text-sm font-medium text-[#1C1917] cursor-pointer"
+                                className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-sm font-medium text-[#0A0A0A]"
                               >
                                 <input
                                   id={inputId}
@@ -792,24 +867,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                                       [key]: nextChecked
                                     }));
                                   }}
-                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#7C2D12]"
+                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#3B1F11]"
                                 />
-                                <span>
+                                <span className="min-w-0">
                                   <span className="block">{purpose.label}</span>
-                                  <span className="block text-xs font-normal text-[#57534E]">
+                                  <span className="block text-xs font-normal text-[#474747]">
                                     {purpose.description}
                                   </span>
                                 </span>
                               </label>
                               <span
                                 data-testid={`consent-status-${channel.code}-${purpose.code}`}
-                                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass}`}
+                                className={`shrink-0 rounded-[2px] px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass}`}
                               >
                                 {consentStatusLabel(status)}
                               </span>
                             </div>
                             {item?.capturedAt ? (
-                              <p className="pl-6 text-xs text-[#57534E]">
+                              <p className="pl-6 text-xs text-[#474747]">
                                 Cập nhật: {formatDateTimeVn(item.capturedAt)}
                                 {sourceText ? ` · Nguồn: ${sourceText}` : ""}
                               </p>
@@ -823,12 +898,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE7DB] pt-4">
-              <p className="text-xs text-[#57534E]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAEAEA] pt-4">
+              <p className="text-xs text-[#474747]">
                 Các tùy chọn này áp dụng cho tin tiếp thị và tách biệt với tùy chọn cookie đo lường. Xem thêm{" "}
                 <Link
                   href="/trang/chinh-sach-bao-mat"
-                  className="font-medium text-[#7C2D12] underline hover:text-[#62220D]"
+                  className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]"
                 >
                   Chính sách bảo mật
                 </Link>
@@ -838,7 +913,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 type="submit"
                 disabled={savingConsents}
                 data-testid="save-consents-btn"
-                className="rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-60"
+                className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
               >
                 {savingConsents ? "Đang lưu..." : "Lưu tùy chọn nhận tin"}
               </button>
@@ -855,33 +930,33 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           data-testid="account-referral-panel"
           className="space-y-6"
         >
-          <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-5">
+          <div className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6">
             <div className="space-y-1">
-              <h2 className="flex items-center gap-2 text-xl font-bold text-[#1C1917]">
-                <Gift className="h-5 w-5 text-[#7C2D12]" aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-xl font-bold text-[#0A0A0A]">
+                <Gift className="h-5 w-5 text-[#8A4B16]" aria-hidden="true" />
                 <span>Giới thiệu bạn bè</span>
               </h2>
-              <p className="text-sm text-[#57534E]">
-                Chia sẻ mã giới thiệu cho bạn bè chưa từng mua hàng tại Trà Hiên: bạn bè được giảm{" "}
-                <strong className="text-[#1C1917]">{formatVnd(referral?.welcomeDiscountVnd ?? 100_000)}</strong> cho đơn đầu tiên từ{" "}
-                <strong className="text-[#1C1917]">{formatVnd(referral?.welcomeMinOrderVnd ?? 500_000)}</strong>, và bạn nhận mã quà tặng tri ân sau{" "}
-                <strong className="text-[#1C1917]">{referral?.qualifyAfterDays ?? 7} ngày</strong> kể từ khi đơn giao thành công không đổi trả/hoàn tiền.
+              <p className="text-sm text-[#474747]">
+                Chia sẻ mã giới thiệu cho bạn bè chưa từng mua hàng tại Trà Tâm Giao: bạn bè được giảm{" "}
+                <strong className="text-[#0A0A0A]">{formatVnd(referral?.welcomeDiscountVnd ?? 100_000)}</strong> cho đơn đầu tiên từ{" "}
+                <strong className="text-[#0A0A0A]">{formatVnd(referral?.welcomeMinOrderVnd ?? 500_000)}</strong>, và bạn nhận mã quà tặng tri ân sau{" "}
+                <strong className="text-[#0A0A0A]">{referral?.qualifyAfterDays ?? 7} ngày</strong> kể từ khi đơn giao thành công không đổi trả/hoàn tiền.
               </p>
             </div>
 
             {referral?.referralCode ? (
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#7C2D12]/30 bg-[#FAF7F2] p-5">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#3B1F11]/30 bg-[#FAF6F0] p-5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#474747]">
                     Mã giới thiệu của bạn
                   </p>
                   <p
                     data-testid="account-referral-code"
-                    className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#7C2D12]"
+                    className="mt-1 break-all font-mono text-2xl font-bold tracking-widest text-[#3B1F11]"
                   >
                     {referral.referralCode}
                   </p>
-                  <p className="mt-1 text-xs text-[#57534E]">
+                  <p className="mt-1 text-xs text-[#474747]">
                     {referral.isCodeActive
                       ? "Đang hoạt động — gửi mã này cho bạn bè nhập tại trang thanh toán."
                       : "Mã hiện đang tạm ngưng."}
@@ -891,7 +966,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   type="button"
                   data-testid="copy-referral-code-btn"
                   onClick={() => void handleCopyCode(referral.referralCode!)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D]"
+                  className="inline-flex items-center gap-2 rounded-[2px] bg-[#3B1F11] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   {copiedCode === referral.referralCode ? (
                     <Check className="h-4 w-4" aria-hidden="true" />
@@ -904,42 +979,42 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             ) : (
               <div
                 data-testid="account-referral-empty-code"
-                className="rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-5 text-sm text-[#57534E]"
+                className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-5 text-sm text-[#474747]"
               >
                 Bạn chưa có mã giới thiệu. Mã giới thiệu riêng sẽ được hệ thống tự động cấp ngay sau khi đơn hàng đầu tiên của bạn được giao thành công (hoặc liên hệ cửa hàng để được hỗ trợ).
               </div>
             )}
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
-                <p className="text-xs text-[#57534E]">Tổng lượt giới thiệu</p>
-                <p className="mt-1 text-2xl font-bold text-[#1C1917]" data-testid="referral-stat-total">
+              <div className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-4">
+                <p className="text-xs text-[#474747]">Tổng lượt giới thiệu</p>
+                <p className="mt-1 text-2xl font-bold text-[#0A0A0A]" data-testid="referral-stat-total">
                   {referral?.summary.totalReferrals ?? 0}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
-                <p className="text-xs text-[#57534E]">Đang chờ xét thưởng</p>
-                <p className="mt-1 text-2xl font-bold text-amber-800" data-testid="referral-stat-pending">
+              <div className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-4">
+                <p className="text-xs text-[#474747]">Đang chờ xét thưởng</p>
+                <p className="mt-1 text-2xl font-bold text-[var(--warn-fg)]" data-testid="referral-stat-pending">
                   {referral?.summary.pendingCount ?? 0}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
-                <p className="text-xs text-[#57534E]">Đã nhận quà</p>
-                <p className="mt-1 text-2xl font-bold text-[#14532D]" data-testid="referral-stat-rewarded">
+              <div className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-4">
+                <p className="text-xs text-[#474747]">Đã nhận quà</p>
+                <p className="mt-1 text-2xl font-bold text-[var(--ok-fg)]" data-testid="referral-stat-rewarded">
                   {referral?.summary.rewardedCount ?? 0}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4">
-                <p className="text-xs text-[#57534E]">Hạn mức quà trong năm</p>
-                <p className="mt-1 text-2xl font-bold text-[#1C1917]" data-testid="referral-stat-cap">
+              <div className="rounded-none border border-[#EAEAEA] bg-[#F7F7F7] p-4">
+                <p className="text-xs text-[#474747]">Hạn mức quà trong năm</p>
+                <p className="mt-1 text-2xl font-bold text-[#0A0A0A]" data-testid="referral-stat-cap">
                   {referral?.rewardedThisYearCount ?? 0} / {referral?.maxRewardsPerYear ?? 20}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
-            <h3 className="text-lg font-bold text-[#1C1917]">Mã giảm giá của bạn</h3>
+          <div className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
+            <h3 className="text-lg font-bold text-[#0A0A0A]">Mã giảm giá của bạn</h3>
             {referral && referral.vouchers.length > 0 ? (
               <ul className="grid gap-3 sm:grid-cols-2" data-testid="account-vouchers-list">
                 {referral.vouchers.map((voucher: AccountAvailableVoucherView) => {
@@ -952,29 +1027,29 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   return (
                     <li
                       key={voucher.id}
-                      className="rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-4 space-y-2"
+                      className="space-y-2 rounded-none border border-[#EAEAEA] bg-[#FAF6F0] p-4"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <code className="font-mono text-base font-bold text-[#7C2D12]">{voucher.code}</code>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <code className="break-all font-mono text-base font-bold text-[#3B1F11]">{voucher.code}</code>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          className={`rounded-[2px] px-2.5 py-0.5 text-xs font-semibold ${
                             voucher.isUsable
-                              ? "bg-[#DCFCE7] text-[#14532D]"
-                              : "bg-[#EFE7DB] text-[#57534E]"
+                              ? "bg-[var(--ok-bg)] text-[var(--ok-fg)]"
+                              : "border border-[#EAEAEA] bg-[#F7F7F7] text-[#474747]"
                           }`}
                         >
                           {voucher.isUsable ? "Có thể dùng" : "Đã dùng / Hết hạn"}
                         </span>
                       </div>
-                      <p className="text-sm font-semibold text-[#1C1917]">{discountLabel}</p>
-                      <p className="text-xs text-[#57534E]">
+                      <p className="text-sm font-semibold text-[#0A0A0A]">{discountLabel}</p>
+                      <p className="text-xs text-[#474747]">
                         Đơn tối thiểu: {formatVnd(voucher.minOrderVnd)} · Hạn dùng: {formatDateTimeVn(voucher.endsAt)}
                       </p>
                       {voucher.isUsable ? (
                         <button
                           type="button"
                           onClick={() => void handleCopyCode(voucher.code)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#7C2D12] px-3 py-1.5 text-xs font-semibold text-[#7C2D12] hover:bg-[#7C2D12] hover:text-white"
+                          className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#3B1F11] bg-white px-3 py-1.5 text-xs font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                         >
                           <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{copiedCode === voucher.code ? "Đã sao chép" : "Sao chép mã"}</span>
@@ -985,24 +1060,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 })}
               </ul>
             ) : (
-              <p className="text-sm text-[#57534E]">Bạn chưa có mã giảm giá riêng nào.</p>
+              <p className="text-sm text-[#474747]">Bạn chưa có mã giảm giá riêng nào.</p>
             )}
           </div>
 
-          <div className="rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4">
-            <h3 className="text-lg font-bold text-[#1C1917]">Lịch sử giới thiệu</h3>
+          <div className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
+            <h3 className="text-lg font-bold text-[#0A0A0A]">Lịch sử giới thiệu</h3>
             {referral && referral.referrals.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm" data-testid="account-referral-history">
                   <thead>
-                    <tr className="border-b border-[#EFE7DB] text-xs uppercase text-[#57534E]">
+                    <tr className="border-b border-[#EAEAEA] text-xs uppercase text-[#474747]">
                       <th className="py-2 pr-4">Người được giới thiệu</th>
                       <th className="py-2 pr-4">Ngày đặt</th>
                       <th className="py-2 pr-4">Trạng thái</th>
                       <th className="py-2">Quà tặng</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EFE7DB]">
+                  <tbody className="divide-y divide-[#EAEAEA]">
                     {referral.referrals.map((item) => {
                       const statusText =
                         item.status === "rewarded"
@@ -1014,20 +1089,20 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                               : "Đang chờ xét";
                       const badgeClass =
                         item.status === "rewarded"
-                          ? "bg-[#DCFCE7] text-[#14532D]"
+                          ? "bg-[var(--ok-bg)] text-[var(--ok-fg)]"
                           : item.status === "rejected"
-                            ? "bg-[#FEE2E2] text-[#991B1B]"
-                            : "bg-amber-100 text-amber-900";
+                            ? "bg-[var(--bad-bg)] text-[var(--bad-fg)]"
+                            : "bg-[var(--warn-bg)] text-[var(--warn-fg)]";
                       return (
                         <tr key={item.id}>
-                          <td className="py-3 pr-4 font-medium text-[#1C1917]">{item.refereeDisplayName}</td>
-                          <td className="py-3 pr-4 text-[#57534E]">{formatDateTimeVn(item.createdAt)}</td>
+                          <td className="py-3 pr-4 font-medium text-[#0A0A0A]">{item.refereeDisplayName}</td>
+                          <td className="py-3 pr-4 text-[#474747]">{formatDateTimeVn(item.createdAt)}</td>
                           <td className="py-3 pr-4">
-                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}>
+                            <span className={`inline-block rounded-[2px] px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}>
                               {statusText}
                             </span>
                           </td>
-                          <td className="py-3 font-mono text-xs text-[#7C2D12]">
+                          <td className="py-3 font-mono text-xs text-[#8A4B16]">
                             {item.rewardVoucherCode ?? "—"}
                           </td>
                         </tr>
@@ -1037,7 +1112,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-[#57534E]">Chưa có lượt giới thiệu nào được ghi nhận.</p>
+              <p className="text-sm text-[#474747]">Chưa có lượt giới thiệu nào được ghi nhận.</p>
             )}
           </div>
         </section>
@@ -1049,14 +1124,14 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           role="tabpanel"
           aria-labelledby="account-tab-security"
           onSubmit={handleChangePassword}
-          className="max-w-lg rounded-2xl border border-[#DFD6C8] bg-white p-6 space-y-4"
+          className="max-w-lg space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
         >
-          <h2 className="text-xl font-bold text-[#1C1917]">Đổi mật khẩu</h2>
-          <p className="text-xs text-[#57534E]">
+          <h2 className="border-b border-[#EAEAEA] pb-3 text-xl font-bold text-[#0A0A0A]">Đổi mật khẩu</h2>
+          <p className="text-xs text-[#474747]">
             Mật khẩu mới tối thiểu 8 ký tự. Sau khi đổi, mọi phiên đăng nhập trên thiết bị khác sẽ tự động đăng xuất.
           </p>
           <div>
-            <label htmlFor="sec-current-pw" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="sec-current-pw" className="block text-sm font-medium text-[#0A0A0A]">
               Mật khẩu hiện tại
             </label>
             <input
@@ -1065,11 +1140,11 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
           <div>
-            <label htmlFor="sec-new-pw" className="block text-sm font-medium text-[#1C1917]">
+            <label htmlFor="sec-new-pw" className="block text-sm font-medium text-[#0A0A0A]">
               Mật khẩu mới (≥ 8 ký tự)
             </label>
             <input
@@ -1079,12 +1154,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               minLength={8}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#DFD6C8] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
             />
           </div>
           <button
             type="submit"
-            className="rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D]"
+            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           >
             Cập nhật mật khẩu
           </button>

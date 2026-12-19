@@ -1,6 +1,11 @@
 import Link from "next/link";
+import { ArrowRight } from "@/components/ui/store-icons";
 import type { StoreRelatedArticle } from "@/lib/server-api";
-import { formatDateVn } from "@/lib/format";
+import {
+  EditorialArticleCard,
+  extractArticleCategoryFromUnknown,
+  extractArticleCoverFromUnknown
+} from "@/components/editorial-article-card";
 
 export function RelatedArticles({
   articles,
@@ -19,33 +24,51 @@ export function RelatedArticles({
     <section
       aria-labelledby={headingId}
       data-testid="related-articles"
-      className="rounded-2xl border border-[#DFD6C8] bg-white p-6"
+      className="border-t border-[#EAEAEA] pt-8 sm:pt-10"
     >
-      <h2 id={headingId} className="text-xl font-bold text-[#1C1917]">
-        {heading}
-      </h2>
-      <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {articles.map((article) => (
-          <article
-            key={article.slug}
-            className="flex flex-col rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-4"
+      <div className="flex flex-col gap-3 border-b border-[#EAEAEA] pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#63605A]">
+            Chuyện trà &amp; Kiến thức
+          </p>
+          <h2
+            id={headingId}
+            className="font-serif-store mt-1 text-[22px] font-normal leading-[1.28] text-[var(--primary)] sm:text-[25px]"
           >
-            <h3 className="text-base font-bold text-[#1C1917]">
-              <Link
-                href={`/kien-thuc/${article.slug}`}
-                className="hover:text-[#7C2D12] hover:underline"
-              >
-                {article.title}
-              </Link>
-            </h3>
-            {article.excerpt ? (
-              <p className="mt-2 text-sm leading-relaxed text-[#57534E]">{article.excerpt}</p>
-            ) : null}
-            <div className="mt-auto pt-3 text-xs text-[#57534E]">
-              <time dateTime={article.publishedAt}>{formatDateVn(article.publishedAt)}</time>
-            </div>
-          </article>
-        ))}
+            {heading}
+          </h2>
+        </div>
+
+        <Link
+          href="/kien-thuc"
+          className="inline-flex w-fit items-center gap-1.5 border-b border-[var(--primary)] pb-1 text-[13.5px] font-medium text-[var(--primary)] transition-opacity hover:opacity-75"
+        >
+          <span>Xem tất cả bài viết</span>
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        </Link>
+      </div>
+
+      <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {articles.map((article, idx) => {
+          const fallbackCover = extractArticleCoverFromUnknown(article);
+          return (
+            <EditorialArticleCard
+              key={article.slug}
+              variant="grid"
+              headingTag="h3"
+              fallbackIndex={idx}
+              article={{
+                slug: article.slug,
+                title: article.title,
+                excerpt: article.excerpt,
+                publishedAt: article.publishedAt,
+                coverUrl: article.cover?.url ?? fallbackCover.coverUrl,
+                coverAlt: article.cover?.alt ?? fallbackCover.coverAlt ?? article.title,
+                category: extractArticleCategoryFromUnknown(article)
+              }}
+            />
+          );
+        })}
       </div>
     </section>
   );

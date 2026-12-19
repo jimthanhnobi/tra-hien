@@ -1,71 +1,72 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { CartToastItem } from "@/components/store-cart-toast";
+
+const StoreCartToast = lazy(() => import("@/components/store-cart-toast"));
 
 type StoreCartContextValue = {
   totalQuantity: number;
   setTotalQuantity: (count: number) => void;
   refreshCartCount: () => Promise<void>;
+  showCartToast: (payload: Omit<CartToastItem, "id">) => void;
+  dismissCartToast: () => void;
 };
 
-const StoreCartContext = createContext<StoreCartContextValue>({
+const Ctx = createContext<StoreCartContextValue>({
   totalQuantity: 0,
   setTotalQuantity: () => {},
-  refreshCartCount: async () => {}
+  refreshCartCount: async () => {},
+  showCartToast: () => {},
+  dismissCartToast: () => {}
 });
 
-function parseTotalQuantity(value: unknown): number {
-  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.trunc(value);
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value.trim());
-  return 0;
-}
-
-async function fetchCartTotalQuantity(): Promise<number | null> {
-  const res = await fetch("/api/v1/store/cart", {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    credentials: "include",
-    cache: "no-store"
-  });
+async function fetchQty(): Promise<number | null> {
+  const res = await fetch("/api/v1/store/cart", { headers: { Accept: "application/json" }, credentials: "include", cache: "no-store" });
   if (!res.ok) return null;
-  const data = (await res.json()) as { totalQuantity?: unknown };
-  return parseTotalQuantity(data?.totalQuantity);
+  const v = ((await res.json()) as { totalQuantity?: unknown })?.totalQuantity;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : 0;
+  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
 }
 
 export function StoreCartProvider({ children }: { children: React.ReactNode }) {
   const [totalQuantity, setTotalQuantity] = useState(0);
+  const seq = useRef(0);
+  const [toast, setToast] = useState<CartToastItem | null>(null);
+  const [paused, setPaused] = useState(false);
 
+  const showCartToast = useCallback((p: Omit<CartToastItem, "id">) => {
+    setPaused(false);
+    setToast({ ...p, id: ++seq.current });
+  }, []);
+  const dismissCartToast = useCallback(() => { setPaused(false); setToast(null); }, []);
   const refreshCartCount = useCallback(async () => {
-    try {
-      const qty = await fetchCartTotalQuantity();
-      if (qty !== null) setTotalQuantity(qty);
-    } catch {
-      // Keep current badge count when API is temporarily unavailable.
-    }
+    try { const q = await fetchQty(); if (q !== null) setTotalQuantity(q); } catch {}
   }, []);
 
   useEffect(() => {
-    let active = true;
-    fetchCartTotalQuantity()
-      .then((qty) => {
-        if (active && qty !== null) setTotalQuantity(qty);
-      })
-      .catch(() => {
-        // Ignore initial background sync failure.
-      });
-    return () => {
-      active = false;
-    };
+    let ok = true;
+    fetchQty().then((q) => { if (ok && q !== null) setTotalQuantity(q); }).catch(() => {});
+    return () => { ok = false; };
   }, []);
 
+  useEffect(() => {
+    if (!toast || paused) return;
+    const t = setTimeout(() => setToast(null), 4800);
+    return () => clearTimeout(t);
+  }, [toast, paused]);
+
   const value = useMemo(
-    () => ({ totalQuantity, setTotalQuantity, refreshCartCount }),
-    [totalQuantity, refreshCartCount]
+    () => ({ totalQuantity, setTotalQuantity, refreshCartCount, showCartToast, dismissCartToast }),
+    [totalQuantity, refreshCartCount, showCartToast, dismissCartToast]
   );
 
-  return <StoreCartContext.Provider value={value}>{children}</StoreCartContext.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {toast ? <Suspense fallback={null}><StoreCartToast toast={toast} onClose={dismissCartToast} onPauseChange={setPaused} /></Suspense> : null}
+    </Ctx.Provider>
+  );
 }
 
-export function useStoreCart(): StoreCartContextValue {
-  return useContext(StoreCartContext);
-}
+export const useStoreCart = () => useContext(Ctx);

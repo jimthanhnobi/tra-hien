@@ -28,7 +28,7 @@ export default function CookiePreferencesDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/50 p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#24130B]/60 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -42,16 +42,16 @@ export default function CookiePreferencesDialog({
         aria-modal="true"
         aria-labelledby="tp-cookie-dialog-title"
         data-testid="cookie-preferences-dialog"
-        className="w-full max-w-lg rounded-2xl border border-[#DFD6C8] bg-white p-6 text-[#1C1917] shadow-2xl focus:outline-none"
+        className="w-full max-w-lg rounded-[2px] border border-[var(--s-line)] bg-[var(--s-surface)] p-6 text-[var(--s-ink)] shadow-2xl focus:outline-none"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="tp-cookie-dialog-title" className="text-lg font-bold text-[#1C1917]">
+            <h2 id="tp-cookie-dialog-title" className="text-lg font-bold text-[var(--s-ink)]">
               Cài đặt cookie
             </h2>
-            <p className="mt-1 text-xs font-medium text-[#57534E]" data-testid="cookie-current-status">
+            <p className="mt-1 text-xs font-medium text-[var(--s-muted)]" data-testid="cookie-current-status">
               Trạng thái hiện tại:{" "}
-              <span className="font-semibold text-[#1C1917]">
+              <span className="font-semibold text-[var(--s-ink)]">
                 {consentState === "granted"
                   ? "Đang đồng ý cookie phân tích"
                   : consentState === "denied"
@@ -65,22 +65,22 @@ export default function CookiePreferencesDialog({
             onClick={onClose}
             data-testid="cookie-dialog-close"
             aria-label="Đóng cài đặt cookie"
-            className="rounded-lg border border-[#DFD6C8] px-2.5 py-1 text-sm font-medium text-[#1C1917] hover:border-[#7C2D12] hover:text-[#7C2D12]"
+            className="rounded-[3px] border border-[var(--s-line)] px-2.5 py-1 text-sm font-medium text-[var(--s-ink)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
           >
             Đóng
           </button>
         </div>
 
-        <div className="mt-4 space-y-3 text-sm text-[#57534E]">
-          <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-3.5">
-            <p className="font-semibold text-[#1C1917]">Cookie thiết yếu (luôn bật)</p>
+        <div className="mt-4 space-y-3 text-sm text-[var(--s-muted)]">
+          <div className="rounded-[2px] border border-[var(--s-line)] bg-[var(--s-paper)] p-3.5">
+            <p className="font-semibold text-[var(--s-ink)]">Cookie thiết yếu (luôn bật)</p>
             <p className="mt-1 text-xs leading-relaxed">
               Dùng cho giỏ hàng, bảo vệ CSRF, phiên đăng nhập và ghi nhận nguồn truy cập lần
               đầu không chứa thông tin cá nhân (<code className="font-mono">tp_utm</code>).
             </p>
           </div>
-          <div className="rounded-xl border border-[#EFE7DB] bg-[#FAF7F2] p-3.5">
-            <p className="font-semibold text-[#1C1917]">Cookie phân tích (Google Analytics 4)</p>
+          <div className="rounded-[2px] border border-[var(--s-line)] bg-[var(--s-paper)] p-3.5">
+            <p className="font-semibold text-[var(--s-ink)]">Cookie phân tích (Google Analytics 4)</p>
             <p className="mt-1 text-xs leading-relaxed">
               Lưu lựa chọn trong cookie <code className="font-mono">tp_consent</code> (180 ngày,
               không chứa PII). Chỉ khi bạn bấm <strong>Đồng ý</strong>, trình duyệt mới tải
@@ -93,7 +93,7 @@ export default function CookiePreferencesDialog({
             <Link
               href="/trang/chinh-sach-bao-mat"
               onClick={onClose}
-              className="font-medium text-[#7C2D12] underline hover:text-[#62220D]"
+              className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]"
             >
               Chính sách bảo mật thông tin
             </Link>
@@ -106,7 +106,7 @@ export default function CookiePreferencesDialog({
             type="button"
             onClick={() => onSelectDecision("denied")}
             data-testid="cookie-dialog-reject"
-            className="flex-1 rounded-lg border-2 border-[#7C2D12] bg-white px-4 py-2.5 text-sm font-semibold text-[#7C2D12] transition-colors hover:bg-[#FAF7F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C2D12]"
+            className="flex-1 rounded-[3px] border-2 border-[var(--primary)] bg-[var(--s-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--s-paper)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Từ chối
           </button>
@@ -114,7 +114,7 @@ export default function CookiePreferencesDialog({
             type="button"
             onClick={() => onSelectDecision("granted")}
             data-testid="cookie-dialog-accept"
-            className="flex-1 rounded-lg border-2 border-[#7C2D12] bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#62220D] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C2D12]"
+            className="flex-1 rounded-[3px] border-2 border-[var(--primary)] bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:border-[var(--primary-hover)] hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Đồng ý
           </button>

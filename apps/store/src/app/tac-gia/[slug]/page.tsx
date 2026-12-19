@@ -2,12 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { StoreImage } from "@/components/store-image";
 import { notFound } from "next/navigation";
-import { assertFoundOrThrow, getPublicSettings, getStoreAuthor } from "@/lib/server-api";
+import {
+  assertFoundOrThrow,
+  getPublicSettings,
+  getStoreArticle,
+  getStoreAuthor
+} from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld";
-import { formatDateVn, toNumber } from "@/lib/format";
+import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import {
+  EditorialArticleCard,
+  extractArticleCoverFromUnknown,
+  type EditorialArticleCardItem
+} from "@/components/editorial-article-card";
 import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
@@ -68,6 +78,34 @@ export default async function AuthorDetailPage({
   if (page > totalPages) {
     notFound();
   }
+
+  const enrichedArticles: EditorialArticleCardItem[] = await Promise.all(
+    articles.map(async (article) => {
+      const inlineCover = extractArticleCoverFromUnknown(article);
+      if (inlineCover.coverUrl) {
+        return {
+          slug: article.slug,
+          title: article.title,
+          excerpt: article.excerpt,
+          publishedAt: article.publishedAt,
+          coverUrl: inlineCover.coverUrl,
+          coverAlt: inlineCover.coverAlt ?? article.title,
+          category: article.category
+        };
+      }
+      const detail = await getStoreArticle(article.slug);
+      return {
+        slug: article.slug,
+        title: article.title,
+        excerpt: article.excerpt,
+        publishedAt: article.publishedAt,
+        coverUrl: detail.data?.coverUrl ?? null,
+        coverAlt: detail.data?.coverAlt ?? article.title,
+        category: article.category
+      };
+    })
+  );
+
   const siteUrl = resolveSiteUrl();
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
     { name: "Trang chủ", path: "/" },
@@ -94,7 +132,7 @@ export default async function AuthorDetailPage({
         ]}
       />
 
-      <section className="flex flex-col gap-6 rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:flex-row sm:items-start">
+      <section className="flex flex-col gap-6 rounded-none border border-[#EAEAEA] bg-white p-6 sm:flex-row sm:items-start">
         {author.avatar?.url ? (
           <StoreImage
             src={author.avatar.url}
@@ -103,76 +141,59 @@ export default async function AuthorDetailPage({
             height={toNumber(author.avatar.height) || 112}
             sizes="96px"
             priority
-            className="h-24 w-24 shrink-0 rounded-full object-cover"
+            className="h-24 w-24 shrink-0 rounded-full border border-[#EAEAEA] object-cover"
           />
         ) : (
-          <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-[#F3EDE4] text-2xl font-bold text-[#7C2D12]">
+          <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full border border-[#EAEAEA] bg-[#FAF6F0] text-2xl font-bold text-[#3B1F11]">
             {author.name.slice(0, 1)}
           </div>
         )}
         <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#8A4B16]">
             Tác giả biên tập
           </p>
-          <h1 className="text-3xl font-bold text-[#1C1917]">{author.name}</h1>
+          <h1 className="text-2xl font-bold text-[#0A0A0A] sm:text-3xl">{author.name}</h1>
           {author.jobTitle ? (
-            <p className="text-sm font-medium text-[#57534E]">{author.jobTitle}</p>
+            <p className="text-sm font-medium text-[#474747]">{author.jobTitle}</p>
           ) : null}
           <RichHtml html={author.bioHtml} />
         </div>
       </section>
 
       <section aria-labelledby="author-articles-heading" className="space-y-4">
-        <h2 id="author-articles-heading" className="text-2xl font-bold text-[#1C1917]">
+        <h2
+          id="author-articles-heading"
+          className="border-b border-[#EAEAEA] pb-2.5 text-xl font-bold uppercase tracking-wide text-[#3B1F11]"
+        >
           Bài viết của {author.name}
         </h2>
-        {articles.length > 0 ? (
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {articles.map((article) => (
-              <article
+        {enrichedArticles.length > 0 ? (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {enrichedArticles.map((article, idx) => (
+              <EditorialArticleCard
                 key={article.slug}
-                className="flex flex-col rounded-xl border border-[#DFD6C8] bg-white p-5"
-              >
-                {article.category ? (
-                  <Link
-                    href={`/kien-thuc/chuyen-muc/${article.category.slug}`}
-                    className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]"
-                  >
-                    {article.category.name}
-                  </Link>
-                ) : null}
-                <h3 className="mt-2 text-lg font-bold text-[#1C1917]">
-                  <Link href={`/kien-thuc/${article.slug}`} className="hover:text-[#7C2D12]">
-                    {article.title}
-                  </Link>
-                </h3>
-                {article.excerpt ? (
-                  <p className="mt-2 text-sm text-[#57534E]">{article.excerpt}</p>
-                ) : null}
-                <time
-                  dateTime={article.publishedAt}
-                  className="mt-auto pt-4 text-xs text-[#57534E]"
-                >
-                  {formatDateVn(article.publishedAt)}
-                </time>
-              </article>
+                article={article}
+                variant="grid"
+                headingTag="h3"
+                fallbackIndex={idx}
+              />
             ))}
           </div>
         ) : (
-          <p className="text-sm text-[#57534E]">Chưa có bài viết đã xuất bản.</p>
+          <p className="text-sm text-[#474747]">Chưa có bài viết đã xuất bản.</p>
         )}
 
         {totalPages > 1 ? (
-          <nav aria-label="Phân trang bài viết tác giả" className="flex justify-center gap-2 pt-4">
+          <nav aria-label="Phân trang bài viết tác giả" className="flex flex-wrap justify-center gap-2 pt-4">
             {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((p) => (
               <Link
                 key={p}
                 href={p === 1 ? `/tac-gia/${slug}` : `/tac-gia/${slug}?trang=${p}`}
                 aria-current={p === page ? "page" : undefined}
-                className={`rounded-lg px-3.5 py-2 text-sm font-medium ${
+                className={`rounded-[2px] px-3.5 py-2 text-sm font-medium transition-colors ${
                   p === page
-                    ? "bg-[#7C2D12] text-white"
-                    : "border border-[#DFD6C8] bg-white text-[#1C1917]"
+                    ? "bg-[#3B1F11] text-white"
+                    : "border border-[#EAEAEA] bg-white text-[#0A0A0A] hover:border-[#3B1F11] hover:text-[#3B1F11]"
                 }`}
               >
                 {p}

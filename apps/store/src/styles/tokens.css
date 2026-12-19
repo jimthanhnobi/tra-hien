@@ -1,0 +1,907 @@
+/*
+ * Trà Tâm Giao — Tối Giản & Nghệ Nhân
+ * Storefront Design System Tokens (WCAG 2.1 AA audited)
+ */
+
+/* ==========================================================================
+   Self-Hosted Vietnamese + Latin Font Faces (Contract C, zero external URLs)
+   ========================================================================== */
+
+/* TH Cormorant Garamond — 600..700 (variable WOFF2) */
+@font-face {
+  font-family: "TH Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-600.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "TH Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* TH Playfair Display — 600..700 (variable WOFF2) */
+@font-face {
+  font-family: "TH Playfair Display";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/playfair-display-600.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "TH Playfair Display";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/playfair-display-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* TH Plus Jakarta Sans — 400..700 (variable WOFF2) */
+@font-face {
+  font-family: "TH Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-400.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "TH Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* TH Merriweather — 400..700 (variable WOFF2) */
+@font-face {
+  font-family: "TH Merriweather";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/merriweather-400.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "TH Merriweather";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/merriweather-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* TH Noto Serif — 600..700 (variable WOFF2) */
+@font-face {
+  font-family: "TH Noto Serif";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/noto-serif-600.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "TH Noto Serif";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("/fonts/noto-serif-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Themeable Typography Tokens (default: default-editorial) */
+  --font-ui-sans: var(--font-sans);
+  --font-ui-serif: var(--font-serif);
+
+  /* Minimalist Warm Paper Surfaces */
+  --min-paper: #F6F5F1;
+  --min-stone: #ECE9E2;
+  --min-ink: #232220;
+  --min-ink-soft: #5A5853;
+  --min-ink-muted: #63605A;
+  --min-line: #DFDCD4;
+  --min-white: #FAF9F6;
+
+  /* Core Storefront Surface Tokens */
+  --s-paper: #FFFFFF;
+  --s-soft: #F7F6F2;
+  --s-surface: #FFFFFF;
+  --s-surface-warm: #FAF9F6;
+  --s-header-top-from: #ECE9E2;
+  --s-header-top-to: #F6F5F1;
+  --s-footer: #F6F5F1;
+  --s-footer-deep: #F6F5F1;
+  --s-footer-ink: #232220;
+
+  /* Ink & Borders (WCAG 2.1 AA >= 4.5:1 on #F6F5F1 and #FFFFFF) */
+  --s-ink: #232220;
+  --s-body: #3E3C38;
+  --s-muted: #63605A;
+  --s-line: #DFDCD4;
+  --s-line-strong: #C9C5BB;
+
+  /* Primary Zisha Clay */
+  --primary: #3B1F11;
+  --primary-hover: #522C19;
+  --primary-soft: #F7EFE6;
+  --primary-ink: #24130B;
+
+  /* Tea Bronze & Gold Accents */
+  --tea: #8A4B16;
+  --tea-btn: #9E661F;
+  --tea-btn-hover: #875518;
+  --tea-gold: #F5B332;
+  --tea-apricot: #F7DDC5;
+  --tea-soft: #FDF5E6;
+
+  /* Price, PDP Trust & Widget Gradients */
+  --price: #DF0000;
+  --pdp-trust-bg: #E6F4FA;
+  --pdp-trust-heading: #0369A1;
+  --widget-gold-from: #F1D04F;
+  --widget-gold-mid: #C38B3B;
+
+  /* Semantic Status (WCAG 2.1 AA >= 4.5:1) */
+  --ok-bg: #E6F5EF;
+  --ok-fg: #1B6B53;
+  --warn-bg: #FFF4D5;
+  --warn-fg: #8A4F00;
+  --bad-bg: #FEECEC;
+  --bad-fg: #B91C1C;
+  --info-bg: #E8F3FC;
+  --info-fg: #0D5FA6;
+
+  /* Radii & Layout */
+  --radius-card: 0px;
+  --radius-panel: 0px;
+  --radius-control: 2px;
+  --radius-pill: 9999px;
+  --store-container-max: 1170px;
+
+  /* 7-Tier Overlay Z-Index Contract */
+  --z-header: 40;
+  --z-dropdown: 50;
+  --z-floating: 55;
+  --z-drawer: 60;
+  --z-cookie-banner: 70;
+  --z-dialog: 80;
+  --z-toast: 90;
+
+  /* Themeable Header, Footer & Section Accents (default: paper-warm) */
+  --th-hdr-bg: rgba(246, 245, 241, 0.96);
+  --th-hdr-border: #DFDCD4;
+  --th-hdr-ink: #232220;
+  --th-hdr-muted: #5A5853;
+  --th-hdr-accent: #3B1F11;
+  --th-hdr-divider: #DFDCD4;
+  --th-hdr-search-bg: #FFFFFF;
+  --th-hdr-search-border: #DFDCD4;
+  --th-hdr-search-focus: #3B1F11;
+  --th-hdr-search-ink: #232220;
+  --th-hdr-search-placeholder: #63605A;
+  --th-hdr-badge-bg: #3B1F11;
+  --th-hdr-badge-fg: #FAF9F6;
+  --th-dd-lacquer-bg: #231812;
+
+  --th-heading-rule: #D5D5D5;
+
+  --th-ftr-bg: #ECE9E2;
+  --th-ftr-border: #DFDCD4;
+  --th-ftr-ink: #232220;
+  --th-ftr-muted: #5A5853;
+  --th-ftr-accent: #3B1F11;
+
+  /* Themeable Header Dimensions (default: balanced 64px · wide 1280px) */
+  --th-hdr-h-mobile: 60px;
+  --th-hdr-h-desktop: 64px;
+  --th-hdr-logo-mobile: 38px;
+  --th-hdr-logo-desktop: 42px;
+  --th-hdr-brand-size: 20px;
+  --th-hdr-search-h: 36px;
+  --th-hdr-max-w: 1280px;
+  --th-hdr-px-xl: 32px;
+  --th-hdr-nav-gap: 20px;
+  --th-hdr-search-w: 196px;
+
+  /* Themeable Hero Proportions (default: boxed-classic 1170×540 matching :3202) */
+  --th-hero-max-w: 1170px;
+  --th-hero-outer-px-mobile: 16px;
+  --th-hero-outer-px-sm: 24px;
+  --th-hero-outer-pt-mobile: 12px;
+  --th-hero-outer-pt-sm: 16px;
+  --th-hero-h-mobile: 240px;
+  --th-hero-h-sm: 380px;
+  --th-hero-h-lg: 540px;
+  --th-hero-inner-px-lg: 40px;
+  --th-hero-inner-pb-lg: 32px;
+  --th-hero-title-lg: 40px;
+  --th-hero-gap: 20px;
+
+  /* Themeable Top Brand Band (2-tier layouts, default: white) */
+  --th-top-bg: #FFFFFF;
+  --th-top-border: #EAE6DE;
+  --th-top-ink: #232220;
+  --th-top-muted: #5A5853;
+  --th-top-accent: #3B1F11;
+  --th-top-divider: #DFDCD4;
+  --th-top-search-bg: #F7F6F2;
+  --th-top-search-border: #DFDCD4;
+  --th-top-search-focus: #3B1F11;
+  --th-top-search-ink: #232220;
+  --th-top-search-placeholder: #63605A;
+  --th-top-badge-bg: #3B1F11;
+  --th-top-badge-fg: #FAF9F6;
+
+  /* Themeable 5-Star Hotel Widget & Trust Tokens (default: hotel-champagne) */
+  --th-wgt-hdr-bg: linear-gradient(135deg, #2A1B12 0%, #4A2F1E 48%, #6B4A2B 78%, #362216 100%);
+  --th-wgt-hdr-fg: #FBF1DC;
+  --th-wgt-hdr-rule: #C8A45D;
+  --th-wgt-border: #DFD2B8;
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #FCF9F2 0%, #F5ECDA 55%, #EFE2C8 100%);
+  --th-trust-border: #D9C398;
+  --th-trust-divider: rgba(154, 114, 52, 0.28);
+  --th-trust-heading: #5C3D18;
+  --th-trust-fg: #2A2118;
+  --th-trust-icon: #9B7230;
+
+  /* Luxury Stock & Contact Badge Status Dot Tokens */
+  --th-badge-dot-ok: #10B981;
+  --th-badge-dot-warn: #D97706;
+  --th-badge-dot-out: #78716C;
+  --th-badge-dot-sold: #D4A853;
+}
+
+/* 1. Giấy Dó Ấm (Default Reference) */
+:root[data-ui-theme="paper-warm"] {
+  --th-hdr-bg: rgba(246, 245, 241, 0.96);
+  --th-hdr-border: #DFDCD4;
+  --th-hdr-ink: #232220;
+  --th-hdr-muted: #5A5853;
+  --th-hdr-accent: #3B1F11;
+  --th-hdr-divider: #DFDCD4;
+  --th-hdr-search-bg: #FFFFFF;
+  --th-hdr-search-border: #DFDCD4;
+  --th-hdr-search-focus: #3B1F11;
+  --th-hdr-search-ink: #232220;
+  --th-hdr-search-placeholder: #63605A;
+  --th-hdr-badge-bg: #3B1F11;
+  --th-hdr-badge-fg: #FAF9F6;
+  --th-dd-lacquer-bg: #231812;
+  --s-paper: #F6F5F1;
+  --s-soft: #ECE9E2;
+  --s-line: #DFDCD4;
+  --s-line-strong: #C9C5BB;
+  --primary: #3B1F11;
+  --primary-hover: #522C19;
+  --tea: #8A4B16;
+  --tea-btn: #9E661F;
+  --tea-btn-hover: #875518;
+  --th-heading-rule: #D5D5D5;
+  --th-ftr-bg: #ECE9E2;
+  --th-ftr-border: #DFDCD4;
+  --th-ftr-ink: #232220;
+  --th-ftr-muted: #5A5853;
+  --th-ftr-accent: #3B1F11;
+}
+
+/* 2. Nâu Tử Sa Trầm */
+:root[data-ui-theme="zisha-deep"] {
+  --th-hdr-bg: rgba(59, 31, 17, 0.97);
+  --th-hdr-border: #56301C;
+  --th-hdr-ink: #FAF3E6;
+  --th-hdr-muted: #E4C7A8;
+  --th-hdr-accent: #F5B332;
+  --th-hdr-divider: rgba(247, 221, 197, 0.24);
+  --th-hdr-search-bg: rgba(255, 255, 255, 0.10);
+  --th-hdr-search-border: rgba(247, 221, 197, 0.32);
+  --th-hdr-search-focus: #F5B332;
+  --th-hdr-search-ink: #FAF3E6;
+  --th-hdr-search-placeholder: #DFC2A3;
+  --th-hdr-badge-bg: #F5B332;
+  --th-hdr-badge-fg: #24130B;
+  --s-paper: #FAF6F0;
+  --s-soft: #EFE6D9;
+  --s-line: #E0D4C3;
+  --s-line-strong: #CBBBA6;
+  --primary: #3B1F11;
+  --primary-hover: #522C19;
+  --tea: #8A4B16;
+  --tea-btn: #9E661F;
+  --tea-btn-hover: #875518;
+  --th-heading-rule: #D4BEA2;
+  --th-ftr-bg: #3B1F11;
+  --th-ftr-border: #56301C;
+  --th-ftr-ink: #FAF3E6;
+  --th-ftr-muted: #DFC2A3;
+  --th-ftr-accent: #F5B332;
+  --th-dd-lacquer-bg: #2A150B;
+}
+
+/* 3. Xanh Trà Cổ Thụ (Shan Tuyết · Hoàng Gia) */
+:root[data-ui-theme="shan-forest"] {
+  --th-hdr-bg: rgba(29, 51, 41, 0.97);
+  --th-hdr-border: #2C4A3D;
+  --th-hdr-ink: #F4EAD5;
+  --th-hdr-muted: #C4D1C8;
+  --th-hdr-accent: #D9A441;
+  --th-hdr-divider: rgba(244, 234, 213, 0.22);
+  --th-hdr-search-bg: rgba(255, 255, 255, 0.10);
+  --th-hdr-search-border: rgba(244, 234, 213, 0.28);
+  --th-hdr-search-focus: #D9A441;
+  --th-hdr-search-ink: #F4EAD5;
+  --th-hdr-search-placeholder: #BAC9BF;
+  --th-hdr-badge-bg: #D9A441;
+  --th-hdr-badge-fg: #13221B;
+  --s-paper: #F3F5F0;
+  --s-soft: #E6EAE2;
+  --s-line: #D4DCD3;
+  --s-line-strong: #B9C7B8;
+  --primary: #1D3329;
+  --primary-hover: #2A483A;
+  --tea: #2D5242;
+  --tea-btn: #8C6A28;
+  --tea-btn-hover: #73561F;
+  --th-heading-rule: #B8C7BC;
+  --th-ftr-bg: #1D3329;
+  --th-ftr-border: #2C4A3D;
+  --th-ftr-ink: #F4EAD5;
+  --th-ftr-muted: #C4D1C8;
+  --th-ftr-accent: #D9A441;
+  --th-dd-lacquer-bg: #14261E;
+}
+
+/* 4. Men Tro Gốm Đậm (Charcoal Ceramic) */
+:root[data-ui-theme="ash-charcoal"] {
+  --th-hdr-bg: rgba(44, 42, 39, 0.97);
+  --th-hdr-border: #403D39;
+  --th-hdr-ink: #FAF6EE;
+  --th-hdr-muted: #C9C4BA;
+  --th-hdr-accent: #C8943E;
+  --th-hdr-divider: rgba(250, 246, 238, 0.20);
+  --th-hdr-search-bg: rgba(255, 255, 255, 0.10);
+  --th-hdr-search-border: rgba(250, 246, 238, 0.26);
+  --th-hdr-search-focus: #C8943E;
+  --th-hdr-search-ink: #FAF6EE;
+  --th-hdr-search-placeholder: #BFB9AE;
+  --th-hdr-badge-bg: #C8943E;
+  --th-hdr-badge-fg: #1D1C1A;
+  --s-paper: #F4F3F0;
+  --s-soft: #E8E6E1;
+  --s-line: #D8D5CE;
+  --s-line-strong: #C0BCB2;
+  --primary: #2C2A27;
+  --primary-hover: #413E3A;
+  --tea: #8C6223;
+  --tea-btn: #A3742D;
+  --tea-btn-hover: #875F22;
+  --th-heading-rule: #C7C3BA;
+  --th-ftr-bg: #2C2A27;
+  --th-ftr-border: #403D39;
+  --th-ftr-ink: #FAF6EE;
+  --th-ftr-muted: #C9C4BA;
+  --th-ftr-accent: #C8943E;
+  --th-dd-lacquer-bg: #1F1E1C;
+}
+
+/* 5. Cát Gốm Ấm (Warm Clay Sand) */
+:root[data-ui-theme="clay-sand"] {
+  --th-hdr-bg: rgba(230, 223, 209, 0.96);
+  --th-hdr-border: #CFC6B4;
+  --th-hdr-ink: #2C221A;
+  --th-hdr-muted: #5C4E41;
+  --th-hdr-accent: #3B1F11;
+  --th-hdr-divider: #C7BCA8;
+  --th-hdr-search-bg: #FAF8F4;
+  --th-hdr-search-border: #CFC6B4;
+  --th-hdr-search-focus: #4A2B18;
+  --th-hdr-search-ink: #2C221A;
+  --th-hdr-search-placeholder: #6C5D4F;
+  --th-hdr-badge-bg: #3B1F11;
+  --th-hdr-badge-fg: #FAF6EE;
+  --s-paper: #F7F3EC;
+  --s-soft: #ECE5D8;
+  --s-line: #D8CEBC;
+  --s-line-strong: #C1B59F;
+  --primary: #4A2B18;
+  --primary-hover: #613921;
+  --tea: #8A4B16;
+  --tea-btn: #9E661F;
+  --tea-btn-hover: #875518;
+  --th-heading-rule: #CCBFA9;
+  --th-ftr-bg: #E6DFD1;
+  --th-ftr-border: #CFC6B4;
+  --th-ftr-ink: #2C221A;
+  --th-ftr-muted: #5C4E41;
+  --th-ftr-accent: #4A2B18;
+  --th-dd-lacquer-bg: #2E2017;
+}
+
+/* 6. Gỗ Trầm Nâu Xám (Smoked Oak · Trà Quán Xưa) */
+:root[data-ui-theme="smoked-oak"] {
+  --th-hdr-bg: rgba(74, 59, 49, 0.97);
+  --th-hdr-border: #614F42;
+  --th-hdr-ink: #FAF3E6;
+  --th-hdr-muted: #D8C7B8;
+  --th-hdr-accent: #E2A94B;
+  --th-hdr-divider: rgba(250, 243, 230, 0.22);
+  --th-hdr-search-bg: rgba(255, 255, 255, 0.11);
+  --th-hdr-search-border: rgba(250, 243, 230, 0.28);
+  --th-hdr-search-focus: #E2A94B;
+  --th-hdr-search-ink: #FAF3E6;
+  --th-hdr-search-placeholder: #D4C2B3;
+  --th-hdr-badge-bg: #E2A94B;
+  --th-hdr-badge-fg: #2C221B;
+  --s-paper: #F7F4EF;
+  --s-soft: #ECE6DD;
+  --s-line: #DDD5C9;
+  --s-line-strong: #C6BBAB;
+  --primary: #4A3B31;
+  --primary-hover: #5E4B3E;
+  --tea: #8C5E28;
+  --tea-btn: #A67232;
+  --tea-btn-hover: #895D26;
+  --th-heading-rule: #CFC3B2;
+  --th-ftr-bg: #4A3B31;
+  --th-ftr-border: #614F42;
+  --th-ftr-ink: #FAF3E6;
+  --th-ftr-muted: #D8C7B8;
+  --th-ftr-accent: #E2A94B;
+  --th-dd-lacquer-bg: #362A22;
+}
+
+/* Scope override: Chỉ đổi Header — keep body, buttons, and footer on paper-warm */
+:root[data-ui-theme-scope="header-only"] {
+  --s-paper: #F6F5F1;
+  --s-soft: #ECE9E2;
+  --s-line: #DFDCD4;
+  --s-line-strong: #C9C5BB;
+  --primary: #3B1F11;
+  --primary-hover: #522C19;
+  --tea: #8A4B16;
+  --tea-btn: #9E661F;
+  --tea-btn-hover: #875518;
+  --th-heading-rule: #D5D5D5;
+  --th-ftr-bg: #ECE9E2;
+  --th-ftr-border: #DFDCD4;
+  --th-ftr-ink: #232220;
+  --th-ftr-muted: #5A5853;
+  --th-ftr-accent: #3B1F11;
+}
+
+/* Header Height Presets */
+:root[data-hdr-height="compact"] {
+  --th-hdr-h-mobile: 54px;
+  --th-hdr-h-desktop: 56px;
+  --th-hdr-logo-mobile: 34px;
+  --th-hdr-logo-desktop: 36px;
+  --th-hdr-brand-size: 18.5px;
+  --th-hdr-search-h: 33px;
+}
+
+:root[data-hdr-height="balanced"] {
+  --th-hdr-h-mobile: 60px;
+  --th-hdr-h-desktop: 64px;
+  --th-hdr-logo-mobile: 38px;
+  --th-hdr-logo-desktop: 42px;
+  --th-hdr-brand-size: 20px;
+  --th-hdr-search-h: 36px;
+}
+
+:root[data-hdr-height="tall"] {
+  --th-hdr-h-mobile: 68px;
+  --th-hdr-h-desktop: 78px;
+  --th-hdr-logo-mobile: 44px;
+  --th-hdr-logo-desktop: 50px;
+  --th-hdr-brand-size: 22px;
+  --th-hdr-search-h: 38px;
+}
+
+/* Header Container Width Presets */
+:root[data-hdr-width="grid"] {
+  --th-hdr-max-w: 1170px;
+  --th-hdr-px-xl: 24px;
+  --th-hdr-nav-gap: 14px;
+  --th-hdr-search-w: 158px;
+}
+
+:root[data-hdr-width="wide"] {
+  --th-hdr-max-w: 1280px;
+  --th-hdr-px-xl: 32px;
+  --th-hdr-nav-gap: 20px;
+  --th-hdr-search-w: 196px;
+}
+
+:root[data-hdr-width="full"] {
+  --th-hdr-max-w: 1440px;
+  --th-hdr-px-xl: 52px;
+  --th-hdr-nav-gap: 28px;
+  --th-hdr-search-w: 216px;
+}
+
+/* Page Background Presets (override theme paper tint when explicitly selected) */
+:root[data-page-bg="pure-white"] {
+  --s-paper: #FFFFFF;
+  --s-soft: #F7F6F2;
+}
+
+:root[data-page-bg="porcelain"] {
+  --s-paper: #FAF9F6;
+  --s-soft: #F1EFE9;
+}
+
+:root[data-page-bg="paper-warm"] {
+  --s-paper: #F6F5F1;
+  --s-soft: #ECE9E2;
+}
+
+:root[data-page-bg="warm-linen"] {
+  --s-paper: #F3EFE7;
+  --s-soft: #E8E2D6;
+}
+
+/* Hero Proportion & Framing Presets */
+:root[data-hero-layout="boxed-classic"] {
+  --th-hero-max-w: 1170px;
+  --th-hero-outer-px-mobile: 16px;
+  --th-hero-outer-px-sm: 24px;
+  --th-hero-outer-pt-mobile: 12px;
+  --th-hero-outer-pt-sm: 16px;
+  --th-hero-h-mobile: 240px;
+  --th-hero-h-sm: 380px;
+  --th-hero-h-lg: 540px;
+  --th-hero-inner-px-lg: 40px;
+  --th-hero-inner-pb-lg: 32px;
+  --th-hero-title-lg: 40px;
+  --th-hero-gap: 20px;
+}
+
+:root[data-hero-layout="wide-banner"] {
+  --th-hero-max-w: 100%;
+  --th-hero-outer-px-mobile: 0px;
+  --th-hero-outer-px-sm: 0px;
+  --th-hero-outer-pt-mobile: 0px;
+  --th-hero-outer-pt-sm: 0px;
+  --th-hero-h-mobile: 250px;
+  --th-hero-h-sm: 370px;
+  --th-hero-h-lg: 500px;
+  --th-hero-inner-px-lg: 52px;
+  --th-hero-inner-pb-lg: 32px;
+  --th-hero-title-lg: 42px;
+}
+
+:root[data-hero-layout="wide-cinematic"] {
+  --th-hero-max-w: 100%;
+  --th-hero-outer-px-mobile: 0px;
+  --th-hero-outer-px-sm: 0px;
+  --th-hero-outer-pt-mobile: 0px;
+  --th-hero-outer-pt-sm: 0px;
+  --th-hero-h-mobile: 320px;
+  --th-hero-h-sm: 460px;
+  --th-hero-h-lg: 600px;
+  --th-hero-inner-px-lg: 52px;
+  --th-hero-inner-pb-lg: 36px;
+  --th-hero-title-lg: 44px;
+}
+
+:root[data-hero-layout="full-editorial"] {
+  --th-hero-max-w: 100%;
+  --th-hero-outer-px-mobile: 0px;
+  --th-hero-outer-px-sm: 0px;
+  --th-hero-outer-pt-mobile: 0px;
+  --th-hero-outer-pt-sm: 0px;
+  --th-hero-h-mobile: 460px;
+  --th-hero-h-sm: 600px;
+  --th-hero-h-lg: 760px;
+  --th-hero-inner-px-lg: 52px;
+  --th-hero-inner-pb-lg: 38px;
+  --th-hero-title-lg: 48px;
+}
+
+/* 2-Tier Header Top Brand Band Colors (:root[data-hdr-top-bg="..."]) */
+:root[data-hdr-top-bg="white"] {
+  --th-top-bg: #FFFFFF;
+  --th-top-border: #EAE6DE;
+  --th-top-ink: #232220;
+  --th-top-muted: #5A5853;
+  --th-top-accent: #3B1F11;
+  --th-top-divider: #DFDCD4;
+  --th-top-search-bg: #F7F6F2;
+  --th-top-search-border: #DFDCD4;
+  --th-top-search-focus: #3B1F11;
+  --th-top-search-ink: #232220;
+  --th-top-search-placeholder: #63605A;
+  --th-top-badge-bg: #3B1F11;
+  --th-top-badge-fg: #FAF9F6;
+}
+
+:root[data-hdr-top-bg="paper"] {
+  --th-top-bg: #F6F5F1;
+  --th-top-border: #DFDCD4;
+  --th-top-ink: #232220;
+  --th-top-muted: #5A5853;
+  --th-top-accent: #3B1F11;
+  --th-top-divider: #D6D2C9;
+  --th-top-search-bg: #FFFFFF;
+  --th-top-search-border: #DFDCD4;
+  --th-top-search-focus: #3B1F11;
+  --th-top-search-ink: #232220;
+  --th-top-search-placeholder: #63605A;
+  --th-top-badge-bg: #3B1F11;
+  --th-top-badge-fg: #FAF9F6;
+}
+
+:root[data-hdr-top-bg="amber-gold"] {
+  --th-top-bg: linear-gradient(90deg, #F0C674 0%, #F9E7C4 50%, #F0C674 100%);
+  --th-top-border: #D9AC5A;
+  --th-top-ink: #24130B;
+  --th-top-muted: #4E301B;
+  --th-top-accent: #3B1F11;
+  --th-top-divider: rgba(59, 31, 17, 0.22);
+  --th-top-search-bg: rgba(255, 253, 248, 0.92);
+  --th-top-search-border: rgba(59, 31, 17, 0.25);
+  --th-top-search-focus: #3B1F11;
+  --th-top-search-ink: #24130B;
+  --th-top-search-placeholder: #63442C;
+  --th-top-badge-bg: #3B1F11;
+  --th-top-badge-fg: #FAF3E6;
+}
+
+:root[data-hdr-top-bg="clay-sand"] {
+  --th-top-bg: #E6DFD1;
+  --th-top-border: #CFC6B4;
+  --th-top-ink: #2C221A;
+  --th-top-muted: #5C4E41;
+  --th-top-accent: #3B1F11;
+  --th-top-divider: #C7BCA8;
+  --th-top-search-bg: #FAF8F4;
+  --th-top-search-border: #CFC6B4;
+  --th-top-search-focus: #4A2B18;
+  --th-top-search-ink: #2C221A;
+  --th-top-search-placeholder: #6C5D4F;
+  --th-top-badge-bg: #3B1F11;
+  --th-top-badge-fg: #FAF6EE;
+}
+
+:root[data-hdr-top-bg="match-nav"] {
+  --th-top-bg: var(--th-hdr-bg);
+  --th-top-border: var(--th-hdr-border);
+  --th-top-ink: var(--th-hdr-ink);
+  --th-top-muted: var(--th-hdr-muted);
+  --th-top-accent: var(--th-hdr-accent);
+  --th-top-divider: var(--th-hdr-divider);
+  --th-top-search-bg: var(--th-hdr-search-bg);
+  --th-top-search-border: var(--th-hdr-search-border);
+  --th-top-search-focus: var(--th-hdr-search-focus);
+  --th-top-search-ink: var(--th-hdr-search-ink);
+  --th-top-search-placeholder: var(--th-hdr-search-placeholder);
+  --th-top-badge-bg: var(--th-hdr-badge-bg);
+  --th-top-badge-fg: var(--th-hdr-badge-fg);
+}
+
+:root[data-hdr-top-bg="shan-deep"] {
+  --th-top-bg: #152820;
+  --th-top-border: #264135;
+  --th-top-ink: #F4EAD5;
+  --th-top-muted: #C4D1C8;
+  --th-top-accent: #D9A441;
+  --th-top-divider: rgba(244, 234, 213, 0.22);
+  --th-top-search-bg: rgba(255, 255, 255, 0.10);
+  --th-top-search-border: rgba(244, 234, 213, 0.28);
+  --th-top-search-focus: #D9A441;
+  --th-top-search-ink: #F4EAD5;
+  --th-top-search-placeholder: #BAC9BF;
+  --th-top-badge-bg: #D9A441;
+  --th-top-badge-fg: #13221B;
+}
+
+:root[data-hdr-top-bg="zisha-deep"] {
+  --th-top-bg: #2C160C;
+  --th-top-border: #4D2A19;
+  --th-top-ink: #FAF3E6;
+  --th-top-muted: #E4C7A8;
+  --th-top-accent: #F5B332;
+  --th-top-divider: rgba(247, 221, 197, 0.24);
+  --th-top-search-bg: rgba(255, 255, 255, 0.10);
+  --th-top-search-border: rgba(247, 221, 197, 0.30);
+  --th-top-search-focus: #F5B332;
+  --th-top-search-ink: #FAF3E6;
+  --th-top-search-placeholder: #DFC2A3;
+  --th-top-badge-bg: #F5B332;
+  --th-top-badge-fg: #24130B;
+}
+
+/* Hero Gap from Header (:root[data-hero-gap="..."]) */
+:root[data-hero-gap="0"] {
+  --th-hero-gap: 0px;
+}
+
+:root[data-hero-gap="12"] {
+  --th-hero-gap: 12px;
+}
+
+:root[data-hero-gap="20"] {
+  --th-hero-gap: 20px;
+}
+
+:root[data-hero-gap="32"] {
+  --th-hero-gap: 32px;
+}
+
+:root[data-hero-gap="48"] {
+  --th-hero-gap: 48px;
+}
+
+/* Nav Item Spacing (:root[data-nav-spacing="..."]) */
+:root[data-nav-spacing="tight"] {
+  --th-hdr-nav-gap: 14px;
+}
+
+:root[data-nav-spacing="normal"] {
+  --th-hdr-nav-gap: 24px;
+}
+
+:root[data-nav-spacing="airy"] {
+  --th-hdr-nav-gap: 36px;
+}
+
+:root[data-nav-spacing="wide"] {
+  --th-hdr-nav-gap: 48px;
+}
+
+/* Guard single-row layouts from right-edge clipping with "Trà Tâm Giao" + "Xem giỏ hàng" */
+:root[data-hdr-layout="single-row"][data-hdr-width="grid"] {
+  --th-hdr-nav-gap: 8px;
+  --th-hdr-search-w: 116px;
+  --th-hdr-px-xl: 12px;
+  --th-hdr-brand-size: 16.5px;
+}
+
+:root[data-hdr-layout="single-row"][data-hdr-width="wide"] {
+  --th-hdr-nav-gap: 11px;
+  --th-hdr-search-w: 136px;
+  --th-hdr-px-xl: 16px;
+  --th-hdr-brand-size: 18px;
+}
+
+:root[data-hdr-layout="single-row"][data-hdr-width="full"] {
+  --th-hdr-nav-gap: 18px;
+  --th-hdr-search-w: 176px;
+  --th-hdr-px-xl: 32px;
+}
+
+/* ==========================================================================
+   Typography Presets (:root[data-font-preset="..."])
+   ========================================================================== */
+:root[data-font-preset="default-editorial"] {
+  --font-ui-sans: var(--font-sans);
+  --font-ui-serif: var(--font-serif);
+}
+
+:root[data-font-preset="royal-serif"] {
+  --font-ui-sans: var(--font-sans);
+  --font-ui-serif: "TH Cormorant Garamond", Georgia, serif;
+}
+
+:root[data-font-preset="heritage-classic"] {
+  --font-ui-sans: "TH Plus Jakarta Sans", var(--font-sans), sans-serif;
+  --font-ui-serif: "TH Playfair Display", Georgia, serif;
+}
+
+:root[data-font-preset="artisan-book"] {
+  --font-ui-sans: "TH Merriweather", Georgia, serif;
+  --font-ui-serif: "TH Noto Serif", Georgia, serif;
+}
+
+:root[data-font-preset="modern-gallery"] {
+  --font-ui-sans: "TH Plus Jakarta Sans", var(--font-sans), sans-serif;
+  --font-ui-serif: "TH Plus Jakarta Sans", var(--font-sans), sans-serif;
+}
+
+/* ==========================================================================
+   5-Star Hotel Widget & Trust Panel Themes (:root[data-widget-theme="..."])
+   ========================================================================== */
+
+/* 1. Champagne & Espresso — The Peninsula / Aman */
+:root[data-widget-theme="hotel-champagne"] {
+  --th-wgt-hdr-bg: linear-gradient(135deg, #2A1B12 0%, #4A2F1E 48%, #6B4A2B 78%, #362216 100%);
+  --th-wgt-hdr-fg: #FBF1DC;
+  --th-wgt-hdr-rule: #C8A45D;
+  --th-wgt-border: #DFD2B8;
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #FCF9F2 0%, #F5ECDA 55%, #EFE2C8 100%);
+  --th-trust-border: #D9C398;
+  --th-trust-divider: rgba(154, 114, 52, 0.28);
+  --th-trust-heading: #5C3D18;
+  --th-trust-fg: #2A2118;
+  --th-trust-icon: #9B7230;
+}
+
+/* 2. Ngọc Lục Bảo & Vàng Kim — Raffles */
+:root[data-widget-theme="royal-emerald"] {
+  --th-wgt-hdr-bg: linear-gradient(135deg, #13261E 0%, #214033 52%, #2C5443 78%, #162C22 100%);
+  --th-wgt-hdr-fg: #F5E5BF;
+  --th-wgt-hdr-rule: #C79F4B;
+  --th-wgt-border: #C8D6CD;
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #F5F9F6 0%, #EAF2EC 58%, #E1ECE4 100%);
+  --th-trust-border: #C2D4C8;
+  --th-trust-divider: rgba(29, 51, 41, 0.22);
+  --th-trust-heading: #193429;
+  --th-trust-fg: #1F2B25;
+  --th-trust-icon: #8C6A28;
+}
+
+/* 3. Nhung Tử Sa & Hổ Phách */
+:root[data-widget-theme="zisha-velvet"] {
+  --th-wgt-hdr-bg: linear-gradient(135deg, #291309 0%, #4B2513 50%, #6A371E 78%, #36190C 100%);
+  --th-wgt-hdr-fg: #FBEAD0;
+  --th-wgt-hdr-rule: #D4A152;
+  --th-wgt-border: #DFCEBC;
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #FBF6F0 0%, #F4E9DC 56%, #ECDBC8 100%);
+  --th-trust-border: #D9C2A9;
+  --th-trust-divider: rgba(92, 46, 22, 0.24);
+  --th-trust-heading: #4A2311;
+  --th-trust-fg: #2B1D16;
+  --th-trust-icon: #9E661F;
+}
+
+/* 4. Đá Đen Obsidian & Vàng Ánh Kim — Bulgari */
+:root[data-widget-theme="obsidian-gold"] {
+  --th-wgt-hdr-bg: linear-gradient(135deg, #181715 0%, #2F2B26 50%, #423C33 78%, #1C1A18 100%);
+  --th-wgt-hdr-fg: #F2D69B;
+  --th-wgt-hdr-rule: #C6A15B;
+  --th-wgt-border: #D6D1C8;
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #F9F8F5 0%, #F0EEE8 58%, #E7E4DC 100%);
+  --th-trust-border: #CFC9BE;
+  --th-trust-divider: rgba(44, 42, 39, 0.22);
+  --th-trust-heading: #232220;
+  --th-trust-fg: #2B2A27;
+  --th-trust-icon: #A47B34;
+}
+
+/* 5. Lụa Vàng Nhạt Tinh Tế — Four Seasons */
+:root[data-widget-theme="silk-gold"] {
+  --th-wgt-hdr-bg: linear-gradient(135deg, #F4E7CE 0%, #E4C998 52%, #EEDAB4 80%, #F3E5C8 100%);
+  --th-wgt-hdr-fg: #2C190E;
+  --th-wgt-hdr-rule: #C6A05B;
+  --th-wgt-border: #E0CEAA;
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #FDFBF6 0%, #F8F1E3 56%, #F2E7D2 100%);
+  --th-trust-border: #DFCCA5;
+  --th-trust-divider: rgba(140, 102, 38, 0.26);
+  --th-trust-heading: #4E3114;
+  --th-trust-fg: #2A2017;
+  --th-trust-icon: #9E6D24;
+}
+
+/* 6. Tự động đồng bộ theo màu Theme đang chọn */
+:root[data-widget-theme="auto-sync"] {
+  --th-wgt-hdr-bg: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 55%, var(--primary) 100%);
+  --th-wgt-hdr-fg: #FAF4E8;
+  --th-wgt-hdr-rule: var(--tea-gold);
+  --th-wgt-border: var(--s-line-strong);
+  --th-wgt-body-bg: #FFFFFF;
+  --th-trust-bg: linear-gradient(155deg, #FFFFFF 0%, var(--s-soft) 100%);
+  --th-trust-border: var(--s-line-strong);
+  --th-trust-divider: var(--s-line);
+  --th-trust-heading: var(--primary);
+  --th-trust-fg: var(--s-ink);
+  --th-trust-icon: var(--tea-btn);
+}

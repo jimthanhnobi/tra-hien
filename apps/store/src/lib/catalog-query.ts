@@ -59,7 +59,7 @@ export function parseCatalogSearchParams(
   const rawPage = firstValue(raw.trang) ?? firstValue(raw.page);
   const page = parsePositiveInt(rawPage) ?? 1;
 
-  const rawSort = firstValue(raw["sap-xep"]) ?? firstValue(raw.sort);
+  const rawSort = (firstValue(raw["sap-xep"]) ?? firstValue(raw.sort))?.toLowerCase();
   const sort: CatalogSort =
     rawSort === "price_asc" || rawSort === "gia-tang"
       ? "price_asc"

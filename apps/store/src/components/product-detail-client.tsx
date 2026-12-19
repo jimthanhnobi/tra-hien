@@ -1,8 +1,82 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
-import Link from "next/link";
-import type { StoreProductDetail, StoreVariant } from "@/lib/server-api";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ImgHTMLAttributes,
+  type ReactNode
+} from "react";
+import { useRouter } from "next/navigation";
+import type { ProductReviewVideo } from "@/lib/product-videos";
+import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
+import { useStoreCart } from "@/components/store-cart-context";
+import { toGa4Item } from "@/components/product-list-tracker";
+import { rStudio, subStudio } from "@/lib/preview-runtime";
+
+const LazyUnavail = lazy(() => import("@/components/product-unavailable-panel"));
+
+const rOpts = () => `${rStudio("trahien_pdp_autoplay", "on") === "on" ? 1 : 0}${rStudio("trahien_pdp_thumb_trigger", "hover") === "hover" ? 1 : 0}`;
+const sOpts = () => "11";
+
+function Ico({ d, c = "h-4 w-4 shrink-0" }: { d: string; c?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={c} aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+export function PdpAvailabilityBadges({
+  availability,
+  lowStock,
+  fallbackText
+}: {
+  availability: string;
+  lowStock?: boolean;
+  fallbackText: string;
+}) {
+  const m =
+    availability === "in_stock"
+      ? ["in", "ok", "Còn hàng"]
+      : availability === "out_of_stock"
+        ? ["out", "out", "Hết hàng"]
+        : availability === "sold"
+          ? ["sold", "sold", "Đã bán"]
+          : null;
+  return (
+    <>
+      <span data-testid="pdp-availability" className={m ? `th-pdp-badge th-pdp-badge-${m[0]}` : "th-pdp-badge-fallback"}>
+        {m ? <span aria-hidden="true" className={`th-status-dot th-status-dot-${m[1]}`} /> : null}
+        {m ? m[2] : fallbackText}
+      </span>
+      {availability === "in_stock" && lowStock ? (
+        <span className="th-pdp-badge th-pdp-badge-low">
+          <span aria-hidden="true" className="th-status-dot th-status-dot-warn" />Sắp hết hàng
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+export type PdpVariantSummary = {
+  id: string;
+  sku: string;
+  name: string | null;
+  availability: string;
+  lowStock: boolean;
+  effectivePriceVnd: number | string;
+};
+
+export type PdpProductSummary = {
+  name: string;
+  slug: string;
+  variants: PdpVariantSummary[];
+};
 
 export type OptimizedGalleryItem = {
   url: string;
@@ -12,9 +86,6 @@ export type OptimizedGalleryItem = {
   mainProps: ImgHTMLAttributes<HTMLImageElement> | null;
   thumbProps: ImgHTMLAttributes<HTMLImageElement> | null;
 };
-import { buildAddToCartParams, buildViewItemParams } from "@/lib/analytics/ga4";
-import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
-import { useStoreCart } from "@/components/store-cart-context";
 
 export type VariantDisplayInfo = {
   effectivePriceVnd: number;
@@ -25,272 +96,288 @@ export type VariantDisplayInfo = {
   attributes: Array<{ code: string; name: string; formatted: string }>;
 };
 
-function toQty(value: number | string | null | undefined): number {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function selectInitialVariant(variants: StoreVariant[], initialSku?: string): StoreVariant | null {
-  if (variants.length === 0) return null;
-  if (initialSku) {
-    const matched = variants.find((v) => v.sku.toLowerCase() === initialSku.toLowerCase());
-    if (matched) return matched;
-  }
-  const firstAvailable = variants.find((v) => v.availability === "in_stock");
-  return firstAvailable ?? variants[0];
-}
+const pickVariant = (vs: PdpVariantSummary[], sku?: string) =>
+  (sku && vs.find((v) => v.sku.toLowerCase() === sku.toLowerCase())) ||
+  vs.find((v) => v.availability === "in_stock") ||
+  vs[0] ||
+  null;
 
 export function ProductDetailClient({
   product,
   gallery,
   variantDisplay,
+  productSpecAttributes = [],
+  brandName = "Trà Tâm Giao",
   initialSku,
   zaloUrl,
+  telHref,
   hotline,
-  headerSlot,
-  footerSlot
+  reviewVideo,
+  videoThumbContent,
+  staticSpecsSlot,
+  titleSlot,
+  brandRowSlot
 }: {
-  product: StoreProductDetail;
+  product: PdpProductSummary;
   gallery: OptimizedGalleryItem[];
   variantDisplay: Record<string, VariantDisplayInfo>;
+  productSpecAttributes?: Array<{ code: string; name: string; formatted: string }>;
+  brandName?: string;
   initialSku?: string;
   zaloUrl?: string | null;
+  telHref?: string | null;
   hotline?: string | null;
-  headerSlot?: ReactNode;
-  footerSlot?: ReactNode;
+  reviewVideo?: ProductReviewVideo | null;
+  videoThumbContent?: ReactNode;
+  staticSpecsSlot?: ReactNode;
+  titleSlot?: ReactNode;
+  brandRowSlot?: ReactNode;
 }) {
-  const { setTotalQuantity } = useStoreCart();
+  const router = useRouter();
+  const { setTotalQuantity, showCartToast } = useStoreCart();
   const { analyticsGranted, trackEvent } = useAnalyticsConsent();
-  const viewedVariantKeyRef = useRef<string | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = useState<string>(
-    () => selectInitialVariant(product.variants, initialSku)?.id ?? ""
-  );
-  const [quantity, setQuantity] = useState(1);
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
-    null
-  );
+  const viewedRef = useRef<string | null>(null);
+  const [varId, setVarId] = useState(() => pickVariant(product.variants, initialSku)?.id ?? "");
+  const [qty, setQty] = useState(1);
+  const [busy, setBusy] = useState<"add" | "buy" | null>(null);
+  const [fb, setFb] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [media, setMedia] = useState<{ kind: "image"; idx: number } | { kind: "video" }>({ kind: "image", idx: 0 });
+  const [dir, setDir] = useState<"next" | "prev">("next");
+  const [anim, setAnim] = useState(false);
+  const [hov, setHov] = useState(false);
 
-  const selectedVariant = useMemo(
-    () => product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0] ?? null,
-    [product.variants, selectedVariantId]
-  );
+  const opts = useSyncExternalStore(subStudio, rOpts, sOpts);
+  const autoOn = opts[0] === "1";
+  const hoverThumb = opts[1] === "1";
 
-  const galleryImages = useMemo(() => {
-    const all = gallery ?? [];
-    if (!selectedVariant) return all;
-    const forVariant = all.filter((img) => img.variantId === selectedVariant.id);
-    const general = all.filter((img) => img.variantId === null || img.variantId === undefined);
-    const ordered = [...forVariant, ...general];
-    return ordered.length > 0 ? ordered : all;
-  }, [gallery, selectedVariant]);
+  const variant = useMemo(() => product.variants.find((v) => v.id === varId) ?? product.variants[0] ?? null, [product.variants, varId]);
+  const imgs = useMemo(() => {
+    if (!variant) return gallery;
+    const o = [...gallery.filter((i) => i.variantId === variant.id), ...gallery.filter((i) => i.variantId == null)];
+    return o.length ? o : gallery;
+  }, [gallery, variant]);
 
-  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
-  const activeImage = galleryImages[selectedImageIdx] ?? galleryImages[0] ?? null;
+  const n = imgs.length;
+  const hasVid = Boolean(reviewVideo);
+  const total = n + (hasVid ? 1 : 0);
+  const idx = media.kind === "image" && n ? Math.min(media.idx, n - 1) : 0;
+  const activeImg = imgs[idx] ?? imgs[0] ?? null;
 
-  function handleSelectVariant(variant: StoreVariant) {
-    setSelectedVariantId(variant.id);
-    setSelectedImageIdx(0);
-    setQuantity(1);
-    setFeedback(null);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("bien-the", variant.sku);
-      window.history.replaceState(null, "", url.toString());
-    }
-  }
+  const goIdx = (i: number) => {
+    if (i < 0 || i >= n || (media.kind === "image" && media.idx === i)) return;
+    setAnim(true);
+    setDir(i < idx ? "prev" : "next");
+    setMedia({ kind: "image", idx: i });
+  };
 
-  async function handleAddToCart() {
-    if (!selectedVariant || selectedVariant.availability !== "in_stock") return;
-    setSubmitting(true);
-    setFeedback(null);
-    try {
-      const { storeApi } = await import("@/lib/browser-api");
-      // Backend PUT /api/v1/store/cart/items/{variantId} is an absolute SetItemQuantityAsync,
-      // so fetch the current cart first and send (existingQty + quantity) to avoid overwriting down.
-      const currentCart = await storeApi.getCart();
-      const existingQty = toQty(
-        currentCart.items.find((item) => item.variantId === selectedVariant.id)?.quantity
-      );
-      const cart = await storeApi.putCartItem(selectedVariant.id, existingQty + quantity);
-      setTotalQuantity(toQty(cart.totalQuantity));
-      const actualNewQty = toQty(
-        cart.items.find((item) => item.variantId === selectedVariant.id)?.quantity
-      );
-      const addedDelta = actualNewQty - existingQty;
-      if (addedDelta > 0) {
-        trackEvent(
-          "add_to_cart",
-          buildAddToCartParams([
-            {
-              itemId: selectedVariant.sku,
-              itemName: product.name,
-              itemVariant: selectedVariant.name,
-              price: variantDisplay[selectedVariant.id]?.effectivePriceVnd ?? toQty(selectedVariant.price.effectivePriceVnd),
-              quantity: addedDelta
-            }
-          ])
-        );
-      }
-      const warningText =
-        cart.warnings.length > 0 ? ` (${cart.warnings.map((w) => w.message).join("; ")})` : "";
-      setFeedback({
-        type: "success",
-        message: `Đã thêm ${selectedVariant.name || product.name} vào giỏ hàng.${warningText}`
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error && error.name === "StoreApiError"
-          ? error.message
-          : "Không thể thêm sản phẩm vào giỏ hàng. Vui lòng thử lại.";
-      setFeedback({
-        type: "error",
-        message
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const selectedDisplay = selectedVariant ? variantDisplay[selectedVariant.id] ?? null : null;
-  const effectivePrice = selectedDisplay?.effectivePriceVnd ?? null;
+  const step = (d: 1 | -1) => {
+    if (total <= 1) return;
+    setAnim(true);
+    setDir(d > 0 ? "next" : "prev");
+    if (media.kind === "video") { if (n) setMedia({ kind: "image", idx: d > 0 ? 0 : n - 1 }); return; }
+    const next = idx + d;
+    if (next >= 0 && next < n) setMedia({ kind: "image", idx: next });
+    else if (hasVid) setMedia({ kind: "video" });
+    else setMedia({ kind: "image", idx: d > 0 ? 0 : n - 1 });
+  };
 
   useEffect(() => {
-    if (!analyticsGranted || !selectedVariant || effectivePrice === null) return;
-    const key = `${product.slug}:${selectedVariant.sku}`;
-    if (viewedVariantKeyRef.current === key) return;
-    const sent = trackEvent(
-      "view_item",
-      buildViewItemParams({
-        itemId: selectedVariant.sku,
-        itemName: product.name,
-        itemVariant: selectedVariant.name,
-        price: effectivePrice,
-        quantity: 1
-      })
-    );
-    if (sent) {
-      viewedVariantKeyRef.current = key;
-    }
-  }, [analyticsGranted, effectivePrice, product.name, product.slug, selectedVariant, trackEvent]);
-  const originalPrice = selectedDisplay?.originalPriceVnd ?? null;
-  const hasDiscount =
-    effectivePrice !== null && originalPrice !== null && originalPrice > effectivePrice;
+    if (!autoOn || total <= 1 || hov || media.kind !== "image") return;
+    const t = setInterval(() => {
+      setAnim(true);
+      setDir("next");
+      setMedia((p) => (p.kind !== "image" ? p : p.idx < n - 1 ? { kind: "image", idx: p.idx + 1 } : hasVid ? { kind: "video" } : { kind: "image", idx: 0 }));
+    }, 4500);
+    return () => clearInterval(t);
+  }, [autoOn, total, n, hasVid, hov, media.kind]);
 
-  const isInStock = selectedVariant?.availability === "in_stock";
-  const isSold = selectedVariant?.availability === "sold";
-  const isOutOfStock = selectedVariant?.availability === "out_of_stock";
+  const info = variant ? variantDisplay[variant.id] ?? null : null;
+  const price = info?.effectivePriceVnd ?? null;
+
+  useEffect(() => {
+    if (!analyticsGranted || !variant || price === null) return;
+    const k = `${product.slug}:${variant.sku}`;
+    if (viewedRef.current === k) return;
+    const item = toGa4Item({ itemId: variant.sku, itemName: product.name, itemVariant: variant.name ?? undefined, price, quantity: 1 });
+    if (trackEvent("view_item", { currency: "VND", value: item.price * item.quantity, items: [item] })) {
+      viewedRef.current = k;
+    }
+  }, [analyticsGranted, price, product.name, product.slug, variant, trackEvent]);
+
+  const pick = (v: PdpVariantSummary) => {
+    setVarId(v.id);
+    setAnim(true);
+    setDir("next");
+    setMedia({ kind: "image", idx: 0 });
+    setQty(1);
+    setFb(null);
+    const u = new URL(window.location.href);
+    u.searchParams.set("bien-the", v.sku);
+    window.history.replaceState(null, "", u.toString());
+  };
+
+  async function commit(mode: "add" | "buy") {
+    if (!variant || variant.availability !== "in_stock" || busy) return;
+    setBusy(mode);
+    setFb(null);
+    try {
+      const { runPdpCartCommit } = await import("@/lib/cart-add-action");
+      const r = await runPdpCartCommit({
+        mode,
+        variantId: variant.id,
+        sku: variant.sku,
+        variantName: variant.name || null,
+        productName: product.name,
+        productSlug: product.slug,
+        priceVnd: price ?? (Number(variant.effectivePriceVnd) || 0),
+        quantity: qty,
+        imageUrl: activeImg?.url || gallery[0]?.url || null,
+        imageAlt: activeImg?.alt || product.name,
+        setTotalQuantity,
+        showCartToast,
+        trackEvent,
+        onBuySuccess: () => router.push("/thanh-toan")
+      });
+      if (r) setFb(r);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const orig = info?.originalPriceVnd ?? null;
+  const inStock = variant?.availability === "in_stock";
+  const sold = variant?.availability === "sold";
+  const oos = variant?.availability === "out_of_stock";
+
+  const badge = variant && info ? (
+    <PdpAvailabilityBadges
+      availability={variant.availability}
+      lowStock={variant.lowStock}
+      fallbackText={info.availabilityText}
+    />
+  ) : null;
+
+  const varCodes = new Set((info?.attributes ?? []).map((a) => a.code));
 
   return (
-    <div className="grid gap-8 lg:grid-cols-2 lg:items-start">
-      <div className="space-y-3">
-        <div className="overflow-hidden rounded-2xl border border-[#DFD6C8] bg-[#F3EDE4]">
-          {activeImage?.mainProps ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              {...activeImage.mainProps}
-              alt={activeImage.alt}
-              data-testid="pdp-main-image"
-            />
+    <div className="grid gap-6 md:grid-cols-2 md:items-start">
+      <div className="space-y-3" onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}>
+        <div className={`th-pdp-gallery-stage relative overflow-hidden${media.kind === "image" && (oos || sold) ? " th-img-oos" : ""}`}>
+          <span aria-hidden="true" className="th-pdp-img-gold-inner pointer-events-none absolute inset-[5px] z-[6] hidden" />
+          {media.kind === "video" && reviewVideo ? (
+            <Suspense fallback={<div className="aspect-square w-full bg-[#18110D]" />}>
+              <LazyUnavail
+                mode="video"
+                video={reviewVideo}
+                loopVideo={!autoOn}
+                onVideoEnded={() => { if (autoOn && n) { setDir("next"); setMedia({ kind: "image", idx: 0 }); } }}
+              />
+            </Suspense>
           ) : (
-            <div className="flex aspect-[4/3] w-full items-center justify-center text-sm text-[#57534E]">
-              Chưa có hình ảnh sản phẩm
-            </div>
+            <>
+              <div key={`pdp-slide-${idx}`} data-slide-dir={dir} className={anim ? "th-pdp-slide-stage" : undefined}>
+                {activeImg?.mainProps ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img {...activeImg.mainProps} alt={activeImg.alt} data-testid="pdp-main-image" />
+                ) : (
+                  <div className="th-pdp-empty-img">Chưa có hình ảnh sản phẩm</div>
+                )}
+              </div>
+              {oos || sold ? <Suspense fallback={null}><LazyUnavail mode="overlay" isSold={sold} /></Suspense> : null}
+            </>
           )}
+          {total > 1 ? (
+            <>
+              <span className="th-pdp-counter">{media.kind === "video" ? n + 1 : idx + 1} / {total}</span>
+              <button type="button" data-testid="pdp-gallery-prev" aria-label="Ảnh trước" onClick={() => step(-1)} className="th-pdp-nav-btn left-2.5"><Ico d="m15 18-6-6 6-6" /></button>
+              <button type="button" data-testid="pdp-gallery-next" aria-label="Ảnh tiếp theo" onClick={() => step(1)} className="th-pdp-nav-btn right-2.5"><Ico d="m9 18 6-6-6-6" /></button>
+            </>
+          ) : null}
         </div>
 
-        {galleryImages.length > 1 ? (
-          <div className="flex flex-wrap gap-2" role="list" aria-label="Thư viện ảnh sản phẩm">
-            {galleryImages.map((img, idx) => (
-              <button
-                key={`${img.url}-${idx}`}
-                type="button"
-                onClick={() => setSelectedImageIdx(idx)}
-                aria-label={`Xem ảnh ${idx + 1}`}
-                aria-pressed={idx === selectedImageIdx}
-                className={`overflow-hidden rounded-lg border-2 ${
-                  idx === selectedImageIdx ? "border-[#7C2D12]" : "border-[#DFD6C8]"
-                }`}
-              >
-                {img.thumbProps ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img {...img.thumbProps} alt={img.thumbAlt} />
-                ) : null}
-              </button>
-            ))}
-          </div>
+        {n > 1 || hasVid ? (
+          <ul className="flex flex-wrap gap-2" aria-label="Thư viện ảnh và video sản phẩm">
+            {imgs.map((img, i) => {
+              const on = media.kind === "image" && media.idx === i;
+              return (
+                <li key={`${img.url}-${i}`}>
+                  <button
+                    type="button"
+                    onClick={() => goIdx(i)}
+                    onMouseEnter={() => { if (hoverThumb) goIdx(i); }}
+                    aria-label={`Xem ảnh ${i + 1}`}
+                    aria-pressed={on}
+                    data-active={on ? "true" : "false"}
+                    className="th-pdp-thumb-btn th-pdp-thumb-img"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {img.thumbProps ? <img {...img.thumbProps} alt={img.thumbAlt} /> : null}
+                  </button>
+                </li>
+              );
+            })}
+            {reviewVideo ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => { setDir("next"); setMedia({ kind: "video" }); }}
+                  aria-label="Xem video review sản phẩm"
+                  aria-pressed={media.kind === "video"}
+                  data-active={media.kind === "video" ? "true" : "false"}
+                  data-testid="pdp-video-thumb"
+                  className="th-pdp-thumb-btn th-pdp-thumb-vid group"
+                >
+                  {videoThumbContent}
+                </button>
+              </li>
+            ) : null}
+          </ul>
         ) : null}
       </div>
 
-      <div className="space-y-6 rounded-2xl border border-[#DFD6C8] bg-white p-6">
-        {headerSlot}
+      <div className="th-pdp-info-col flex flex-col" data-testid="pdp-info-column">
+        <div className="th-pdp-head-group flex flex-col">
+          {titleSlot ?? <h1>{product.name}</h1>}
+          {badge ? (
+            <div className="th-pdp-badge-row">
+              {badge}
+              {oos || sold ? <Suspense fallback={null}><LazyUnavail mode="contact" isSold={sold} safeZaloUrl={zaloUrl ?? null} safeTelHref={telHref ?? null} /></Suspense> : null}
+            </div>
+          ) : null}
+          {variant && info ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="th-pdp-price" data-testid="pdp-effective-price">{info.effectivePriceFormatted}</span>
+              {price !== null && orig !== null && orig > price && info.originalPriceFormatted ? (
+                <span className="th-pdp-orig-price" data-testid="pdp-original-price">{info.originalPriceFormatted}</span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="th-pdp-empty-var">Sản phẩm hiện chưa có phiên bản mở bán.</div>
+          )}
+        </div>
 
-        {selectedVariant && selectedDisplay ? (
-          <div className="space-y-2 border-y border-[#EFE7DB] py-4">
-            <div className="flex flex-wrap items-baseline gap-3">
-              <span className="text-2xl font-bold text-[#7C2D12]" data-testid="pdp-effective-price">
-                {selectedDisplay.effectivePriceFormatted}
-              </span>
-              {hasDiscount && selectedDisplay.originalPriceFormatted ? (
-                <span className="text-base text-[#57534E] line-through" data-testid="pdp-original-price">
-                  {selectedDisplay.originalPriceFormatted}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="font-mono text-xs text-[#57534E]" data-testid="pdp-selected-sku">
-                SKU: {selectedVariant.sku}
-              </span>
-              <span
-                data-testid="pdp-availability"
-                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  isInStock
-                    ? "bg-[#DCFCE7] text-[#14532D]"
-                    : isSold
-                      ? "bg-[#1C1917] text-white"
-                      : "bg-[#F3EDE4] text-[#57534E]"
-                }`}
-              >
-                {selectedDisplay.availabilityText}
-              </span>
-              {isInStock && selectedVariant.lowStock ? (
-                <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-semibold text-[#7C2D12]">
-                  Sắp hết hàng
-                </span>
-              ) : null}
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-lg border border-[#DFD6C8] bg-[#FAF7F2] p-4 text-sm text-[#57534E]">
-            Sản phẩm hiện chưa có phiên bản mở bán.
-          </div>
-        )}
+        <section aria-label="Thông số sản phẩm" data-testid="pdp-specs-table">
+          <dl className="th-pdp-specs-list">
+            {variant ? <div className="th-pdp-spec-row"><dt>Mã sản phẩm</dt><dd><span className="font-mono text-xs text-[#1F1E1C]" data-testid="pdp-selected-sku">{variant.sku}</span></dd></div> : null}
+            {staticSpecsSlot}
+            {(info?.attributes ?? []).map((a) => <div key={`v-${a.code}`} className="th-pdp-spec-row"><dt>{a.name}</dt><dd>{a.formatted}</dd></div>)}
+            {productSpecAttributes.filter((a) => !varCodes.has(a.code)).map((a) => <div key={`p-${a.code}`} className="th-pdp-spec-row"><dt>{a.name}</dt><dd>{a.formatted}</dd></div>)}
+            {brandRowSlot}
+          </dl>
+        </section>
 
         {product.variants.length > 1 ? (
           <div>
-            <p className="text-sm font-semibold text-[#1C1917]">Chọn phiên bản / dung tích</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#0A0A0A]">Chọn phiên bản / dung tích</p>
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Chọn phiên bản">
-              {product.variants.map((variant) => {
-                const selected = variant.id === selectedVariant?.id;
-                const label = variant.name || variant.sku;
-                const info = variantDisplay[variant.id];
+              {product.variants.map((v) => {
+                const on = v.id === variant?.id;
+                const vi = variantDisplay[v.id];
                 return (
-                  <button
-                    key={variant.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => handleSelectVariant(variant)}
-                    data-testid={`variant-option-${variant.sku}`}
-                    className={`rounded-lg border px-3.5 py-2 text-left text-sm transition-colors ${
-                      selected
-                        ? "border-[#7C2D12] bg-[#7C2D12] font-semibold text-white"
-                        : "border-[#DFD6C8] bg-[#FAF7F2] text-[#1C1917] hover:border-[#7C2D12]"
-                    }`}
-                  >
-                    <span className="block">{label}</span>
-                    <span className={`block text-xs ${selected ? "text-white/90" : "text-[#57534E]"}`}>
-                      {info?.effectivePriceFormatted} · {info?.availabilityText}
+                  <button key={v.id} type="button" role="radio" aria-checked={on} onClick={() => pick(v)} data-testid={`variant-option-${v.sku}`} className="th-pdp-var-btn">
+                    <span className="block">{v.name || v.sku}</span>
+                    <span className={`block text-xs ${on ? "text-white/90" : "text-[#474747]"}`}>
+                      {vi?.effectivePriceFormatted} · {v.availability === "in_stock" && v.lowStock ? "Sắp hết hàng" : vi?.availabilityText}
                     </span>
                   </button>
                 );
@@ -299,139 +386,30 @@ export function ProductDetailClient({
           </div>
         ) : null}
 
-        {selectedDisplay && selectedDisplay.attributes.length > 0 ? (
-          <dl className="grid grid-cols-2 gap-2 rounded-lg bg-[#FAF7F2] p-3 text-sm">
-            {selectedDisplay.attributes.map((attr) => (
-              <div key={attr.code}>
-                <dt className="text-xs text-[#57534E]">{attr.name}</dt>
-                <dd className="font-medium text-[#1C1917]">{attr.formatted}</dd>
+        {inStock ? (
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-stretch gap-2.5">
+              <div className="th-pdp-qty-box" aria-label="Số lượng">
+                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng" className="th-pdp-qty-btn"><Ico d="M5 12h14" c="h-3.5 w-3.5" /></button>
+                <span className="min-w-9 text-center text-sm font-semibold text-[#1F1E1C]" data-testid="pdp-qty">{qty}</span>
+                <button type="button" onClick={() => setQty((q) => Math.min(20, q + 1))} aria-label="Tăng số lượng" className="th-pdp-qty-btn"><Ico d="M5 12h14M12 5v14" c="h-3.5 w-3.5" /></button>
               </div>
-            ))}
-          </dl>
-        ) : null}
-
-        {isInStock ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center rounded-lg border border-[#DFD6C8] bg-[#FAF7F2]">
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  aria-label="Giảm số lượng"
-                  className="px-3 py-2 text-[#1C1917] hover:bg-[#EFE7DB]"
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12h14" />
-                  </svg>
-                </button>
-                <span className="min-w-10 text-center text-sm font-semibold" data-testid="pdp-qty">
-                  {quantity}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQuantity((q) => Math.min(20, q + 1))}
-                  aria-label="Tăng số lượng"
-                  className="px-3 py-2 text-[#1C1917] hover:bg-[#EFE7DB]"
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12h14" />
-                    <path d="M12 5v14" />
-                  </svg>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleAddToCart}
-                data-testid="pdp-add-to-cart"
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#7C2D12] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#62220D] disabled:opacity-60"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
-                  <path d="M3 6h18" />
-                  <path d="M16 10a4 4 0 0 1-8 0" />
-                </svg>
-                {submitting ? "Đang thêm..." : "Thêm vào giỏ hàng"}
+              <button type="button" disabled={busy !== null} onClick={() => void commit("buy")} data-testid="pdp-buy-now" className="th-pdp-buy-now th-pdp-buy-btn">
+                <Ico d="M13 2 3 14h9l-1 8 10-12h-9z" />
+                {busy === "buy" ? "Đang xử lý..." : "Mua ngay"}
               </button>
             </div>
-
-            {feedback ? (
-              <div
-                role={feedback.type === "error" ? "alert" : "status"}
-                data-testid="pdp-cart-feedback"
-                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-sm ${
-                  feedback.type === "success"
-                    ? "border-[#14532D]/30 bg-[#DCFCE7] text-[#14532D]"
-                    : "border-red-300 bg-red-50 text-red-900"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  {feedback.type === "success" ? (
-                    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="m9 12 2 2 4-4" />
-                    </svg>
-                  ) : null}
-                  {feedback.message}
-                </span>
-                {feedback.type === "success" ? (
-                  <Link href="/gio-hang" className="font-semibold underline">
-                    Xem giỏ hàng
-                  </Link>
-                ) : null}
-              </div>
-            ) : null}
+            <button type="button" disabled={busy !== null} onClick={() => void commit("add")} data-testid="pdp-add-to-cart" className="th-pdp-atc-btn">
+              <Ico d="M6 2 3 6v14h18V6l-3-4ZM3 6h18" />
+              {busy === "add" ? "Đang thêm..." : "Thêm vào giỏ hàng"}
+            </button>
+            {fb ? <Suspense fallback={null}><LazyUnavail mode="feedback" feedback={fb} /></Suspense> : null}
           </div>
-        ) : isOutOfStock ? (
-          <div className="rounded-lg border border-[#DFD6C8] bg-[#FAF7F2] p-4">
-            <p className="text-sm font-semibold text-[#1C1917]">Phiên bản này hiện tạm hết hàng.</p>
-            <p className="mt-1 text-xs text-[#57534E]">
-              Nhắn tin cho Trà Hiên để nhận thông báo ngay khi có đợt hàng mới.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {zaloUrl ? (
-                <a
-                  href={zaloUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-lg bg-[#7C2D12] px-4 py-2 text-sm font-semibold text-white hover:bg-[#62220D]"
-                >
-                  Báo khi có hàng qua Zalo
-                </a>
-              ) : (
-                <Link
-                  href="/trang/lien-he"
-                  className="rounded-lg bg-[#7C2D12] px-4 py-2 text-sm font-semibold text-white hover:bg-[#62220D]"
-                >
-                  Báo khi có hàng
-                </Link>
-              )}
-              {hotline ? (
-                <a
-                  href={`tel:${hotline.replace(/\s+/g, "")}`}
-                  className="rounded-lg border border-[#DFD6C8] bg-white px-4 py-2 text-sm font-medium text-[#1C1917]"
-                >
-                  Gọi {hotline}
-                </a>
-              ) : null}
-            </div>
-          </div>
-        ) : isSold ? (
-          <div
-            data-testid="pdp-sold-unique-notice"
-            className="rounded-lg border border-[#1C1917] bg-[#FAF7F2] p-4"
-          >
-            <p className="text-sm font-semibold text-[#1C1917]">
-              Tác phẩm độc bản này đã có chủ sở hữu.
-            </p>
-            <p className="mt-1 text-xs text-[#57534E]">
-              Mời bạn tham khảo các tác phẩm tương tự còn hàng bên dưới hoặc liên hệ để tìm mẫu cùng chất đất/nghệ nhân.
-            </p>
-          </div>
+        ) : oos || sold ? (
+          <Suspense fallback={null}>
+            <LazyUnavail isSold={sold} brandName={brandName} safeZaloUrl={zaloUrl ?? null} safeTelHref={telHref ?? null} hotline={hotline} />
+          </Suspense>
         ) : null}
-
-        {footerSlot}
       </div>
     </div>
   );

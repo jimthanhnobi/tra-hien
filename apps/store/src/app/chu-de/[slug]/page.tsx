@@ -18,6 +18,7 @@ import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
 
@@ -89,16 +90,18 @@ export default async function LandingTopicPage({
   ]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
-      <div>
+      <div className="border-b border-[#EAEAEA] pb-5">
         <Breadcrumbs
           items={[
             { label: "Trang chủ", href: "/" },
             { label: landing.h1 || landing.title }
           ]}
         />
-        <h1 className="text-3xl font-bold text-[#1C1917]">{landing.h1 || landing.title}</h1>
+        <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">
+          {landing.h1 || landing.title}
+        </h1>
         <div className="mt-4 max-w-3xl">
           <RichHtml html={landing.introHtml} />
         </div>
@@ -109,16 +112,15 @@ export default async function LandingTopicPage({
         filterState={filterState}
         productPage={productsRes.data}
         listName={landing.h1 || landing.title}
+        afterProducts={
+          landing.bodyHtml ? (
+            <CollapsibleRichContent
+              html={landing.bodyHtml}
+              ariaLabel={`Nội dung chuyên sâu về ${landing.title}`}
+            />
+          ) : null
+        }
       />
-
-      {landing.bodyHtml ? (
-        <section
-          aria-label={`Nội dung chuyên sâu về ${landing.title}`}
-          className="rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8"
-        >
-          <RichHtml html={landing.bodyHtml} />
-        </section>
-      ) : null}
     </div>
   );
 }
