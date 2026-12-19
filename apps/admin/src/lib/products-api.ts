@@ -8,6 +8,11 @@ export type ProductImage = Schemas["ProductImage"];
 export type ProductPatch = Schemas["ProductPatch"];
 export type VariantPatch = Schemas["VariantPatch"];
 export type ProductValue = Schemas["ProductValue"];
+export type ProductImportResult = Schemas["ProductImportResult"];
+export type ProductImportSummary = Schemas["ProductImportSummary"];
+export type ProductImportGroupResult = Schemas["ProductImportGroupResult"];
+export type ProductImportRow = Schemas["ProductImportRow"];
+export type ProductImportError = Schemas["ProductImportError"];
 export type ProductQuery = NonNullable<paths["/api/v1/admin/products"]["get"]["parameters"]["query"]>;
 
 function required<T>(data: T | undefined): T {
@@ -198,6 +203,18 @@ export class ProductsApi {
       throw new ProductUploadError("Ảnh chưa sẵn sàng để sử dụng công khai.");
     }
     return asset;
+  }
+
+  async importProducts(file: File, dryRun: boolean): Promise<ProductImportResult> {
+    return required((await this.admin.client.POST("/api/v1/admin/products/import", {
+      params: { query: { dryRun } },
+      body: { file: file.name },
+      bodySerializer: () => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return form;
+      }
+    })).data);
   }
 }
 
