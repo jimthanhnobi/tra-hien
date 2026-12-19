@@ -32,6 +32,7 @@ import { OrdersScreen, type OrdersPage } from "./orders/orders-screen";
 import { SeoScreen } from "./seo/seo-screen";
 import { FinanceScreen } from "./finance/finance-screen";
 import { MarketingScreen } from "./marketing/marketing-screen";
+import { StaffScreen } from "./staff/staff-screen";
 
 export { StatusPage } from "./shell/status-page";
 
@@ -98,6 +99,7 @@ function AdminScreenContent({
   if (path === "/content") return <ContentScreen permissions={auth.user.permissions} />;
   if (path === "/seo") return <SeoScreen permissions={auth.user.permissions} />;
   if (path === "/finance") return <FinanceScreen user={auth.user} />;
+  if (path === "/staff") return <StaffScreen user={auth.user} />;
   if (item) return <ModulePlaceholder title={item.label} />;
   return <StatusPage status={404} embedded />;
 }
