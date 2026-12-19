@@ -97,7 +97,8 @@ export class ApiError extends Error {
       campaign_not_found: "Chiến dịch marketing được chọn không tồn tại.",
       campaign_channel_mismatch: "Kênh chi phí phải khớp với kênh của chiến dịch marketing được chọn.",
       export_limit_exceeded: "Dữ liệu xuất vượt quá giới hạn tối đa (50.000 dòng hoặc 32 MiB). Vui lòng chọn khoảng thời gian ngắn hơn (theo từng tháng).",
-      idempotency_reconciliation_required: "Không tìm thấy biên lai thao tác trước đó. Vui lòng kiểm tra lại dữ liệu trước khi thử lại."
+      idempotency_reconciliation_required: "Không tìm thấy biên lai thao tác trước đó. Vui lòng kiểm tra lại dữ liệu trước khi thử lại.",
+      last_active_owner: "Không thể tắt hoạt động, khóa hoặc gỡ vai trò của chủ shop hoạt động cuối cùng."
     };
     super(status === 429 ? "Có quá nhiều yêu cầu. Vui lòng chờ một phút rồi thử lại."
       : messages[code] ?? (status === 403 ? messages.forbidden
