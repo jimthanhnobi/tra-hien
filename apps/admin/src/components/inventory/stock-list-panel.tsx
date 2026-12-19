@@ -1,9 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+import {
+  BookOpen,
+  Copy,
+  MoreHorizontal,
+  PackagePlus,
+  X
+} from "lucide-react";
+import { cn } from "../../lib/cn";
 import {
   InventoryApi,
   cacheVariantLabels,
@@ -13,35 +22,289 @@ import {
   type StockRow
 } from "../../lib/inventory-api";
 import {
-  availabilityLabels,
   formatCostVnd,
   formatInt,
+  shortVariantId,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
-import { DataTable, paginationParams } from "../data-table";
 import { useAdmin } from "../providers";
-import { FormError } from "../ui";
+import {
+  Button,
+  CopyableText,
+  DataTable,
+  FormErrorBanner,
+  INVENTORY_AVAILABILITY_BADGE,
+  RowContextMenuButton,
+  SegmentedSummaryBar,
+  Select,
+  StatusBadge,
+  buttonClassName,
+  copyTextToClipboard,
+  paginationParams,
+  useToast,
+  type RowContextMenuItem,
+  type SelectOption,
+  type SummarySegment
+} from "../ui/index";
 import { AlertsPanel } from "./alerts-panel";
+
+const SEARCH_DEBOUNCE_MS = 450;
+
+const STOCK_COLUMN_LABELS: Readonly<Record<string, string>> = {
+  variant: "Biến thể",
+  type: "Loại sản phẩm",
+  availability: "Trạng thái",
+  onHand: "Tồn kho",
+  reserved: "Đang giữ",
+  available: "Khả dụng",
+  avgCostVnd: "Giá vốn BQ",
+  actions: "Thao tác"
+};
+
+function resolveStockBadge(item: StockRow, canWrite: boolean) {
+  if (item.availability === "out_of_stock") {
+    return INVENTORY_AVAILABILITY_BADGE.out_of_stock;
+  }
+  if (canWrite && item.lowStock) {
+    return INVENTORY_AVAILABILITY_BADGE.low_stock;
+  }
+  return INVENTORY_AVAILABILITY_BADGE.in_stock;
+}
+
+function availableToneClass(item: StockRow): string {
+  if (item.availability === "out_of_stock" || Number(item.available ?? 0) <= 0) {
+    return "text-[var(--bad-fg)]";
+  }
+  if (item.lowStock) {
+    return "text-[var(--warn-fg)]";
+  }
+  return "text-[var(--ok-fg)]";
+}
+
+const StockSummaryBar = memo(function StockSummaryBar({
+  canWrite,
+  activeStatus,
+  onSelectStatus
+}: {
+  canWrite: boolean;
+  activeStatus: string;
+  onSelectStatus: (nextStatus: string) => void;
+}) {
+  const { api: admin } = useAdmin();
+  const api = useMemo(() => new InventoryApi(admin), [admin]);
+
+  const totalQuery = useQuery({
+    queryKey: [...inventoryStockKey, "summary", "total"],
+    queryFn: ({ signal }) => api.listStock({ page: 1, pageSize: 1 }, signal),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
+  });
+
+  const inStockQuery = useQuery({
+    queryKey: [...inventoryStockKey, "summary", "in"],
+    queryFn: ({ signal }) =>
+      api.listStock({ page: 1, pageSize: 1, status: "in" }, signal),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
+  });
+
+  const outOfStockQuery = useQuery({
+    queryKey: [...inventoryStockKey, "summary", "out"],
+    queryFn: ({ signal }) =>
+      api.listStock({ page: 1, pageSize: 1, status: "out" }, signal),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
+  });
+
+  const lowStockQuery = useQuery({
+    queryKey: [...inventoryStockKey, "summary", "low"],
+    queryFn: ({ signal }) =>
+      api.listStock({ page: 1, pageSize: 1, status: "low" }, signal),
+    enabled: canWrite,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
+  });
+
+  const toggleStatus = useCallback(
+    (target: string) => {
+      onSelectStatus(activeStatus === target ? "" : target);
+    },
+    [activeStatus, onSelectStatus]
+  );
+
+  const segments = useMemo<SummarySegment[]>(() => {
+    const inVal =
+      inStockQuery.data != null ? Number(inStockQuery.data.totalItems ?? 0) : null;
+    const outVal =
+      outOfStockQuery.data != null
+        ? Number(outOfStockQuery.data.totalItems ?? 0)
+        : null;
+    const lowVal =
+      canWrite && lowStockQuery.data != null
+        ? Number(lowStockQuery.data.totalItems ?? 0)
+        : null;
+
+    const list: SummarySegment[] = [
+      {
+        id: "in",
+        label: "Còn hàng",
+        value: inVal,
+        tone: "ok",
+        active: activeStatus ? activeStatus === "in" : undefined,
+        title: "Lọc các biến thể còn hàng",
+        onClick: () => toggleStatus("in")
+      },
+      ...(canWrite
+        ? [
+            {
+              id: "low",
+              label: "Tồn thấp",
+              value: lowVal,
+              tone: "warn" as const,
+              active: activeStatus ? activeStatus === "low" : undefined,
+              title: "Lọc các biến thể dưới ngưỡng tồn thấp",
+              onClick: () => toggleStatus("low")
+            }
+          ]
+        : []),
+      {
+        id: "out",
+        label: "Hết hàng",
+        value: outVal,
+        tone: "bad",
+        active: activeStatus ? activeStatus === "out" : undefined,
+        title: "Lọc các biến thể hết hàng",
+        onClick: () => toggleStatus("out")
+      }
+    ];
+    return list;
+  }, [
+    inStockQuery.data,
+    outOfStockQuery.data,
+    lowStockQuery.data,
+    canWrite,
+    activeStatus,
+    toggleStatus
+  ]);
+
+  const isLoading =
+    totalQuery.isPending ||
+    inStockQuery.isPending ||
+    outOfStockQuery.isPending ||
+    (canWrite && lowStockQuery.isPending);
+
+  const totalText =
+    totalQuery.data != null
+      ? `${formatInt(totalQuery.data.totalItems)} biến thể`
+      : "—";
+
+  return (
+    <SegmentedSummaryBar
+      label="Tổng quan tồn kho"
+      value={totalText}
+      note={
+        canWrite
+          ? "Nhấn vào từng nhóm để lọc nhanh danh sách tồn kho."
+          : "Hiển thị trạng thái còn hàng / hết hàng theo quyền được cấp."
+      }
+      segments={segments}
+      loading={isLoading}
+    />
+  );
+});
+
+const StockRowActions = memo(function StockRowActions({
+  item,
+  canUseReceipts,
+  onCopySku
+}: {
+  item: StockRow;
+  canUseReceipts: boolean;
+  onCopySku: (sku: string) => void;
+}) {
+  return (
+    <div className="inline-flex items-center justify-end gap-1">
+      <Link
+        href={`/inventory/${item.variantId}/movements`}
+        aria-label={`Xem sổ kho ${item.sku}`}
+        className={buttonClassName({ variant: "outline", size: "sm" })}
+      >
+        <BookOpen size={13} aria-hidden="true" />
+        <span>Sổ kho</span>
+      </Link>
+
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Thao tác thêm cho ${item.sku}`}
+          >
+            <MoreHorizontal size={15} aria-hidden="true" />
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={6}
+            className="z-40 min-w-[176px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[var(--shadow-popover)]"
+          >
+            {canUseReceipts && (
+              <DropdownMenu.Item asChild>
+                <Link
+                  href={`/inventory/receipts/new?variantId=${item.variantId}`}
+                  className="flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-[var(--fg)] outline-none hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
+                >
+                  <PackagePlus
+                    size={14}
+                    aria-hidden="true"
+                    className="text-[var(--muted)]"
+                  />
+                  <span>Nhập thêm</span>
+                </Link>
+              </DropdownMenu.Item>
+            )}
+            <DropdownMenu.Item
+              onSelect={() => onCopySku(item.sku)}
+              className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-[var(--fg)] outline-none hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
+            >
+              <Copy size={14} aria-hidden="true" className="text-[var(--muted)]" />
+              <span>Sao chép SKU</span>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
+  );
+});
 
 export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
+  const toast = useToast();
 
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [typeId, setTypeId] = useState("");
   const [status, setStatus] = useState("");
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20
+  });
 
-  const searchPending = search.trim() !== q;
+  const trimmedSearch = search.trim();
+  const searchPending = trimmedSearch !== q;
   useEffect(() => {
     if (!searchPending) return;
-    const timer = window.setTimeout(() => {
-      setQ(search.trim());
-      setPagination(previous => ({ ...previous, pageIndex: 0 }));
-    }, 250);
+    const timer = window.setTimeout(
+      () => {
+        setQ(trimmedSearch);
+        setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+      },
+      trimmedSearch ? SEARCH_DEBOUNCE_MS : 0
+    );
     return () => window.clearTimeout(timer);
-  }, [search, searchPending]);
+  }, [trimmedSearch, searchPending]);
 
   // Never send status=low without inventory.write to prevent 403 loops.
   const effectiveStatus = status === "low" && !perms.canWrite ? "" : status;
@@ -51,24 +314,142 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     queryKey: inventoryProductTypesKey,
     queryFn: ({ signal }) => api.listProductTypes(signal),
     enabled: perms.canReadCatalog,
+    staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
 
-  const params = {
-    ...paginationParams(pagination),
-    q: q || undefined,
-    status: effectiveStatus || undefined,
-    type: effectiveType || undefined
-  };
+  const params = useMemo(
+    () => ({
+      ...paginationParams(pagination),
+      q: q || undefined,
+      status: effectiveStatus || undefined,
+      type: effectiveType || undefined
+    }),
+    [pagination, q, effectiveStatus, effectiveType]
+  );
 
   const stock = useQuery({
     queryKey: [...inventoryStockKey, params],
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const result = await api.listStock(params, signal);
-      if (!signal.aborted) cacheVariantLabels(queries, result.items.map(toVariantLabel));
+      if (!signal.aborted) {
+        cacheVariantLabels(queries, result.items.map(toVariantLabel));
+      }
       return result;
     }
   });
+
+  const handleSelectStatus = useCallback((nextStatus: string) => {
+    setStatus(nextStatus);
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+  }, []);
+
+  const handleSelectType = useCallback((nextType: string) => {
+    setTypeId(nextType);
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    setSearch("");
+    setQ("");
+    setTypeId("");
+    setStatus("");
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+  }, []);
+
+  const handleCopySku = useCallback(
+    (sku: string) => {
+      void copyTextToClipboard(sku).then((ok) => {
+        if (ok) {
+          toast.success("Đã sao chép SKU", sku);
+        } else {
+          toast.error(
+            "Không thể sao chép SKU",
+            "Trình duyệt chặn truy cập bộ nhớ tạm."
+          );
+        }
+      });
+    },
+    [toast]
+  );
+
+  const getRowContextMenu = useCallback(
+    (item: StockRow): { title: string; items: readonly RowContextMenuItem[] } => {
+      const fullName = item.variantName
+        ? `${item.productName} · ${item.variantName}`
+        : item.productName;
+      const navItems: RowContextMenuItem[] = [
+        ...(perms.canViewMovements
+          ? [
+              {
+                id: "open-movements",
+                label: "Xem sổ kho",
+                href: `/inventory/${item.variantId}/movements`,
+                icon: <BookOpen size={14} aria-hidden="true" className="opacity-70" />,
+                dividerBefore: true
+              }
+            ]
+          : []),
+        ...(perms.canUseReceipts
+          ? [
+              {
+                id: "create-receipt",
+                label: "Nhập thêm hàng",
+                href: `/inventory/receipts/new?variantId=${item.variantId}`,
+                icon: <PackagePlus size={14} aria-hidden="true" className="opacity-70" />,
+                dividerBefore: !perms.canViewMovements
+              }
+            ]
+          : [])
+      ];
+
+      return {
+        title: item.sku,
+        items: [
+          {
+            id: "copy-sku",
+            label: "Sao chép SKU",
+            hint: item.sku,
+            copyValue: item.sku,
+            copyLabel: "SKU"
+          },
+          {
+            id: "copy-product-name",
+            label: "Sao chép tên sản phẩm",
+            copyValue: item.productName,
+            copyLabel: "tên sản phẩm"
+          },
+          ...(item.variantName
+            ? [
+                {
+                  id: "copy-variant-name",
+                  label: "Sao chép tên biến thể",
+                  copyValue: fullName,
+                  copyLabel: "tên biến thể"
+                }
+              ]
+            : []),
+          {
+            id: "copy-variant-id",
+            label: "Sao chép mã biến thể",
+            hint: shortVariantId(item.variantId),
+            copyValue: item.variantId,
+            copyLabel: "mã biến thể"
+          },
+          ...navItems
+        ]
+      };
+    },
+    [perms.canUseReceipts, perms.canViewMovements]
+  );
+
+  const handleRefresh = useCallback(() => {
+    void stock.refetch();
+    void queries.invalidateQueries({ queryKey: [...inventoryStockKey, "summary"] });
+  }, [stock, queries]);
 
   const typeMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -76,144 +457,191 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     return map;
   }, [productTypes.data]);
 
+  const typeOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "", label: "Tất cả loại" },
+      ...(productTypes.data ?? []).map((item) => ({
+        value: item.id,
+        label: item.name
+      }))
+    ],
+    [productTypes.data]
+  );
+
+  const statusOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "", label: "Tất cả trạng thái" },
+      { value: "in", label: "Còn hàng" },
+      { value: "out", label: "Hết hàng" },
+      ...(perms.canWrite ? [{ value: "low", label: "Tồn thấp" }] : [])
+    ],
+    [perms.canWrite]
+  );
+
   const columns = useMemo<ColumnDef<StockRow>[]>(() => {
     const base: ColumnDef<StockRow>[] = [
       {
         id: "variant",
         header: "Biến thể",
-        cell: ({ row: { original: item } }) => (
-          <div className="inventory-variant-id">
-            <strong>{item.sku}</strong>
-            <span>{item.productName}{item.variantName ? ` · ${item.variantName}` : ""}</span>
-          </div>
-        )
+        enableHiding: false,
+        cell: ({ row: { original: item } }) => {
+          const fullName = item.variantName
+            ? `${item.productName} · ${item.variantName}`
+            : item.productName;
+          return (
+            <div className="min-w-[190px] max-w-[320px] space-y-1">
+              <div>
+                <CopyableText
+                  variant="code-badge"
+                  size="xs"
+                  value={item.sku}
+                  label="SKU"
+                />
+              </div>
+              <div className="min-w-0">
+                <CopyableText
+                  variant="inline-hover"
+                  value={fullName}
+                  label={item.variantName ? "tên biến thể" : "tên sản phẩm"}
+                  textClassName="text-[13px] leading-snug text-[var(--fg-2)]"
+                  displayText={
+                    <>
+                      <span className="font-medium text-[var(--fg)]">
+                        {item.productName}
+                      </span>
+                      {item.variantName ? (
+                        <span className="text-[var(--muted)]">
+                          {" "}
+                          · {item.variantName}
+                        </span>
+                      ) : null}
+                    </>
+                  }
+                />
+              </div>
+            </div>
+          );
+        }
       }
     ];
+
     if (perms.canReadCatalog) {
       base.push({
         id: "type",
         header: "Loại sản phẩm",
-        cell: ({ row }) => typeMap.get(row.original.productTypeId) ?? "—"
+        cell: ({ row }) => (
+          <span className="text-[13px] text-[var(--muted)]">
+            {typeMap.get(row.original.productTypeId) ?? "Chưa phân loại"}
+          </span>
+        )
       });
     }
+
     base.push({
       id: "availability",
       header: "Trạng thái",
-      cell: ({ row: { original: item } }) => (
-        <div className="inventory-badges">
-          <span className={`inventory-badge ${item.availability === "in_stock" ? "is-ok" : "is-muted"}`}>
-            {availabilityLabels[item.availability] ?? item.availability}
-          </span>
-          {perms.canWrite && item.lowStock && <span className="inventory-badge is-warning">Tồn thấp</span>}
-        </div>
-      )
+      cell: ({ row: { original: item } }) => {
+        const badge = resolveStockBadge(item, perms.canWrite);
+        return <StatusBadge label={badge.label} tone={badge.tone} />;
+      }
     });
+
     if (perms.canWrite) {
       base.push(
-        { id: "onHand", header: "Tồn kho", cell: ({ row }) => formatInt(row.original.onHand) },
-        { id: "reserved", header: "Đang giữ", cell: ({ row }) => formatInt(row.original.reserved) },
-        { id: "available", header: "Khả dụng", cell: ({ row }) => formatInt(row.original.available) }
+        {
+          id: "onHand",
+          header: "Tồn kho",
+          meta: { align: "right" as const },
+          cell: ({ row }) => (
+            <span className="text-[13px] font-medium text-[var(--fg)] tabular-nums">
+              {formatInt(row.original.onHand)}
+            </span>
+          )
+        },
+        {
+          id: "reserved",
+          header: "Đang giữ",
+          meta: { align: "right" as const },
+          cell: ({ row }) => (
+            <span className="text-[13px] text-[var(--muted)] tabular-nums">
+              {formatInt(row.original.reserved)}
+            </span>
+          )
+        },
+        {
+          id: "available",
+          header: "Khả dụng",
+          meta: { align: "right" as const },
+          cell: ({ row: { original: item } }) => (
+            <span
+              className={cn(
+                "text-[13px] font-semibold tabular-nums",
+                availableToneClass(item)
+              )}
+            >
+              {formatInt(item.available)}
+            </span>
+          )
+        }
       );
     }
+
     if (perms.canReadCosts) {
       base.push({
         id: "avgCostVnd",
         header: "Giá vốn BQ",
-        cell: ({ row }) => formatCostVnd(row.original.avgCostVnd)
+        meta: { align: "right" as const },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-[13px] text-[var(--fg-2)] tabular-nums">
+            {formatCostVnd(row.original.avgCostVnd)}
+          </span>
+        )
       });
     }
+
     if (perms.canViewMovements) {
       base.push({
         id: "actions",
         header: "Thao tác",
-        cell: ({ row }) => (
-          <Link
-            className="button secondary"
-            href={`/inventory/${row.original.variantId}/movements`}
-            aria-label={`Xem sổ kho ${row.original.sku}`}
-          >
-            Sổ kho
-          </Link>
+        enableHiding: false,
+        meta: { align: "right" as const },
+        cell: ({ row: { original: item } }) => (
+          <StockRowActions
+            item={item}
+            canUseReceipts={perms.canUseReceipts}
+            onCopySku={handleCopySku}
+          />
         )
       });
     }
+
     return base;
-  }, [perms, typeMap]);
+  }, [perms, typeMap, handleCopySku]);
+
+  const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus);
 
   return (
-    <div className="inventory-stack">
+    <div className="space-y-4">
+      <StockSummaryBar
+        canWrite={perms.canWrite}
+        activeStatus={effectiveStatus}
+        onSelectStatus={handleSelectStatus}
+      />
+
       {perms.canViewAlerts && <AlertsPanel />}
 
-      <section className="inventory-panel" aria-labelledby="inventory-stock-heading">
-        <div className="inventory-section-header">
-          <div>
-            <h2 id="inventory-stock-heading">Danh sách tồn kho</h2>
-            <p className="hint">
-              {perms.canWrite
-                ? "Theo dõi tồn kho, giữ hàng và khả dụng theo từng biến thể."
-                : "Hiển thị trạng thái còn hàng / hết hàng theo quyền được cấp."}
-            </p>
-          </div>
-          {perms.canUseReceipts && (
-            <Link className="button" href="/inventory/receipts/new">Tạo phiếu nhập</Link>
-          )}
-        </div>
+      {perms.canReadCatalog && productTypes.isError && (
+        <FormErrorBanner
+          error={productTypes.error}
+          onReload={() => void productTypes.refetch()}
+          reloadLabel="Tải lại loại sản phẩm"
+        />
+      )}
 
-        <div className="inventory-filters">
-          <label className="product-field">
-            Tìm SKU hoặc tên sản phẩm
-            <input
-              type="search"
-              maxLength={200}
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              placeholder="Nhập SKU hoặc tên…"
-            />
-          </label>
-          {perms.canReadCatalog && (
-            <label className="product-field">
-              Loại sản phẩm
-              <select
-                aria-label="Loại sản phẩm"
-                value={typeId}
-                onChange={event => {
-                  setTypeId(event.target.value);
-                  setPagination(prev => ({ ...prev, pageIndex: 0 }));
-                }}
-              >
-                <option value="">Tất cả loại</option>
-                {(productTypes.data ?? []).map(item => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="product-field">
-            Trạng thái tồn kho
-            <select
-              aria-label="Trạng thái tồn kho"
-              value={effectiveStatus}
-              onChange={event => {
-                setStatus(event.target.value);
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
-              }}
-            >
-              <option value="">Tất cả trạng thái</option>
-              <option value="in">Còn hàng</option>
-              <option value="out">Hết hàng</option>
-              {perms.canWrite && <option value="low">Tồn thấp</option>}
-            </select>
-          </label>
-        </div>
-
-        {perms.canReadCatalog && productTypes.isError && (
-          <div>
-            <FormError error={productTypes.error} />
-            <button type="button" className="button secondary" onClick={() => void productTypes.refetch()}>
-              Tải lại loại sản phẩm
-            </button>
-          </div>
-        )}
+      <section aria-labelledby="inventory-stock-heading">
+        <h2 id="inventory-stock-heading" className="sr-only">
+          Danh sách tồn kho
+        </h2>
 
         <DataTable<StockRow>
           caption="Danh sách tồn kho theo biến thể"
@@ -222,10 +650,181 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           totalItems={Number(stock.data?.totalItems ?? 0)}
           pagination={pagination}
           onPaginationChange={setPagination}
-          loading={searchPending || stock.isPending}
+          loading={stock.isPending && !stock.data}
+          fetching={stock.isFetching || searchPending}
+          searchLoading={searchPending || (stock.isFetching && Boolean(q))}
           error={stock.error}
           onRetry={() => void stock.refetch()}
-          getRowId={row => row.variantId}
+          onRefresh={handleRefresh}
+          getRowId={(row) => row.variantId}
+          showRowNumbers
+          getRowContextMenu={getRowContextMenu}
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Tìm SKU hoặc tên sản phẩm…"
+          searchLabel="Tìm SKU hoặc tên sản phẩm"
+          enableColumnVisibility
+          columnLabels={STOCK_COLUMN_LABELS}
+          itemUnitLabel="biến thể"
+          emptyMessage={
+            hasActiveFilters
+              ? "Không có biến thể nào khớp bộ lọc hiện tại."
+              : "Chưa có dữ liệu tồn kho."
+          }
+          toolbarFilters={
+            <>
+              {perms.canReadCatalog && (
+                <div className="w-full shrink-0 sm:w-[172px]">
+                  <Select
+                    size="sm"
+                    searchable="auto"
+                    ariaLabel="Loại sản phẩm"
+                    value={effectiveType}
+                    onValueChange={handleSelectType}
+                    options={typeOptions}
+                    disabled={productTypes.isPending}
+                  />
+                </div>
+              )}
+
+              <div className="w-full shrink-0 sm:w-[164px]">
+                <Select
+                  size="sm"
+                  searchable={false}
+                  ariaLabel="Trạng thái tồn kho"
+                  value={effectiveStatus}
+                  onValueChange={handleSelectStatus}
+                  options={statusOptions}
+                />
+              </div>
+
+              {hasActiveFilters && (
+                <Button variant="ghost" size="sm" onClick={handleClearFilters}>
+                  <X size={13} aria-hidden="true" />
+                  <span>Xóa lọc</span>
+                </Button>
+              )}
+            </>
+          }
+          renderMobileCard={(item, meta) => {
+            const badge = resolveStockBadge(item, perms.canWrite);
+            const fullName = item.variantName
+              ? `${item.productName} · ${item.variantName}`
+              : item.productName;
+            return (
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CopyableText
+                        variant="code-badge"
+                        size="xs"
+                        value={item.sku}
+                        label="SKU"
+                      />
+                      <StatusBadge label={badge.label} tone={badge.tone} />
+                    </div>
+                    <div className="min-w-0">
+                      <CopyableText
+                        variant="inline-hover"
+                        value={fullName}
+                        label={item.variantName ? "tên biến thể" : "tên sản phẩm"}
+                        textClassName="text-[13.5px] font-medium text-[var(--fg)]"
+                        displayText={
+                          <>
+                            <span>{item.productName}</span>
+                            {item.variantName ? (
+                              <span className="font-normal text-[var(--muted)]">
+                                {" "}
+                                · {item.variantName}
+                              </span>
+                            ) : null}
+                          </>
+                        }
+                      />
+                    </div>
+                    {perms.canReadCatalog && (
+                      <p className="text-xs text-[var(--muted)]">
+                        {typeMap.get(item.productTypeId) ?? "Chưa phân loại"}
+                      </p>
+                    )}
+                  </div>
+
+                  {meta.openContextMenu && (
+                    <RowContextMenuButton
+                      ariaLabel={`Tùy chọn sao chép và thao tác cho ${item.sku}`}
+                      onOpen={meta.openContextMenu}
+                    />
+                  )}
+                </div>
+
+                {(perms.canWrite || perms.canReadCosts) && (
+                  <div className="grid grid-cols-2 gap-2 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/70 px-3 py-2 text-xs tabular-nums">
+                    {perms.canWrite && (
+                      <>
+                        <div>
+                          <span className="text-[var(--muted)]">Tồn kho</span>
+                          <p className="font-semibold text-[var(--fg)]">
+                            {formatInt(item.onHand)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[var(--muted)]">Đang giữ</span>
+                          <p className="font-semibold text-[var(--fg)]">
+                            {formatInt(item.reserved)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[var(--muted)]">Khả dụng</span>
+                          <p className={cn("font-semibold", availableToneClass(item))}>
+                            {formatInt(item.available)}
+                          </p>
+                        </div>
+                      </>
+                    )}
+                    {perms.canReadCosts && (
+                      <div>
+                        <span className="text-[var(--muted)]">Giá vốn BQ</span>
+                        <p className="font-semibold text-[var(--fg)]">
+                          {formatCostVnd(item.avgCostVnd)}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {perms.canViewMovements && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Link
+                      href={`/inventory/${item.variantId}/movements`}
+                      aria-label={`Xem sổ kho ${item.sku}`}
+                      className={buttonClassName({ variant: "outline", size: "sm" })}
+                    >
+                      <BookOpen size={13} aria-hidden="true" />
+                      <span>Sổ kho</span>
+                    </Link>
+                    {perms.canUseReceipts && (
+                      <Link
+                        href={`/inventory/receipts/new?variantId=${item.variantId}`}
+                        className={buttonClassName({ variant: "outline", size: "sm" })}
+                      >
+                        <PackagePlus size={13} aria-hidden="true" />
+                        <span>Nhập thêm</span>
+                      </Link>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleCopySku(item.sku)}
+                    >
+                      <Copy size={13} aria-hidden="true" />
+                      <span>Sao chép SKU</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          }}
         />
       </section>
     </div>

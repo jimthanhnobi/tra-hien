@@ -10,6 +10,108 @@ import type {
   ProductReportView,
   SlowStockReportView
 } from "../../src/lib/finance-api";
+import {
+  confirmDialog,
+  getModal,
+  selectCustomOption,
+  type UiScope
+} from "./ui-helpers";
+
+function resolvePage(scope: UiScope): Page {
+  return "page" in scope ? scope.page() : scope;
+}
+
+async function pickDate(container: UiScope, label: string | RegExp, isoDate: string) {
+  const [yearStr, monthStr, dayStr] = isoDate.split("-");
+  const targetYear = Number(yearStr);
+  const targetMonth = Number(monthStr);
+  const displayDate = `${dayStr}/${monthStr}/${yearStr}`;
+
+  const page = resolvePage(container);
+  const trigger = container.getByRole("combobox", { name: label });
+  await expect(trigger).toBeVisible();
+  const dialogId = await trigger.getAttribute("aria-controls");
+  await trigger.click();
+
+  const dialog = dialogId
+    ? page.locator(`[id="${dialogId}"]`)
+    : page.locator('[data-ui-picker-content="true"]').last();
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole("button", { name: /Chọn nhanh tháng và năm/ }).click();
+  await dialog.getByRole("button", { name: "Chọn nhanh năm" }).click();
+
+  const yearButton = dialog.getByRole("button", { name: yearStr, exact: true });
+  for (let step = 0; step < 15 && (await yearButton.count()) === 0; step += 1) {
+    const rangeText = (await dialog.getByRole("button", { name: "Quay lại chọn tháng" }).innerText()).trim();
+    const startYear = Number(rangeText.split(/\D+/)[0]);
+    if (targetYear < startYear) {
+      await dialog.getByRole("button", { name: "Thập kỷ trước" }).click();
+    } else {
+      await dialog.getByRole("button", { name: "Thập kỷ sau" }).click();
+    }
+  }
+
+  await yearButton.click();
+  await dialog.getByRole("button", { name: `Thg ${targetMonth}`, exact: true }).click();
+  await dialog.getByRole("button", { name: displayDate, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toContainText(displayDate);
+}
+
+async function pickDateRange(
+  container: UiScope,
+  startLabel: string | RegExp,
+  endLabel: string | RegExp,
+  startIso: string,
+  endIso: string
+) {
+  const endText = (await container.getByRole("combobox", { name: endLabel }).innerText()).trim();
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(endText);
+  const currentEndIso = match ? `${match[3]}-${match[2]}-${match[1]}` : null;
+
+  if (currentEndIso && startIso > currentEndIso) {
+    await pickDate(container, endLabel, endIso);
+    await pickDate(container, startLabel, startIso);
+  } else {
+    await pickDate(container, startLabel, startIso);
+    await pickDate(container, endLabel, endIso);
+  }
+}
+
+async function pickMonth(container: UiScope, label: string | RegExp, isoMonth: string) {
+  const [yearStr, monthStr] = isoMonth.split("-");
+  const targetYear = Number(yearStr);
+
+  const page = resolvePage(container);
+  const trigger = container.getByRole("combobox", { name: label });
+  await expect(trigger).toBeVisible();
+  const dialogId = await trigger.getAttribute("aria-controls");
+  await trigger.click();
+
+  const dialog = dialogId
+    ? page.locator(`[id="${dialogId}"]`)
+    : page.locator('[data-ui-picker-content="true"]').last();
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole("button", { name: /Chọn nhanh năm/ }).click();
+
+  const yearButton = dialog.getByRole("button", { name: yearStr, exact: true });
+  for (let step = 0; step < 15 && (await yearButton.count()) === 0; step += 1) {
+    const rangeText = (await dialog.getByRole("button", { name: "Quay lại chọn tháng" }).innerText()).trim();
+    const startYear = Number(rangeText.split(/\D+/)[0]);
+    if (targetYear < startYear) {
+      await dialog.getByRole("button", { name: "Thập kỷ trước" }).click();
+    } else {
+      await dialog.getByRole("button", { name: "Thập kỷ sau" }).click();
+    }
+  }
+
+  await yearButton.click();
+  await dialog.getByRole("button", { name: `Tháng ${monthStr}/${yearStr}`, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toContainText(`Tháng ${monthStr}/${yearStr}`);
+}
 
 const STAFF_OWNER_ID = "00000000-0000-7000-8000-000000000406";
 const STAFF_READ_ID = "00000000-0000-7000-8000-000000000407";
@@ -725,22 +827,21 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
 
   // Tab 1: P&L + BR-FIN-03 banner + SVG waterfall chart
   await expect(page.getByRole("heading", { name: "Báo cáo tài chính & Quản lý chi phí" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Lãi chưa chính xác" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
   await expect(page.getByText(/Vận đơn chưa nhập chi phí vận chuyển/)).toBeVisible();
   await expect(page.getByText(/Cảnh báo bổ trợ \(G16\)/)).toBeVisible();
   await expect(page.getByRole("img", { name: /Biểu đồ thác Lãi \/ Lỗ/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /NP Lãi ròng/ })).toContainText("2.000.000 ₫");
 
   // Period selector: switch to Year and Custom
-  await page.getByRole("button", { name: "Theo năm" }).click();
+  await page.getByRole("tab", { name: "Theo năm" }).click();
   await page.getByLabel("Chọn năm (giờ VN)").fill("2025");
   await expect.poll(() =>
     mock.calls.some(c => c.path === "/api/v1/admin/reports/pnl" && c.search.includes("from=2025-01-01&to=2026-01-01"))
   ).toBe(true);
 
-  await page.getByRole("button", { name: "Tùy chọn" }).click();
-  await page.getByLabel("Từ ngày (gồm ngày này)").fill("2026-11-01");
-  await page.getByLabel("Đến ngày (gồm ngày này)").fill("2026-11-15");
+  await page.getByRole("tab", { name: "Tùy chọn" }).click();
+  await pickDateRange(page, "Từ ngày (gồm ngày này)", "Đến ngày (gồm ngày này)", "2026-11-01", "2026-11-15");
   await page.getByRole("button", { name: "Áp dụng kỳ" }).click();
   await expect.poll(() =>
     mock.calls.some(c => c.path === "/api/v1/admin/reports/pnl" && c.search.includes("from=2026-11-01&to=2026-11-16"))
@@ -751,7 +852,7 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByText(/Lãi sau marketing \(GP − M\)/)).toBeVisible();
   await expect(page.getByText(/unmappedMarketingVnd/)).toBeVisible();
   await expect(page.getByRole("img", { name: /So sánh Doanh thu thuần & Lãi sau marketing/ })).toBeVisible();
-  await page.getByRole("button", { name: "Theo nguồn khách" }).click();
+  await page.getByRole("tab", { name: "Theo nguồn khách" }).click();
   await expect.poll(() =>
     mock.calls.some(c => c.path === "/api/v1/admin/reports/channels" && c.search.includes("by=acquisition_source"))
   ).toBe(true);
@@ -760,14 +861,14 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByText("5.500.000 ₫", { exact: true })).toBeVisible();
 
   // Tab 3: Products, Slow Stock & Customers
-  await page.getByRole("tab", { name: "Sản phẩm, Tồn chậm & Khách hàng" }).click();
+  await page.getByRole("tab", { name: "Sản phẩm & Khách hàng" }).click();
   await expect(page.getByText("Ấm Tử Sa Chu Nê 180ml")).toBeVisible();
   for (const [label, groupBy, expectedText] of [
     ["Loại sản phẩm", "type", "Ấm trà"],
     ["Chất liệu", "material", "Chu Nê"],
     ["Nghệ nhân", "artisan", "Nghệ nhân Chu Bân"]
   ] as const) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("tab", { name: label, exact: true }).click();
     await expect.poll(() =>
       mock.calls.some(c => c.path === "/api/v1/admin/reports/products" && c.search.includes(`groupBy=${groupBy}`))
     ).toBe(true);
@@ -783,49 +884,60 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByText("1.666.667 ₫", { exact: true })).toBeVisible();
 
   // Tab 4: Expenses CRUD + 409 concurrency conflict reload + Copy fixed month
-  await page.getByRole("tab", { name: "Chi phí" }).click();
+  await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
   await expect(page.getByText("Chạy tin giới thiệu ấm tử sa")).toBeVisible();
 
   // Create expense
   await page.getByRole("button", { name: "Thêm chi phí" }).click();
-  await page.getByLabel("Nhóm chi phí *").selectOption("packaging");
-  await page.getByLabel("Số tiền (VND) *").fill("350000");
-  await page.getByLabel("Ngày phát sinh (giờ VN) *").fill("2026-11-12");
-  await page.getByLabel("Mô tả chi phí *").fill("Mua hộp gỗ đựng ấm");
-  await page.getByRole("button", { name: "Lưu chi phí" }).click();
+  const createExpenseModal = getModal(page, "Thêm khoản chi phí mới");
+  await expect(createExpenseModal).toBeVisible();
+  await selectCustomOption(createExpenseModal, "Nhóm chi phí", "packaging");
+  await createExpenseModal.getByLabel("Số tiền (VND)").fill("350000");
+  await pickDate(createExpenseModal, "Ngày phát sinh (giờ VN)", "2026-11-12");
+  await createExpenseModal.getByLabel("Mô tả chi phí").fill("Mua hộp gỗ đựng ấm");
+  await createExpenseModal.getByRole("button", { name: "Lưu chi phí" }).click();
+  await expect(createExpenseModal).toBeHidden();
   await expect(page.getByText("Mua hộp gỗ đựng ấm")).toBeVisible();
 
   // Edit expense -> first save triggers 409 concurrency_conflict -> reload fresh -> save succeeds
   const editRow = page.getByRole("row", { name: /Chạy tin giới thiệu ấm tử sa/ });
   await editRow.getByRole("button", { name: "Sửa" }).click();
-  await page.getByLabel("Số tiền (VND) *").fill("1800000");
-  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
-  await expect(page.getByText(/Xung đột phiên bản \(409\)/)).toBeVisible();
-  await page.getByRole("button", { name: "Tải lại bản mới nhất" }).click();
-  await expect(page.getByLabel("Số tiền (VND) *")).toHaveValue("1600000");
-  await page.getByLabel("Mô tả chi phí *").fill("Chạy tin giới thiệu ấm tử sa (đã cập nhật)");
-  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  const editExpenseModal = getModal(page, "Chỉnh sửa khoản chi phí");
+  await expect(editExpenseModal).toBeVisible();
+  await editExpenseModal.getByLabel("Số tiền (VND)").fill("1800000");
+  await editExpenseModal.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(editExpenseModal.getByText(/Xung đột phiên bản \(409\)/)).toBeVisible();
+  await editExpenseModal.getByRole("button", { name: "Tải lại bản mới nhất" }).click();
+  await expect(editExpenseModal.getByLabel("Số tiền (VND)")).toHaveValue("1600000");
+  await editExpenseModal.getByLabel("Mô tả chi phí").fill("Chạy tin giới thiệu ấm tử sa (đã cập nhật)");
+  await editExpenseModal.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(editExpenseModal).toBeHidden();
   await expect(page.getByText("Chạy tin giới thiệu ấm tử sa (đã cập nhật)")).toBeVisible();
 
   // Copy fixed expenses month
   await page.getByRole("button", { name: "Copy chi phí cố định tháng" }).click();
-  await page.getByLabel("Tháng nguồn (YYYY-MM)").fill("2026-10");
-  await page.getByLabel("Tháng đích (YYYY-MM)").fill("2026-11");
-  await page.getByRole("button", { name: "Thực hiện copy" }).click();
-  await expect(page.getByText(/Đã sao chép 2 khoản chi phí cố định/)).toBeVisible();
+  const copyModal = getModal(page, "Copy chi phí cố định sang tháng mới");
+  await expect(copyModal).toBeVisible();
+  await pickMonth(copyModal, "Tháng nguồn (YYYY-MM)", "2026-10");
+  await pickMonth(copyModal, "Tháng đích (YYYY-MM)", "2026-11");
+  await copyModal.getByRole("button", { name: "Thực hiện copy" }).click();
+  await expect(copyModal).toBeHidden();
+  await expect(page.getByText(/Đã copy 2 khoản chi phí cố định/)).toBeVisible();
 
   // Delete expense
   const delRow = page.getByRole("row", { name: /Mua hộp gỗ đựng ấm/ });
   await delRow.getByRole("button", { name: "Xóa" }).click();
-  await page.getByRole("button", { name: "Xác nhận xóa", exact: true }).click();
+  await confirmDialog(page, "Xác nhận xóa", "Xác nhận xóa khoản chi phí?");
   await expect(page.getByRole("row", { name: /Mua hộp gỗ đựng ấm/ })).toHaveCount(0);
-  await expect(page.getByText(/Đã xóa khoản chi phí "Mua hộp gỗ đựng ấm"/)).toBeVisible();
+  await expect(
+    page.locator('[data-ui-toast="ok"]').filter({ hasText: "Đã xóa khoản chi phí" })
+  ).toContainText('"Mua hộp gỗ đựng ấm"');
 
   // Tab 5: Revenue Export (.xlsx blob download + BR-FIN-08 note + 422 limit exceeded)
-  await page.getByRole("tab", { name: "Xuất Excel" }).click();
+  await page.getByRole("tab", { name: "Xuất dữ liệu doanh thu" }).click();
   await expect(page.getByText(/Căn cứ ghi nhận do kế toán xác nhận/)).toBeVisible();
-  await page.getByLabel("Năm báo cáo *").fill("2026");
-  await page.getByLabel("Tháng báo cáo").selectOption("11");
+  await page.getByLabel("Năm báo cáo").fill("2026");
+  await selectCustomOption(page, "Tháng báo cáo", "11");
   await page.getByRole("button", { name: "Tải báo cáo Excel (.xlsx)" }).click();
   await expect(page.getByText(/doanh-thu-2026-11\.xlsx/)).toBeVisible();
 
@@ -840,10 +952,12 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   expect(blobAudit.revoked).toBe(1);
 
   // Trigger 422 export_limit_exceeded
-  await page.getByLabel("Năm báo cáo *").fill("2099");
-  await page.getByLabel("Tháng báo cáo").selectOption("");
+  await page.getByLabel("Năm báo cáo").fill("2099");
+  await selectCustomOption(page, "Tháng báo cáo", "");
   await page.getByRole("button", { name: "Tải báo cáo Excel (.xlsx)" }).click();
-  await expect(page.getByRole("tabpanel", { name: "Xuất Excel" }).getByRole("alert")).toContainText("50.000 dòng");
+  await expect(
+    page.getByRole("tabpanel", { name: "Xuất dữ liệu doanh thu" }).getByRole("alert")
+  ).toContainText("50.000 dòng");
 });
 
 test("GAP-P4-07 finance.read only (without costs.read or finance.write) fires zero 403 cost requests while Cashflow/Customers/Export/Expenses read-only work", async ({ page }) => {
@@ -859,18 +973,18 @@ test("GAP-P4-07 finance.read only (without costs.read or finance.write) fires ze
   await expect(page.getByText("16.550.000 ₫", { exact: true })).toBeVisible();
 
   // Tab 3 Products & Slow-stock gated, Customers works!
-  await page.getByRole("tab", { name: "Sản phẩm, Tồn chậm & Khách hàng" }).click();
+  await page.getByRole("tab", { name: "Sản phẩm & Khách hàng" }).click();
   await expect(page.getByText(/Báo cáo Sản phẩm yêu cầu quyền xem giá vốn/)).toBeVisible();
   await expect(page.getByText("40,0%", { exact: true }).first()).toBeVisible();
 
   // Tab 4 Expenses read-only (no write buttons)
-  await page.getByRole("tab", { name: "Chi phí" }).click();
+  await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
   await expect(page.getByText("Chạy tin giới thiệu ấm tử sa")).toBeVisible();
   await expect(page.getByRole("button", { name: "Thêm chi phí" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Copy chi phí cố định tháng" })).toHaveCount(0);
 
   // Tab 5 Export works without costs.read
-  await page.getByRole("tab", { name: "Xuất Excel" }).click();
+  await page.getByRole("tab", { name: "Xuất dữ liệu doanh thu" }).click();
   await expect(page.getByRole("button", { name: "Tải báo cáo Excel (.xlsx)" })).toBeEnabled();
 
   // Zero calls to costs.read endpoints
@@ -889,30 +1003,36 @@ test("GAP-P4-07 finance.write only accesses /finance, defaults to Expenses, fire
 
   // Navigation & Dashboard show /finance with updated description
   const nav = page.getByRole("navigation", { name: "Điều hướng chính" });
-  await expect(nav.getByRole("link", { name: "Tài chính" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Báo cáo" })).toHaveAttribute("href", "/finance");
   const financeCard = page.getByRole("link", { name: /Tài chính Báo cáo lãi lỗ, kênh, dòng tiền, chi phí và xuất Excel/ });
   await expect(financeCard).toBeVisible();
   await financeCard.click();
 
   await expect(page).toHaveURL(/\/finance$/);
-  await expect(page.getByRole("tab", { name: "Chi phí" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Chi phí vận hành" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText(/Xem danh sách chi phí yêu cầu quyền finance\.read/)).toBeVisible();
 
   // Create expense works with finance.write only
   await page.getByRole("button", { name: "Thêm chi phí" }).click();
-  await page.getByLabel("Nhóm chi phí *").selectOption("fixed");
-  await page.getByLabel("Số tiền (VND) *").fill("2500000");
-  await page.getByLabel("Ngày phát sinh (giờ VN) *").fill("2026-11-01");
-  await page.getByLabel("Mô tả chi phí *").fill("Điện nước tháng 11");
-  await page.getByRole("button", { name: "Lưu chi phí" }).click();
+  const createExpenseModal = getModal(page, "Thêm khoản chi phí mới");
+  await expect(createExpenseModal).toBeVisible();
+  await selectCustomOption(createExpenseModal, "Nhóm chi phí", "fixed");
+  await createExpenseModal.getByLabel("Số tiền (VND)").fill("2500000");
+  await pickDate(createExpenseModal, "Ngày phát sinh (giờ VN)", "2026-11-01");
+  await createExpenseModal.getByLabel("Mô tả chi phí").fill("Điện nước tháng 11");
+  await createExpenseModal.getByRole("button", { name: "Lưu chi phí" }).click();
+  await expect(createExpenseModal).toBeHidden();
   await expect(page.getByText("Điện nước tháng 11")).toBeVisible();
 
   // Copy fixed month works with finance.write only
   await page.getByRole("button", { name: "Copy chi phí cố định tháng" }).click();
-  await page.getByLabel("Tháng nguồn (YYYY-MM)").fill("2026-10");
-  await page.getByLabel("Tháng đích (YYYY-MM)").fill("2026-11");
-  await page.getByRole("button", { name: "Thực hiện copy" }).click();
-  await expect(page.getByText(/Đã sao chép 2 khoản chi phí cố định/)).toBeVisible();
+  const copyModal = getModal(page, "Copy chi phí cố định sang tháng mới");
+  await expect(copyModal).toBeVisible();
+  await pickMonth(copyModal, "Tháng nguồn (YYYY-MM)", "2026-10");
+  await pickMonth(copyModal, "Tháng đích (YYYY-MM)", "2026-11");
+  await copyModal.getByRole("button", { name: "Thực hiện copy" }).click();
+  await expect(copyModal).toBeHidden();
+  await expect(page.getByText(/Đã copy 2 khoản chi phí cố định/)).toBeVisible();
 
   // Zero GET calls to finance reports or expenses list
   const forbiddenGets = mock.calls.filter(
@@ -930,15 +1050,15 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   await page.goto("/finance");
 
   // 1. Products tab: move to page 2, toggle includeBackfilled -> resets to page 1 (zero page=2 call for new scope)
-  await page.getByRole("tab", { name: "Sản phẩm, Tồn chậm & Khách hàng" }).click();
+  await page.getByRole("tab", { name: "Sản phẩm & Khách hàng" }).click();
   const productsSection = page.locator('section[aria-labelledby="finance-products-heading"]');
-  await expect(productsSection.getByRole("status")).toContainText("Trang 1 / 2");
+  await expect(productsSection.getByRole("status").first()).toContainText("Trang 1 / 2");
   await productsSection.getByRole("button", { name: "Trang sau" }).click();
-  await expect(productsSection.getByRole("status")).toContainText("Trang 2 / 2");
+  await expect(productsSection.getByRole("status").first()).toContainText("Trang 2 / 2");
   await expect(productsSection.getByText("Ấm Tử Sa Chu Nê 180ml (Trang 2)")).toBeVisible();
 
   await page.getByLabel("Gồm đơn lịch sử (backfill)").check();
-  await expect(productsSection.getByRole("status")).toContainText("Trang 1 / 2");
+  await expect(productsSection.getByRole("status").first()).toContainText("Trang 1 / 2");
   await expect(productsSection.getByText("Ấm Tử Sa Chu Nê 180ml", { exact: true })).toBeVisible();
   expect(
     mock.calls.some(
@@ -948,10 +1068,10 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
 
   // Move to page 2 again, switch period to Year 2025 (totalItems = 1) -> resets to Trang 1 / 1 with data visible
   await productsSection.getByRole("button", { name: "Trang sau" }).click();
-  await expect(productsSection.getByRole("status")).toContainText("Trang 2 / 2");
-  await page.getByRole("button", { name: "Theo năm" }).click();
+  await expect(productsSection.getByRole("status").first()).toContainText("Trang 2 / 2");
+  await page.getByRole("tab", { name: "Theo năm" }).click();
   await page.getByLabel("Chọn năm (giờ VN)").fill("2025");
-  await expect(productsSection.getByRole("status")).toContainText("Trang 1 / 1");
+  await expect(productsSection.getByRole("status").first()).toContainText("Trang 1 / 1");
   await expect(productsSection.getByText("Ấm Tử Sa Chu Nê 180ml", { exact: true })).toBeVisible();
   expect(
     mock.calls.some(
@@ -960,16 +1080,16 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   ).toBe(false);
 
   // 2. Expenses tab: switch back to Month (25 items -> 2 pages), go to page 2, switch to Year 2025 (1 item) -> resets to Trang 1 / 1
-  await page.getByRole("button", { name: "Theo tháng" }).click();
-  await page.getByRole("tab", { name: "Chi phí" }).click();
-  const expensesPanel = page.getByRole("tabpanel", { name: "Chi phí" });
-  await expect(expensesPanel.getByRole("status")).toContainText("Trang 1 / 2");
+  await page.getByRole("tab", { name: "Theo tháng" }).click();
+  await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
+  const expensesPanel = page.getByRole("tabpanel", { name: "Chi phí vận hành" });
+  await expect(expensesPanel.getByRole("status").first()).toContainText("Trang 1 / 2");
   await expensesPanel.getByRole("button", { name: "Trang sau" }).click();
-  await expect(expensesPanel.getByRole("status")).toContainText("Trang 2 / 2");
+  await expect(expensesPanel.getByRole("status").first()).toContainText("Trang 2 / 2");
   await expect(expensesPanel.getByText("Chi phí trang 2")).toBeVisible();
 
-  await page.getByRole("button", { name: "Theo năm" }).click();
-  await expect(expensesPanel.getByRole("status")).toContainText("Trang 1 / 1");
+  await page.getByRole("tab", { name: "Theo năm" }).click();
+  await expect(expensesPanel.getByRole("status").first()).toContainText("Trang 1 / 1");
   await expect(expensesPanel.getByText("Chạy tin giới thiệu ấm tử sa")).toBeVisible();
   expect(
     mock.calls.some(
@@ -978,20 +1098,23 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   ).toBe(false);
 
   // 3. Expenses edit dialog: 409 conflict -> reload fails -> close -> open another expense clears stale reload error
-  await page.getByRole("button", { name: "Theo tháng" }).click();
+  await page.getByRole("tab", { name: "Theo tháng" }).click();
   const firstRow = expensesPanel.getByRole("row", { name: /Chạy tin giới thiệu ấm tử sa/ });
   await firstRow.getByRole("button", { name: "Sửa" }).click();
-  await page.getByLabel("Số tiền (VND) *").fill("1800000");
-  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
-  await expect(page.getByText(/Xung đột phiên bản \(409\)/)).toBeVisible();
-  await page.getByRole("button", { name: "Tải lại bản mới nhất" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = getModal(page, "Chỉnh sửa khoản chi phí");
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Số tiền (VND)").fill("1800000");
+  await dialog.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(dialog.getByText(/Xung đột phiên bản \(409\)/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Tải lại bản mới nhất" }).click();
   await expect(dialog.getByText(/Lỗi tải lại bản ghi chi phí|Không thể xử lý|đã xảy ra lỗi/i)).toBeVisible();
   await dialog.getByRole("button", { name: "Hủy" }).click();
+  await expect(dialog).toBeHidden();
 
   const secondRow = expensesPanel.getByRole("row", { name: /Thuê không gian phòng trà/ });
   await secondRow.getByRole("button", { name: "Sửa" }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
 
 for (const viewport of [
@@ -1003,14 +1126,14 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await mockFinanceBackend(page, fullFinanceAuth);
     await page.goto("/finance");
-    await expect(page.getByRole("heading", { name: "Lãi chưa chính xác" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
 
     for (const tabName of [
       "Lãi / Lỗ (P&L)",
       "Kênh & Dòng tiền",
-      "Sản phẩm, Tồn chậm & Khách hàng",
-      "Chi phí",
-      "Xuất Excel"
+      "Sản phẩm & Khách hàng",
+      "Chi phí vận hành",
+      "Xuất dữ liệu doanh thu"
     ]) {
       await page.getByRole("tab", { name: tabName }).click();
       // Wait for tab panel to become visible and settle

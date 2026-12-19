@@ -1,10 +1,20 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
-import { AlertTriangle, ArrowLeft, Gift, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
+import {
+  Gift,
+  KeyRound,
+  Loader2,
+  MapPin,
+  MessageSquarePlus,
+  Save,
+  ShieldAlert,
+  ShieldCheck,
+  UserCheck
+} from "lucide-react";
 import { isConcurrencyConflict } from "../../lib/api";
 import {
   CustomersApi,
@@ -62,10 +72,41 @@ import {
   type PatchCustomerDraft,
   type WritableContactStatus
 } from "../../lib/customers-forms";
-import { DataTable, paginationParams } from "../data-table";
 import { useProductNavigationGuard } from "../products/product-navigation";
 import { useAdmin } from "../providers";
-import { Feedback, FormError, Pending } from "../ui";
+import { RouteLoadingSkeleton } from "../shell/route-loading-skeleton";
+import {
+  Alert,
+  Badge,
+  Button,
+  CAMPAIGN_STATUS_BADGE,
+  CheckboxField,
+  CopyableText,
+  DataTable,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Input,
+  Modal,
+  ORDER_STATUS_BADGE,
+  PAYMENT_STATUS_BADGE,
+  PageHeader,
+  RowContextMenuButton,
+  SectionCard,
+  SectionCardBody,
+  SectionCardFooter,
+  SectionCardHeader,
+  SegmentedTabs,
+  Select,
+  StatusBadge,
+  Textarea,
+  buttonClassName,
+  paginationParams,
+  useToast,
+  type RowContextMenuItem,
+  type SegmentedTabItem,
+  type SelectOption
+} from "../ui/index";
 import { CustomerAddressesPanel } from "./customer-addresses-panel";
 import {
   ContactStatusBadge,
@@ -76,297 +117,529 @@ import {
 } from "./customer-badges";
 import { CustomerInteractionsPanel } from "./customer-interactions-panel";
 
-type DetailTab = "overview" | "addresses" | "interactions" | "orders" | "campaigns" | "preferences";
+type DetailTab =
+  | "overview"
+  | "addresses"
+  | "interactions"
+  | "orders"
+  | "campaigns"
+  | "preferences";
+
+const GROUP_OPTIONS: readonly SelectOption[] = customerGroups.map((g) => ({
+  value: g,
+  label: customerGroupLabels[g]
+}));
+
+const WRITABLE_STATUS_OPTIONS: readonly SelectOption[] = writableContactStatuses.map((s) => ({
+  value: s,
+  label: contactStatusLabels[s]
+}));
+
+const ORIGIN_OPTIONS: readonly SelectOption[] = customerOrigins.map((o) => ({
+  value: o,
+  label: originLabels[o]
+}));
+
+const SOURCE_OPTIONS: readonly SelectOption[] = acquisitionSources.map((s) => ({
+  value: s,
+  label: acquisitionSourceLabels[s]
+}));
 
 export function CustomerDetailScreen({ id, perms }: { id: string; perms: CustomerPermissions }) {
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new CustomersApi(admin), [admin]);
+  const toast = useToast();
 
   const [tab, setTab] = useState<DetailTab>("overview");
   const [conflictStale, setConflictStale] = useState(false);
-  const [detailNotice, setDetailNotice] = useState("");
   const [issuedReferralCode, setIssuedReferralCode] = useState<string | null>(null);
+  const [identityModalOpen, setIdentityModalOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: customerDetailKey(id),
-    queryFn: ({ signal }) => api.getCustomer(id, signal)
+    queryFn: ({ signal }) => api.getCustomer(id, signal),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
   });
 
   const issueReferralMutation = useMutation({
     mutationFn: () => api.issueReferralCode(id),
-    onSuccess: result => {
+    onSuccess: (result) => {
       setIssuedReferralCode(result.code);
-      setDetailNotice(
+      toast.success(
         result.created
-          ? `Đã cấp mã giới thiệu mới cho khách hàng: ${result.code}`
-          : `Khách hàng đã có mã giới thiệu: ${result.code}`
+          ? "Đã cấp mã giới thiệu mới cho khách hàng"
+          : "Khách hàng đã có mã giới thiệu",
+        result.code
       );
     }
   });
 
-  async function refreshAll(message?: string) {
+  async function refreshAll(toastMessage?: string) {
     setConflictStale(false);
-    if (message !== undefined) setDetailNotice(message);
+    if (toastMessage) {
+      toast.success(toastMessage);
+    }
     await queries.invalidateQueries({ queryKey: customersRootKey });
     await detailQuery.refetch();
   }
 
   if (detailQuery.isPending) {
-    return <Pending>Đang tải hồ sơ khách hàng 360°…</Pending>;
+    return <RouteLoadingSkeleton variant="detail" />;
   }
 
   if (detailQuery.isError || !detailQuery.data) {
     return (
-      <section className="inventory-panel">
-        <Link className="customer-back-link" href="/customers">
-          <ArrowLeft size={16} aria-hidden="true" />
-          <span>Quay lại danh sách khách hàng</span>
-        </Link>
-        <FormError error={detailQuery.error} />
-        <button type="button" className="button secondary" onClick={() => void detailQuery.refetch()}>
-          Thử tải lại
-        </button>
-      </section>
+      <div className="min-w-0 space-y-4">
+        <PageHeader
+          backHref="/customers"
+          backLabel="Quay lại danh sách khách hàng"
+          title="Không thể tải hồ sơ khách hàng"
+        />
+        <SectionCard>
+          <SectionCardBody className="space-y-3">
+            <FormErrorBanner error={detailQuery.error} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="md" onClick={() => void detailQuery.refetch()}>
+                Thử tải lại
+              </Button>
+              <Link
+                href="/customers"
+                className={buttonClassName({ variant: "ghost", size: "md" })}
+              >
+                Về danh sách khách hàng
+              </Link>
+            </div>
+          </SectionCardBody>
+        </SectionCard>
+      </div>
     );
   }
 
   const detail = detailQuery.data;
   const immutable = isImmutableCustomer(detail);
   const canEdit = perms.canWrite && !immutable;
-  const tabs: Array<{ key: DetailTab; label: string }> = [
-    { key: "overview", label: "Tổng quan & Hồ sơ" },
-    { key: "addresses", label: `Sổ địa chỉ (${detail.addresses.length})` },
-    { key: "interactions", label: "Tương tác & Hẹn chăm sóc" },
-    { key: "orders", label: `Đơn hàng (${formatInt(detail.stats.deliveredOrdersCount)} giao)` },
-    { key: "campaigns", label: "Chiến dịch" },
-    { key: "preferences", label: "Sở thích & Consent" }
+  const accountVerified = Boolean(
+    detail.accountSummary.phoneVerifiedAt && detail.accountSummary.historyUnlockedAt
+  );
+
+  const tabItems: SegmentedTabItem[] = [
+    { value: "overview", label: "Hồ sơ" },
+    { value: "addresses", label: "Địa chỉ", count: detail.addresses.length },
+    { value: "interactions", label: "Tương tác" },
+    {
+      value: "orders",
+      label: "Đơn hàng",
+      count: Number(detail.stats.deliveredOrdersCount ?? 0)
+    },
+    { value: "campaigns", label: "Chiến dịch" },
+    { value: "preferences", label: "Sở thích & Consent" }
   ];
 
   return (
-    <section className="inventory-stack" aria-labelledby="customer-360-heading">
-      <div>
-        <Link className="customer-back-link" href="/customers">
-          <ArrowLeft size={16} aria-hidden="true" />
-          <span>Quay lại danh sách khách hàng</span>
-        </Link>
-      </div>
+    <div className="min-w-0 space-y-4">
+      <PageHeader
+        backHref="/customers"
+        backLabel="Quay lại danh sách khách hàng"
+        title={detail.fullName}
+        badge={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <CopyableText
+              variant="code-badge"
+              size="xs"
+              value={detail.code}
+              label="mã khách hàng"
+            />
+            <CustomerGroupBadge group={detail.customerGroup} isVip={detail.isVip} />
+            <ContactStatusBadge status={detail.contactStatus} />
+          </span>
+        }
+        meta={
+          <>
+            <span>Tạo hồ sơ: {formatVnDateTime(detail.createdAt)}</span>
+            <span>·</span>
+            <span>Nguồn: {originLabels[detail.origin] ?? detail.origin}</span>
+            {detail.stats.hadLegacyPurchase && (
+              <>
+                <span>·</span>
+                <span>Khách đã mua trước hệ thống</span>
+              </>
+            )}
+          </>
+        }
+        actions={
+          !immutable ? (
+            <>
+              {perms.canCorrectPhone && (
+                <Button
+                  variant="outline"
+                  size="md"
+                  onClick={() => setIdentityModalOpen(true)}
+                >
+                  <KeyRound size={15} aria-hidden="true" />
+                  <span>Đính chính danh tính</span>
+                </Button>
+              )}
+              {perms.canWriteMarketing && (
+                <Button
+                  variant="outline"
+                  size="md"
+                  disabled={issueReferralMutation.isPending}
+                  onClick={() => issueReferralMutation.mutate()}
+                >
+                  {issueReferralMutation.isPending ? (
+                    <Loader2 size={15} aria-hidden="true" className="animate-spin" />
+                  ) : (
+                    <Gift size={15} aria-hidden="true" />
+                  )}
+                  <span>
+                    {issueReferralMutation.isPending ? "Đang cấp mã…" : "Cấp mã giới thiệu"}
+                  </span>
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
 
       {conflictStale && (
-        <div className="inventory-conflict-bar" role="alert">
-          <span>Dữ liệu khách hàng vừa được người khác cập nhật. Tải bản mới nhất trước khi tiếp tục lưu.</span>
-          <button type="button" className="button secondary" onClick={() => void refreshAll("")}>
-            Tải bản mới nhất
-          </button>
-        </div>
+        <Alert
+          tone="warn"
+          role="alert"
+          title="Dữ liệu khách hàng vừa được người khác cập nhật"
+          description="Tải bản mới nhất trước khi tiếp tục lưu để tránh ghi đè thay đổi."
+          action={
+            <Button variant="outline" size="sm" onClick={() => void refreshAll()}>
+              Tải bản mới nhất
+            </Button>
+          }
+        />
       )}
 
-      {detailNotice && <Feedback>{detailNotice}</Feedback>}
-      {issueReferralMutation.isError && <FormError error={issueReferralMutation.error} />}
+      {issueReferralMutation.isError && (
+        <FormErrorBanner error={issueReferralMutation.error} />
+      )}
 
       {immutable && (
-        <div className="alert" role="status">
-          <ShieldAlert size={19} aria-hidden="true" />
-          <div>
-            {detail.contactStatus === "erased" ? (
-              <p>
-                <strong>Hồ sơ đã được xóa dữ liệu (ẩn danh hóa)</strong>
-                {detail.erasedAt ? ` lúc ${formatVnDateTime(detail.erasedAt)}` : ""}. Mọi thao tác chỉnh sửa đã bị khóa.
-              </p>
-            ) : (
-              <p>
-                <strong>Hồ sơ đã được gộp vào hồ sơ khác.</strong> Mọi thao tác chỉnh sửa đã bị khóa.{" "}
-                {detail.mergedIntoCustomerId && isUuid(detail.mergedIntoCustomerId) && (
-                  <Link className="product-link-button" href={`/customers/${detail.mergedIntoCustomerId}`}>
-                    Mở hồ sơ đích
-                  </Link>
-                )}
-              </p>
-            )}
-          </div>
-        </div>
+        <Alert
+          tone="warn"
+          role="status"
+          icon={<ShieldAlert size={17} aria-hidden="true" />}
+          title={
+            detail.contactStatus === "erased"
+              ? "Hồ sơ đã được xóa dữ liệu (ẩn danh hóa)"
+              : "Hồ sơ đã được gộp vào hồ sơ khác"
+          }
+          description={
+            detail.contactStatus === "erased"
+              ? `Ẩn danh hóa${detail.erasedAt ? ` lúc ${formatVnDateTime(detail.erasedAt)}` : ""}. Mọi thao tác chỉnh sửa đã bị khóa.`
+              : "Mọi thao tác chỉnh sửa đã bị khóa."
+          }
+          action={
+            detail.mergedIntoCustomerId && isUuid(detail.mergedIntoCustomerId) ? (
+              <Link
+                className={buttonClassName({ variant: "outline", size: "sm" })}
+                href={`/customers/${detail.mergedIntoCustomerId}`}
+              >
+                Mở hồ sơ đích
+              </Link>
+            ) : undefined
+          }
+        />
       )}
 
-      <div className="customer-hero-card">
-        <div className="customer-hero-top">
-          <div>
-            <div className="customer-identity-head">
-              <h2 id="customer-360-heading">{detail.fullName}</h2>
-              <code className="customer-code">{detail.code}</code>
-            </div>
-            <div className="inventory-badges">
-              <CustomerGroupBadge group={detail.customerGroup} isVip={detail.isVip} />
-              <ContactStatusBadge status={detail.contactStatus} />
-              {detail.accountSummary.hasAccount ? (
-                <>
-                  <span className="inventory-badge is-ok">
-                    <UserCheck size={14} aria-hidden="true" />
-                    <span>Tài khoản web ({detail.accountSummary.status ?? "active"})</span>
-                  </span>
-                  {detail.accountSummary.phoneVerifiedAt && detail.accountSummary.historyUnlockedAt ? (
-                    <span className="inventory-badge is-ok">
-                      <ShieldCheck size={14} aria-hidden="true" />
-                      <span>Đã xác minh SĐT · Đã mở lịch sử</span>
-                    </span>
-                  ) : (
-                    <span className="inventory-badge is-warning">
-                      <span>Chưa xác minh SĐT · Chưa mở lịch sử cũ</span>
-                    </span>
-                  )}
-                </>
-              ) : (
-                <span className="inventory-badge is-muted">Chưa có tài khoản web</span>
-              )}
-              {detail.stats.hadLegacyPurchase && (
-                <span className="inventory-badge is-muted">Khách đã mua trước hệ thống</span>
-              )}
-              {issuedReferralCode && (
-                <span className="inventory-badge is-ok">
-                  <Gift size={14} aria-hidden="true" />
-                  <span>Mã giới thiệu: <code>{issuedReferralCode}</code></span>
-                </span>
-              )}
-            </div>
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Main column */}
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedTabs
+              items={tabItems}
+              value={tab}
+              onChange={(next) => setTab(next as DetailTab)}
+              ariaLabel="Các mục hồ sơ khách hàng 360 độ"
+            />
           </div>
-          {perms.canWriteMarketing && !immutable && (
-            <div className="finance-actions">
-              <button
-                type="button"
-                className="button secondary small"
-                disabled={issueReferralMutation.isPending}
-                onClick={() => {
-                  setDetailNotice("");
-                  issueReferralMutation.mutate();
-                }}
-              >
-                <Gift size={15} aria-hidden="true" />
-                <span>{issueReferralMutation.isPending ? "Đang cấp mã…" : "Cấp mã giới thiệu"}</span>
-              </button>
-            </div>
-          )}
-        </div>
 
-        <QuickContactStrip phoneE164={detail.phoneE164} zaloName={detail.zaloName} email={detail.email} />
+          <div className="min-w-0">
+            {tab === "overview" && (
+              <div className="min-w-0 space-y-4">
+                {detail.accountSummary.hasAccount && (
+                  <CustomerAccountVerificationCard
+                    key={`account-verify-${detail.rowVersion}-${detail.accountSummary.phoneVerifiedAt ?? ""}-${detail.accountSummary.historyUnlockedAt ?? ""}`}
+                    api={api}
+                    detail={detail}
+                    canEdit={canEdit}
+                    onSaved={(msg) => refreshAll(msg)}
+                    onConflict={() => setConflictStale(true)}
+                  />
+                )}
+                <CustomerOverviewForm
+                  key={`overview-${detail.rowVersion}`}
+                  api={api}
+                  detail={detail}
+                  canEdit={canEdit}
+                  onSaved={(msg) => refreshAll(msg)}
+                  onConflict={() => setConflictStale(true)}
+                />
+                <CustomerTagsCard
+                  key={`tags-${detail.rowVersion}`}
+                  api={api}
+                  detail={detail}
+                  canEdit={canEdit && perms.canManageTags}
+                  onSaved={(msg) => refreshAll(msg)}
+                  onConflict={() => setConflictStale(true)}
+                />
+              </div>
+            )}
 
-        {detail.tags.length > 0 && (
-          <div className="customer-tag-list" role="group" aria-label="Nhãn hiện tại của khách hàng">
-            {detail.tags.map(tag => (
-              <TagChip key={tag.id} tag={tag} />
-            ))}
-          </div>
-        )}
+            {tab === "addresses" && (
+              <CustomerAddressesPanel
+                customerId={detail.id}
+                customerFullName={detail.fullName}
+                customerPhoneE164={detail.phoneE164}
+                rowVersion={detail.rowVersion}
+                addresses={detail.addresses}
+                canEdit={canEdit && perms.canManageAddresses}
+                onMutated={() => refreshAll()}
+                onConflict={() => setConflictStale(true)}
+              />
+            )}
 
-        <div className="inventory-summary-grid">
-          <div className="inventory-stat-card">
-            <span>Tổng chi tiêu (LTV)</span>
-            <strong>{formatVnd(detail.stats.lifetimeValueVnd)}</strong>
-          </div>
-          <div className="inventory-stat-card">
-            <span>Đơn giao thành công</span>
-            <strong>{formatInt(detail.stats.deliveredOrdersCount)}</strong>
-          </div>
-          <div className="inventory-stat-card">
-            <span>Lần mua gần nhất</span>
-            <strong>{formatVnDate(detail.stats.lastDeliveredAt)}</strong>
-            <small className="hint">Đầu tiên: {formatVnDate(detail.stats.firstDeliveredAt)}</small>
-          </div>
-          <div className="inventory-stat-card">
-            <span>Liên hệ gần nhất</span>
-            <strong>{formatVnDateTime(detail.stats.lastContactedAt)}</strong>
-          </div>
-        </div>
-      </div>
-
-      <div className="product-tabs" role="tablist" aria-label="Các mục hồ sơ 360 độ">
-        {tabs.map(item => (
-          <button
-            key={item.key}
-            id={`customer-tab-${item.key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.key}
-            aria-controls={`customer-panel-${item.key}`}
-            onClick={() => setTab(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      <div
-        id={`customer-panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`customer-tab-${tab}`}
-        className="product-tab-panel"
-      >
-        {tab === "overview" && (
-          <div className="inventory-stack">
-            {detail.accountSummary.hasAccount && (
-              <CustomerAccountVerificationCard
-                key={`account-verify-${detail.rowVersion}-${detail.accountSummary.phoneVerifiedAt ?? ""}-${detail.accountSummary.historyUnlockedAt ?? ""}`}
-                api={api}
-                detail={detail}
+            {tab === "interactions" && (
+              <CustomerInteractionsPanel
+                customerId={detail.id}
                 canEdit={canEdit}
-                onSaved={msg => refreshAll(msg)}
-                onConflict={() => setConflictStale(true)}
+                onMutated={() => refreshAll()}
               />
             )}
-            <CustomerOverviewForm
-              key={`overview-${detail.rowVersion}`}
-              api={api}
-              detail={detail}
-              canEdit={canEdit}
-              onSaved={msg => refreshAll(msg)}
-              onConflict={() => setConflictStale(true)}
-            />
-            <CustomerTagsCard
-              key={`tags-${detail.rowVersion}`}
-              api={api}
-              detail={detail}
-              canEdit={canEdit && perms.canManageTags}
-              onSaved={msg => refreshAll(msg)}
-              onConflict={() => setConflictStale(true)}
-            />
-            {perms.canCorrectPhone && !immutable && (
-              <CorrectIdentityCard
-                key={`identity-${detail.rowVersion}`}
-                api={api}
-                detail={detail}
-                canCorrectOwnerIdentity={perms.canCorrectOwnerIdentity}
-                onSaved={msg => refreshAll(msg)}
-                onConflict={() => setConflictStale(true)}
-              />
-            )}
+
+            {tab === "orders" && <CustomerOrdersTab api={api} customerId={detail.id} />}
+
+            {tab === "campaigns" && <CustomerCampaignsTab api={api} customerId={detail.id} />}
+
+            {tab === "preferences" && <CustomerPreferencesTab detail={detail} />}
           </div>
-        )}
+        </div>
 
-        {tab === "addresses" && (
-          <CustomerAddressesPanel
-            customerId={detail.id}
-            customerFullName={detail.fullName}
-            customerPhoneE164={detail.phoneE164}
-            rowVersion={detail.rowVersion}
-            addresses={detail.addresses}
-            canEdit={canEdit && perms.canManageAddresses}
-            onMutated={() => refreshAll("")}
-            onConflict={() => setConflictStale(true)}
-          />
-        )}
+        {/* Sticky right rail */}
+        <aside
+          aria-label="Tóm tắt khách hàng và thao tác nhanh"
+          className="min-w-0 space-y-4 xl:sticky xl:top-[calc(var(--topbar-height)+16px)] xl:self-start"
+        >
+          {/* Card 1: LTV & Order summary */}
+          <SectionCard>
+            <SectionCardHeader>
+              <h2 className="text-[14px] font-semibold text-[var(--fg)]">
+                Tóm tắt giá trị (LTV)
+              </h2>
+              {detail.stats.hadLegacyPurchase && <Badge tone="neu">Khách cũ</Badge>}
+            </SectionCardHeader>
+            <SectionCardBody className="space-y-3">
+              <div className="rounded-[var(--radius)] border border-[var(--primary-border)] bg-[var(--primary-soft)]/50 px-3.5 py-3">
+                <p className="text-xs font-medium text-[var(--primary-ink)]">
+                  Tổng chi tiêu (LTV)
+                </p>
+                <p className="mt-0.5 text-[22px] font-bold leading-7 tracking-[-0.02em] text-[var(--primary-ink)] tabular-nums">
+                  {formatVnd(detail.stats.lifetimeValueVnd)}
+                </p>
+              </div>
 
-        {tab === "interactions" && (
-          <CustomerInteractionsPanel
-            customerId={detail.id}
-            canEdit={canEdit}
-            onMutated={() => refreshAll("")}
-          />
-        )}
+              <dl className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)] p-2.5">
+                  <dt className="text-[var(--muted)]">Đơn giao thành công</dt>
+                  <dd className="mt-0.5 text-[15px] font-semibold text-[var(--fg)] tabular-nums">
+                    {formatInt(detail.stats.deliveredOrdersCount)}
+                  </dd>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)] p-2.5">
+                  <dt className="text-[var(--muted)]">Lần mua gần nhất</dt>
+                  <dd className="mt-0.5 text-[13px] font-semibold text-[var(--fg)] tabular-nums">
+                    {formatVnDate(detail.stats.lastDeliveredAt)}
+                  </dd>
+                </div>
+              </dl>
 
-        {tab === "orders" && <CustomerOrdersTab api={api} customerId={detail.id} />}
+              <dl className="space-y-1.5 border-t border-[var(--border-soft)] pt-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Đơn đầu tiên</dt>
+                  <dd className="font-medium text-[var(--fg-2)] tabular-nums">
+                    {formatVnDate(detail.stats.firstDeliveredAt)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Liên hệ gần nhất</dt>
+                  <dd className="font-medium text-[var(--fg-2)] tabular-nums">
+                    {formatVnDateTime(detail.stats.lastContactedAt)}
+                  </dd>
+                </div>
+              </dl>
+            </SectionCardBody>
+          </SectionCard>
 
-        {tab === "campaigns" && <CustomerCampaignsTab api={api} customerId={detail.id} />}
+          {/* Card 2: Quick Contact & Actions */}
+          <SectionCard>
+            <SectionCardHeader>
+              <h2 className="text-[14px] font-semibold text-[var(--fg)]">
+                Liên hệ nhanh &amp; Copy
+              </h2>
+            </SectionCardHeader>
+            <SectionCardBody className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <CopyableText
+                  variant="inline-hover"
+                  value={detail.fullName}
+                  label="tên khách hàng"
+                  textClassName="text-[13.5px] font-semibold text-[var(--fg)]"
+                />
+              </div>
 
-        {tab === "preferences" && <CustomerPreferencesTab detail={detail} />}
+              <QuickContactStrip
+                phoneE164={detail.phoneE164}
+                zaloName={detail.zaloName}
+                email={detail.email}
+              />
+
+              {issuedReferralCode && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--primary-border)] bg-[var(--ok-bg)]/70 px-3 py-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ok-fg)]">
+                    <Gift size={13} aria-hidden="true" />
+                    <span>Mã giới thiệu</span>
+                  </span>
+                  <CopyableText
+                    variant="code-badge"
+                    size="xs"
+                    tone="primary"
+                    value={issuedReferralCode}
+                    label="mã giới thiệu"
+                  />
+                </div>
+              )}
+
+              {canEdit && (
+                <div className="flex flex-wrap gap-2 border-t border-[var(--border-soft)] pt-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTab("interactions")}
+                  >
+                    <MessageSquarePlus size={13} aria-hidden="true" />
+                    <span>Tương tác</span>
+                  </Button>
+                  {perms.canManageAddresses && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTab("addresses")}
+                    >
+                      <MapPin size={13} aria-hidden="true" />
+                      <span>Địa chỉ ({detail.addresses.length})</span>
+                    </Button>
+                  )}
+                </div>
+              )}
+            </SectionCardBody>
+          </SectionCard>
+
+          {/* Card 3: Web account & metadata */}
+          <SectionCard>
+            <SectionCardHeader>
+              <h2 className="text-[14px] font-semibold text-[var(--fg)]">
+                Tài khoản web &amp; Hồ sơ
+              </h2>
+            </SectionCardHeader>
+            <SectionCardBody className="space-y-3 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {detail.accountSummary.hasAccount ? (
+                  <>
+                    <Badge tone="ok">
+                      <UserCheck size={12} aria-hidden="true" />
+                      <span>Web ({detail.accountSummary.status ?? "active"})</span>
+                    </Badge>
+                    {accountVerified ? (
+                      <Badge tone="ok">
+                        <ShieldCheck size={12} aria-hidden="true" />
+                        <span>Đã xác minh SĐT</span>
+                      </Badge>
+                    ) : (
+                      <Badge tone="warn">Chưa xác minh SĐT</Badge>
+                    )}
+                  </>
+                ) : (
+                  <Badge tone="neu">Chưa có tài khoản web</Badge>
+                )}
+              </div>
+
+              {detail.accountSummary.hasAccount && detail.accountSummary.lastLoginAt && (
+                <p className="text-[var(--muted)] tabular-nums">
+                  Đăng nhập gần nhất: {formatVnDateTime(detail.accountSummary.lastLoginAt)}
+                </p>
+              )}
+
+              <dl className="space-y-1.5 border-t border-[var(--border-soft)] pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Nguồn tạo</dt>
+                  <dd className="font-medium text-[var(--fg-2)]">
+                    {originLabels[detail.origin] ?? detail.origin}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Nguồn tiếp cận</dt>
+                  <dd className="font-medium text-[var(--fg-2)]">
+                    {acquisitionSourceLabels[detail.acquisitionSource] ?? detail.acquisitionSource}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-[var(--muted)]">Cập nhật gần nhất</dt>
+                  <dd className="font-medium text-[var(--fg-2)] tabular-nums">
+                    {formatVnDateTime(detail.updatedAt)}
+                  </dd>
+                </div>
+                {detail.referredByCustomerId && isUuid(detail.referredByCustomerId) && (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--muted)]">Người giới thiệu</dt>
+                    <dd>
+                      <Link
+                        className="font-medium text-[var(--primary)] hover:underline"
+                        href={`/customers/${detail.referredByCustomerId}`}
+                      >
+                        Xem hồ sơ
+                      </Link>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {detail.tags.length > 0 && (
+                <div className="space-y-1.5 border-t border-[var(--border-soft)] pt-2.5">
+                  <p className="font-medium text-[var(--muted)]">Nhãn đã gắn</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {detail.tags.map((tag) => (
+                      <TagChip key={tag.id} tag={tag} />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </SectionCardBody>
+          </SectionCard>
+        </aside>
       </div>
-    </section>
+
+      {perms.canCorrectPhone && !immutable && (
+        <CorrectIdentityModal
+          key={`identity-modal-${detail.rowVersion}-${identityModalOpen ? "open" : "closed"}`}
+          open={identityModalOpen}
+          onOpenChange={setIdentityModalOpen}
+          api={api}
+          detail={detail}
+          canCorrectOwnerIdentity={perms.canCorrectOwnerIdentity}
+          onSaved={async (msg) => {
+            setIdentityModalOpen(false);
+            await refreshAll(msg);
+          }}
+          onConflict={() => setConflictStale(true)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -420,85 +693,99 @@ function CustomerAccountVerificationCard({
   }
 
   return (
-    <section
-      className="catalog-form inventory-form-card"
-      aria-labelledby="customer-web-account-heading"
-    >
-      <div className="inventory-section-header">
-        <div>
-          <h3 id="customer-web-account-heading">Tài khoản web &amp; mở lịch sử đơn cũ</h3>
-          <p className="hint">
+    <SectionCard aria-labelledby="customer-web-account-heading">
+      <SectionCardHeader>
+        <div className="min-w-0">
+          <h2 id="customer-web-account-heading" className="text-[15px] font-semibold text-[var(--fg)]">
+            Tài khoản web &amp; mở lịch sử đơn cũ
+          </h2>
+          <p className="text-xs text-[var(--muted)]">
             Theo BR-IAM-04: tài khoản mới đăng ký trùng SĐT khách cũ chỉ xem được đơn hàng và địa chỉ tạo sau khi đăng ký cho tới khi cửa hàng xác minh SĐT.
           </p>
         </div>
-        <span className={`inventory-badge ${isVerified ? "is-ok" : "is-warning"}`}>
+        <Badge tone={isVerified ? "ok" : "warn"} showDot>
           {isVerified ? "Đã xác minh SĐT" : "Chưa xác minh SĐT"}
-        </span>
-      </div>
+        </Badge>
+      </SectionCardHeader>
 
-      <dl className="customer-meta-grid">
-        <div>
-          <dt>Trạng thái tài khoản</dt>
-          <dd>{accountSummary.status ?? "—"}</dd>
-        </div>
-        <div>
-          <dt>Xác minh SĐT</dt>
-          <dd>
-            {accountSummary.phoneVerifiedAt
-              ? formatVnDateTime(accountSummary.phoneVerifiedAt)
-              : "Chưa xác minh"}
-          </dd>
-        </div>
-        <div>
-          <dt>Mở khóa lịch sử đơn cũ</dt>
-          <dd>
-            {accountSummary.historyUnlockedAt
-              ? formatVnDateTime(accountSummary.historyUnlockedAt)
-              : "Chưa mở khóa"}
-          </dd>
-        </div>
-        <div>
-          <dt>Xác minh Email</dt>
-          <dd>
-            {accountSummary.emailVerifiedAt
-              ? formatVnDateTime(accountSummary.emailVerifiedAt)
-              : "Chưa xác minh"}
-          </dd>
-        </div>
-      </dl>
+      <SectionCardBody className="space-y-4">
+        <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)] p-2.5">
+            <dt className="text-[var(--muted)]">Trạng thái tài khoản</dt>
+            <dd className="mt-0.5 font-semibold text-[var(--fg)]">
+              {accountSummary.status ?? "Chưa xác định"}
+            </dd>
+          </div>
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)] p-2.5">
+            <dt className="text-[var(--muted)]">Xác minh SĐT</dt>
+            <dd className="mt-0.5 font-medium text-[var(--fg-2)] tabular-nums">
+              {accountSummary.phoneVerifiedAt
+                ? formatVnDateTime(accountSummary.phoneVerifiedAt)
+                : "Chưa xác minh"}
+            </dd>
+          </div>
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)] p-2.5">
+            <dt className="text-[var(--muted)]">Mở khóa lịch sử cũ</dt>
+            <dd className="mt-0.5 font-medium text-[var(--fg-2)] tabular-nums">
+              {accountSummary.historyUnlockedAt
+                ? formatVnDateTime(accountSummary.historyUnlockedAt)
+                : "Chưa mở khóa"}
+            </dd>
+          </div>
+          <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)] p-2.5">
+            <dt className="text-[var(--muted)]">Xác minh Email</dt>
+            <dd className="mt-0.5 font-medium text-[var(--fg-2)] tabular-nums">
+              {accountSummary.emailVerifiedAt
+                ? formatVnDateTime(accountSummary.emailVerifiedAt)
+                : "Chưa xác minh"}
+            </dd>
+          </div>
+        </dl>
 
-      <FormError error={serverError} />
+        <FormErrorBanner error={serverError} />
 
-      {canVerify && (
-        <form className="inventory-stack" onSubmit={event => void handleSubmit(event)} noValidate>
-          <div className="product-field">
-            <label htmlFor="verify-account-phone-note">Ghi chú xác minh SĐT *</label>
-            <textarea
+        {canVerify && (
+          <form
+            className="space-y-3 border-t border-[var(--border-soft)] pt-3"
+            onSubmit={(event) => void handleSubmit(event)}
+            noValidate
+          >
+            <FormField
               id="verify-account-phone-note"
-              rows={2}
-              maxLength={500}
+              label="Ghi chú xác minh SĐT"
               required
-              disabled={pending}
-              value={note}
-              aria-invalid={Boolean(noteError)}
-              onChange={e => {
-                setNote(e.target.value);
-                if (noteError) setNoteError("");
-              }}
-              placeholder="Ví dụ: Đã gọi điện/nhắn Zalo xác minh đúng chủ số điện thoại (3–500 ký tự)…"
-            />
-            {noteError && <p className="field-error">{noteError}</p>}
-          </div>
+              error={noteError || undefined}
+            >
+              <Textarea
+                id="verify-account-phone-note"
+                rows={2}
+                maxLength={500}
+                required
+                disabled={pending}
+                invalid={Boolean(noteError)}
+                value={note}
+                onChange={(e) => {
+                  setNote(e.target.value);
+                  if (noteError) setNoteError("");
+                }}
+                placeholder="Ví dụ: Đã gọi điện/nhắn Zalo xác minh đúng chủ số điện thoại (3–500 ký tự)…"
+              />
+            </FormField>
 
-          <div className="catalog-actions inventory-form-actions">
-            <button type="submit" className="button" disabled={pending}>
-              <ShieldCheck size={17} aria-hidden="true" />
-              <span>{pending ? "Đang xác minh…" : "Xác minh SĐT mở lịch sử"}</span>
-            </button>
-          </div>
-        </form>
-      )}
-    </section>
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="md" disabled={pending}>
+                {pending ? (
+                  <Loader2 size={15} aria-hidden="true" className="animate-spin" />
+                ) : (
+                  <ShieldCheck size={15} aria-hidden="true" />
+                )}
+                <span>{pending ? "Đang xác minh…" : "Xác minh SĐT mở lịch sử"}</span>
+              </Button>
+            </div>
+          </form>
+        )}
+      </SectionCardBody>
+    </SectionCard>
   );
 }
 
@@ -515,6 +802,7 @@ function CustomerOverviewForm({
   onSaved: (message: string) => Promise<void>;
   onConflict: () => void;
 }) {
+  const toast = useToast();
   const initial: PatchCustomerDraft = {
     fullName: detail.fullName,
     zaloName: detail.zaloName ?? "",
@@ -528,7 +816,6 @@ function CustomerOverviewForm({
   const [draft, setDraft] = useState<PatchCustomerDraft>(initial);
   const [fieldErrors, setFieldErrors] = useState<CustomerFormErrors>({});
   const [serverError, setServerError] = useState<unknown>();
-  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
@@ -539,15 +826,14 @@ function CustomerOverviewForm({
     event.preventDefault();
     if (!canEdit || busy.current) return;
     setServerError(undefined);
-    setNotice("");
     const { payload, errors } = buildPatchCustomerPayload(detail, draft);
     if (errors || !payload) {
       setFieldErrors(errors ?? {});
       return;
     }
-    const changed = Object.keys(payload).some(k => k !== "rowVersion");
+    const changed = Object.keys(payload).some((k) => k !== "rowVersion");
     if (!changed) {
-      setNotice("Chưa có thay đổi nào để lưu.");
+      toast.info("Chưa có thay đổi nào để lưu");
       return;
     }
     setFieldErrors({});
@@ -566,174 +852,153 @@ function CustomerOverviewForm({
   }
 
   return (
-    <div className="catalog-form inventory-form-card">
-      <h3>Thông tin hồ sơ &amp; nguồn khách</h3>
-      <dl className="customer-meta-grid">
-        <div>
-          <dt>Nguồn tạo (origin)</dt>
-          <dd>{originLabels[detail.origin] ?? detail.origin}</dd>
+    <SectionCard>
+      <SectionCardHeader>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+            Thông tin hồ sơ khách hàng
+          </h2>
+          <p className="text-xs text-[var(--muted)]">
+            {canEdit
+              ? "Chỉnh sửa thông tin liên hệ, phân nhóm và ghi chú tóm tắt rồi bấm Lưu thay đổi."
+              : "Chế độ chỉ đọc theo quyền hiện tại hoặc trạng thái hồ sơ."}
+          </p>
         </div>
-        <div>
-          <dt>Nguồn tiếp cận</dt>
-          <dd>{acquisitionSourceLabels[detail.acquisitionSource] ?? detail.acquisitionSource}</dd>
-        </div>
-        <div>
-          <dt>Ngày tạo hồ sơ</dt>
-          <dd>{formatVnDateTime(detail.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>Cập nhật gần nhất</dt>
-          <dd>{formatVnDateTime(detail.updatedAt)}</dd>
-        </div>
-        {detail.referredByCustomerId && isUuid(detail.referredByCustomerId) && (
-          <div>
-            <dt>Người giới thiệu</dt>
-            <dd>
-              <Link className="product-link-button" href={`/customers/${detail.referredByCustomerId}`}>
-                Xem hồ sơ người giới thiệu
-              </Link>
-            </dd>
-          </div>
-        )}
-        {detail.accountSummary.hasAccount && (
-          <div>
-            <dt>Tài khoản web</dt>
-            <dd>
-              Trạng thái: {detail.accountSummary.status ?? "—"}
-              {" · "}
-              {detail.accountSummary.phoneVerifiedAt
-                ? `Đã xác minh SĐT: ${formatVnDateTime(detail.accountSummary.phoneVerifiedAt)}`
-                : "Chưa xác minh SĐT"}
-              {" · "}
-              {detail.accountSummary.historyUnlockedAt
-                ? `Đã mở lịch sử: ${formatVnDateTime(detail.accountSummary.historyUnlockedAt)}`
-                : "Chưa mở lịch sử cũ"}
-              {detail.accountSummary.lastLoginAt ? ` · Đăng nhập gần nhất: ${formatVnDateTime(detail.accountSummary.lastLoginAt)}` : ""}
-            </dd>
-          </div>
-        )}
-      </dl>
+        {dirty && <Badge tone="warn">Có thay đổi chưa lưu</Badge>}
+      </SectionCardHeader>
 
-      {notice && <Feedback>{notice}</Feedback>}
-      <FormError error={serverError} />
+      <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+        <SectionCardBody className="space-y-4">
+          <FormErrorBanner error={serverError} />
 
-      <form
-        className={`inventory-stack ${!canEdit ? "product-readonly" : ""}`}
-        onSubmit={event => void handleSubmit(event)}
-        noValidate
-      >
-        <div className="catalog-fields">
-          <div className="product-field">
-            <label htmlFor="edit-full-name">Họ tên khách hàng *</label>
-            <input
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField
               id="edit-full-name"
-              type="text"
-              maxLength={150}
-              disabled={!canEdit || pending}
-              value={draft.fullName}
-              aria-invalid={Boolean(fieldErrors.fullName)}
-              onChange={e => setDraft(prev => ({ ...prev, fullName: e.target.value }))}
-            />
-            {fieldErrors.fullName && <p className="field-error">{fieldErrors.fullName}</p>}
-          </div>
-
-          <div className="product-field">
-            <label htmlFor="edit-zalo-name">Tên Zalo</label>
-            <input
-              id="edit-zalo-name"
-              type="text"
-              maxLength={150}
-              disabled={!canEdit || pending}
-              value={draft.zaloName}
-              aria-invalid={Boolean(fieldErrors.zaloName)}
-              onChange={e => setDraft(prev => ({ ...prev, zaloName: e.target.value }))}
-            />
-            {fieldErrors.zaloName && <p className="field-error">{fieldErrors.zaloName}</p>}
-          </div>
-
-          <div className="product-field">
-            <label htmlFor="edit-email">Email</label>
-            <input
-              id="edit-email"
-              type="email"
-              maxLength={254}
-              disabled={!canEdit || pending}
-              value={draft.email}
-              aria-invalid={Boolean(fieldErrors.email)}
-              onChange={e => setDraft(prev => ({ ...prev, email: e.target.value }))}
-            />
-            {fieldErrors.email && <p className="field-error">{fieldErrors.email}</p>}
-          </div>
-
-          <div className="product-field">
-            <label htmlFor="edit-group">Nhóm khách hàng</label>
-            <select
-              id="edit-group"
-              disabled={!canEdit || pending}
-              value={draft.customerGroup}
-              onChange={e => setDraft(prev => ({ ...prev, customerGroup: e.target.value as CustomerGroup }))}
+              label="Họ tên khách hàng"
+              required
+              error={fieldErrors.fullName}
             >
-              {customerGroups.map(g => (
-                <option key={g} value={g}>{customerGroupLabels[g]}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="product-field">
-            <label htmlFor="edit-contact-status">Trạng thái liên hệ</label>
-            {detail.contactStatus === "erased" ? (
-              <input id="edit-contact-status" type="text" disabled value={contactStatusLabels.erased} />
-            ) : (
-              <select
-                id="edit-contact-status"
+              <Input
+                id="edit-full-name"
+                type="text"
+                maxLength={150}
                 disabled={!canEdit || pending}
-                value={draft.contactStatus}
-                onChange={e => setDraft(prev => ({ ...prev, contactStatus: e.target.value as WritableContactStatus }))}
-              >
-                {writableContactStatuses.map(s => (
-                  <option key={s} value={s}>{contactStatusLabels[s]}</option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="product-field customer-checkbox-group">
-            <span className="inventory-field-label">Đánh dấu ưu tiên</span>
-            <label className="product-check">
-              <input
-                type="checkbox"
-                disabled={!canEdit || pending}
-                checked={draft.isVip}
-                onChange={e => setDraft(prev => ({ ...prev, isVip: e.target.checked }))}
+                invalid={Boolean(fieldErrors.fullName)}
+                value={draft.fullName}
+                onChange={(e) => setDraft((prev) => ({ ...prev, fullName: e.target.value }))}
               />
-              <span>Khách hàng VIP</span>
-            </label>
-          </div>
-        </div>
+            </FormField>
 
-        <div className="product-field">
-          <label htmlFor="edit-note-summary">Ghi chú tóm tắt</label>
-          <textarea
+            <FormField id="edit-zalo-name" label="Tên Zalo" error={fieldErrors.zaloName}>
+              <Input
+                id="edit-zalo-name"
+                type="text"
+                maxLength={150}
+                disabled={!canEdit || pending}
+                invalid={Boolean(fieldErrors.zaloName)}
+                value={draft.zaloName}
+                onChange={(e) => setDraft((prev) => ({ ...prev, zaloName: e.target.value }))}
+              />
+            </FormField>
+
+            <FormField id="edit-email" label="Email" error={fieldErrors.email}>
+              <Input
+                id="edit-email"
+                type="email"
+                maxLength={254}
+                disabled={!canEdit || pending}
+                invalid={Boolean(fieldErrors.email)}
+                value={draft.email}
+                onChange={(e) => setDraft((prev) => ({ ...prev, email: e.target.value }))}
+              />
+            </FormField>
+
+            <FormField id="edit-group" label="Nhóm khách hàng">
+              <Select
+                id="edit-group"
+                searchable={false}
+                disabled={!canEdit || pending}
+                ariaLabel="Nhóm khách hàng"
+                value={draft.customerGroup}
+                options={GROUP_OPTIONS}
+                onValueChange={(next) =>
+                  setDraft((prev) => ({ ...prev, customerGroup: next as CustomerGroup }))
+                }
+              />
+            </FormField>
+
+            <FormField id="edit-contact-status" label="Trạng thái liên hệ">
+              {detail.contactStatus === "erased" ? (
+                <Input
+                  id="edit-contact-status"
+                  type="text"
+                  disabled
+                  value={contactStatusLabels.erased}
+                />
+              ) : (
+                <Select
+                  id="edit-contact-status"
+                  searchable={false}
+                  disabled={!canEdit || pending}
+                  ariaLabel="Trạng thái liên hệ"
+                  value={draft.contactStatus}
+                  options={WRITABLE_STATUS_OPTIONS}
+                  onValueChange={(next) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      contactStatus: next as WritableContactStatus
+                    }))
+                  }
+                />
+              )}
+            </FormField>
+
+            <div className="flex items-end pb-1">
+              <CheckboxField
+                id="edit-is-vip"
+                label="Khách hàng VIP"
+                description="Đánh dấu ưu tiên chăm sóc."
+                checked={draft.isVip}
+                disabled={!canEdit || pending}
+                onChange={(checked) => setDraft((prev) => ({ ...prev, isVip: checked }))}
+              />
+            </div>
+          </div>
+
+          <FormField
             id="edit-note-summary"
-            rows={3}
-            maxLength={2000}
-            disabled={!canEdit || pending}
-            value={draft.noteSummary}
-            aria-invalid={Boolean(fieldErrors.noteSummary)}
-            onChange={e => setDraft(prev => ({ ...prev, noteSummary: e.target.value }))}
-          />
-          {fieldErrors.noteSummary && <p className="field-error">{fieldErrors.noteSummary}</p>}
-        </div>
+            label="Ghi chú tóm tắt"
+            error={fieldErrors.noteSummary}
+          >
+            <Textarea
+              id="edit-note-summary"
+              rows={3}
+              maxLength={2000}
+              disabled={!canEdit || pending}
+              invalid={Boolean(fieldErrors.noteSummary)}
+              value={draft.noteSummary}
+              onChange={(e) => setDraft((prev) => ({ ...prev, noteSummary: e.target.value }))}
+            />
+          </FormField>
+        </SectionCardBody>
 
         {canEdit && (
-          <div className="catalog-actions inventory-form-actions">
-            <button type="submit" className="button" disabled={pending}>
-              {pending ? "Đang lưu…" : "Lưu thay đổi hồ sơ"}
-            </button>
-          </div>
+          <SectionCardFooter>
+            <span className="text-xs text-[var(--muted)]">
+              {dirty ? "Nhấn Lưu để cập nhật hồ sơ khách hàng." : "Hồ sơ đang đồng bộ."}
+            </span>
+            <Button type="submit" variant="primary" size="md" disabled={pending || !dirty}>
+              {pending ? (
+                <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+              ) : (
+                <Save size={14} aria-hidden="true" />
+              )}
+              <span>{pending ? "Đang lưu…" : "Lưu thay đổi hồ sơ"}</span>
+            </Button>
+          </SectionCardFooter>
         )}
       </form>
-    </div>
+    </SectionCard>
   );
 }
 
@@ -750,7 +1015,7 @@ function CustomerTagsCard({
   onSaved: (message: string) => Promise<void>;
   onConflict: () => void;
 }) {
-  const [selectedIds, setSelectedIds] = useState<string[]>(() => detail.tags.map(t => t.id));
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => detail.tags.map((t) => t.id));
   const [serverError, setServerError] = useState<unknown>();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -762,11 +1027,14 @@ function CustomerTagsCard({
     queryKey: customerTagsKey,
     queryFn: ({ signal }) => api.listTags(signal),
     enabled: canEdit,
+    staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
 
   function toggleTag(tagId: string) {
-    setSelectedIds(prev => (prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]));
+    setSelectedIds((prev) =>
+      prev.includes(tagId) ? prev.filter((item) => item !== tagId) : [...prev, tagId]
+    );
   }
 
   async function handleSaveTags() {
@@ -787,82 +1055,112 @@ function CustomerTagsCard({
   }
 
   return (
-    <div className="catalog-form inventory-form-card">
-      <div className="inventory-section-header">
-        <div>
-          <h3>Nhãn khách hàng</h3>
-          <p className="hint">
+    <SectionCard>
+      <SectionCardHeader>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-[var(--fg)]">Nhãn khách hàng</h2>
+          <p className="text-xs text-[var(--muted)]">
             {canEdit
               ? "Chọn hoặc bỏ chọn nhãn cho khách hàng này rồi bấm Lưu nhãn."
               : "Hiển thị nhãn đã gắn theo quyền xem hồ sơ."}
           </p>
         </div>
         {canEdit && (
-          <Link className="button secondary" href="/customers/tags">
+          <Link
+            className={buttonClassName({ variant: "outline", size: "sm" })}
+            href="/customers/tags"
+          >
             Quản lý danh mục nhãn
           </Link>
         )}
-      </div>
+      </SectionCardHeader>
 
-      <FormError error={serverError} />
+      <SectionCardBody className="space-y-3">
+        <FormErrorBanner error={serverError} />
 
-      {!canEdit ? (
-        detail.tags.length === 0 ? (
-          <p className="hint">Khách hàng chưa được gắn nhãn nào.</p>
+        {!canEdit ? (
+          detail.tags.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">Khách hàng chưa được gắn nhãn nào.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {detail.tags.map((tag) => (
+                <TagChip key={tag.id} tag={tag} />
+              ))}
+            </div>
+          )
+        ) : allTagsQuery.isPending ? (
+          <InlineLoading label="Đang tải danh mục nhãn…" className="py-4" />
+        ) : allTagsQuery.isError ? (
+          <FormErrorBanner
+            error={allTagsQuery.error}
+            onReload={() => void allTagsQuery.refetch()}
+          />
+        ) : (allTagsQuery.data?.length ?? 0) === 0 ? (
+          <p className="text-xs text-[var(--muted)]">
+            Chưa có nhãn nào trong danh mục.{" "}
+            <Link className="font-medium text-[var(--primary)] hover:underline" href="/customers/tags">
+              Tạo nhãn mới
+            </Link>
+          </p>
         ) : (
-          <div className="customer-tag-list">
-            {detail.tags.map(tag => (
-              <TagChip key={tag.id} tag={tag} />
-            ))}
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Chọn nhãn gắn cho khách hàng">
+            {(allTagsQuery.data ?? []).map((tag) => {
+              const checked = selectedIds.includes(tag.id);
+              return (
+                <label
+                  key={tag.id}
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius)] border px-2.5 py-1.5 transition-colors ${
+                    checked
+                      ? "border-[var(--primary)] bg-[var(--primary-soft)]/50"
+                      : "border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--canvas)]"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={pending}
+                    checked={checked}
+                    onChange={() => toggleTag(tag.id)}
+                    className="h-3.5 w-3.5 rounded border-[var(--border)] accent-[#208368]"
+                  />
+                  <TagChip tag={tag} />
+                </label>
+              );
+            })}
           </div>
-        )
-      ) : allTagsQuery.isPending ? (
-        <Pending>Đang tải danh mục nhãn…</Pending>
-      ) : allTagsQuery.isError ? (
-        <FormError error={allTagsQuery.error} />
-      ) : (allTagsQuery.data?.length ?? 0) === 0 ? (
-        <p className="hint">
-          Chưa có nhãn nào trong danh mục.{" "}
-          <Link className="product-link-button" href="/customers/tags">Tạo nhãn mới</Link>
-        </p>
-      ) : (
-        <>
-          <div className="customer-tag-picker" role="group" aria-label="Chọn nhãn gắn cho khách hàng">
-            {(allTagsQuery.data ?? []).map(tag => (
-              <label key={tag.id} className="customer-tag-option">
-                <input
-                  type="checkbox"
-                  disabled={pending}
-                  checked={selectedIds.includes(tag.id)}
-                  onChange={() => toggleTag(tag.id)}
-                />
-                <TagChip tag={tag} />
-              </label>
-            ))}
-          </div>
-          <div className="catalog-actions">
-            <button
-              type="button"
-              className="button"
-              disabled={pending}
-              onClick={() => void handleSaveTags()}
-            >
-              {pending ? "Đang lưu nhãn…" : "Lưu nhãn khách hàng"}
-            </button>
-          </div>
-        </>
+        )}
+      </SectionCardBody>
+
+      {canEdit && (allTagsQuery.data?.length ?? 0) > 0 && (
+        <SectionCardFooter>
+          <span className="text-xs text-[var(--muted)]">
+            Đã chọn {selectedIds.length} nhãn
+          </span>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={pending}
+            onClick={() => void handleSaveTags()}
+          >
+            {pending && <Loader2 size={13} aria-hidden="true" className="animate-spin" />}
+            <span>{pending ? "Đang lưu nhãn…" : "Lưu nhãn khách hàng"}</span>
+          </Button>
+        </SectionCardFooter>
       )}
-    </div>
+    </SectionCard>
   );
 }
 
-function CorrectIdentityCard({
+function CorrectIdentityModal({
+  open,
+  onOpenChange,
   api,
   detail,
   canCorrectOwnerIdentity,
   onSaved,
   onConflict
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   api: CustomersApi;
   detail: CustomerDetail;
   canCorrectOwnerIdentity: boolean;
@@ -886,7 +1184,11 @@ function CorrectIdentityCard({
     if (busy.current) return;
     setServerError(undefined);
 
-    const { payload, errors } = buildCorrectIdentityPayload(detail, draft, canCorrectOwnerIdentity);
+    const { payload, errors } = buildCorrectIdentityPayload(
+      detail,
+      draft,
+      canCorrectOwnerIdentity
+    );
     if (errors || !payload) {
       setFieldErrors(errors ?? {});
       return;
@@ -907,116 +1209,149 @@ function CorrectIdentityCard({
   }
 
   return (
-    <form className="catalog-form inventory-form-card" onSubmit={event => void handleSubmit(event)} noValidate>
-      <div>
-        <h3>Đính chính danh tính (có lý do &amp; audit)</h3>
-        <p className="hint">
-          Theo BR-CRM-04: sửa/xóa SĐT yêu cầu quyền <code>customers.write</code>; sửa nguồn tạo (origin), nguồn tiếp cận và lịch sử mua cũ chỉ dành cho chủ cửa hàng (Owner).
-        </p>
-      </div>
-
-      {detail.accountSummary.hasAccount && (
-        <div className="catalog-warning customer-warning-banner" role="note">
-          <AlertTriangle size={18} aria-hidden="true" />
-          <div>
-            Khách hàng đã có tài khoản web — thao tác đổi hoặc xóa SĐT sẽ bị hệ thống từ chối (<code>account_exists</code>; quy trình đồng bộ tài khoản thuộc P3-05).
-          </div>
-        </div>
-      )}
-
-      <FormError error={serverError} />
-      <DuplicatePhoneLink error={serverError} />
-      {fieldErrors.target && (
-        <div className="alert" role="alert">
-          <div><p>{fieldErrors.target}</p></div>
-        </div>
-      )}
-
-      <div className="catalog-fields">
-        <div className="product-field">
-          <label htmlFor="identity-phone">Số điện thoại di động VN</label>
-          <input
-            id="identity-phone"
-            type="tel"
-            maxLength={30}
+    <Modal
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!pending) onOpenChange(nextOpen);
+      }}
+      size="lg"
+      title="Đính chính danh tính khách hàng"
+      subtitle="Theo BR-CRM-04: sửa/xóa SĐT yêu cầu quyền customers.write; sửa nguồn tạo, nguồn tiếp cận và lịch sử mua cũ chỉ dành cho chủ cửa hàng (Owner)."
+      footer={
+        <>
+          <Button
+            variant="outline"
+            size="md"
             disabled={pending}
-            value={draft.phone}
-            aria-invalid={Boolean(fieldErrors.phone)}
-            onChange={e => setDraft(prev => ({ ...prev, phone: e.target.value }))}
-            placeholder="Nhập SĐT mới hoặc xóa trống (nếu có tên Zalo)"
-          />
-          {fieldErrors.phone && <p className="field-error">{fieldErrors.phone}</p>}
+            onClick={() => onOpenChange(false)}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="submit"
+            form="correct-identity-form"
+            variant="primary"
+            size="md"
+            disabled={pending}
+          >
+            {pending ? (
+              <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+            ) : (
+              <ShieldCheck size={15} aria-hidden="true" />
+            )}
+            <span>{pending ? "Đang đính chính…" : "Lưu đính chính danh tính"}</span>
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="correct-identity-form"
+        onSubmit={(event) => void handleSubmit(event)}
+        noValidate
+        className="min-w-0 space-y-4"
+      >
+        {detail.accountSummary.hasAccount && (
+          <Alert tone="warn" role="status">
+            Khách hàng đã có tài khoản web — thao tác đổi hoặc xóa SĐT sẽ bị hệ thống từ chối (
+            <code className="font-mono text-[12px]">account_exists</code>).
+          </Alert>
+        )}
+
+        <FormErrorBanner error={serverError} />
+        <DuplicatePhoneLink error={serverError} />
+        {fieldErrors.target && (
+          <Alert tone="bad" role="alert">
+            {fieldErrors.target}
+          </Alert>
+        )}
+
+        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            id="identity-phone"
+            label="Số điện thoại di động VN"
+            error={fieldErrors.phone}
+            className="sm:col-span-2"
+          >
+            <Input
+              id="identity-phone"
+              type="tel"
+              maxLength={30}
+              disabled={pending}
+              invalid={Boolean(fieldErrors.phone)}
+              value={draft.phone}
+              onChange={(e) => setDraft((prev) => ({ ...prev, phone: e.target.value }))}
+              placeholder="Nhập SĐT mới hoặc xóa trống (nếu có tên Zalo)"
+            />
+          </FormField>
+
+          {canCorrectOwnerIdentity && (
+            <>
+              <FormField id="identity-origin" label="Nguồn tạo hồ sơ (Owner)">
+                <Select
+                  id="identity-origin"
+                  searchable={false}
+                  disabled={pending}
+                  ariaLabel="Nguồn tạo hồ sơ"
+                  value={draft.origin}
+                  options={ORIGIN_OPTIONS}
+                  onValueChange={(next) =>
+                    setDraft((prev) => ({ ...prev, origin: next as CustomerOrigin }))
+                  }
+                />
+              </FormField>
+
+              <FormField id="identity-source" label="Nguồn tiếp cận (Owner)">
+                <Select
+                  id="identity-source"
+                  searchable="auto"
+                  disabled={pending}
+                  ariaLabel="Nguồn tiếp cận"
+                  value={draft.acquisitionSource}
+                  options={SOURCE_OPTIONS}
+                  onValueChange={(next) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      acquisitionSource: next as CustomerAcquisitionSource
+                    }))
+                  }
+                />
+              </FormField>
+
+              <div className="sm:col-span-2">
+                <CheckboxField
+                  id="identity-legacy-purchase"
+                  label="Đã từng mua hàng trước hệ thống (hadLegacyPurchase)"
+                  checked={draft.hadLegacyPurchase}
+                  disabled={pending}
+                  onChange={(checked) =>
+                    setDraft((prev) => ({ ...prev, hadLegacyPurchase: checked }))
+                  }
+                />
+              </div>
+            </>
+          )}
         </div>
 
-        {canCorrectOwnerIdentity && (
-          <>
-            <div className="product-field">
-              <label htmlFor="identity-origin">Nguồn tạo hồ sơ (Owner)</label>
-              <select
-                id="identity-origin"
-                disabled={pending}
-                value={draft.origin}
-                onChange={e => setDraft(prev => ({ ...prev, origin: e.target.value as CustomerOrigin }))}
-              >
-                {customerOrigins.map(o => (
-                  <option key={o} value={o}>{originLabels[o]}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="product-field">
-              <label htmlFor="identity-source">Nguồn tiếp cận (Owner)</label>
-              <select
-                id="identity-source"
-                disabled={pending}
-                value={draft.acquisitionSource}
-                onChange={e => setDraft(prev => ({ ...prev, acquisitionSource: e.target.value as CustomerAcquisitionSource }))}
-              >
-                {acquisitionSources.map(s => (
-                  <option key={s} value={s}>{acquisitionSourceLabels[s]}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="product-field customer-checkbox-group">
-              <span className="inventory-field-label">Lịch sử mua cũ (Owner)</span>
-              <label className="product-check">
-                <input
-                  type="checkbox"
-                  disabled={pending}
-                  checked={draft.hadLegacyPurchase}
-                  onChange={e => setDraft(prev => ({ ...prev, hadLegacyPurchase: e.target.checked }))}
-                />
-                <span>Đã từng mua hàng trước hệ thống (hadLegacyPurchase)</span>
-              </label>
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="product-field">
-        <label htmlFor="identity-reason">Lý do đính chính *</label>
-        <textarea
+        <FormField
           id="identity-reason"
-          rows={2}
-          maxLength={500}
+          label="Lý do đính chính"
           required
-          disabled={pending}
-          value={draft.reason}
-          aria-invalid={Boolean(fieldErrors.reason)}
-          onChange={e => setDraft(prev => ({ ...prev, reason: e.target.value }))}
-          placeholder="Ghi rõ lý do đổi SĐT hoặc nguồn khách (tối thiểu 3 ký tự)…"
-        />
-        {fieldErrors.reason && <p className="field-error">{fieldErrors.reason}</p>}
-      </div>
-
-      <div className="catalog-actions inventory-form-actions">
-        <button type="submit" className="button" disabled={pending}>
-          <ShieldCheck size={17} aria-hidden="true" />
-          <span>{pending ? "Đang đính chính…" : "Lưu đính chính danh tính"}</span>
-        </button>
-      </div>
-    </form>
+          error={fieldErrors.reason}
+        >
+          <Textarea
+            id="identity-reason"
+            rows={2}
+            maxLength={500}
+            required
+            disabled={pending}
+            invalid={Boolean(fieldErrors.reason)}
+            value={draft.reason}
+            onChange={(e) => setDraft((prev) => ({ ...prev, reason: e.target.value }))}
+            placeholder="Ghi rõ lý do đổi SĐT hoặc nguồn khách (tối thiểu 3 ký tự)…"
+          />
+        </FormField>
+      </form>
+    </Modal>
   );
 }
 
@@ -1026,83 +1361,111 @@ function CustomerOrdersTab({ api, customerId }: { api: CustomersApi; customerId:
 
   const ordersQuery = useQuery({
     queryKey: [...customerOrdersKey(customerId), params],
-    queryFn: ({ signal }) => api.listOrders(customerId, params, signal)
+    queryFn: ({ signal }) => api.listOrders(customerId, params, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
   });
 
-  const columns = useMemo<ColumnDef<CustomerOrderSummary>[]>(() => [
-    {
-      id: "code",
-      header: "Mã đơn & Kênh",
-      cell: ({ row: { original: ord } }) => (
-        <div className="customer-identity-cell">
-          <code className="customer-code">{ord.code}</code>
-          <span className="hint">{salesChannelLabels[ord.salesChannel] ?? ord.salesChannel}</span>
-        </div>
-      )
-    },
-    {
-      id: "placedAt",
-      header: "Thời gian",
-      cell: ({ row: { original: ord } }) => (
-        <div className="customer-activity-cell">
-          <span>Đặt: {formatVnDateTime(ord.placedAt)}</span>
-          {ord.deliveredAt && <span>Giao: {formatVnDateTime(ord.deliveredAt)}</span>}
-          {ord.cancelledAt && <span>Hủy: {formatVnDateTime(ord.cancelledAt)}</span>}
-        </div>
-      )
-    },
-    {
-      id: "status",
-      header: "Trạng thái đơn",
-      cell: ({ row: { original: ord } }) => {
-        const tone =
-          ord.status === "delivered"
-            ? "is-ok"
-            : ord.status === "cancelled" || ord.status === "delivery_failed"
-              ? "is-danger"
-              : "is-warning";
-        return (
-          <span className={`inventory-badge ${tone}`}>
-            {orderStatusLabels[ord.status] ?? ord.status}
-          </span>
-        );
+  const getRowContextMenu = useCallback((ord: CustomerOrderSummary) => {
+    const items: RowContextMenuItem[] = [
+      {
+        id: "copy-order-code",
+        label: "Sao chép mã đơn hàng",
+        hint: ord.code,
+        copyValue: ord.code,
+        copyLabel: "mã đơn hàng"
       }
-    },
-    {
-      id: "payment",
-      header: "Thanh toán",
-      cell: ({ row: { original: ord } }) => (
-        <div className="customer-activity-cell">
-          <strong>{paymentMethodLabels[ord.paymentMethod] ?? ord.paymentMethod}</strong>
-          <span>{orderPaymentStatusLabels[ord.paymentStatus] ?? ord.paymentStatus}</span>
-        </div>
-      )
-    },
-    {
-      id: "total",
-      header: "Tổng tiền",
-      cell: ({ row: { original: ord } }) => (
-        <div className="customer-metrics-cell">
-          <strong>{formatVnd(ord.totalVnd)}</strong>
-          <span className="hint">
-            Hàng: {formatVnd(ord.subtotalVnd)}
-            {Number(ord.discountVnd) > 0 ? ` · Giảm: -${formatVnd(ord.discountVnd)}` : ""}
-            {Number(ord.shippingFeeVnd) > 0 ? ` · Ship: ${formatVnd(ord.shippingFeeVnd)}` : ""}
-          </span>
-        </div>
-      )
-    }
-  ], []);
+    ];
+    return { title: `Đơn ${ord.code}`, items };
+  }, []);
+
+  const columns = useMemo<ColumnDef<CustomerOrderSummary>[]>(
+    () => [
+      {
+        id: "code",
+        header: "Mã đơn & Kênh",
+        cell: ({ row: { original: ord } }) => (
+          <div className="flex flex-col items-start gap-1">
+            <CopyableText
+              variant="code-badge"
+              size="xs"
+              value={ord.code}
+              label="mã đơn hàng"
+            />
+            <span className="text-xs text-[var(--muted)]">
+              {salesChannelLabels[ord.salesChannel] ?? ord.salesChannel}
+            </span>
+          </div>
+        )
+      },
+      {
+        id: "placedAt",
+        header: "Thời gian",
+        cell: ({ row: { original: ord } }) => (
+          <div className="flex flex-col gap-0.5 text-xs text-[var(--fg-2)] tabular-nums">
+            <span>Đặt: {formatVnDateTime(ord.placedAt)}</span>
+            {ord.deliveredAt && (
+              <span className="text-[var(--ok-fg)]">Giao: {formatVnDateTime(ord.deliveredAt)}</span>
+            )}
+            {ord.cancelledAt && (
+              <span className="text-[var(--bad-fg)]">Hủy: {formatVnDateTime(ord.cancelledAt)}</span>
+            )}
+          </div>
+        )
+      },
+      {
+        id: "status",
+        header: "Trạng thái đơn",
+        cell: ({ row: { original: ord } }) => {
+          const meta = ORDER_STATUS_BADGE[ord.status] ?? {
+            label: orderStatusLabels[ord.status] ?? ord.status,
+            tone: "neu" as const
+          };
+          return <StatusBadge label={meta.label} tone={meta.tone} />;
+        }
+      },
+      {
+        id: "payment",
+        header: "Thanh toán",
+        cell: ({ row: { original: ord } }) => {
+          const payMeta = PAYMENT_STATUS_BADGE[ord.paymentStatus] ?? {
+            label: orderPaymentStatusLabels[ord.paymentStatus] ?? ord.paymentStatus,
+            tone: "neu" as const
+          };
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <span className="text-xs font-medium text-[var(--fg)]">
+                {paymentMethodLabels[ord.paymentMethod] ?? ord.paymentMethod}
+              </span>
+              <StatusBadge label={payMeta.label} tone={payMeta.tone} />
+            </div>
+          );
+        }
+      },
+      {
+        id: "total",
+        header: "Tổng tiền",
+        meta: { align: "right" as const },
+        cell: ({ row: { original: ord } }) => (
+          <div className="flex flex-col items-end gap-0.5 tabular-nums">
+            <strong className="text-[13.5px] font-semibold text-[var(--fg)]">
+              {formatVnd(ord.totalVnd)}
+            </strong>
+            <span className="text-[11.5px] text-[var(--muted)]">
+              Hàng: {formatVnd(ord.subtotalVnd)}
+              {Number(ord.discountVnd) > 0 ? ` · Giảm: -${formatVnd(ord.discountVnd)}` : ""}
+              {Number(ord.shippingFeeVnd) > 0 ? ` · Ship: ${formatVnd(ord.shippingFeeVnd)}` : ""}
+            </span>
+          </div>
+        )
+      }
+    ],
+    []
+  );
 
   return (
-    <div className="inventory-stack">
-      <div>
-        <h3>Lịch sử đơn hàng của khách</h3>
-        <p className="hint">
-          Hiển thị các đơn hàng đã tạo của khách hàng này (chỉ hiển thị thông tin bán hàng, không hiển thị giá vốn).
-        </p>
-      </div>
-
+    <div className="min-w-0 space-y-3">
       <DataTable<CustomerOrderSummary>
         caption="Danh sách đơn hàng của khách hàng"
         data={ordersQuery.data?.items ?? []}
@@ -1111,9 +1474,59 @@ function CustomerOrdersTab({ api, customerId }: { api: CustomersApi; customerId:
         pagination={pagination}
         onPaginationChange={setPagination}
         loading={ordersQuery.isPending}
+        fetching={ordersQuery.isFetching && !ordersQuery.isPending}
         error={ordersQuery.error}
         onRetry={() => void ordersQuery.refetch()}
-        getRowId={row => row.id}
+        onRefresh={() => void ordersQuery.refetch()}
+        getRowId={(row) => row.id}
+        showRowNumbers={true}
+        getRowContextMenu={getRowContextMenu}
+        itemUnitLabel="đơn hàng"
+        emptyMessage="Khách hàng chưa có đơn hàng nào."
+        renderMobileCard={(ord, meta) => {
+          const orderMeta = ORDER_STATUS_BADGE[ord.status] ?? {
+            label: orderStatusLabels[ord.status] ?? ord.status,
+            tone: "neu" as const
+          };
+          const payMeta = PAYMENT_STATUS_BADGE[ord.paymentStatus] ?? {
+            label: orderPaymentStatusLabels[ord.paymentStatus] ?? ord.paymentStatus,
+            tone: "neu" as const
+          };
+          return (
+            <div className="min-w-0 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <CopyableText
+                    variant="code-badge"
+                    size="xs"
+                    value={ord.code}
+                    label="mã đơn hàng"
+                  />
+                  <StatusBadge label={orderMeta.label} tone={orderMeta.tone} />
+                </div>
+                {meta.openContextMenu && (
+                  <RowContextMenuButton
+                    ariaLabel={`Sao chép mã đơn ${ord.code}`}
+                    onOpen={meta.openContextMenu}
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[var(--muted)]">
+                  {salesChannelLabels[ord.salesChannel] ?? ord.salesChannel} ·{" "}
+                  {paymentMethodLabels[ord.paymentMethod] ?? ord.paymentMethod}
+                </span>
+                <StatusBadge label={payMeta.label} tone={payMeta.tone} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-2 text-xs tabular-nums">
+                <span className="text-[var(--muted)]">Đặt: {formatVnDateTime(ord.placedAt)}</span>
+                <strong className="text-[13.5px] font-semibold text-[var(--fg)]">
+                  {formatVnd(ord.totalVnd)}
+                </strong>
+              </div>
+            </div>
+          );
+        }}
       />
     </div>
   );
@@ -1125,68 +1538,122 @@ function CustomerCampaignsTab({ api, customerId }: { api: CustomersApi; customer
 
   const campaignsQuery = useQuery({
     queryKey: [...customerCampaignsKey(customerId), pageParams.page, pageParams.pageSize],
-    queryFn: ({ signal }) => api.listCampaigns(customerId, pageParams, signal)
+    queryFn: ({ signal }) => api.listCampaigns(customerId, pageParams, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
   });
 
-  const columns: ColumnDef<CustomerCampaignHistoryItem>[] = [
-    {
-      id: "campaign",
-      header: "Chiến dịch",
-      cell: ({ row }) => (
-        <div>
-          <strong>{row.original.campaignName}</strong>
-          <div className="hint"><code>{row.original.campaignCode}</code></div>
-        </div>
-      )
-    },
-    {
-      id: "kindChannel",
-      header: "Loại / Kênh",
-      cell: ({ row }) => (
-        <div>
-          <div>{campaignKindLabel(row.original.kind)}</div>
-          <span className="section-tag">{trackingChannelLabel(row.original.channel)}</span>
-        </div>
-      )
-    },
-    {
-      id: "status",
-      header: "Trạng thái gửi",
-      cell: ({ row }) => (
-        <div>
-          <span className={`inventory-badge ${row.original.recipientStatus === "sent" ? "is-ok" : "is-muted"}`}>
-            {recipientStatusLabel(row.original.recipientStatus)}
+  const getRowContextMenu = useCallback((item: CustomerCampaignHistoryItem) => {
+    const items: RowContextMenuItem[] = [
+      {
+        id: "copy-campaign-name",
+        label: "Sao chép tên chiến dịch",
+        copyValue: item.campaignName,
+        copyLabel: "tên chiến dịch"
+      },
+      {
+        id: "copy-campaign-code",
+        label: "Sao chép mã chiến dịch",
+        hint: item.campaignCode,
+        copyValue: item.campaignCode,
+        copyLabel: "mã chiến dịch"
+      },
+      {
+        id: "copy-tracking-link",
+        label: "Sao chép đường dẫn theo dõi",
+        hint: `/r/${item.trackingLinkCode}`,
+        copyValue: `/r/${item.trackingLinkCode}`,
+        copyLabel: "đường dẫn theo dõi"
+      }
+    ];
+    return { title: item.campaignCode, items };
+  }, []);
+
+  const columns = useMemo<ColumnDef<CustomerCampaignHistoryItem>[]>(
+    () => [
+      {
+        id: "campaign",
+        header: "Chiến dịch",
+        cell: ({ row: { original: item } }) => (
+          <div className="flex flex-col items-start gap-1">
+            <CopyableText
+              variant="inline-hover"
+              value={item.campaignName}
+              label="tên chiến dịch"
+              textClassName="font-semibold text-[var(--fg)]"
+            />
+            <CopyableText
+              variant="code-badge"
+              size="xs"
+              value={item.campaignCode}
+              label="mã chiến dịch"
+            />
+          </div>
+        )
+      },
+      {
+        id: "kindChannel",
+        header: "Loại / Kênh",
+        cell: ({ row: { original: item } }) => (
+          <div className="flex flex-col items-start gap-1 text-xs">
+            <span className="font-medium text-[var(--fg)]">{campaignKindLabel(item.kind)}</span>
+            <Badge tone="neu">{trackingChannelLabel(item.channel)}</Badge>
+          </div>
+        )
+      },
+      {
+        id: "status",
+        header: "Trạng thái gửi",
+        cell: ({ row: { original: item } }) => {
+          const campMeta = CAMPAIGN_STATUS_BADGE[item.campaignStatus] ?? {
+            label: campaignStatusLabel(item.campaignStatus),
+            tone: "neu" as const
+          };
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <Badge tone={item.recipientStatus === "sent" ? "ok" : "neu"} showDot>
+                {recipientStatusLabel(item.recipientStatus)}
+              </Badge>
+              <span className="text-[11.5px] text-[var(--muted)]">
+                Chiến dịch: {campMeta.label}
+              </span>
+            </div>
+          );
+        }
+      },
+      {
+        id: "tracking",
+        header: "Liên kết & Lượt bấm",
+        cell: ({ row: { original: item } }) => (
+          <div className="flex flex-col items-start gap-1">
+            <CopyableText
+              variant="code-badge"
+              size="xs"
+              value={`/r/${item.trackingLinkCode}`}
+              label="liên kết theo dõi"
+            />
+            <span className="text-xs text-[var(--muted)] tabular-nums">
+              {formatInt(item.clickCount)} lượt bấm
+            </span>
+          </div>
+        )
+      },
+      {
+        id: "sentAt",
+        header: "Thời điểm gửi",
+        cell: ({ row: { original: item } }) => (
+          <span className="text-xs text-[var(--fg-2)] tabular-nums">
+            {formatVnDateTime(item.sentAt)}
           </span>
-          <div className="hint">Chiến dịch: {campaignStatusLabel(row.original.campaignStatus)}</div>
-        </div>
-      )
-    },
-    {
-      id: "tracking",
-      header: "Liên kết & Lượt bấm",
-      cell: ({ row }) => (
-        <div>
-          <code>/r/{row.original.trackingLinkCode}</code>
-          <div className="hint">{formatInt(row.original.clickCount)} lượt bấm</div>
-        </div>
-      )
-    },
-    {
-      id: "sentAt",
-      header: "Thời điểm gửi",
-      cell: ({ row }) => formatVnDateTime(row.original.sentAt)
-    }
-  ];
+        )
+      }
+    ],
+    []
+  );
 
   return (
-    <div className="inventory-stack">
-      <div>
-        <h3>Lịch sử chiến dịch đã nhận</h3>
-        <p className="hint">
-          Các chiến dịch marketing mà khách hàng được chọn hoặc đã gửi tin cùng liên kết theo dõi cá nhân hóa.
-        </p>
-      </div>
-
+    <div className="min-w-0 space-y-3">
       <DataTable<CustomerCampaignHistoryItem>
         caption="Danh sách chiến dịch marketing của khách hàng"
         data={campaignsQuery.data?.items ?? []}
@@ -1195,9 +1662,64 @@ function CustomerCampaignsTab({ api, customerId }: { api: CustomersApi; customer
         pagination={pagination}
         onPaginationChange={setPagination}
         loading={campaignsQuery.isPending}
+        fetching={campaignsQuery.isFetching && !campaignsQuery.isPending}
         error={campaignsQuery.error}
         onRetry={() => void campaignsQuery.refetch()}
-        getRowId={row => row.recipientId}
+        onRefresh={() => void campaignsQuery.refetch()}
+        getRowId={(row) => row.recipientId}
+        showRowNumbers={true}
+        getRowContextMenu={getRowContextMenu}
+        itemUnitLabel="chiến dịch"
+        emptyMessage="Khách hàng chưa tham gia chiến dịch marketing nào."
+        renderMobileCard={(item, meta) => (
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                <CopyableText
+                  variant="inline-hover"
+                  value={item.campaignName}
+                  label="tên chiến dịch"
+                  textClassName="font-semibold text-[var(--fg)]"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <CopyableText
+                    variant="code-badge"
+                    size="xs"
+                    value={item.campaignCode}
+                    label="mã chiến dịch"
+                  />
+                  <Badge tone={item.recipientStatus === "sent" ? "ok" : "neu"} showDot>
+                    {recipientStatusLabel(item.recipientStatus)}
+                  </Badge>
+                </div>
+              </div>
+              {meta.openContextMenu && (
+                <RowContextMenuButton
+                  ariaLabel={`Sao chép thông tin chiến dịch ${item.campaignCode}`}
+                  onOpen={meta.openContextMenu}
+                />
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+              <span>{campaignKindLabel(item.kind)}</span>
+              <span>·</span>
+              <span>{trackingChannelLabel(item.channel)}</span>
+              <span>·</span>
+              <span className="tabular-nums">{formatInt(item.clickCount)} lượt bấm</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-2 text-xs">
+              <CopyableText
+                variant="code-badge"
+                size="xs"
+                value={`/r/${item.trackingLinkCode}`}
+                label="liên kết theo dõi"
+              />
+              <span className="text-[var(--muted)] tabular-nums">
+                {formatVnDateTime(item.sentAt)}
+              </span>
+            </div>
+          </div>
+        )}
       />
     </div>
   );
@@ -1205,83 +1727,112 @@ function CustomerCampaignsTab({ api, customerId }: { api: CustomersApi; customer
 
 function CustomerPreferencesTab({ detail }: { detail: CustomerDetail }) {
   return (
-    <div className="inventory-stack">
-      <div className="catalog-form inventory-form-card">
-        <h3>Sở thích khách hàng (chỉ đọc)</h3>
-        <p className="hint">
-          Hệ thống tự động tổng hợp sở thích từ các đơn hàng đã giao.
-        </p>
+    <div className="min-w-0 space-y-4">
+      <SectionCard>
+        <SectionCardHeader>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+              Sở thích khách hàng (chỉ đọc)
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              Hệ thống tự động tổng hợp sở thích từ các đơn hàng đã giao.
+            </p>
+          </div>
+        </SectionCardHeader>
 
-        {detail.interests.length === 0 ? (
-          <p className="inventory-muted-note">Chưa có dữ liệu sở thích nào được ghi nhận cho khách hàng này.</p>
-        ) : (
-          <ul className="customer-card-list" aria-label="Danh sách sở thích khách hàng">
-            {detail.interests.map(item => (
-              <li key={item.id} className="customer-card">
-                <div className="customer-card-row">
-                  <div>
-                    <div className="inventory-badges">
-                      <span className="inventory-badge is-ok">
+        <SectionCardBody>
+          {detail.interests.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">
+              Chưa có dữ liệu sở thích nào được ghi nhận cho khách hàng này.
+            </p>
+          ) : (
+            <ul className="space-y-2.5" aria-label="Danh sách sở thích khách hàng">
+              {detail.interests.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="ok">
                         {interestTypeLabels[item.interestType] ?? item.interestType}
-                      </span>
-                      <span className="inventory-badge is-muted">
+                      </Badge>
+                      <Badge tone="neu">
                         {interestSourceLabels[item.source] ?? item.source}
-                      </span>
+                      </Badge>
                     </div>
-                    <p>
+                    <p className="text-[13px] text-[var(--fg)]">
                       {item.priceBand
-                        ? priceBandLabels[item.priceBand] ?? item.priceBand
+                        ? (priceBandLabels[item.priceBand] ?? item.priceBand)
                         : item.refId
                           ? `Mã tham chiếu: ${item.refId}`
-                          : "—"}
+                          : "Không có mã tham chiếu"}
                     </p>
                   </div>
-                  <div className="customer-metrics-cell">
-                    <strong>Điểm: {formatInt(item.score)}</strong>
-                    <span className="hint">{formatVnDateTime(item.updatedAt)}</span>
+                  <div className="flex flex-col items-end gap-0.5 text-xs tabular-nums">
+                    <strong className="font-semibold text-[var(--fg)]">
+                      Điểm: {formatInt(item.score)}
+                    </strong>
+                    <span className="text-[var(--muted)]">
+                      {formatVnDateTime(item.updatedAt)}
+                    </span>
                   </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SectionCardBody>
+      </SectionCard>
 
-      <div className="catalog-form inventory-form-card">
-        <h3>Đồng ý liên hệ / Consent (chỉ đọc)</h3>
-        <p className="hint">
-          Các thao tác cập nhật consent, gộp hồ sơ trùng, xóa dữ liệu (ẩn danh hóa) và xuất dữ liệu cá nhân thuộc giai đoạn{" "}
-          <strong>P2-12</strong>; lịch sử chiến dịch gửi tin thuộc <strong>P5-02</strong>. Màn hình này chỉ hiển thị trạng thái hiện có.
-        </p>
+      <SectionCard>
+        <SectionCardHeader>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+              Đồng ý liên hệ / Consent (chỉ đọc)
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              Hiển thị trạng thái đồng ý liên hệ hiện có của khách hàng theo từng kênh và mục đích.
+            </p>
+          </div>
+        </SectionCardHeader>
 
-        {detail.consents.length === 0 ? (
-          <p className="inventory-muted-note">Chưa có bản ghi consent nào cho khách hàng này.</p>
-        ) : (
-          <ul className="customer-card-list" aria-label="Danh sách consent khách hàng">
-            {detail.consents.map(item => (
-              <li key={item.id} className="customer-card">
-                <div className="customer-card-row">
-                  <div>
-                    <div className="inventory-badges">
-                      <span className={`inventory-badge ${item.status === "granted" ? "is-ok" : "is-danger"}`}>
+        <SectionCardBody>
+          {detail.consents.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">
+              Chưa có bản ghi consent nào cho khách hàng này.
+            </p>
+          ) : (
+            <ul className="space-y-2.5" aria-label="Danh sách consent khách hàng">
+              {detail.consents.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone={item.status === "granted" ? "ok" : "bad"} showDot>
                         {consentStatusLabels[item.status] ?? item.status}
-                      </span>
-                      <span className="inventory-badge is-muted">
+                      </Badge>
+                      <Badge tone="neu">
                         {consentChannelLabels[item.channel] ?? item.channel}
-                      </span>
-                      <span className="inventory-badge is-muted">
+                      </Badge>
+                      <Badge tone="neu">
                         {consentSourceLabels[item.source] ?? item.source}
-                      </span>
+                      </Badge>
                     </div>
-                    <p>{consentPurposeLabels[item.purpose] ?? item.purpose}</p>
+                    <p className="text-[13px] text-[var(--fg)]">
+                      {consentPurposeLabels[item.purpose] ?? item.purpose}
+                    </p>
                   </div>
-                  <span className="hint">Ghi nhận: {formatVnDateTime(item.capturedAt)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                  <span className="text-xs text-[var(--muted)] tabular-nums">
+                    Ghi nhận: {formatVnDateTime(item.capturedAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SectionCardBody>
+      </SectionCard>
     </div>
   );
 }

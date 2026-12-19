@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { Loader2, MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { isConcurrencyConflict } from "../../lib/api";
 import {
   AdministrativeGeoClient,
@@ -22,9 +22,31 @@ import {
   type CustomerAddressDraft
 } from "../../lib/customers-forms";
 import { useAdmin } from "../providers";
-import { Confirmation, Feedback, FormError, Pending } from "../ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  CheckboxField,
+  ConfirmDialog,
+  CopyableText,
+  EmptyState,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Input,
+  Modal,
+  SectionCard,
+  SectionCardBody,
+  SectionCardHeader,
+  Select,
+  useToast,
+  type SelectOption
+} from "../ui/index";
 
-function emptyDraft(defaultReceiverName: string, defaultReceiverPhone: string | null): CustomerAddressDraft {
+function emptyDraft(
+  defaultReceiverName: string,
+  defaultReceiverPhone: string | null
+): CustomerAddressDraft {
   return {
     label: "",
     receiverName: defaultReceiverName,
@@ -72,25 +94,29 @@ export function CustomerAddressesPanel({
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CustomersApi(admin), [admin]);
   const geo = useMemo(() => new AdministrativeGeoClient(admin), [admin]);
+  const toast = useToast();
 
   const [formMode, setFormMode] = useState<"closed" | "create" | "edit">("closed");
   const [editingAddress, setEditingAddress] = useState<CustomerAddress | null>(null);
-  const [draft, setDraft] = useState<CustomerAddressDraft>(() => emptyDraft(customerFullName, customerPhoneE164));
-  const [wardFilter, setWardFilter] = useState("");
+  const [deletingAddress, setDeletingAddress] = useState<CustomerAddress | null>(null);
+  const [draft, setDraft] = useState<CustomerAddressDraft>(() =>
+    emptyDraft(customerFullName, customerPhoneE164)
+  );
   const [fieldErrors, setFieldErrors] = useState<AddressFormErrors>({});
   const [serverError, setServerError] = useState<unknown>();
-  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
   const formOpen = canEdit && formMode !== "closed";
 
-  // Only load public province/ward catalogs when an authorized editor opens the address form.
+  // Only load public province/ward catalogs when an authorized editor opens the address modal.
   // Guarantees 0 geo requests for `customers.read`-only users and 0 unused calls on overview.
   const provincesQuery = useQuery({
     queryKey: adminGeoProvincesKey,
     queryFn: ({ signal }) => geo.listProvinces(signal),
     enabled: formOpen,
+    staleTime: (query) =>
+      (query.state.data?.items?.length ?? 0) > 0 ? 5 * 60_000 : 0,
     refetchOnWindowFocus: false
   });
 
@@ -101,12 +127,14 @@ export function CustomerAddressesPanel({
   // Only fetch active wards when the selected province is present in the loaded active province catalog;
   // prevents spurious 404 requests when editing an inactive historical province (`isLocationActive = false`).
   const selectedProvinceActive =
-    provincesQuery.isSuccess && provinces.some(p => p.code === draft.provinceCode);
+    provincesQuery.isSuccess && provinces.some((p) => p.code === draft.provinceCode);
 
   const wardsQuery = useQuery({
     queryKey: adminGeoWardsKey(draft.provinceCode),
     queryFn: ({ signal }) => geo.listWards(draft.provinceCode, signal),
     enabled: formOpen && !geoNotReady && validSelectedProvince && selectedProvinceActive,
+    staleTime: (query) =>
+      (query.state.data?.items?.length ?? 0) > 0 ? 5 * 60_000 : 0,
     refetchOnWindowFocus: false
   });
 
@@ -114,77 +142,135 @@ export function CustomerAddressesPanel({
   const adminDataUnavailable = geoNotReady || wardsNotReady;
   const wardsLoading = wardsQuery.isLoading;
 
-  // Defense-in-depth: only accept ward items whose `provinceCode` matches `draft.provinceCode`.
+  // Defense-in-depth race condition guard: only accept ward items whose `provinceCode` strictly matches `draft.provinceCode`.
   const matchedWardsData =
-    wardsQuery.data && wardsQuery.data.provinceCode === draft.provinceCode ? wardsQuery.data : undefined;
+    wardsQuery.data && wardsQuery.data.provinceCode === draft.provinceCode
+      ? wardsQuery.data
+      : undefined;
   const wards = useMemo(
     () => selectWardsForProvince(wardsQuery.data, draft.provinceCode),
     [wardsQuery.data, draft.provinceCode]
   );
   const wardsEmptyForProvince = Boolean(
-    validSelectedProvince && selectedProvinceActive && matchedWardsData && matchedWardsData.items.length === 0
+    validSelectedProvince &&
+      selectedProvinceActive &&
+      matchedWardsData &&
+      matchedWardsData.items.length === 0
   );
 
-  const filteredWards = useMemo(() => {
-    const q = wardFilter.trim().toLowerCase();
-    if (!q) return wards;
-    return wards.filter(w => w.name.toLowerCase().includes(q) || w.code.includes(q));
-  }, [wards, wardFilter]);
-
-  // Keep the currently selected active ward rendered in `<select>` even when `wardFilter` hides it,
-  // so visible selection always stays synchronized with `draft.wardCode`.
-  const pinnedSelectedWard = useMemo(() => {
-    if (!draft.wardCode) return null;
-    const active = wards.find(w => w.code === draft.wardCode);
-    if (!active) return null;
-    return filteredWards.some(w => w.code === active.code) ? null : active;
-  }, [wards, filteredWards, draft.wardCode]);
-
   // Preserve historical province/ward display cleanly when editing an inactive location.
-  const historicalProvinceFallback =
-    editingAddress &&
-    draft.provinceCode === editingAddress.provinceCode &&
-    !provinces.some(p => p.code === editingAddress.provinceCode)
-      ? { code: editingAddress.provinceCode, name: `${editingAddress.provinceName} (địa giới cũ)` }
-      : null;
+  const historicalProvinceFallback = useMemo(
+    () =>
+      editingAddress &&
+      draft.provinceCode === editingAddress.provinceCode &&
+      !provinces.some((p) => p.code === editingAddress.provinceCode)
+        ? {
+            code: editingAddress.provinceCode,
+            name: `${editingAddress.provinceName} (địa giới cũ)`
+          }
+        : null,
+    [editingAddress, draft.provinceCode, provinces]
+  );
 
-  const historicalWardFallback =
-    editingAddress &&
-    editingAddress.wardCode &&
-    draft.provinceCode === editingAddress.provinceCode &&
-    draft.wardCode === editingAddress.wardCode &&
-    !wards.some(w => w.code === editingAddress.wardCode)
-      ? { code: editingAddress.wardCode, name: `${editingAddress.wardName ?? editingAddress.wardCode} (địa giới cũ)` }
-      : null;
+  const historicalWardFallback = useMemo(
+    () =>
+      editingAddress &&
+      editingAddress.wardCode &&
+      draft.provinceCode === editingAddress.provinceCode &&
+      draft.wardCode === editingAddress.wardCode &&
+      !wards.some((w) => w.code === editingAddress.wardCode)
+        ? {
+            code: editingAddress.wardCode,
+            name: `${editingAddress.wardName ?? editingAddress.wardCode} (địa giới cũ)`
+          }
+        : null,
+    [editingAddress, draft.provinceCode, draft.wardCode, wards]
+  );
+
+  const provinceOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [
+      {
+        value: "",
+        label: provincesEmpty ? "Chưa có Tỉnh / Thành phố" : "Chọn Tỉnh / Thành phố"
+      }
+    ];
+    if (historicalProvinceFallback) {
+      opts.push({
+        value: historicalProvinceFallback.code,
+        label: historicalProvinceFallback.name,
+        keywords: historicalProvinceFallback.code
+      });
+    }
+    for (const p of provinces) {
+      opts.push({
+        value: p.code,
+        label: p.name,
+        keywords: p.code
+      });
+    }
+    return opts;
+  }, [provinces, provincesEmpty, historicalProvinceFallback]);
+
+  const wardOptions = useMemo<SelectOption[]>(() => {
+    const emptyLabel = !validSelectedProvince
+      ? "Chọn Tỉnh/Thành phố trước"
+      : wardsLoading
+        ? "Đang tải Phường/Xã…"
+        : wardsEmptyForProvince
+          ? "Tỉnh chưa có danh mục Phường/Xã"
+          : "Chọn Phường / Xã";
+    const opts: SelectOption[] = [{ value: "", label: emptyLabel }];
+    if (historicalWardFallback) {
+      opts.push({
+        value: historicalWardFallback.code,
+        label: historicalWardFallback.name,
+        keywords: historicalWardFallback.code
+      });
+    }
+    for (const w of wards) {
+      opts.push({
+        value: w.code,
+        label: w.name,
+        keywords: w.code
+      });
+    }
+    return opts;
+  }, [
+    validSelectedProvince,
+    wardsLoading,
+    wardsEmptyForProvince,
+    historicalWardFallback,
+    wards
+  ]);
 
   const showWardTextFallback =
     wardsEmptyForProvince ||
-    Boolean(editingAddress && (!editingAddress.isLocationActive || (!editingAddress.wardCode && editingAddress.wardNameText)));
+    Boolean(
+      editingAddress &&
+        (!editingAddress.isLocationActive ||
+          (!editingAddress.wardCode && editingAddress.wardNameText))
+    );
 
   function openCreate() {
     setFormMode("create");
     setEditingAddress(null);
     setDraft(emptyDraft(customerFullName, customerPhoneE164));
-    setWardFilter("");
     setFieldErrors({});
     setServerError(undefined);
-    setNotice("");
   }
 
   function openEdit(addr: CustomerAddress) {
     setFormMode("edit");
     setEditingAddress(addr);
     setDraft(draftFromAddress(addr));
-    setWardFilter("");
     setFieldErrors({});
     setServerError(undefined);
-    setNotice("");
   }
 
   function closeForm() {
+    if (pending) return;
     setFormMode("closed");
     setEditingAddress(null);
-    setWardFilter("");
     setFieldErrors({});
     setServerError(undefined);
   }
@@ -193,7 +279,6 @@ export function CustomerAddressesPanel({
     event.preventDefault();
     if (busy.current) return;
     setServerError(undefined);
-    setNotice("");
 
     if (formMode === "create") {
       const { payload, errors } = buildCreateAddressPayload(draft, rowVersion);
@@ -206,8 +291,9 @@ export function CustomerAddressesPanel({
       setPending(true);
       try {
         await api.createAddress(customerId, payload);
-        closeForm();
-        setNotice("Đã thêm địa chỉ giao hàng mới.");
+        setFormMode("closed");
+        setEditingAddress(null);
+        toast.success("Đã thêm địa chỉ giao hàng mới");
         await onMutated();
       } catch (error) {
         if (isConcurrencyConflict(error)) onConflict();
@@ -225,10 +311,11 @@ export function CustomerAddressesPanel({
         setFieldErrors(errors ?? {});
         return;
       }
-      const mutableKeys = Object.keys(payload).filter(k => k !== "rowVersion");
+      const mutableKeys = Object.keys(payload).filter((k) => k !== "rowVersion");
       if (mutableKeys.length === 0) {
-        setNotice("Chưa có thay đổi nào để lưu.");
-        closeForm();
+        toast.info("Chưa có thay đổi nào để lưu");
+        setFormMode("closed");
+        setEditingAddress(null);
         return;
       }
       setFieldErrors({});
@@ -236,8 +323,9 @@ export function CustomerAddressesPanel({
       setPending(true);
       try {
         await api.patchAddress(customerId, editingAddress.id, payload);
-        closeForm();
-        setNotice("Đã cập nhật địa chỉ giao hàng.");
+        setFormMode("closed");
+        setEditingAddress(null);
+        toast.success("Đã cập nhật địa chỉ giao hàng");
         await onMutated();
       } catch (error) {
         if (isConcurrencyConflict(error)) onConflict();
@@ -252,12 +340,14 @@ export function CustomerAddressesPanel({
   async function handleSetDefault(addr: CustomerAddress) {
     if (busy.current) return;
     setServerError(undefined);
-    setNotice("");
     busy.current = true;
     setPending(true);
     try {
       await api.patchAddress(customerId, addr.id, { isDefault: true, rowVersion });
-      setNotice(`Đã đặt "${addr.label ?? addr.receiverName}" làm địa chỉ mặc định.`);
+      toast.success(
+        "Đã cập nhật địa chỉ mặc định",
+        addr.label ?? addr.receiverName
+      );
       await onMutated();
     } catch (error) {
       if (isConcurrencyConflict(error)) onConflict();
@@ -268,393 +358,469 @@ export function CustomerAddressesPanel({
     }
   }
 
-  async function handleDelete(addr: CustomerAddress) {
-    if (busy.current) return;
+  async function confirmDelete() {
+    if (busy.current || !deletingAddress) return;
+    const target = deletingAddress;
     setServerError(undefined);
-    setNotice("");
     busy.current = true;
     setPending(true);
     try {
-      await api.deleteAddress(customerId, addr.id, rowVersion);
-      if (editingAddress?.id === addr.id) closeForm();
-      setNotice("Đã xóa địa chỉ khỏi sổ địa chỉ khách hàng.");
+      await api.deleteAddress(customerId, target.id, rowVersion);
+      if (editingAddress?.id === target.id) {
+        setFormMode("closed");
+        setEditingAddress(null);
+      }
+      setDeletingAddress(null);
+      toast.success("Đã xóa địa chỉ khỏi sổ địa chỉ khách hàng");
       await onMutated();
     } catch (error) {
       if (isConcurrencyConflict(error)) onConflict();
       setServerError(error);
-      throw error;
+      setDeletingAddress(null);
     } finally {
       busy.current = false;
       setPending(false);
     }
   }
 
+  const deletingLocation = deletingAddress
+    ? [
+        deletingAddress.addressLine,
+        deletingAddress.wardName ?? deletingAddress.wardNameText ?? "",
+        deletingAddress.provinceName
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+
   return (
-    <div className="inventory-stack">
-      <div className="inventory-section-header">
-        <div>
-          <h3>Sổ địa chỉ giao hàng ({addresses.length})</h3>
-          <p className="hint">
-            Dùng chuẩn địa giới hành chính Tỉnh/Thành phố và Phường/Xã của hệ thống.
-          </p>
-        </div>
-        {canEdit && formMode === "closed" && (
-          <button type="button" className="button" onClick={openCreate}>
-            <Plus size={17} aria-hidden="true" />
-            <span>Thêm địa chỉ mới</span>
-          </button>
-        )}
-      </div>
+    <div className="min-w-0 space-y-4">
+      <SectionCard>
+        <SectionCardHeader>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+              Sổ địa chỉ giao hàng ({addresses.length})
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              Dùng chuẩn địa giới hành chính Tỉnh/Thành phố và Phường/Xã của hệ thống.
+            </p>
+          </div>
+          {canEdit && (
+            <Button variant="primary" size="sm" onClick={openCreate}>
+              <Plus size={14} aria-hidden="true" />
+              <span>Thêm địa chỉ mới</span>
+            </Button>
+          )}
+        </SectionCardHeader>
 
-      {notice && <Feedback>{notice}</Feedback>}
-      {!formOpen && <FormError error={serverError} />}
+        <SectionCardBody className="space-y-3">
+          {!formOpen && <FormErrorBanner error={serverError} />}
 
-      {formOpen && (
-        <form className="catalog-form inventory-form-card" onSubmit={event => void handleSave(event)} noValidate>
-          <h3>{formMode === "create" ? "Thêm địa chỉ mới" : "Chỉnh sửa địa chỉ"}</h3>
+          {addresses.length === 0 ? (
+            <EmptyState
+              icon={<MapPin size={22} aria-hidden="true" />}
+              title="Chưa có địa chỉ giao hàng"
+              description="Khách hàng này chưa lưu địa chỉ giao hàng nào trong sổ địa chỉ."
+              action={
+                canEdit ? (
+                  <Button variant="outline" size="sm" onClick={openCreate}>
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Thêm địa chỉ đầu tiên</span>
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <ul className="space-y-3" aria-label="Danh sách địa chỉ khách hàng">
+              {addresses.map((addr) => {
+                const wardDisplay = addr.wardName ?? addr.wardNameText ?? "";
+                const fullLocation = [addr.addressLine, wardDisplay, addr.provinceName]
+                  .filter(Boolean)
+                  .join(", ");
+                const localReceiverPhone = toLocalPhone(addr.receiverPhone);
 
-          {adminDataUnavailable && (
-            <div className="catalog-warning customer-warning-banner" role="alert">
-              <AlertTriangle size={19} aria-hidden="true" />
-              <div className="inventory-stack">
-                <div>
-                  <strong>Danh mục địa giới hành chính chưa sẵn sàng.</strong>
-                  <p>
-                    Hệ thống chưa được nạp danh mục Tỉnh/Thành phố và Phường/Xã.
-                    {formMode === "edit"
-                      ? " Bạn vẫn có thể sửa tên, SĐT hoặc số nhà nếu giữ nguyên địa giới hiện tại."
-                      : " Vui lòng nạp dữ liệu địa giới hành chính trong mục Cài đặt trước khi thêm địa chỉ mới."}
-                  </p>
-                </div>
-                <div className="catalog-actions">
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => {
-                      void provincesQuery.refetch();
-                      if (validSelectedProvince && selectedProvinceActive) void wardsQuery.refetch();
-                    }}
+                return (
+                  <li
+                    key={addr.id}
+                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-3.5 transition-colors hover:border-[var(--primary-border)]"
                   >
-                    Kiểm tra lại danh mục
-                  </button>
-                </div>
-              </div>
-            </div>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-[14px] font-semibold text-[var(--fg)]">
+                            {addr.label ?? "Địa chỉ giao hàng"}
+                          </strong>
+                          {addr.isDefault && <Badge tone="ok" showDot>Mặc định</Badge>}
+                          {!addr.isLocationActive && (
+                            <Badge tone="warn">Địa giới cũ (ngừng hoạt động)</Badge>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--fg-2)]">
+                          <span className="font-medium text-[var(--fg)]">{addr.receiverName}</span>
+                          {localReceiverPhone ? (
+                            <CopyableText
+                              variant="code-badge"
+                              size="xs"
+                              value={localReceiverPhone}
+                              displayText={formatPhoneDisplay(addr.receiverPhone)}
+                              label="SĐT người nhận"
+                            />
+                          ) : (
+                            <span>{formatPhoneDisplay(addr.receiverPhone)}</span>
+                          )}
+                        </div>
+
+                        <div className="text-[13px] text-[var(--fg-2)]">
+                          <CopyableText
+                            variant="inline-hover"
+                            value={fullLocation}
+                            label="địa chỉ giao hàng"
+                            textClassName="whitespace-normal break-words"
+                          />
+                        </div>
+                      </div>
+
+                      {canEdit && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={pending}
+                            onClick={() => openEdit(addr)}
+                          >
+                            <Pencil size={13} aria-hidden="true" />
+                            <span>Sửa</span>
+                          </Button>
+
+                          {!addr.isDefault && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={pending}
+                              onClick={() => void handleSetDefault(addr)}
+                            >
+                              <Star size={13} aria-hidden="true" />
+                              <span>Đặt mặc định</span>
+                            </Button>
+                          )}
+
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={pending}
+                            aria-label={`Xóa địa chỉ ${addr.label ?? addr.receiverName}`}
+                            onClick={() => setDeletingAddress(addr)}
+                          >
+                            <Trash2 size={13} aria-hidden="true" className="text-[var(--bad-fg)]" />
+                            <span className="text-[var(--bad-fg)]">Xóa</span>
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </SectionCardBody>
+      </SectionCard>
+
+      <Modal
+        open={formOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeForm();
+        }}
+        size="xl"
+        title={formMode === "create" ? "Thêm địa chỉ giao hàng mới" : "Chỉnh sửa địa chỉ giao hàng"}
+        subtitle="Chọn Tỉnh/Thành phố và Phường/Xã theo chuẩn địa giới hành chính hệ thống."
+        footer={
+          <>
+            <Button variant="outline" size="md" disabled={pending} onClick={closeForm}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="customer-address-form"
+              variant="primary"
+              size="md"
+              disabled={
+                pending || (formMode === "create" && (adminDataUnavailable || provincesEmpty))
+              }
+            >
+              {pending && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
+              <span>
+                {pending
+                  ? "Đang lưu…"
+                  : formMode === "create"
+                    ? "Lưu địa chỉ"
+                    : "Cập nhật địa chỉ"}
+              </span>
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="customer-address-form"
+          onSubmit={(event) => void handleSave(event)}
+          noValidate
+          className="min-w-0 space-y-4"
+        >
+          {adminDataUnavailable && (
+            <Alert
+              tone="warn"
+              role="alert"
+              title="Danh mục địa giới hành chính chưa sẵn sàng"
+              description={
+                formMode === "edit"
+                  ? "Hệ thống chưa được nạp danh mục Tỉnh/Thành phố và Phường/Xã. Bạn vẫn có thể sửa tên, SĐT hoặc số nhà nếu giữ nguyên địa giới hiện tại."
+                  : "Hệ thống chưa được nạp danh mục Tỉnh/Thành phố và Phường/Xã. Vui lòng nạp dữ liệu địa giới hành chính trong mục Cài đặt trước khi thêm địa chỉ mới."
+              }
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void provincesQuery.refetch();
+                    if (validSelectedProvince && selectedProvinceActive) {
+                      void wardsQuery.refetch();
+                    }
+                  }}
+                >
+                  Kiểm tra lại
+                </Button>
+              }
+            />
           )}
 
           {!adminDataUnavailable && provincesQuery.isError && (
-            <div className="inventory-stack">
-              <FormError error={provincesQuery.error} />
-              <div className="catalog-actions">
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => void provincesQuery.refetch()}
-                >
-                  Thử tải lại Tỉnh/Thành phố
-                </button>
-              </div>
-            </div>
+            <FormErrorBanner
+              error={provincesQuery.error}
+              onReload={() => void provincesQuery.refetch()}
+              reloadLabel="Tải lại Tỉnh/TP"
+            />
           )}
 
           {!adminDataUnavailable && wardsQuery.isError && (
-            <div className="inventory-stack">
-              <FormError error={wardsQuery.error} />
-              <div className="catalog-actions">
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => void wardsQuery.refetch()}
-                >
-                  Thử tải lại Phường/Xã
-                </button>
-              </div>
-            </div>
+            <FormErrorBanner
+              error={wardsQuery.error}
+              onReload={() => void wardsQuery.refetch()}
+              reloadLabel="Tải lại Phường/Xã"
+            />
           )}
 
           {!adminDataUnavailable && provincesEmpty && (
-            <div className="catalog-warning customer-warning-banner" role="status">
-              <AlertTriangle size={19} aria-hidden="true" />
-              <div>
-                <strong>Chưa có Tỉnh/Thành phố đang hoạt động.</strong>
-                <p>Danh mục địa giới hành chính hiện chưa có Tỉnh/Thành phố khả dụng.</p>
-              </div>
-            </div>
+            <Alert
+              tone="warn"
+              role="status"
+              title="Chưa có Tỉnh/Thành phố đang hoạt động"
+              description="Danh mục địa giới hành chính hiện chưa có Tỉnh/Thành phố khả dụng."
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void provincesQuery.refetch()}
+                >
+                  Tải lại Tỉnh/TP
+                </Button>
+              }
+            />
           )}
 
-          <FormError error={serverError} />
+          <FormErrorBanner error={serverError} />
 
-          <div className="catalog-fields">
-            <div className="product-field">
-              <label htmlFor="addr-label">Nhãn địa chỉ (tùy chọn)</label>
-              <input
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField
+              id="addr-label"
+              label="Nhãn địa chỉ (tùy chọn)"
+              error={fieldErrors.label}
+            >
+              <Input
                 id="addr-label"
                 type="text"
                 maxLength={80}
                 disabled={pending}
+                invalid={Boolean(fieldErrors.label)}
                 value={draft.label}
-                aria-invalid={Boolean(fieldErrors.label)}
-                onChange={e => setDraft(prev => ({ ...prev, label: e.target.value }))}
+                onChange={(e) => setDraft((prev) => ({ ...prev, label: e.target.value }))}
                 placeholder="Nhà riêng, Văn phòng, Quà biếu…"
               />
-              {fieldErrors.label && <p className="field-error">{fieldErrors.label}</p>}
-            </div>
+            </FormField>
 
-            <div className="product-field">
-              <label htmlFor="addr-receiver-name">Tên người nhận *</label>
-              <input
+            <FormField
+              id="addr-receiver-name"
+              label="Tên người nhận"
+              required
+              error={fieldErrors.receiverName}
+            >
+              <Input
                 id="addr-receiver-name"
                 type="text"
                 maxLength={150}
                 required
                 disabled={pending}
+                invalid={Boolean(fieldErrors.receiverName)}
                 value={draft.receiverName}
-                aria-invalid={Boolean(fieldErrors.receiverName)}
-                onChange={e => setDraft(prev => ({ ...prev, receiverName: e.target.value }))}
+                onChange={(e) => setDraft((prev) => ({ ...prev, receiverName: e.target.value }))}
               />
-              {fieldErrors.receiverName && <p className="field-error">{fieldErrors.receiverName}</p>}
-            </div>
+            </FormField>
 
-            <div className="product-field">
-              <label htmlFor="addr-receiver-phone">SĐT người nhận *</label>
-              <input
+            <FormField
+              id="addr-receiver-phone"
+              label="SĐT người nhận"
+              required
+              error={fieldErrors.receiverPhone}
+            >
+              <Input
                 id="addr-receiver-phone"
                 type="tel"
                 maxLength={30}
                 required
                 disabled={pending}
+                invalid={Boolean(fieldErrors.receiverPhone)}
                 value={draft.receiverPhone}
-                aria-invalid={Boolean(fieldErrors.receiverPhone)}
-                onChange={e => setDraft(prev => ({ ...prev, receiverPhone: e.target.value }))}
+                onChange={(e) => setDraft((prev) => ({ ...prev, receiverPhone: e.target.value }))}
                 placeholder="0912 345 678"
               />
-              {fieldErrors.receiverPhone && <p className="field-error">{fieldErrors.receiverPhone}</p>}
-            </div>
+            </FormField>
 
-            <div className="product-field">
-              <label htmlFor="addr-province">Tỉnh / Thành phố *</label>
+            <FormField
+              id="addr-province"
+              label="Tỉnh / Thành phố"
+              required
+              error={fieldErrors.provinceCode}
+            >
               {provincesQuery.isPending ? (
-                <Pending>Đang tải danh mục Tỉnh/Thành phố…</Pending>
+                <InlineLoading label="Đang tải Tỉnh/Thành phố…" className="justify-start py-1.5" />
               ) : (
-                <select
+                <Select
                   id="addr-province"
-                  disabled={pending || adminDataUnavailable || (provincesEmpty && !historicalProvinceFallback)}
+                  searchable="auto"
+                  searchPlaceholder="Tìm Tỉnh / Thành phố…"
+                  ariaLabel="Tỉnh / Thành phố"
+                  disabled={
+                    pending ||
+                    adminDataUnavailable ||
+                    (provincesEmpty && !historicalProvinceFallback)
+                  }
+                  invalid={Boolean(fieldErrors.provinceCode)}
                   value={draft.provinceCode}
-                  aria-invalid={Boolean(fieldErrors.provinceCode)}
-                  onChange={e => {
-                    const nextCode = e.target.value;
-                    setDraft(prev => ({
+                  options={provinceOptions}
+                  onValueChange={(nextCode) => {
+                    setDraft((prev) => ({
                       ...prev,
                       provinceCode: nextCode,
                       wardCode: "",
                       wardNameText: ""
                     }));
-                    setWardFilter("");
                   }}
-                >
-                  <option value="">
-                    {provincesEmpty ? "-- Chưa có Tỉnh / Thành phố --" : "-- Chọn Tỉnh / Thành phố --"}
-                  </option>
-                  {historicalProvinceFallback && (
-                    <option value={historicalProvinceFallback.code}>
-                      {historicalProvinceFallback.name}
-                    </option>
-                  )}
-                  {provinces.map(p => (
-                    <option key={p.code} value={p.code}>{p.name}</option>
-                  ))}
-                </select>
-              )}
-              {fieldErrors.provinceCode && <p className="field-error">{fieldErrors.provinceCode}</p>}
-            </div>
-
-            <div className="product-field">
-              <label htmlFor="addr-ward">Phường / Xã *</label>
-              {wards.length > 15 && (
-                <input
-                  type="search"
-                  aria-label="Lọc nhanh Phường / Xã"
-                  value={wardFilter}
-                  disabled={pending || adminDataUnavailable}
-                  onChange={e => setWardFilter(e.target.value)}
-                  placeholder="Gõ để lọc nhanh Phường / Xã…"
                 />
               )}
-              <select
+            </FormField>
+
+            <FormField
+              id="addr-ward"
+              label="Phường / Xã"
+              required
+              hint={
+                wardsEmptyForProvince
+                  ? "Tỉnh/Thành phố này hiện chưa có phường/xã hoạt động trong danh mục — vui lòng nhập tên Phường/Xã dự phòng bên cạnh."
+                  : undefined
+              }
+              error={fieldErrors.wardCode}
+            >
+              <Select
                 id="addr-ward"
-                disabled={pending || adminDataUnavailable || !validSelectedProvince || wardsLoading}
+                searchable="auto"
+                searchPlaceholder="Tìm Phường / Xã…"
+                ariaLabel="Phường / Xã"
+                disabled={
+                  pending ||
+                  adminDataUnavailable ||
+                  !validSelectedProvince ||
+                  wardsLoading
+                }
+                invalid={Boolean(fieldErrors.wardCode)}
                 value={draft.wardCode}
-                aria-invalid={Boolean(fieldErrors.wardCode)}
-                onChange={e => {
-                  const nextWard = e.target.value;
-                  setDraft(prev => ({
+                options={wardOptions}
+                onValueChange={(nextWard) => {
+                  setDraft((prev) => ({
                     ...prev,
                     wardCode: nextWard,
                     wardNameText: nextWard ? "" : prev.wardNameText
                   }));
                 }}
-              >
-                <option value="">
-                  {!validSelectedProvince
-                    ? "-- Chọn Tỉnh/Thành phố trước --"
-                    : wardsLoading
-                      ? "Đang tải Phường/Xã…"
-                      : wardsEmptyForProvince
-                        ? "-- Tỉnh chưa có danh mục Phường/Xã --"
-                        : "-- Chọn Phường / Xã --"}
-                </option>
-                {historicalWardFallback && (
-                  <option value={historicalWardFallback.code}>{historicalWardFallback.name}</option>
-                )}
-                {pinnedSelectedWard && (
-                  <option value={pinnedSelectedWard.code}>{pinnedSelectedWard.name} (đang chọn)</option>
-                )}
-                {filteredWards.map(w => (
-                  <option key={w.code} value={w.code}>{w.name}</option>
-                ))}
-              </select>
-              {wardsEmptyForProvince && (
-                <p className="hint" role="status">
-                  Tỉnh/Thành phố này hiện chưa có phường/xã hoạt động trong danh mục — vui lòng nhập tên Phường/Xã dự phòng bên dưới.
-                </p>
-              )}
-              {fieldErrors.wardCode && <p className="field-error">{fieldErrors.wardCode}</p>}
-            </div>
+              />
+            </FormField>
 
             {showWardTextFallback && (
-              <div className="product-field">
-                <label htmlFor="addr-ward-text">Tên Phường / Xã nhập tay (dự phòng)</label>
-                <input
+              <FormField
+                id="addr-ward-text"
+                label="Tên Phường / Xã nhập tay (dự phòng)"
+                error={fieldErrors.wardNameText}
+              >
+                <Input
                   id="addr-ward-text"
                   type="text"
                   maxLength={150}
                   disabled={pending || Boolean(draft.wardCode)}
+                  invalid={Boolean(fieldErrors.wardNameText)}
                   value={draft.wardNameText}
-                  aria-invalid={Boolean(fieldErrors.wardNameText)}
-                  onChange={e => setDraft(prev => ({ ...prev, wardNameText: e.target.value }))}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, wardNameText: e.target.value }))
+                  }
                   placeholder="Chỉ dùng khi tỉnh chưa có danh mục phường/xã"
                 />
-                {fieldErrors.wardNameText && <p className="field-error">{fieldErrors.wardNameText}</p>}
-              </div>
+              </FormField>
             )}
           </div>
 
-          <div className="product-field">
-            <label htmlFor="addr-line">Số nhà, tên đường / thôn xóm *</label>
-            <input
+          <FormField
+            id="addr-line"
+            label="Số nhà, tên đường / thôn xóm"
+            required
+            error={fieldErrors.addressLine}
+          >
+            <Input
               id="addr-line"
               type="text"
               maxLength={255}
               required
               disabled={pending}
+              invalid={Boolean(fieldErrors.addressLine)}
               value={draft.addressLine}
-              aria-invalid={Boolean(fieldErrors.addressLine)}
-              onChange={e => setDraft(prev => ({ ...prev, addressLine: e.target.value }))}
+              onChange={(e) => setDraft((prev) => ({ ...prev, addressLine: e.target.value }))}
               placeholder="Số 12 ngõ 45 phố Tràng Tiền…"
             />
-            {fieldErrors.addressLine && <p className="field-error">{fieldErrors.addressLine}</p>}
-          </div>
+          </FormField>
 
-          <label className="product-check">
-            <input
-              type="checkbox"
-              disabled={pending}
-              checked={draft.isDefault}
-              onChange={e => setDraft(prev => ({ ...prev, isDefault: e.target.checked }))}
-            />
-            <span>Đặt làm địa chỉ giao hàng mặc định</span>
-          </label>
-
-          <div className="catalog-actions inventory-form-actions">
-            <button
-              type="submit"
-              className="button"
-              disabled={pending || (formMode === "create" && (adminDataUnavailable || provincesEmpty))}
-            >
-              {pending ? "Đang lưu…" : formMode === "create" ? "Lưu địa chỉ" : "Cập nhật địa chỉ"}
-            </button>
-            <button type="button" className="button secondary" disabled={pending} onClick={closeForm}>
-              Hủy
-            </button>
-          </div>
+          <CheckboxField
+            id="addr-is-default"
+            label="Đặt làm địa chỉ giao hàng mặc định"
+            checked={draft.isDefault}
+            disabled={pending}
+            onChange={(checked) => setDraft((prev) => ({ ...prev, isDefault: checked }))}
+          />
         </form>
-      )}
+      </Modal>
 
-      {addresses.length === 0 ? (
-        <div className="empty-state">
-          <MapPin size={32} strokeWidth={1.4} aria-hidden="true" />
-          <h3>Chưa có địa chỉ giao hàng</h3>
-          <p>Khách hàng này chưa lưu địa chỉ giao hàng nào trong sổ địa chỉ.</p>
-        </div>
-      ) : (
-        <ul className="customer-card-list" aria-label="Danh sách địa chỉ khách hàng">
-          {addresses.map(addr => {
-            const wardDisplay = addr.wardName ?? addr.wardNameText ?? "";
-            const fullLocation = [addr.addressLine, wardDisplay, addr.provinceName].filter(Boolean).join(", ");
-            return (
-              <li key={addr.id} className="customer-card">
-                <div className="customer-card-header">
-                  <div>
-                    <div className="inventory-badges">
-                      <strong>{addr.label ?? "Địa chỉ giao hàng"}</strong>
-                      {addr.isDefault && <span className="inventory-badge is-ok">Mặc định</span>}
-                      {!addr.isLocationActive && (
-                        <span className="inventory-badge is-warning">Địa giới cũ (ngừng hoạt động)</span>
-                      )}
-                    </div>
-                    <p className="customer-address-recipient">
-                      {addr.receiverName} · {formatPhoneDisplay(addr.receiverPhone)}
-                    </p>
-                    <p>{fullLocation}</p>
-                  </div>
-                </div>
-
-                {canEdit && (
-                  <div className="catalog-actions inventory-form-actions">
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={pending}
-                      onClick={() => openEdit(addr)}
-                    >
-                      <Pencil size={15} aria-hidden="true" />
-                      <span>Sửa</span>
-                    </button>
-
-                    {!addr.isDefault && (
-                      <button
-                        type="button"
-                        className="button secondary"
-                        disabled={pending}
-                        onClick={() => void handleSetDefault(addr)}
-                      >
-                        <Star size={15} aria-hidden="true" />
-                        <span>Đặt mặc định</span>
-                      </button>
-                    )}
-
-                    <Confirmation
-                      title="Xóa địa chỉ này?"
-                      confirmLabel="Xóa địa chỉ"
-                      pending={pending}
-                      trigger={
-                        <button type="button" className="button secondary" disabled={pending}>
-                          <Trash2 size={15} aria-hidden="true" />
-                          <span>Xóa</span>
-                        </button>
-                      }
-                      onConfirm={() => handleDelete(addr)}
-                    >
-                      Địa chỉ <strong>{fullLocation}</strong> sẽ bị xóa khỏi sổ địa chỉ của khách hàng này.
-                      Các đơn hàng cũ đã đặt không bị ảnh hưởng.
-                    </Confirmation>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ConfirmDialog
+        open={Boolean(deletingAddress)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !pending) setDeletingAddress(null);
+        }}
+        title="Xóa địa chỉ giao hàng này?"
+        description={
+          <>
+            Địa chỉ <strong className="text-[var(--fg)]">{deletingLocation}</strong> sẽ bị xóa
+            khỏi sổ địa chỉ của khách hàng này. Các đơn hàng cũ đã đặt không bị ảnh hưởng.
+          </>
+        }
+        confirmLabel="Xóa địa chỉ"
+        tone="danger"
+        busy={pending}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import QRCode from "qrcode";
-import { Check, Copy, Download, ExternalLink, Pencil, Plus, QrCode, Trash2, X } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, Pencil, Plus, QrCode, Trash2 } from "lucide-react";
 import type { Auth } from "../../lib/api";
 import {
   buildTrackingLinkUrl,
@@ -20,13 +20,48 @@ import {
   type TrackingLinkView
 } from "../../lib/marketing-api";
 import { useAdmin } from "../providers";
-import { DataTable, paginationParams } from "../data-table";
-import { Feedback, FormError } from "../ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  buttonClassName,
+  CheckboxField,
+  ConfirmDialog,
+  CopyableText,
+  copyTextToClipboard,
+  DataTable,
+  DateTimePicker,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Input,
+  Modal,
+  PageHeader,
+  paginationParams,
+  RowContextMenuButton,
+  SegmentedTabs,
+  Select,
+  StatusBadge,
+  useToast,
+  type RowContextMenuItem,
+  type SegmentedTabItem,
+  type SelectOption
+} from "../ui/index";
 import { CampaignsTab } from "./campaigns-tab";
 import { ReferralsTab } from "./referrals-tab";
 import { VouchersTab } from "./vouchers-tab";
 
 type MarketingTabId = "campaigns" | "tracking-links" | "referrals" | "vouchers";
+
+const TRACKING_CHANNEL_FILTER_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả kênh" },
+  ...TRACKING_CHANNELS.map((ch) => ({ value: ch.value, label: ch.label }))
+];
+
+const TRACKING_CHANNEL_FORM_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Không gắn kênh" },
+  ...TRACKING_CHANNELS.map((ch) => ({ value: ch.value, label: ch.label }))
+];
 
 function emptyForm(): TrackingLinkFormValues {
   return {
@@ -61,21 +96,32 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
   const marketingApi = useMemo(() => new MarketingApi(api, user.id), [api, user.id]);
   const canManageVouchers = user.permissions.includes("pricing.write");
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<MarketingTabId>("campaigns");
   const [channelFilter, setChannelFilter] = useState("");
   const [includeExpired, setIncludeExpired] = useState(true);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
-  const [notice, setNotice] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Create / Edit dialog state
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Create / Edit modal state
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<TrackingLinkView | null>(null);
   const [formValues, setFormValues] = useState<TrackingLinkFormValues>(() => emptyForm());
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof TrackingLinkFormValues, string>>>({});
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<keyof TrackingLinkFormValues, string>>
+  >({});
 
-  // QR dialog state
+  // QR modal state
   const [qrLink, setQrLink] = useState<TrackingLinkView | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState("");
@@ -102,7 +148,10 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         },
         signal
       ),
-    enabled: activeTab === "tracking-links"
+    enabled: activeTab === "tracking-links",
+    staleTime: 15_000,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false
   });
 
   useEffect(() => {
@@ -112,7 +161,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
     }
     const fullUrl = buildTrackingLinkUrl(qrLink.code);
     QRCode.toDataURL(fullUrl, { width: 256, margin: 2, errorCorrectionLevel: "M" })
-      .then(url => {
+      .then((url) => {
         if (active) {
           setQrError("");
           setQrDataUrl(url);
@@ -142,10 +191,10 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         code: values.code.trim() || null,
         expiresAt: values.expiresAt.trim() ? new Date(values.expiresAt.trim()).toISOString() : null
       }),
-    onSuccess: async created => {
+    onSuccess: async (created) => {
       setEditorOpen(false);
       setEditingLink(null);
-      setNotice(`Đã tạo liên kết theo dõi /r/${created.code}.`);
+      toast.success(`Đã tạo liên kết theo dõi /r/${created.code}`);
       await invalidateMarketing();
     }
   });
@@ -158,10 +207,10 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         label: values.label.trim() || null,
         expiresAt: values.expiresAt.trim() ? new Date(values.expiresAt.trim()).toISOString() : null
       }),
-    onSuccess: async updated => {
+    onSuccess: async (updated) => {
       setEditorOpen(false);
       setEditingLink(null);
-      setNotice(`Đã cập nhật liên kết /r/${updated.code}.`);
+      toast.success(`Đã cập nhật liên kết /r/${updated.code}`);
       await invalidateMarketing();
     }
   });
@@ -171,30 +220,45 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
     onSuccess: async () => {
       const code = deletingLink?.code ?? "";
       setDeletingLink(null);
-      setNotice(code ? `Đã xóa liên kết /r/${code}.` : "Đã xóa liên kết theo dõi.");
+      toast.success(code ? `Đã xóa liên kết /r/${code}` : "Đã xóa liên kết theo dõi");
       await invalidateMarketing();
     }
   });
 
-  const openCreateDialog = () => {
-    setNotice("");
+  const openCreateDialog = useCallback(() => {
     setFieldErrors({});
     createMutation.reset();
     updateMutation.reset();
     setEditingLink(null);
     setFormValues(emptyForm());
     setEditorOpen(true);
-  };
+  }, [createMutation, updateMutation]);
 
-  const openEditDialog = (link: TrackingLinkView) => {
-    setNotice("");
-    setFieldErrors({});
-    createMutation.reset();
-    updateMutation.reset();
-    setEditingLink(link);
-    setFormValues(formFromLink(link));
-    setEditorOpen(true);
-  };
+  const openEditDialog = useCallback(
+    (link: TrackingLinkView) => {
+      setFieldErrors({});
+      createMutation.reset();
+      updateMutation.reset();
+      setEditingLink(link);
+      setFormValues(formFromLink(link));
+      setEditorOpen(true);
+    },
+    [createMutation, updateMutation]
+  );
+
+  const openQrDialog = useCallback((link: TrackingLinkView) => {
+    setQrDataUrl(null);
+    setQrError("");
+    setQrLink(link);
+  }, []);
+
+  const openDeleteDialog = useCallback(
+    (link: TrackingLinkView) => {
+      deleteMutation.reset();
+      setDeletingLink(link);
+    },
+    [deleteMutation]
+  );
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -212,21 +276,252 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
     }
   };
 
-  const handleCopyUrl = async (link: TrackingLinkView) => {
-    const fullUrl = buildTrackingLinkUrl(link.code);
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(fullUrl);
+  const handleCopyUrl = useCallback(
+    async (link: TrackingLinkView) => {
+      const fullUrl = buildTrackingLinkUrl(link.code);
+      const ok = await copyTextToClipboard(fullUrl);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
       }
-      setCopiedId(link.id);
-      setNotice(`Đã sao chép liên kết ${fullUrl}.`);
-      setTimeout(() => {
-        setCopiedId(prev => (prev === link.id ? null : prev));
-      }, 2000);
-    } catch {
-      setNotice(`Liên kết theo dõi: ${fullUrl}`);
+      if (ok) {
+        setCopiedId(link.id);
+        toast.success(`Đã sao chép liên kết /r/${link.code}`, fullUrl);
+        copyTimerRef.current = setTimeout(() => {
+          setCopiedId((prev) => (prev === link.id ? null : prev));
+          copyTimerRef.current = null;
+        }, 2000);
+      } else {
+        toast.error(
+          "Không thể sao chép liên kết",
+          "Trình duyệt chặn truy cập bộ nhớ tạm."
+        );
+      }
+    },
+    [toast]
+  );
+
+  const tabItems = useMemo<SegmentedTabItem[]>(() => {
+    const base: SegmentedTabItem[] = [
+      { value: "campaigns", label: "Chiến dịch tiếp thị" },
+      { value: "tracking-links", label: "Liên kết theo dõi & mã QR" },
+      { value: "referrals", label: "Giới thiệu bạn bè" }
+    ];
+    if (canManageVouchers) {
+      base.push({ value: "vouchers", label: "Mã giảm giá (Voucher)" });
     }
-  };
+    return base;
+  }, [canManageVouchers]);
+
+  const getRowContextMenu = useCallback(
+    (link: TrackingLinkView): { title: string; items: RowContextMenuItem[] } => {
+      const fullUrl = buildTrackingLinkUrl(link.code);
+      const menuItems: RowContextMenuItem[] = [
+        {
+          id: "copy-full-url",
+          label: "Sao chép liên kết rút gọn",
+          hint: fullUrl,
+          copyValue: fullUrl,
+          copyLabel: `liên kết /r/${link.code}`,
+          icon: <Copy size={14} aria-hidden="true" />
+        },
+        {
+          id: "copy-code",
+          label: "Sao chép mã rút gọn",
+          hint: `/r/${link.code}`,
+          copyValue: `/r/${link.code}`,
+          copyLabel: "mã rút gọn"
+        },
+        {
+          id: "copy-target",
+          label: "Sao chép trang đích nội bộ",
+          hint: link.targetPath,
+          copyValue: link.targetPath,
+          copyLabel: "đường dẫn đích"
+        }
+      ];
+
+      if (link.label) {
+        menuItems.push({
+          id: "copy-label",
+          label: "Sao chép nhãn mô tả",
+          hint: link.label,
+          copyValue: link.label,
+          copyLabel: "nhãn liên kết"
+        });
+      }
+
+      menuItems.push(
+        {
+          id: "show-qr",
+          label: "Xem & tải mã QR",
+          icon: <QrCode size={14} aria-hidden="true" />,
+          dividerBefore: true,
+          onSelect: () => openQrDialog(link)
+        },
+        {
+          id: "edit",
+          label: "Sửa liên kết",
+          icon: <Pencil size={14} aria-hidden="true" />,
+          onSelect: () => openEditDialog(link)
+        },
+        {
+          id: "delete",
+          label: "Xóa liên kết",
+          icon: <Trash2 size={14} aria-hidden="true" />,
+          tone: "danger",
+          onSelect: () => openDeleteDialog(link)
+        }
+      );
+
+      return { title: `/r/${link.code}`, items: menuItems };
+    },
+    [openDeleteDialog, openEditDialog, openQrDialog]
+  );
+
+  const trackingColumns = useMemo<ColumnDef<TrackingLinkView>[]>(
+    () => [
+      {
+        id: "code",
+        header: "Mã rút gọn",
+        cell: ({ row }) => {
+          const link = row.original;
+          return (
+            <div className="min-w-0 space-y-1">
+              <CopyableText
+                value={buildTrackingLinkUrl(link.code)}
+                displayText={`/r/${link.code}`}
+                label={`liên kết /r/${link.code}`}
+                variant="code-badge"
+                tone="primary"
+              />
+              {link.label && (
+                <CopyableText
+                  value={link.label}
+                  label="nhãn liên kết"
+                  variant="inline-hover"
+                  size="xs"
+                  textClassName="text-[var(--muted)]"
+                />
+              )}
+            </div>
+          );
+        }
+      },
+      {
+        id: "targetPath",
+        header: "Trang đích nội bộ",
+        cell: ({ row }) => (
+          <CopyableText
+            value={row.original.targetPath}
+            label="trang đích nội bộ"
+            variant="code-badge"
+            size="xs"
+          />
+        )
+      },
+      {
+        id: "channel",
+        header: "Kênh",
+        cell: ({ row }) => (
+          <Badge tone="neu">{trackingChannelLabel(row.original.channel)}</Badge>
+        )
+      },
+      {
+        id: "clickCount",
+        header: "Lượt bấm",
+        meta: { align: "right" as const },
+        cell: ({ row }) => (
+          <strong className="font-semibold tabular-nums text-[var(--fg)]">
+            {Number(row.original.clickCount).toLocaleString("vi-VN")}
+          </strong>
+        )
+      },
+      {
+        id: "status",
+        header: "Trạng thái",
+        cell: ({ row }) => {
+          const link = row.original;
+          return (
+            <div className="space-y-0.5">
+              <StatusBadge
+                label={link.isExpired ? "Hết hạn" : "Đang hoạt động"}
+                tone={link.isExpired ? "warn" : "ok"}
+              />
+              {link.expiresAt && (
+                <div className="text-[11.5px] text-[var(--muted)] tabular-nums">
+                  Hết hạn: {formatVietnamDateTime(link.expiresAt)}
+                </div>
+              )}
+            </div>
+          );
+        }
+      },
+      {
+        id: "createdAt",
+        header: "Ngày tạo",
+        cell: ({ row }) => (
+          <span className="text-xs tabular-nums text-[var(--muted)]">
+            {formatVietnamDateTime(row.original.createdAt)}
+          </span>
+        )
+      },
+      {
+        id: "actions",
+        header: "Thao tác",
+        cell: ({ row }) => {
+          const link = row.original;
+          const isCopied = copiedId === link.id;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleCopyUrl(link)}
+                aria-label={`Sao chép liên kết /r/${link.code}`}
+              >
+                {isCopied ? (
+                  <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
+                ) : (
+                  <Copy size={14} aria-hidden="true" />
+                )}
+                <span>{isCopied ? "Đã chép" : "Sao chép"}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openQrDialog(link)}
+                aria-label={`Xem mã QR của /r/${link.code}`}
+              >
+                <QrCode size={14} aria-hidden="true" />
+                <span>Mã QR</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openEditDialog(link)}
+                aria-label={`Sửa liên kết /r/${link.code}`}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                <span>Sửa</span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => openDeleteDialog(link)}
+                aria-label={`Xóa liên kết /r/${link.code}`}
+                className="text-[var(--bad-fg)] hover:bg-[var(--bad-bg)] hover:text-[var(--bad-fg)]"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Xóa</span>
+              </Button>
+            </div>
+          );
+        }
+      }
+    ],
+    [copiedId, handleCopyUrl, openDeleteDialog, openEditDialog, openQrDialog]
+  );
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
   const activeError = editingLink ? updateMutation.error : createMutation.error;
@@ -234,65 +529,29 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
   const totalItems = Number(linksQuery.data?.totalItems ?? 0);
 
   return (
-    <section className="finance-screen" aria-labelledby="marketing-page-title">
-      <div className="page-heading">
-        <div>
-          <span className="eyebrow">TIẾP THỊ &amp; PHÂN BỔ NGUỒN</span>
-          <h1 id="marketing-page-title">Quản lý Tiếp thị &amp; Chiến dịch</h1>
-          <p className="hint">
-            Điều phối chiến dịch gửi khách cũ tuân thủ Consent Gate (BR-MKT-01 / BR-CRM-09) và tạo liên kết rút gọn{" "}
-            <code>/r/&#123;code&#125;</code> kèm mã QR in.
-          </p>
-        </div>
-      </div>
+    <section className="min-w-0 space-y-5" aria-label="Quản lý Tiếp thị và Chiến dịch">
+      <PageHeader
+        title="Quản lý Tiếp thị & Chiến dịch"
+        badge={<Badge tone="primary">Tiếp thị &amp; Phân bổ nguồn</Badge>}
+        description={
+          <>
+            Điều phối chiến dịch gửi khách cũ tuân thủ Consent Gate (BR-MKT-01 / BR-CRM-09) và tạo
+            liên kết rút gọn{" "}
+            <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11.5px]">
+              /r/&#123;code&#125;
+            </code>{" "}
+            kèm mã QR in.
+          </>
+        }
+      />
 
-      <div className="finance-tabs" role="tablist" aria-label="Các mục tiếp thị">
-        <button
-          id="marketing-tab-campaigns"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "campaigns"}
-          aria-controls="marketing-panel-campaigns"
-          className={`customer-segment-button ${activeTab === "campaigns" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("campaigns")}
-        >
-          Chiến dịch tiếp thị
-        </button>
-        <button
-          id="marketing-tab-tracking-links"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "tracking-links"}
-          aria-controls="marketing-panel-tracking-links"
-          className={`customer-segment-button ${activeTab === "tracking-links" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("tracking-links")}
-        >
-          Liên kết theo dõi &amp; mã QR
-        </button>
-        <button
-          id="marketing-tab-referrals"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "referrals"}
-          aria-controls="marketing-panel-referrals"
-          className={`customer-segment-button ${activeTab === "referrals" ? "is-active" : ""}`}
-          onClick={() => setActiveTab("referrals")}
-        >
-          Giới thiệu bạn bè
-        </button>
-        {canManageVouchers && (
-          <button
-            id="marketing-tab-vouchers"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "vouchers"}
-            aria-controls="marketing-panel-vouchers"
-            className={`customer-segment-button ${activeTab === "vouchers" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("vouchers")}
-          >
-            Mã giảm giá (Voucher)
-          </button>
-        )}
+      <div className="min-w-0">
+        <SegmentedTabs
+          items={tabItems}
+          value={activeTab}
+          onChange={(next) => setActiveTab(next as MarketingTabId)}
+          ariaLabel="Các mục tiếp thị"
+        />
       </div>
 
       {activeTab === "campaigns" ? (
@@ -303,329 +562,391 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         <VouchersTab marketingApi={marketingApi} />
       ) : (
         <div
-          className="inventory-stack"
+          className="min-w-0 space-y-4"
           role="tabpanel"
           id="marketing-panel-tracking-links"
-          aria-labelledby="marketing-tab-tracking-links"
+          aria-label="Liên kết theo dõi và mã QR"
         >
-          <div className="finance-section-head">
-            <div>
-              <h2>Liên kết theo dõi &amp; mã QR</h2>
-              <p className="hint">
-                Tạo liên kết rút gọn <code>/r/&#123;code&#125;</code> và mã QR in cho bài đăng, thẻ cảm ơn hoặc kênh Zalo/Facebook.
-                Hệ thống tự ghi nhận nguồn đơn hàng trong 30 ngày (không lưu IP, lọc bot và chống bấm trùng 5 phút).
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 className="text-[16px] font-semibold text-[var(--fg)]">
+                Liên kết theo dõi &amp; mã QR
+              </h2>
+              <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--muted)]">
+                Tạo liên kết rút gọn{" "}
+                <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11.5px]">
+                  /r/&#123;code&#125;
+                </code>{" "}
+                và mã QR in cho bài đăng, thẻ cảm ơn hoặc kênh Zalo/Facebook. Hệ thống tự ghi nhận
+                nguồn đơn hàng trong 30 ngày (không lưu IP, lọc bot và chống bấm trùng 5 phút).
               </p>
             </div>
-            <div className="finance-actions">
-              <button type="button" className="button" onClick={openCreateDialog}>
-                <Plus size={17} aria-hidden="true" />
+            <div className="shrink-0">
+              <Button variant="primary" size="md" onClick={openCreateDialog}>
+                <Plus size={16} aria-hidden="true" />
                 <span>Tạo liên kết mới</span>
-              </button>
+              </Button>
             </div>
           </div>
 
-          {notice && <Feedback>{notice}</Feedback>}
-          {linksQuery.isError && <FormError error={linksQuery.error} />}
+          {linksQuery.isError && items.length > 0 && (
+            <FormErrorBanner error={linksQuery.error} onReload={() => void linksQuery.refetch()} />
+          )}
 
-      <div className="toolbar" role="search" aria-label="Lọc liên kết theo dõi">
-        <div className="field">
-          <label htmlFor="marketing-channel-filter">Kênh</label>
-          <select
-            id="marketing-channel-filter"
-            value={channelFilter}
-            onChange={event => {
-              setChannelFilter(event.target.value);
-              setPagination(prev => ({ ...prev, pageIndex: 0 }));
-            }}
-          >
-            <option value="">Tất cả kênh</option>
-            {TRACKING_CHANNELS.map(ch => (
-              <option key={ch.value} value={ch.value}>
-                {ch.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <label className="checkbox-inline" htmlFor="marketing-include-expired">
-          <input
-            id="marketing-include-expired"
-            type="checkbox"
-            checked={includeExpired}
-            onChange={event => {
-              setIncludeExpired(event.target.checked);
-              setPagination(prev => ({ ...prev, pageIndex: 0 }));
-            }}
-          />
-          <span>Hiển thị cả liên kết đã hết hạn</span>
-        </label>
-      </div>
-
-      <DataTable<TrackingLinkView>
-        caption="Danh sách liên kết theo dõi"
-        data={items}
-        totalItems={totalItems}
-        pagination={pagination}
-        onPaginationChange={setPagination}
-        loading={linksQuery.isPending}
-        error={linksQuery.error}
-        onRetry={() => void linksQuery.refetch()}
-        getRowId={row => row.id}
-        columns={[
-          {
-            id: "code",
-            header: "Mã rút gọn",
-            cell: ({ row }) => {
-              const link = row.original;
-              return (
-                <div>
-                  <code>/r/{link.code}</code>
-                  {link.label && <div className="hint">{link.label}</div>}
+          <DataTable<TrackingLinkView>
+            caption="Danh sách liên kết theo dõi"
+            data={items}
+            totalItems={totalItems}
+            pagination={pagination}
+            onPaginationChange={setPagination}
+            loading={linksQuery.isPending}
+            fetching={linksQuery.isFetching && !linksQuery.isPending}
+            error={linksQuery.error}
+            onRetry={() => void linksQuery.refetch()}
+            onRefresh={() => void linksQuery.refetch()}
+            getRowId={(row) => row.id}
+            showRowNumbers
+            itemUnitLabel="liên kết"
+            emptyMessage="Chưa có liên kết theo dõi nào khớp bộ lọc."
+            getRowContextMenu={getRowContextMenu}
+            toolbarFilters={
+              <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+                <div className="w-full sm:w-52">
+                  <Select
+                    id="marketing-channel-filter"
+                    ariaLabel="Lọc theo kênh tiếp thị"
+                    size="sm"
+                    value={channelFilter}
+                    options={TRACKING_CHANNEL_FILTER_OPTIONS}
+                    onValueChange={(next) => {
+                      setChannelFilter(next);
+                      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                    }}
+                  />
                 </div>
-              );
+                <CheckboxField
+                  id="marketing-include-expired"
+                  label="Hiển thị cả liên kết đã hết hạn"
+                  checked={includeExpired}
+                  onChange={(checked) => {
+                    setIncludeExpired(checked);
+                    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  }}
+                />
+              </div>
             }
-          },
-          {
-            id: "targetPath",
-            header: "Trang đích nội bộ",
-            cell: ({ row }) => <code>{row.original.targetPath}</code>
-          },
-          {
-            id: "channel",
-            header: "Kênh",
-            cell: ({ row }) => (
-              <span className="section-tag">{trackingChannelLabel(row.original.channel)}</span>
-            )
-          },
-          {
-            id: "clickCount",
-            header: "Lượt bấm",
-            cell: ({ row }) => <strong>{Number(row.original.clickCount).toLocaleString("vi-VN")}</strong>
-          },
-          {
-            id: "status",
-            header: "Trạng thái",
-            cell: ({ row }) => {
-              const link = row.original;
-              return (
-                <div>
-                  <span className={`badge ${link.isExpired ? "warning" : "success"}`}>
-                    {link.isExpired ? "Hết hạn" : "Đang hoạt động"}
-                  </span>
-                  {link.expiresAt && (
-                    <div className="hint">Hết hạn: {formatVietnamDateTime(link.expiresAt)}</div>
-                  )}
-                </div>
-              );
-            }
-          },
-          {
-            id: "createdAt",
-            header: "Ngày tạo",
-            cell: ({ row }) => formatVietnamDateTime(row.original.createdAt)
-          },
-          {
-            id: "actions",
-            header: "Thao tác",
-            cell: ({ row }) => {
-              const link = row.original;
+            columns={trackingColumns}
+            renderMobileCard={(link, meta) => {
               const isCopied = copiedId === link.id;
               return (
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => void handleCopyUrl(link)}
-                    aria-label={`Sao chép liên kết /r/${link.code}`}
-                  >
-                    {isCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                    <span>{isCopied ? "Đã chép" : "Sao chép"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => {
-                      setQrDataUrl(null);
-                      setQrError("");
-                      setQrLink(link);
-                    }}
-                    aria-label={`Xem mã QR của /r/${link.code}`}
-                  >
-                    <QrCode size={15} aria-hidden="true" />
-                    <span>Mã QR</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => openEditDialog(link)}
-                    aria-label={`Sửa liên kết /r/${link.code}`}
-                  >
-                    <Pencil size={15} aria-hidden="true" />
-                    <span>Sửa</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    onClick={() => {
-                      deleteMutation.reset();
-                      setDeletingLink(link);
-                    }}
-                    aria-label={`Xóa liên kết /r/${link.code}`}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                    <span>Xóa</span>
-                  </button>
+                <div className="min-w-0 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <CopyableText
+                        value={buildTrackingLinkUrl(link.code)}
+                        displayText={`/r/${link.code}`}
+                        label={`liên kết /r/${link.code}`}
+                        variant="code-badge"
+                        tone="primary"
+                      />
+                      {link.label && (
+                        <CopyableText
+                          value={link.label}
+                          label="nhãn liên kết"
+                          variant="inline-hover"
+                          size="xs"
+                          textClassName="text-[var(--muted)]"
+                        />
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <StatusBadge
+                        label={link.isExpired ? "Hết hạn" : "Đang hoạt động"}
+                        tone={link.isExpired ? "warn" : "ok"}
+                      />
+                      {meta.openContextMenu && (
+                        <RowContextMenuButton
+                          ariaLabel={`Tùy chọn cho liên kết /r/${link.code}`}
+                          onOpen={meta.openContextMenu}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-1.5 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/70 p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[var(--muted)]">Trang đích:</span>
+                      <CopyableText
+                        value={link.targetPath}
+                        label="trang đích nội bộ"
+                        variant="code-badge"
+                        size="xs"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted)]">Kênh:</span>
+                      <Badge tone="neu">{trackingChannelLabel(link.channel)}</Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 tabular-nums">
+                      <span className="text-[var(--muted)]">Lượt bấm:</span>
+                      <strong className="font-semibold text-[var(--fg)]">
+                        {Number(link.clickCount).toLocaleString("vi-VN")}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 tabular-nums">
+                      <span className="text-[var(--muted)]">Ngày tạo:</span>
+                      <span className="text-[var(--fg-2)]">
+                        {formatVietnamDateTime(link.createdAt)}
+                      </span>
+                    </div>
+                    {link.expiresAt && (
+                      <div className="flex items-center justify-between gap-2 tabular-nums">
+                        <span className="text-[var(--muted)]">Hết hạn:</span>
+                        <span className="text-[var(--fg-2)]">
+                          {formatVietnamDateTime(link.expiresAt)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleCopyUrl(link)}
+                    >
+                      {isCopied ? (
+                        <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
+                      ) : (
+                        <Copy size={14} aria-hidden="true" />
+                      )}
+                      <span>{isCopied ? "Đã chép" : "Sao chép"}</span>
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => openQrDialog(link)}>
+                      <QrCode size={14} aria-hidden="true" />
+                      <span>Mã QR</span>
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => openEditDialog(link)}>
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Sửa</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openDeleteDialog(link)}
+                      className="text-[var(--bad-fg)] hover:bg-[var(--bad-bg)] hover:text-[var(--bad-fg)]"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>Xóa</span>
+                    </Button>
+                  </div>
                 </div>
               );
+            }}
+          />
+
+          {/* Create / Edit Tracking Link Centered Modal (z-50) */}
+          <Modal
+            open={editorOpen}
+            onOpenChange={(open) => {
+              if (!isSaving) {
+                setEditorOpen(open);
+                if (!open) setEditingLink(null);
+              }
+            }}
+            title={
+              editingLink ? `Sửa liên kết /r/${editingLink.code}` : "Tạo liên kết theo dõi mới"
             }
-          }
-        ]}
-      />
+            subtitle="Đường dẫn đích phải là trang nội bộ trên cửa hàng (bắt đầu bằng /) để chống chuyển hướng độc hại."
+            size="lg"
+            footer={
+              <>
+                <Button
+                  variant="outline"
+                  size="md"
+                  disabled={isSaving}
+                  onClick={() => {
+                    setEditorOpen(false);
+                    setEditingLink(null);
+                  }}
+                >
+                  Hủy
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  type="submit"
+                  form="tracking-link-editor-form"
+                  disabled={isSaving}
+                >
+                  {isSaving ? "Đang lưu…" : editingLink ? "Lưu thay đổi" : "Tạo liên kết"}
+                </Button>
+              </>
+            }
+          >
+            <form
+              id="tracking-link-editor-form"
+              className="min-w-0 space-y-4"
+              onSubmit={handleSubmit}
+              noValidate
+            >
+              <FormErrorBanner error={activeError} />
 
-      {/* Create / Edit Dialog */}
-      <Dialog.Root
-        open={editorOpen}
-        onOpenChange={open => {
-          if (!isSaving) {
-            setEditorOpen(open);
-            if (!open) setEditingLink(null);
-          }
-        }}
-      >
-        <Dialog.Portal>
-          <Dialog.Overlay className="overlay" />
-          <Dialog.Content className="dialog">
-            <Dialog.Title>
-              {editingLink ? `Sửa liên kết /r/${editingLink.code}` : "Tạo liên kết theo dõi mới"}
-            </Dialog.Title>
-            <Dialog.Description>
-              Đường dẫn đích phải là trang nội bộ trên cửa hàng (bắt đầu bằng <code>/</code>) để chống chuyển hướng độc hại.
-            </Dialog.Description>
-
-            <form onSubmit={handleSubmit} noValidate>
-              <FormError error={activeError} />
-
-              <div className="field">
-                <label htmlFor="tracking-target-path">Đường dẫn đích *</label>
-                <input
+              <FormField
+                id="tracking-target-path"
+                label="Đường dẫn đích"
+                required
+                error={fieldErrors.targetPath}
+              >
+                <Input
                   id="tracking-target-path"
                   name="targetPath"
                   type="text"
                   required
                   placeholder="/san-pham/am-tu-sa"
                   value={formValues.targetPath}
-                  aria-invalid={!!fieldErrors.targetPath}
-                  onChange={event => setFormValues(prev => ({ ...prev, targetPath: event.target.value }))}
+                  invalid={Boolean(fieldErrors.targetPath)}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    setFormValues((prev) => ({ ...prev, targetPath: event.target.value }))
+                  }
                 />
-                {fieldErrors.targetPath && <p className="field-error">{fieldErrors.targetPath}</p>}
-              </div>
+              </FormField>
 
-              <div className="field">
-                <label htmlFor="tracking-channel">Kênh tiếp thị</label>
-                <select
+              <FormField
+                id="tracking-channel"
+                label="Kênh tiếp thị"
+                error={fieldErrors.channel}
+              >
+                <Select
                   id="tracking-channel"
-                  name="channel"
+                  ariaLabel="Kênh tiếp thị"
                   value={formValues.channel}
-                  aria-invalid={!!fieldErrors.channel}
-                  onChange={event => setFormValues(prev => ({ ...prev, channel: event.target.value }))}
-                >
-                  <option value="">Không gắn kênh</option>
-                  {TRACKING_CHANNELS.map(ch => (
-                    <option key={ch.value} value={ch.value}>
-                      {ch.label}
-                    </option>
-                  ))}
-                </select>
-                {fieldErrors.channel && <p className="field-error">{fieldErrors.channel}</p>}
-              </div>
+                  options={TRACKING_CHANNEL_FORM_OPTIONS}
+                  invalid={Boolean(fieldErrors.channel)}
+                  disabled={isSaving}
+                  onValueChange={(value) =>
+                    setFormValues((prev) => ({ ...prev, channel: value }))
+                  }
+                />
+              </FormField>
 
-              <div className="field">
-                <label htmlFor="tracking-label">Nhãn mô tả (nội bộ)</label>
-                <input
+              <FormField
+                id="tracking-label"
+                label="Nhãn mô tả (nội bộ)"
+                error={fieldErrors.label}
+              >
+                <Input
                   id="tracking-label"
                   name="label"
                   type="text"
                   maxLength={160}
                   placeholder="Ví dụ: QR thẻ cảm ơn tháng 12"
                   value={formValues.label}
-                  aria-invalid={!!fieldErrors.label}
-                  onChange={event => setFormValues(prev => ({ ...prev, label: event.target.value }))}
+                  invalid={Boolean(fieldErrors.label)}
+                  disabled={isSaving}
+                  onChange={(event) =>
+                    setFormValues((prev) => ({ ...prev, label: event.target.value }))
+                  }
                 />
-                {fieldErrors.label && <p className="field-error">{fieldErrors.label}</p>}
-              </div>
+              </FormField>
 
               {!editingLink && (
-                <div className="field">
-                  <label htmlFor="tracking-code">Mã rút gọn tùy chọn (để trống để tự sinh 8 ký tự)</label>
-                  <input
+                <FormField
+                  id="tracking-code"
+                  label="Mã rút gọn tùy chọn"
+                  hint="Để trống để hệ thống tự sinh 8 ký tự (hoặc nhập 6–12 ký tự chữ/số)."
+                  error={fieldErrors.code}
+                >
+                  <Input
                     id="tracking-code"
                     name="code"
                     type="text"
                     maxLength={12}
                     placeholder="Ví dụ: TraHien12"
                     value={formValues.code}
-                    aria-invalid={!!fieldErrors.code}
-                    onChange={event => setFormValues(prev => ({ ...prev, code: event.target.value }))}
+                    invalid={Boolean(fieldErrors.code)}
+                    disabled={isSaving}
+                    onChange={(event) =>
+                      setFormValues((prev) => ({ ...prev, code: event.target.value }))
+                    }
                   />
-                  {fieldErrors.code && <p className="field-error">{fieldErrors.code}</p>}
-                </div>
+                </FormField>
               )}
 
-              <div className="field">
-                <label htmlFor="tracking-expires-at">Thời điểm hết hạn (tùy chọn)</label>
-                <input
+              <FormField
+                id="tracking-expires-at"
+                label="Thời điểm hết hạn (tùy chọn)"
+                error={fieldErrors.expiresAt}
+              >
+                <DateTimePicker
                   id="tracking-expires-at"
                   name="expiresAt"
-                  type="datetime-local"
+                  ariaLabel="Thời điểm hết hạn"
+                  ariaDescribedBy={fieldErrors.expiresAt ? "tracking-expires-at-error" : undefined}
                   value={formValues.expiresAt}
-                  aria-invalid={!!fieldErrors.expiresAt}
-                  onChange={event => setFormValues(prev => ({ ...prev, expiresAt: event.target.value }))}
+                  clearable
+                  invalid={Boolean(fieldErrors.expiresAt)}
+                  disabled={isSaving}
+                  onValueChange={(value) =>
+                    setFormValues((prev) => ({ ...prev, expiresAt: value }))
+                  }
                 />
-                {fieldErrors.expiresAt && <p className="field-error">{fieldErrors.expiresAt}</p>}
-              </div>
-
-              <div className="dialog-actions">
-                <Dialog.Close asChild>
-                  <button type="button" className="button secondary" disabled={isSaving}>
-                    Hủy
-                  </button>
-                </Dialog.Close>
-                <button type="submit" className="button" disabled={isSaving}>
-                  {isSaving ? "Đang lưu…" : editingLink ? "Lưu thay đổi" : "Tạo liên kết"}
-                </button>
-              </div>
+              </FormField>
             </form>
+          </Modal>
 
-            <Dialog.Close className="close-button" aria-label="Đóng hộp thoại" disabled={isSaving}>
-              <X size={20} />
-            </Dialog.Close>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      {/* QR Code Dialog */}
-      <Dialog.Root
-        open={qrLink !== null}
-        onOpenChange={open => {
-          if (!open) {
-            setQrLink(null);
-            setQrDataUrl(null);
-            setQrError("");
-          }
-        }}
-      >
-        <Dialog.Portal>
-          <Dialog.Overlay className="overlay" />
-          <Dialog.Content className="dialog">
-            <Dialog.Title>Mã QR — /r/{qrLink?.code}</Dialog.Title>
-            <Dialog.Description>
-              Quét mã QR hoặc sao chép liên kết để sử dụng cho bài đăng, bao bì hoặc thẻ cảm ơn.
-            </Dialog.Description>
-
+          {/* QR Code Centered Modal (z-50) */}
+          <Modal
+            open={qrLink !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setQrLink(null);
+                setQrDataUrl(null);
+                setQrError("");
+              }
+            }}
+            title={`Mã QR — /r/${qrLink?.code ?? ""}`}
+            subtitle="Quét mã QR hoặc sao chép liên kết để sử dụng cho bài đăng, bao bì hoặc thẻ cảm ơn."
+            size="lg"
+            footer={
+              qrLink ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="md"
+                    onClick={() => void handleCopyUrl(qrLink)}
+                  >
+                    <Copy size={15} aria-hidden="true" />
+                    <span>Sao chép liên kết</span>
+                  </Button>
+                  <a
+                    className={buttonClassName({ variant: "outline", size: "md" })}
+                    href={buildTrackingLinkUrl(qrLink.code)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <ExternalLink size={15} aria-hidden="true" />
+                    <span>Mở thử</span>
+                  </a>
+                  {qrDataUrl && (
+                    <a
+                      className={buttonClassName({ variant: "primary", size: "md" })}
+                      href={qrDataUrl}
+                      download={`qr-${qrLink.code}.png`}
+                    >
+                      <Download size={15} aria-hidden="true" />
+                      <span>Tải ảnh PNG</span>
+                    </a>
+                  )}
+                </>
+              ) : undefined
+            }
+          >
             {qrLink && (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem", margin: "1rem 0" }}>
+              <div className="flex min-w-0 flex-col items-center gap-4 py-2 text-center">
                 {qrDataUrl ? (
-                  <>
+                  <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow-xs)]">
                     {/* Local data URI only, no remote QR service or image optimization. */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -633,107 +954,66 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
                       alt={`Mã QR cho liên kết /r/${qrLink.code}`}
                       width={256}
                       height={256}
-                      style={{ borderRadius: "0.75rem", border: "1px solid var(--border, #d8d0c4)" }}
+                      className="block aspect-square h-64 w-64 rounded-[var(--radius-md)] object-contain"
                     />
-                  </>
+                  </div>
                 ) : qrError ? (
-                  <p className="field-error" role="alert">{qrError}</p>
+                  <Alert tone="bad" role="alert">
+                    {qrError}
+                  </Alert>
                 ) : (
-                  <p className="hint" role="status">Đang tạo mã QR…</p>
+                  <InlineLoading label="Đang tạo mã QR…" />
                 )}
 
-                <code style={{ wordBreak: "break-all", textAlign: "center" }}>
-                  {buildTrackingLinkUrl(qrLink.code)}
-                </code>
-                <p className="hint">
-                  Đích: <code>{qrLink.targetPath}</code> · Kênh: {trackingChannelLabel(qrLink.channel)}
-                </p>
-
-                <div className="dialog-actions" style={{ justifyContent: "center" }}>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => void handleCopyUrl(qrLink)}
-                  >
-                    <Copy size={16} aria-hidden="true" />
-                    <span>Sao chép liên kết</span>
-                  </button>
-                  {qrDataUrl && (
-                    <a
-                      className="button"
-                      href={qrDataUrl}
-                      download={`qr-${qrLink.code}.png`}
-                    >
-                      <Download size={16} aria-hidden="true" />
-                      <span>Tải ảnh PNG</span>
-                    </a>
-                  )}
-                  <a
-                    className="button secondary"
-                    href={buildTrackingLinkUrl(qrLink.code)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink size={16} aria-hidden="true" />
-                    <span>Mở thử</span>
-                  </a>
+                <div className="flex max-w-full flex-col items-center gap-1.5">
+                  <CopyableText
+                    value={buildTrackingLinkUrl(qrLink.code)}
+                    label="liên kết rút gọn"
+                    variant="code-badge"
+                    tone="primary"
+                    className="max-w-full"
+                  />
+                  <p className="text-xs text-[var(--muted)]">
+                    Đích:{" "}
+                    <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11.5px] text-[var(--fg-2)]">
+                      {qrLink.targetPath}
+                    </code>{" "}
+                    · Kênh: <strong className="text-[var(--fg-2)]">{trackingChannelLabel(qrLink.channel)}</strong>
+                  </p>
                 </div>
               </div>
             )}
+          </Modal>
 
-            <Dialog.Close className="close-button" aria-label="Đóng hộp thoại mã QR">
-              <X size={20} />
-            </Dialog.Close>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog.Root
-        open={deletingLink !== null}
-        onOpenChange={open => {
-          if (!open && !deleteMutation.isPending) {
-            setDeletingLink(null);
-            deleteMutation.reset();
-          }
-        }}
-      >
-        <Dialog.Portal>
-          <Dialog.Overlay className="overlay" />
-          <Dialog.Content className="dialog">
-            <Dialog.Title>Xóa liên kết /r/{deletingLink?.code}?</Dialog.Title>
-            <Dialog.Description>
-              Hành động này xóa vĩnh viễn liên kết rút gọn và lịch sử lượt bấm đi kèm. Liên kết đã gắn vào đơn hàng hoặc chiến dịch sẽ được bảo vệ không thể xóa.
-            </Dialog.Description>
-
-            <FormError error={deleteMutation.error} />
-
-            <div className="dialog-actions">
-              <Dialog.Close asChild>
-                <button type="button" className="button secondary" disabled={deleteMutation.isPending}>
-                  Quay lại
-                </button>
-              </Dialog.Close>
-              <button
-                type="button"
-                className="button"
-                disabled={deleteMutation.isPending}
-                onClick={() => {
-                  if (deletingLink) {
-                    deleteMutation.mutate(deletingLink.id);
-                  }
-                }}
-              >
-                {deleteMutation.isPending ? "Đang xóa…" : "Xác nhận xóa"}
-              </button>
-            </div>
-
-            <Dialog.Close className="close-button" aria-label="Đóng hộp thoại xác nhận xóa" disabled={deleteMutation.isPending}>
-              <X size={20} />
-            </Dialog.Close>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+          {/* Delete Tracking Link Confirmation Dialog (z-[80]) */}
+          <ConfirmDialog
+            open={deletingLink !== null}
+            onOpenChange={(open) => {
+              if (!open && !deleteMutation.isPending) {
+                setDeletingLink(null);
+                deleteMutation.reset();
+              }
+            }}
+            title={`Xóa liên kết /r/${deletingLink?.code ?? ""}?`}
+            description={
+              <div className="space-y-3">
+                <p>
+                  Hành động này xóa vĩnh viễn liên kết rút gọn và lịch sử lượt bấm đi kèm. Liên kết
+                  đã gắn vào đơn hàng hoặc chiến dịch sẽ được bảo vệ không thể xóa.
+                </p>
+                <FormErrorBanner error={deleteMutation.error} />
+              </div>
+            }
+            confirmLabel={deleteMutation.isPending ? "Đang xóa…" : "Xác nhận xóa"}
+            cancelLabel="Quay lại"
+            tone="danger"
+            busy={deleteMutation.isPending}
+            onConfirm={() => {
+              if (deletingLink) {
+                deleteMutation.mutate(deletingLink.id);
+              }
+            }}
+          />
         </div>
       )}
     </section>

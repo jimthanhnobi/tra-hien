@@ -3,6 +3,13 @@ import AxeBuilder from "@axe-core/playwright";
 import type { components } from "@teapremium/api-client";
 import type { Auth } from "../../src/lib/api";
 import type { CatalogRow, TypeRow, AttributeRow, OptionRow } from "../../src/lib/catalog-api";
+import {
+  confirmDialog,
+  expectCustomSelectValue,
+  getCustomSelectOptions,
+  getModal,
+  selectCustomOption
+} from "./ui-helpers";
 
 const id = "00000000-0000-7000-8000-000000000011";
 const productA = "00000000-0000-7000-8000-000000000021";
@@ -119,44 +126,68 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
   };
 }
 
+const addLabels = {
+  "product-types": "Thêm loại sản phẩm",
+  categories: "Thêm danh mục",
+  collections: "Thêm bộ sưu tập",
+  materials: "Thêm chất liệu",
+  artisans: "Thêm nghệ nhân"
+} as const;
+const singularLabels = {
+  "product-types": "loại sản phẩm",
+  categories: "danh mục",
+  collections: "bộ sưu tập",
+  materials: "chất liệu",
+  artisans: "nghệ nhân"
+} as const;
+const catalogNavName = "Danh mục, Thuộc tính, Chất liệu & Nghệ nhân";
+
 test("P1-11 product types list/edit uses generated contract and CSRF", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog");
   await page.getByRole("button", { name: "Chỉnh sửa am", exact: true }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Ấm pha trà");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  const modal = getModal(page, "Chỉnh sửa loại sản phẩm");
+  await modal.getByRole("textbox", { name: "Tên", exact: true }).fill("Ấm pha trà");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật loại sản phẩm")).toBeVisible();
   const call = server.calls.find(x => x.method === "PATCH")!;
   expect(call.body).toMatchObject({ name: "Ấm pha trà", rowVersion: version, skuPrefix: "AM", isActive: true }); expect(call.csrf).toBeTruthy();
 });
 
 test("P1-11 create type/attribute/option validates fields before POST", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/product-types");
-  await page.getByRole("button", { name: "Thêm mới", exact: true }).click();
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByLabel("Tên", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: addLabels["product-types"], exact: true }).click();
+  const typeModal = getModal(page, "Thêm loại sản phẩm");
+  await typeModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(typeModal.getByRole("textbox", { name: "Tên", exact: true })).toHaveAttribute("aria-invalid", "true");
   expect(server.calls.filter(x => x.method === "POST")).toHaveLength(0);
-  await page.getByLabel("Tên", { exact: true }).fill("Chén trà"); await page.getByLabel("Mã", { exact: true }).fill("chen");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  await typeModal.getByRole("textbox", { name: "Tên", exact: true }).fill("Chén trà");
+  await typeModal.getByRole("textbox", { name: "Mã", exact: true }).fill("chen");
+  await typeModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã tạo loại sản phẩm mới")).toBeVisible();
   expect(server.calls.find(x => x.method === "POST")?.body).not.toHaveProperty("rowVersion");
-  await page.getByRole("button", { name: "Thuộc tính chen", exact: true }).click();
-  await page.getByRole("button", { name: "Thêm mới", exact: true }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Men"); await page.getByLabel("Mã", { exact: true }).fill("glaze");
-  await page.getByLabel("Kiểu dữ liệu (dataType)").selectOption("option");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await page.getByRole("button", { name: "Lựa chọn glaze", exact: true }).click();
-  await page.getByRole("button", { name: "Thêm mới", exact: true }).click();
-  await page.getByLabel("Nhãn lựa chọn").fill("Men ngọc"); await page.getByLabel("Mã", { exact: true }).fill("jade");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("cell", { name: "Men ngọc", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Thêm thuộc tính", exact: true }).click();
+  const attrModal = getModal(page, "Thêm thuộc tính");
+  await attrModal.getByRole("textbox", { name: "Tên", exact: true }).fill("Men");
+  await attrModal.getByRole("textbox", { name: "Mã", exact: true }).fill("glaze");
+  await selectCustomOption(attrModal, "Kiểu dữ liệu (dataType)", "option", { exact: true });
+  await attrModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã tạo thuộc tính mới")).toBeVisible();
+  await page.getByRole("button", { name: "Thêm lựa chọn", exact: true }).click();
+  const optModal = getModal(page, "Thêm lựa chọn");
+  await optModal.getByRole("textbox", { name: "Nhãn lựa chọn", exact: true }).fill("Men ngọc");
+  await optModal.getByRole("textbox", { name: "Mã", exact: true }).fill("jade");
+  await optModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Chỉnh sửa lựa chọn Men ngọc (jade)", exact: true })).toBeVisible();
   expect(server.calls.filter(x => x.method === "POST")).toHaveLength(3);
 });
 
 for (const resource of ["categories", "collections", "materials", "artisans"] as const) test(`P1-11 create ${resource}: safe default, automatic slug, no publication bypass`, async ({ page }) => {
-  const server = await backend(page); await page.goto(`/catalog/${resource}`); await page.getByRole("button", { name: "Thêm mới", exact: true }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Tên mới");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  const server = await backend(page); await page.goto(`/catalog/${resource}`);
+  await page.getByRole("button", { name: addLabels[resource], exact: true }).click();
+  const modal = getModal(page, `Thêm ${singularLabels[resource]} mới`);
+  await modal.getByRole("textbox", { name: "Tên", exact: true }).fill("Tên mới");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText(`Đã tạo ${singularLabels[resource]} mới`)).toBeVisible();
   const body = server.calls.find(x => x.method === "POST")!.body!;
   expect(body.name).toBe("Tên mới"); expect(body.status).toBe(resource === "materials" || resource === "artisans" ? "draft" : "hidden");
   expect(body).not.toHaveProperty("slug"); expect(body).not.toHaveProperty("rowVersion");
@@ -164,72 +195,87 @@ for (const resource of ["categories", "collections", "materials", "artisans"] as
 
 test("P1-11 attribute axis/unit validation and options edit", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/product-types");
-  await page.getByRole("button", { name: "Thuộc tính am", exact: true }).click();
-  await expect(page.getByRole("cell", { name: /option \/ variant/ })).toBeVisible();
-  await page.getByRole("button", { name: "Chỉnh sửa color" }).click();
-  await page.getByLabel("Đơn vị", { exact: true }).fill("ml");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đơn vị chỉ dùng cho số hoặc kích thước.")).toBeVisible();
+  const detailPane = page.getByRole("region", { name: "Chi tiết thuộc tính loại sản phẩm" });
+  await expect(detailPane.getByText("Lựa chọn", { exact: true }).first()).toBeVisible();
+  await expect(detailPane.getByText("Biến thể", { exact: true }).first()).toBeVisible();
+  await detailPane.getByRole("button", { name: "Chỉnh sửa color" }).click();
+  const attrModal = getModal(page, "Chỉnh sửa thuộc tính");
+  await attrModal.getByLabel("Đơn vị", { exact: true }).fill("ml");
+  await attrModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(attrModal.getByText("Đơn vị chỉ dùng cho số hoặc kích thước.")).toBeVisible();
   expect(server.calls.filter(x => x.method === "PATCH")).toHaveLength(0);
-  await page.getByLabel("Đơn vị", { exact: true }).fill("");
-  await page.getByLabel("Phạm vi (scope)").selectOption("product");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Trục cần phạm vi biến thể và kiểu văn bản, số hoặc lựa chọn.")).toBeVisible();
-  await page.getByLabel("Phạm vi (scope)").selectOption("variant");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
-  await page.getByRole("button", { name: "Lựa chọn color" }).click();
-  await page.getByRole("button", { name: "Chỉnh sửa red" }).click();
-  await page.getByLabel("Nhãn lựa chọn").fill("Đỏ nâu");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("cell", { name: "Đỏ nâu", exact: true })).toBeVisible();
+  await attrModal.getByLabel("Đơn vị", { exact: true }).fill("");
+  await selectCustomOption(attrModal, "Phạm vi (scope)", "product", { exact: true });
+  await attrModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(attrModal.getByText("Trục cần phạm vi biến thể và kiểu văn bản, số hoặc lựa chọn.")).toBeVisible();
+  await selectCustomOption(attrModal, "Phạm vi (scope)", "variant", { exact: true });
+  await attrModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật thuộc tính")).toBeVisible();
+  await detailPane.getByRole("button", { name: "Chỉnh sửa lựa chọn Đỏ (red)", exact: true }).click();
+  const optModal = getModal(page, "Chỉnh sửa lựa chọn");
+  await optModal.getByRole("textbox", { name: "Nhãn lựa chọn", exact: true }).fill("Đỏ nâu");
+  await optModal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(detailPane.getByRole("button", { name: "Chỉnh sửa lựa chọn Đỏ nâu (red)", exact: true })).toBeVisible();
   expect(server.calls.filter(x => x.method === "PATCH").at(-1)?.body).toMatchObject({ label: "Đỏ nâu", rowVersion: version });
 });
 
 test("P1-11 category full hierarchy, invalid parents excluded, visibility metadata", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/categories");
-  await expect(page.getByRole("cell", { name: "Trà cụ / Ấm / Ấm nhỏ", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ấm nhỏ", exact: true }).click();
+  await expect(page.getByText("Trà cụ › Ấm › Ấm nhỏ", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Chỉnh sửa Trà cụ", exact: true }).click();
-  const parents = page.getByLabel("Danh mục cha"); await expect(parents.getByRole("option")).toHaveCount(1);
-  await page.getByLabel("Trạng thái", { exact: true }).selectOption("hidden");
-  await page.getByLabel("Thứ tự", { exact: true }).fill("8");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  const modal = getModal(page, "Trà cụ");
+  const parentOptions = await getCustomSelectOptions(modal, "Danh mục cha", { exact: true });
+  expect(parentOptions).toHaveLength(1);
+  await selectCustomOption(modal, "Trạng thái", "hidden", { exact: true });
+  await modal.getByLabel("Thứ tự", { exact: true }).fill("8");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật danh mục")).toBeVisible();
   expect(server.calls.find(x => x.method === "PATCH")?.body).toMatchObject({ parentId: null, status: "hidden", sortOrder: 8, slug: "thu-nghiem", rowVersion: version });
 });
 
 for (const resource of ["materials", "artisans"] as const) test(`P1-11 ${resource}: form, safe content, publication confirmation and warnings`, async ({ page }) => {
   const server = await backend(page); await page.goto(`/catalog/${resource}`);
-  await page.getByRole("button", { name: resource === "materials" ? "Chỉnh sửa Tử nê" : "Chỉnh sửa Chu Bân" }).click();
-  await expect(page.getByLabel("Trạng thái", { exact: true }).getByRole("option", { name: "Đã xuất bản" })).toHaveCount(0);
+  const itemName = resource === "materials" ? "Tử nê" : "Chu Bân";
+  await page.getByRole("button", { name: `Chỉnh sửa ${itemName}` }).click();
+  let modal = getModal(page, itemName);
+  const statusOptions = await getCustomSelectOptions(modal, "Trạng thái", { exact: true });
+  expect(statusOptions.some(o => o.label === "Đã xuất bản")).toBe(false);
   const contentLabel = resource === "materials" ? "Mô tả" : "Tiểu sử";
-  await page.getByLabel(contentLabel, { exact: true }).fill('<script>alert("x")</script>');
-  await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
-  await page.getByLabel("Tiêu đề SEO", { exact: true }).fill("Tiêu đề mới");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  await modal.getByLabel(contentLabel, { exact: true }).fill('<script>alert("x")</script>');
+  await expect(modal.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
+  await modal.getByRole("button", { name: /Tối ưu tìm kiếm \(SEO\)/ }).click();
+  await modal.getByLabel("Tiêu đề SEO", { exact: true }).fill("Tiêu đề mới");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText(`Đã lưu cập nhật ${singularLabels[resource]}`)).toBeVisible();
   expect(server.calls.find(x => x.method === "PATCH")?.body?.[resource === "materials" ? "descriptionHtml" : "bioHtml"]).toContain("&lt;script&gt;");
-  await page.getByRole("button", { name: resource === "materials" ? "Chỉnh sửa Tử nê" : "Chỉnh sửa Chu Bân" }).click();
-  await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: `Chỉnh sửa ${itemName}` }).click();
+  modal = getModal(page, itemName);
+  await modal.getByRole("button", { name: "Xuất bản", exact: true }).click();
+  const confirmModal = getModal(page, "Xuất bản nội dung này?");
+  await expect(confirmModal).toBeVisible();
   expect(server.calls.filter(x => x.path.endsWith("/publish"))).toHaveLength(0);
-  await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
-  await page.getByRole("button", { name: "Xác nhận xuất bản", exact: true }).click();
-  await expect(page.getByText("Đã xuất bản thành công.")).toBeVisible();
-  await expect(page.getByText(/Nội dung có 3 từ; khuyến nghị 400 từ/)).toBeVisible();
+  await page.keyboard.press("Escape"); await expect(confirmModal).toHaveCount(0);
+  await modal.getByRole("button", { name: "Xuất bản", exact: true }).click();
+  await confirmDialog(page, "Xác nhận xuất bản", "Xuất bản nội dung này?", { exact: true });
+  await expect(page.getByText(`Đã xuất bản ${singularLabels[resource]} với cảnh báo`)).toBeVisible();
+  await expect(modal.getByText(/Nội dung có 3 từ; khuyến nghị 400 từ/)).toBeVisible();
   expect(server.calls.find(x => x.path.endsWith("/publish"))?.body).toEqual({ rowVersion: "saved-version" });
-  await expect(page.getByLabel("Không lập chỉ mục tìm kiếm", { exact: true })).not.toBeChecked();
+  await modal.getByRole("button", { name: /Tối ưu tìm kiếm \(SEO\)/ }).click();
+  await expect(modal.getByRole("switch", { name: "Không lập chỉ mục tìm kiếm", exact: true })).not.toBeChecked();
 });
 
 test("P1-11 unchanged rich content and JSON are omitted; public-only media picker", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/artisans"); await page.getByRole("button", { name: "Chỉnh sửa Chu Bân" }).click();
-  await page.getByRole("button", { name: "Chọn từ thư viện ảnh" }).click();
-  await expect(page.getByRole("button", { name: /Chân dung công khai/ })).toBeVisible();
-  await expect(page.getByText("Bằng chứng riêng tư")).toHaveCount(0);
-  await page.getByRole("button", { name: /Chân dung công khai/ }).click();
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  const modal = getModal(page, "Chu Bân");
+  await modal.getByRole("button", { name: "Chọn từ thư viện ảnh" }).click();
+  const mediaModal = getModal(page, /Thư viện ảnh/);
+  await expect(mediaModal.getByRole("button", { name: /Chân dung công khai/ })).toBeVisible();
+  await expect(mediaModal.getByText("Bằng chứng riêng tư")).toHaveCount(0);
+  await mediaModal.getByRole("button", { name: /Chân dung công khai/ }).click();
+  await expect(mediaModal).toBeHidden();
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật nghệ nhân")).toBeVisible();
   const body = server.calls.find(x => x.method === "PATCH")!.body!;
   expect(body.portraitMediaId).toBe(mediaId); expect(body).not.toHaveProperty("bioHtml"); expect(body).not.toHaveProperty("bioJson");
 });
@@ -241,7 +287,7 @@ test("P1-11 collections reorder existing real IDs atomically with relation versi
   await page.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click();
   await expect.poll(() => server.calls.filter(x => x.method === "PUT").length).toBe(1);
   expect(server.calls.find(x => x.method === "PUT")?.body).toEqual({ rowVersion: version, items: [{ productId: productB, sortOrder: 0 }, { productId: productA, sortOrder: 1 }] });
-  await expect(page.getByText("Đã lưu danh sách sản phẩm.")).toBeVisible();
+  await expect(page.getByText("Đã lưu danh sách sản phẩm", { exact: true })).toBeVisible();
   expect(server.calls.some(x => x.path === "/api/v1/admin/products")).toBe(false);
 });
 
@@ -266,11 +312,13 @@ for (const [name, permissions, write, publish] of [
   ["read only", ["catalog.read"], false, false], ["no publish", ["catalog.read", "catalog.write"], true, false], ["publish only", ["catalog.read", "catalog.publish"], false, true]
 ] as const) test(`P1-11 permissions ${name}: role never grants controls`, async ({ page }) => {
   await backend(page, { permissions: [...permissions] }); await page.goto("/catalog/materials");
-  await expect(page.getByRole("button", { name: "Thêm mới", exact: true })).toHaveCount(write ? 1 : 0);
+  await expect(page.getByRole("button", { name: addLabels.materials, exact: true })).toHaveCount(write ? 1 : 0);
   await page.getByRole("button", { name: write ? "Chỉnh sửa Tử nê" : "Xem Tử nê" }).click();
-  if (write) await expect(page.getByLabel("Tên", { exact: true })).toBeEnabled(); else await expect(page.getByLabel("Tên", { exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toHaveCount(write ? 1 : 0);
-  await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toHaveCount(publish ? 1 : 0);
+  const modal = getModal(page, "Tử nê");
+  if (write) await expect(modal.getByRole("textbox", { name: "Tên", exact: true })).toBeEnabled();
+  else await expect(modal.getByRole("textbox", { name: "Tên", exact: true })).toBeDisabled();
+  await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toHaveCount(write ? 1 : 0);
+  await expect(modal.getByRole("button", { name: "Xuất bản", exact: true })).toHaveCount(publish ? 1 : 0);
 });
 
 test("P1-11 no catalog.read denies nested route and sends no catalog requests", async ({ page }) => {
@@ -284,17 +332,20 @@ for (const [status, code, text] of [
   [403, "forbidden", "Bạn chưa được cấp quyền"], [404, "not_found", "Không tìm thấy dữ liệu"], [409, "concurrency_conflict", "Dữ liệu có xung đột"]
 ] as const) test(`P1-11 mutation ${status}/${code}: retains unsaved values and never retries`, async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/materials"); await page.getByRole("button", { name: "Chỉnh sửa Tử nê" }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Tên chưa lưu"); server.reject(status, code);
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: text }).first()).toBeVisible();
-  await expect(page.getByLabel("Tên", { exact: true })).toHaveValue("Tên chưa lưu");
+  const modal = getModal(page, "Tử nê");
+  const nameInput = modal.getByRole("textbox", { name: "Tên", exact: true });
+  await nameInput.fill("Tên chưa lưu"); server.reject(status, code);
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(modal.getByRole("alert").filter({ hasText: text }).first()).toBeVisible();
+  await expect(nameInput).toHaveValue("Tên chưa lưu");
   expect(server.calls.filter(x => x.method === "PATCH")).toHaveLength(1);
-  if (status === 400 && code === "validation_failed") await expect(page.getByLabel("Tên", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  if (status === 400 && code === "validation_failed") await expect(nameInput).toHaveAttribute("aria-invalid", "true");
   if (status === 409) {
-    await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
-    page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Tải bản mới", exact: true }).click();
-    await expect(page.getByLabel("Tên", { exact: true })).toHaveValue("Tử nê");
-    await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled();
+    await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
+    await modal.getByRole("button", { name: "Tải bản mới", exact: true }).click();
+    await confirmDialog(page, "Tải bản mới", "Tải bản mới và bỏ thay đổi chưa lưu?", { exact: true });
+    await expect(nameInput).toHaveValue("Tử nê");
+    await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled();
   }
 });
 
@@ -307,44 +358,53 @@ test("P1-11 401 mutation invalidates identity and returns to login", async ({ pa
 
 test("P1-11 publish 422 keeps draft, displays backend conditions", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/artisans"); await page.getByRole("button", { name: "Chỉnh sửa Chu Bân" }).click();
-  server.reject(422, "publish_requirements_not_met", "POST"); await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
-  await page.getByRole("button", { name: "Xác nhận xuất bản" }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Chưa thể thực hiện thao tác");
-  await expect(page.getByLabel("Trạng thái", { exact: true })).toHaveValue("draft");
+  const modal = getModal(page, "Chu Bân");
+  server.reject(422, "publish_requirements_not_met", "POST"); await modal.getByRole("button", { name: "Xuất bản", exact: true }).click();
+  const confirmModal = getModal(page, "Xuất bản nội dung này?");
+  await confirmModal.getByRole("button", { name: "Xác nhận xuất bản", exact: true }).click();
+  await expect(confirmModal.getByRole("alert")).toContainText("Chưa thể thực hiện thao tác");
+  await page.keyboard.press("Escape"); await expect(confirmModal).toHaveCount(0);
+  await expectCustomSelectValue(modal, "Trạng thái", "draft", { exact: true });
 });
 
 test("P1-11 publish stale version prevents stale resubmission until explicit reload", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/artisans"); await page.getByRole("button", { name: "Chỉnh sửa Chu Bân" }).click();
-  server.reject(409, "concurrency_conflict", "POST"); await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
-  await page.getByRole("button", { name: "Xác nhận xuất bản" }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Dữ liệu có xung đột");
-  await page.getByRole("button", { name: "Xác nhận xuất bản" }).click();
+  const modal = getModal(page, "Chu Bân");
+  server.reject(409, "concurrency_conflict", "POST"); await modal.getByRole("button", { name: "Xuất bản", exact: true }).click();
+  const confirmModal = getModal(page, "Xuất bản nội dung này?");
+  await confirmModal.getByRole("button", { name: "Xác nhận xuất bản", exact: true }).click();
+  await expect(confirmModal.getByRole("alert")).toContainText("Dữ liệu có xung đột");
+  await confirmModal.getByRole("button", { name: "Xác nhận xuất bản", exact: true }).click();
   expect(server.calls.filter(x => x.path.endsWith("/publish"))).toHaveLength(1);
-  await page.keyboard.press("Escape"); await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
-  await page.getByRole("button", { name: "Tải bản mới để xuất bản" }).click();
-  await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
+  await page.keyboard.press("Escape"); await expect(confirmModal).toHaveCount(0);
+  await expect(modal.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
+  await modal.getByRole("button", { name: "Tải bản mới để xuất bản" }).click();
+  await expect(modal.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
 });
 
 test("P1-11 loading, empty, server error retry and search/filter params", async ({ page }) => {
   const server = await backend(page, { empty: true, delay: 250 }); await page.goto("/catalog/materials");
   await expect(page.getByText("Đang tải danh sách…")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Chưa có dữ liệu để hiển thị." })).toBeVisible();
-  await page.getByLabel("Tìm theo tên").fill("Tử nê"); await page.getByLabel("Lọc trạng thái").selectOption("draft");
+  await expect(page.getByRole("cell", { name: "Chưa có chất liệu nào phù hợp." })).toBeVisible();
+  await page.getByLabel("Tìm theo tên hoặc slug").fill("Tử nê");
+  await selectCustomOption(page, "Lọc trạng thái", "draft", { exact: true });
   await expect.poll(() => server.calls.some(x => x.search.includes("status=draft") && decodeURIComponent(x.search).includes("Tử"))).toBe(true);
-  server.reject(403, "forbidden", "GET"); await page.getByLabel("Tìm theo tên").fill("Không có");
+  server.reject(403, "forbidden", "GET"); await page.getByLabel("Tìm theo tên hoặc slug").fill("Không có");
   await expect(page.getByRole("alert").filter({ hasText: "chưa được cấp quyền" })).toBeVisible();
   await page.getByRole("button", { name: "Thử tải lại" }).click();
-  await expect(page.getByRole("cell", { name: "Chưa có dữ liệu để hiển thị." })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Chưa có chất liệu nào phù hợp." })).toBeVisible();
 });
 
 for (const width of [390, 1440]) test(`P1-11 catalog keyboard, a11y, responsive ${width}`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 }); await backend(page); await page.goto("/catalog/materials");
-  const nav = page.getByRole("navigation", { name: "Quản lý catalog" });
+  const nav = page.getByRole("navigation", { name: catalogNavName });
   await expect(nav.getByRole("link", { name: "Nghệ nhân", exact: true })).toBeVisible();
   await nav.getByRole("link", { name: "Nghệ nhân", exact: true }).focus(); await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/catalog\/artisans$/); await page.getByRole("button", { name: "Chỉnh sửa Chu Bân" }).click();
-  await page.getByLabel("Tên", { exact: true }).focus(); await expect(page.getByLabel("Tên", { exact: true })).toBeFocused();
-  await page.keyboard.press("Tab"); await expect(page.getByLabel("Đường dẫn (slug)", { exact: true })).toBeFocused();
+  const modal = getModal(page, "Chu Bân");
+  const nameInput = modal.getByRole("textbox", { name: "Tên", exact: true });
+  await nameInput.focus(); await expect(nameInput).toBeFocused();
+  await page.keyboard.press("Tab"); await expect(modal.getByRole("textbox", { name: "Đường dẫn (slug)", exact: true })).toBeFocused();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`catalog-artisan-${width}.png`), fullPage: true });
@@ -356,120 +416,137 @@ for (const [code, resource, field, original, corrected] of [
   ["product_type_code_exists", "product-types", "Mã", "am", "chen"],
   ["future_domain_conflict", "materials", "Đường dẫn (slug)", "trung-slug", "slug-moi"]
 ] as const) test(`G4 409 ${code}: new form can correct and resubmit without GET new or replay`, async ({ page }) => {
-  const server = await backend(page); await page.goto(`/catalog/${resource}`); await page.getByRole("button", { name: "Thêm mới", exact: true }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Tên giữ nguyên");
-  await page.getByLabel(field, { exact: true }).fill(original);
-  server.reject(409, code, "POST"); await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: code === "future_domain_conflict" ? /xung đột/ : /tồn tại/ }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled({ timeout: 1500 });
-  await expect(page.getByLabel("Tên", { exact: true })).toHaveValue("Tên giữ nguyên");
-  await expect(page.getByRole("button", { name: "Tải bản mới", exact: true })).toHaveCount(0);
+  const server = await backend(page); await page.goto(`/catalog/${resource}`);
+  await page.getByRole("button", { name: addLabels[resource], exact: true }).click();
+  const modal = getModal(page, resource === "product-types" ? "Thêm loại sản phẩm" : `Thêm ${singularLabels[resource]} mới`);
+  await modal.getByRole("textbox", { name: "Tên", exact: true }).fill("Tên giữ nguyên");
+  await modal.getByRole("textbox", { name: field, exact: true }).fill(original);
+  server.reject(409, code, "POST"); await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(modal.getByRole("alert").filter({ hasText: code === "future_domain_conflict" ? /xung đột/ : /tồn tại/ }).first()).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled({ timeout: 1500 });
+  await expect(modal.getByRole("textbox", { name: "Tên", exact: true })).toHaveValue("Tên giữ nguyên");
+  await expect(modal.getByRole("button", { name: "Tải bản mới", exact: true })).toHaveCount(0);
   expect(server.calls.filter(x => x.method === "POST")).toHaveLength(1);
-  await page.getByLabel(field, { exact: true }).fill(corrected);
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  await modal.getByRole("textbox", { name: field, exact: true }).fill(corrected);
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText(`Đã tạo ${singularLabels[resource]} mới`)).toBeVisible();
   expect(server.calls.filter(x => x.method === "POST")).toHaveLength(2);
   expect(server.calls.some(x => x.method === "GET" && x.path.endsWith("/new"))).toBe(false);
 });
 
 test("G4 409 existing unknown domain conflict keeps original version and allows manual correction", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/materials"); await page.getByRole("button", { name: "Chỉnh sửa Tử nê" }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Tên chưa lưu"); server.reject(409, "unknown_domain_conflict");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("alert").filter({ hasText: /xung đột/ }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled({ timeout: 1500 });
-  await page.getByLabel("Tên", { exact: true }).fill("Tên sửa lại"); await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  const modal = getModal(page, "Tử nê");
+  const nameInput = modal.getByRole("textbox", { name: "Tên", exact: true });
+  await nameInput.fill("Tên chưa lưu"); server.reject(409, "unknown_domain_conflict");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(modal.getByRole("alert").filter({ hasText: /xung đột/ }).first()).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled({ timeout: 1500 });
+  await nameInput.fill("Tên sửa lại"); await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật chất liệu")).toBeVisible();
   const patches = server.calls.filter(x => x.method === "PATCH"); expect(patches).toHaveLength(2);
   expect(patches.map(x => x.body?.rowVersion)).toEqual([version, version]);
 });
 
 test("G4 collection dirty metadata visibly blocks reorder without PUT or PATCH", async ({ page }) => {
   const server = await backend(page, { products: true }); await page.goto("/catalog/collections"); await page.getByRole("button", { name: "Chỉnh sửa Trà cụ mùa thu" }).click();
-  await page.getByLabel("Tên", { exact: true }).fill("Tên chưa lưu");
-  await expect(page.getByText("Hãy lưu hoặc hủy thay đổi thông tin trước khi sắp xếp sản phẩm.")).toBeVisible({ timeout: 1500 });
-  await expect(page.getByRole("button", { name: "Lưu danh sách sản phẩm" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: `Đưa sản phẩm ${productB} lên` })).toBeDisabled();
+  const modal = getModal(page, "Trà cụ mùa thu");
+  const nameInput = modal.getByRole("textbox", { name: "Tên", exact: true });
+  await nameInput.fill("Tên chưa lưu");
+  await expect(modal.getByText("Hãy lưu hoặc hủy thay đổi thông tin trước khi sắp xếp sản phẩm.")).toBeVisible({ timeout: 1500 });
+  await expect(modal.getByRole("button", { name: "Lưu danh sách sản phẩm" })).toBeDisabled();
+  await expect(modal.getByRole("button", { name: `Đưa sản phẩm ${productB} lên` })).toBeDisabled();
   expect(server.calls.filter(x => ["PUT", "PATCH"].includes(x.method))).toHaveLength(0);
-  await expect(page.getByLabel("Tên", { exact: true })).toHaveValue("Tên chưa lưu");
+  await expect(nameInput).toHaveValue("Tên chưa lưu");
 });
 
 for (const result of ["success", "failure", "stale"] as const) test(`G4 collection delayed PUT ${result}: metadata locked, values survive, no unintended PATCH`, async ({ page }) => {
   const server = await backend(page, { products: true }); await page.goto("/catalog/collections"); await page.getByRole("button", { name: "Chỉnh sửa Trà cụ mùa thu" }).click();
-  const name = page.getByLabel("Tên", { exact: true });
+  const modal = getModal(page, "Trà cụ mùa thu");
+  const name = modal.getByRole("textbox", { name: "Tên", exact: true });
   // A DOM marker distinguishes the existing input from a rowVersion-key remount.
   await name.evaluate(input => input.setAttribute("data-g4-original-input", "true"));
-  await page.getByRole("button", { name: `Đưa sản phẩm ${productB} lên` }).click();
+  await modal.getByRole("button", { name: `Đưa sản phẩm ${productB} lên` }).click();
   if (result !== "success") server.reject(result === "stale" ? 409 : 403, result === "stale" ? "concurrency_conflict" : "forbidden", "PUT");
   const release = server.holdPut();
   try {
-    await page.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click();
+    await modal.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click();
     await expect.poll(() => server.calls.filter(x => x.method === "PUT").length).toBe(1);
     await expect(name).toBeDisabled({ timeout: 1500 });
-    await expect(page.getByText("Đang lưu danh sách sản phẩm. Vui lòng chờ trước khi sửa thông tin.")).toBeVisible();
+    await expect(modal.getByText("Đang lưu danh sách sản phẩm. Vui lòng chờ trước khi sửa thông tin.")).toBeVisible();
     // Attempt keyboard editing while the network response is held.
     await name.click({ force: true }); await page.keyboard.type("Không được ghi");
     await expect(name).toHaveValue("Trà cụ mùa thu");
-    await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
-    await page.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click({ force: true });
+    await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
+    await modal.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click({ force: true });
     expect(server.calls.filter(x => x.method === "PUT")).toHaveLength(1);
   } finally { release(); }
-  if (result === "success") await expect(page.getByText("Đã lưu danh sách sản phẩm.")).toBeVisible();
-  else await expect(page.getByRole("alert").filter({ hasText: result === "stale" ? /Thứ tự có xung đột/ : /chưa được cấp quyền/ }).first()).toBeVisible();
+  if (result === "success") await expect(page.getByText("Đã lưu danh sách sản phẩm", { exact: true })).toBeVisible();
+  else await expect(modal.getByRole("alert").filter({ hasText: result === "stale" ? /Thứ tự có xung đột/ : /chưa được cấp quyền/ }).first()).toBeVisible();
   await expect(name).toHaveValue("Trà cụ mùa thu");
   await expect(name).toHaveAttribute("data-g4-original-input", "true");
   expect(server.calls.filter(x => x.method === "PATCH")).toHaveLength(0);
-  await expect(page.getByLabel("Mô tả SEO", { exact: true })).toHaveValue("");
+  await expect(modal.getByLabel("Mô tả SEO", { exact: true })).toHaveValue("");
   if (result === "success") {
     await expect(name).toBeEnabled();
     await name.fill("Tên tiếp tục soạn");
     expect(server.calls.filter(x => x.method === "GET" && x.path === `/api/v1/admin/collections/${id}`)).toHaveLength(1);
-    await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-    await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+    await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+    await expect(page.getByText("Đã lưu cập nhật bộ sưu tập")).toBeVisible();
     const patches = server.calls.filter(x => x.method === "PATCH"); expect(patches).toHaveLength(1);
     expect(patches[0].body).toMatchObject({ name: "Tên tiếp tục soạn", rowVersion: "relation-new-version", seoDescription: null });
     expect(patches[0].body).not.toHaveProperty("items");
   } else {
     expect(server.calls.filter(x => x.method === "PATCH")).toHaveLength(0);
     await expect(name).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Hủy thay đổi sản phẩm" })).toBeEnabled();
-    if (result === "failure") await expect(page.getByRole("button", { name: "Lưu danh sách sản phẩm" })).toBeEnabled();
+    await expect(modal.getByRole("button", { name: "Hủy thay đổi sản phẩm" })).toBeEnabled();
+    if (result === "failure") await expect(modal.getByRole("button", { name: "Lưu danh sách sản phẩm" })).toBeEnabled();
     if (result === "stale") {
-      page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Tải lại thứ tự" }).click();
-      await expect(page.getByText(/Thứ tự có xung đột/)).toHaveCount(0);
+      await modal.getByRole("button", { name: "Tải lại thứ tự" }).click();
+      await confirmDialog(page, "Tải bản mới", "Tải lại thứ tự mới nhất?", { exact: true });
+      await expect(modal.getByText(/Thứ tự có xung đột/)).toHaveCount(0);
     }
   }
 });
 
 for (const code of ["attribute_code_exists", "option_code_exists"] as const) test(`G4 409 ${code}: scoped reference uniqueness can be corrected`, async ({ page }) => {
-  const server = await backend(page); await page.goto("/catalog/product-types"); await page.getByRole("button", { name: "Thuộc tính am", exact: true }).click();
-  if (code === "option_code_exists") await page.getByRole("button", { name: "Lựa chọn color", exact: true }).click();
-  await page.getByRole("button", { name: "Thêm mới", exact: true }).click();
-  await page.getByLabel(code === "option_code_exists" ? "Nhãn lựa chọn" : "Tên", { exact: true }).fill("Tên mới");
-  await page.getByLabel("Mã", { exact: true }).fill("red"); server.reject(409, code, "POST");
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByLabel("Mã", { exact: true })).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled();
-  await page.getByLabel("Mã", { exact: true }).fill("brown"); await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  const server = await backend(page); await page.goto("/catalog/product-types");
+  const isOption = code === "option_code_exists";
+  await page.getByRole("button", { name: isOption ? "Thêm lựa chọn" : "Thêm thuộc tính", exact: true }).click();
+  const modal = getModal(page, isOption ? "Thêm lựa chọn" : "Thêm thuộc tính");
+  await modal.getByRole("textbox", { name: isOption ? "Nhãn lựa chọn" : "Tên", exact: true }).fill("Tên mới");
+  const codeInput = modal.getByRole("textbox", { name: "Mã", exact: true });
+  await codeInput.fill("red"); server.reject(409, code, "POST");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(codeInput).toHaveAttribute("aria-invalid", "true");
+  await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeEnabled();
+  await codeInput.fill("brown"); await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText(isOption ? "Đã tạo lựa chọn thuộc tính mới" : "Đã tạo thuộc tính mới")).toBeVisible();
   expect(server.calls.filter(x => x.method === "POST")).toHaveLength(2);
   expect(server.calls.some(x => x.method === "GET" && x.path.endsWith("/new"))).toBe(false);
 });
 
 test("G4 existing stale reload requires discard consent and adopts actual refreshed values/version without remount", async ({ page }) => {
   const server = await backend(page); await page.goto("/catalog/collections"); await page.getByRole("button", { name: "Chỉnh sửa Trà cụ mùa thu" }).click();
-  const name = page.getByLabel("Tên", { exact: true }); await name.evaluate(input => input.setAttribute("data-g4-original-input", "true"));
+  await expect(getModal(page, "Trà cụ mùa thu")).toBeVisible();
+  const modal = page.getByRole("dialog").first();
+  const name = modal.getByRole("textbox", { name: "Tên", exact: true }); await name.evaluate(input => input.setAttribute("data-g4-original-input", "true"));
   await name.fill("Tên chưa lưu"); server.changeCollection({ name: "Tên người khác lưu", rowVersion: "remote-version" });
-  await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(modal.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
   await expect(name).toHaveValue("Tên chưa lưu");
   const before = server.calls.length;
-  page.once("dialog", dialog => dialog.dismiss()); await page.getByRole("button", { name: "Tải bản mới", exact: true }).click();
+  await modal.getByRole("button", { name: "Tải bản mới", exact: true }).click();
+  const reloadConfirm = getModal(page, "Tải bản mới và bỏ thay đổi chưa lưu?");
+  await expect(reloadConfirm).toBeVisible();
+  await reloadConfirm.getByRole("button", { name: "Quay lại", exact: true }).click();
+  await expect(reloadConfirm).toBeHidden();
   await expect(name).toHaveValue("Tên chưa lưu"); expect(server.calls.length).toBe(before);
-  page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Tải bản mới", exact: true }).click();
+  await modal.getByRole("button", { name: "Tải bản mới", exact: true }).click();
+  await confirmDialog(page, "Tải bản mới", "Tải bản mới và bỏ thay đổi chưa lưu?", { exact: true });
   await expect(name).toHaveValue("Tên người khác lưu"); await expect(name).toHaveAttribute("data-g4-original-input", "true");
-  await name.fill("Tên lưu sau đối chiếu"); await page.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  await name.fill("Tên lưu sau đối chiếu"); await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật bộ sưu tập")).toBeVisible();
   expect(server.calls.filter(x => x.method === "PATCH").map(x => x.body?.rowVersion)).toEqual([version, "remote-version"]);
 });
 
@@ -497,15 +574,17 @@ async function picker(page: Page) {
 test("F1 collection PATCH failure retains draft, pending blocks double submission, then PUT uses returned version", async ({ page }) => {
   const server = await backend(page, { products: true });
   const region = await collection(page);
+  await expect(getModal(page, "Trà cụ mùa thu")).toBeVisible();
+  const modal = page.getByRole("dialog").first();
   const add = region.getByRole("button", { name: "Thêm sản phẩm", exact: true });
-  const name = page.getByLabel("Tên", { exact: true });
-  const save = page.getByRole("button", { name: "Lưu thay đổi", exact: true });
+  const name = modal.getByRole("textbox", { name: "Tên", exact: true });
+  const save = modal.getByRole("button", { name: "Lưu thay đổi", exact: true });
   await name.evaluate(input => input.setAttribute("data-original", "yes"));
   await name.fill("Tên mới của bộ sưu tập");
   await expect(add).toBeDisabled();
   server.reject(403, "forbidden", "PATCH");
   await save.click();
-  await expect(page.getByText(/chưa được cấp quyền/)).toBeVisible();
+  await expect(modal.getByText(/chưa được cấp quyền/)).toBeVisible();
   await expect(name).toHaveValue("Tên mới của bộ sưu tập");
   await expect(save).toBeEnabled();
   let release!: () => void;
@@ -520,9 +599,9 @@ test("F1 collection PATCH failure retains draft, pending blocks double submissio
     await expect(name).toBeDisabled();
     await name.evaluate(input => input.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await add.evaluate(button => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Thêm sản phẩm" })).toHaveCount(0);
   } finally { release(); }
-  await expect(page.getByText("Đã lưu thông tin.")).toBeVisible();
+  await expect(page.getByText("Đã lưu cập nhật bộ sưu tập")).toBeVisible();
   await expect(name).toHaveAttribute("data-original", "yes");
   await expect(name).toHaveValue("Tên mới của bộ sưu tập");
   await region.getByRole("button", { name: `Đưa sản phẩm ${productB} lên` }).click();
@@ -539,6 +618,7 @@ test("F2 identical product names have distinct checkbox names and keyboard selec
     json: { items: productRows.slice(0, 2).map(product => ({ ...product, name: "Ấm cùng tên" })), page: 1, pageSize: 20, totalItems: 2 }
   }));
   const region = await collection(page);
+  const modal = getModal(page, "Trà cụ mùa thu");
   const dialog = await picker(page);
   const first = dialog.getByRole("checkbox", { name: "Chọn Ấm cùng tên, SKU AM-XX-00001", exact: true });
   const second = dialog.getByRole("checkbox", { name: "Chọn Ấm cùng tên, SKU AM-XX-00002", exact: true });
@@ -548,13 +628,15 @@ test("F2 identical product names have distinct checkbox names and keyboard selec
   await expect(second).toBeChecked();
   await dialog.getByRole("button", { name: "Thêm 1 sản phẩm đã chọn" }).click();
   await expect(dialog).toBeHidden();
-  const name = page.getByLabel("Tên", { exact: true });
+  const name = modal.getByRole("textbox", { name: "Tên", exact: true });
   await expect(name).toBeDisabled();
   await expect(name).toHaveValue("Trà cụ mùa thu");
   const save = region.getByRole("button", { name: "Lưu danh sách sản phẩm" });
   await expect(save).toBeEnabled();
-  await save.focus();
-  await expect(save).toBeFocused();
+  await expect(async () => {
+    await save.focus();
+    await expect(save).toBeFocused();
+  }).toPass();
   await page.keyboard.press("Enter");
   await expect(name).toBeEnabled();
   expect(server.calls.filter(x => x.method === "PATCH")).toHaveLength(0);
@@ -575,7 +657,7 @@ test("FR-CAT-08 empty collection: multi-select, full replacement, persist/reload
   await expect(region.getByText("Bản nháp", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
   await region.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click();
-  await expect(region.getByText("Đã lưu danh sách sản phẩm.")).toBeVisible();
+  await expect(page.getByText("Đã lưu danh sách sản phẩm", { exact: true })).toBeVisible();
   expect(server.calls.find(x => x.method === "PUT")?.body).toEqual({ rowVersion: version, items: [{ productId: productA, sortOrder: 0 }, { productId: productB, sortOrder: 1 }] });
   await page.reload(); await page.getByRole("button", { name: "Chỉnh sửa Trà cụ mùa thu" }).click();
   await expect(region.getByText("Ấm tử sa", { exact: true })).toBeVisible();
@@ -597,7 +679,7 @@ test("FR-CAT-08 append preserves existing IDs, duplicates, search name/base/vari
   await expect(dialog.getByRole("checkbox")).toHaveCount(1);
   await search.fill("AM-XX-00003"); await expect(dialog.getByRole("checkbox", { name: "Chọn Sản phẩm 3, SKU AM-XX-00003", exact: true })).toBeChecked();
   await search.fill("VARIANT-4"); await expect(dialog.getByRole("checkbox", { name: "Chọn Sản phẩm 4, SKU AM-XX-00004", exact: true })).toBeVisible();
-  await search.fill(""); await dialog.getByLabel("Trạng thái sản phẩm").selectOption("archived");
+  await search.fill(""); await selectCustomOption(dialog, "Trạng thái sản phẩm", "archived", { exact: true });
   await expect(dialog.getByRole("checkbox")).toHaveCount(8);
   await expect(dialog.getByRole("checkbox", { name: "Chọn Sản phẩm 3, SKU AM-XX-00003", exact: true })).toBeChecked();
   await dialog.getByRole("button", { name: "Thêm 2 sản phẩm đã chọn" }).click();
@@ -610,18 +692,33 @@ test("FR-CAT-08 append preserves existing IDs, duplicates, search name/base/vari
 });
 
 test("FR-CAT-08 cancel picker and relation edits confirms discard and never mutates", async ({ page }) => {
-  const server = await backend(page, { products: true }); const region = await collection(page); const dialog = await picker(page);
+  const server = await backend(page, { products: true }); const region = await collection(page);
+  const modal = getModal(page, "Trà cụ mùa thu");
+  const dialog = await picker(page);
   await dialog.getByRole("checkbox", { name: "Chọn Sản phẩm 3, SKU AM-XX-00003", exact: true }).check();
-  page.once("dialog", d => d.dismiss()); await dialog.getByRole("button", { name: "Hủy chọn" }).click(); await expect(dialog).toBeVisible();
-  page.once("dialog", d => d.accept()); await dialog.getByRole("button", { name: "Hủy chọn" }).click(); await expect(dialog).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Hủy chọn" }).click();
+  const pickerDiscard = getModal(page, "Bỏ lựa chọn chưa thêm vào bộ sưu tập?");
+  await expect(pickerDiscard).toBeVisible();
+  await pickerDiscard.getByRole("button", { name: "Tiếp tục chọn", exact: true }).click();
+  await expect(pickerDiscard).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Hủy chọn" }).click();
+  await confirmDialog(page, "Bỏ lựa chọn", "Bỏ lựa chọn chưa thêm vào bộ sưu tập?", { exact: true });
+  await expect(dialog).toHaveCount(0);
   await expect(region.getByRole("button", { name: "Thêm sản phẩm", exact: true })).toBeFocused();
   await region.getByRole("button", { name: `Bỏ sản phẩm ${productA} khỏi bộ sưu tập` }).click();
-  await expect(page.getByLabel("Tên", { exact: true })).toBeDisabled();
-  page.once("dialog", d => d.dismiss()); await region.getByRole("button", { name: "Hủy thay đổi sản phẩm" }).click();
+  const name = modal.getByRole("textbox", { name: "Tên", exact: true });
+  await expect(name).toBeDisabled();
+  await region.getByRole("button", { name: "Hủy thay đổi sản phẩm" }).click();
+  const relationDiscard = getModal(page, "Bỏ thay đổi danh sách sản phẩm chưa lưu?");
+  await expect(relationDiscard).toBeVisible();
+  await relationDiscard.getByRole("button", { name: "Tiếp tục sắp xếp", exact: true }).click();
+  await expect(relationDiscard).toBeHidden();
   await expect(region.getByText("Ấm tử sa", { exact: true })).toHaveCount(0);
-  page.once("dialog", d => d.accept()); await region.getByRole("button", { name: "Hủy thay đổi sản phẩm" }).click();
+  await region.getByRole("button", { name: "Hủy thay đổi sản phẩm" }).click();
+  await confirmDialog(page, "Bỏ thay đổi", "Bỏ thay đổi danh sách sản phẩm chưa lưu?", { exact: true });
   await expect(region.getByText("Ấm tử sa", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Tên", { exact: true })).toBeEnabled();
+  await expect(name).toBeEnabled();
   expect(server.calls.filter(x => x.method !== "GET")).toHaveLength(0);
 });
 
@@ -629,7 +726,7 @@ test("FR-CAT-08 remove last relation sends empty replacement", async ({ page }) 
   const server = await backend(page, { products: true }); const region = await collection(page);
   for (const productId of [productA, productB]) await region.getByRole("button", { name: `Bỏ sản phẩm ${productId} khỏi bộ sưu tập` }).click();
   await region.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click();
-  await expect(region.getByText("Đã lưu danh sách sản phẩm.")).toBeVisible(); expect(server.calls.find(x => x.method === "PUT")?.body?.items).toEqual([]);
+  await expect(page.getByText("Đã lưu danh sách sản phẩm", { exact: true })).toBeVisible(); expect(server.calls.find(x => x.method === "PUT")?.body?.items).toEqual([]);
 });
 
 test("FR-CAT-08 old search response cannot overwrite new results", async ({ page }) => {
@@ -669,7 +766,15 @@ for (const [status, code] of [[409, "concurrency_conflict"], [400, "csrf_invalid
   await expect(region.getByRole("alert").first()).toBeVisible(); await expect(region.getByText("Ấm tử sa", { exact: true })).toBeVisible();
   expect(server.calls.filter(x => x.method === "PUT")).toHaveLength(1);
   await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
-  if (status === 409) { await expect(region.getByRole("button", { name: "Lưu danh sách sản phẩm" })).toBeDisabled(); page.once("dialog", d => d.dismiss()); await region.getByRole("button", { name: "Tải lại thứ tự" }).click(); await expect(region.getByText("Ấm tử sa", { exact: true })).toBeVisible(); }
+  if (status === 409) {
+    await expect(region.getByRole("button", { name: "Lưu danh sách sản phẩm" })).toBeDisabled();
+    await region.getByRole("button", { name: "Tải lại thứ tự" }).click();
+    const reloadConfirm = getModal(page, "Tải lại thứ tự mới nhất?");
+    await expect(reloadConfirm).toBeVisible();
+    await reloadConfirm.getByRole("button", { name: "Quay lại", exact: true }).click();
+    await expect(reloadConfirm).toBeHidden();
+    await expect(region.getByText("Ấm tử sa", { exact: true })).toBeVisible();
+  }
 });
 
 test("FR-CAT-08 session expiry during picker save redirects and clears protected view", async ({ page }) => {
@@ -683,7 +788,7 @@ test("FR-CAT-08 read-only displays names without mutation controls", async ({ pa
   const server = await backend(page, { products: true, permissions: ["catalog.read"] });
   await page.goto("/catalog/collections"); await page.getByRole("button", { name: "Xem Trà cụ mùa thu" }).click();
   await expect(page.getByText("Ấm tử sa", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Thêm sản phẩm", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Bỏ sản phẩm|L?u th? t?/ })).toHaveCount(0); expect(server.calls.filter(x => x.method !== "GET")).toHaveLength(0);
+  await expect(page.getByRole("button", { name: /Bỏ sản phẩm|Lưu danh sách sản phẩm|Lưu thứ tự/ })).toHaveCount(0); expect(server.calls.filter(x => x.method !== "GET")).toHaveLength(0);
 });
 
 test("FR-CAT-08 keyboard selection/reorder, mobile dialog and axe", async ({ page }) => {

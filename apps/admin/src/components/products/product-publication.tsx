@@ -1,69 +1,381 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
+import { ChevronRight, CircleAlert, CircleCheck, Clock, Loader2 } from "lucide-react";
 import type { AttributeRow } from "../../lib/catalog-api";
-import { priceLimit, publishIssues, tabLabels, type ProductTab } from "../../lib/product-forms";
+import { cn } from "../../lib/cn";
+import {
+  priceLimit,
+  publishIssues,
+  tabLabels,
+  type ProductTab
+} from "../../lib/product-forms";
 import type { Product, ProductValue } from "../../lib/products-api";
-import { ProductField as Field, ProductForm, type EditorActions } from "./product-fields";
+import {
+  Alert,
+  Badge,
+  Button,
+  FormErrorBanner,
+  FormField,
+  Input,
+  Modal,
+  SectionCard,
+  SectionCardBody,
+  SectionCardHeader
+} from "../ui/index";
+import { fieldMessage } from "./product-fields";
 import { ThinDescriptionNote } from "./product-seo";
 
 function present(values: ProductValue[] | undefined, id: string) {
-  return values?.some(value => value.attributeId === id && (value.valueText == null || !!value.valueText.trim())) ?? false;
+  return (
+    values?.some(
+      (value) => value.attributeId === id && (value.valueText == null || !!value.valueText.trim())
+    ) ?? false
+  );
 }
 
-export function PublicationChecklist({ product, definitions, primaryVisible, issues, inspect, compact = false }: {
-  product: Product; definitions?: AttributeRow[]; primaryVisible?: boolean;
-  issues: ReturnType<typeof publishIssues>; inspect: (tab: ProductTab, target?: string) => void; compact?: boolean;
-}) {
-  const active = (product.variants ?? []).filter(variant => variant.status === "active");
-  const cover = product.media?.find(image => image.isCover);
-  const required = definitions?.filter(def => def.isActive && def.isRequiredForPublish);
-  const axes = definitions?.filter(def => def.isActive && def.isVariantAxis);
-  const combinations = active.map(variant => JSON.stringify(axes?.map(axis => {
-    const value = variant.attributes?.find(item => item.attributeId === axis.id);
-    return value?.valueNumber != null ? Number(value.valueNumber) : value?.optionId ?? value?.valueText;
-  })));
-  const checks: [string, ProductTab, boolean | undefined][] = [
-    ["Tên, mô tả ngắn và mô tả chi tiết", "information", !!product.name?.trim() && !!product.shortDescription?.trim() && Number(product.descriptionWordCount) > 0],
-    ["Danh mục chính hiển thị và thuộc sản phẩm", "information", primaryVisible === undefined && product.primaryCategoryId ? undefined
-      : !!primaryVisible && !!product.primaryCategoryId && !!product.categoryIds?.includes(product.primaryCategoryId)],
-    ["Có biến thể hoạt động và giá hợp lệ", "variants", active.length > 0 && active.every(variant => {
-      const amount = Number(variant.priceVnd); return Number.isSafeInteger(amount) && amount >= 1 && amount <= priceLimit;
-    })],
-    ["Ảnh bìa có ALT", "images", !!cover?.altText && cover.altText.trim().length >= 3 && cover.altText.trim().length <= 200],
-    ["Thuộc tính sản phẩm bắt buộc", "attributes", required?.filter(def => def.scope === "product").every(def => present(product.attributes, def.id))],
-    ["Thuộc tính biến thể bắt buộc", "variants", required?.filter(def => def.scope === "variant").every(def => active.every(variant => present(variant.attributes, def.id)))],
-    ["Trục biến thể đầy đủ và tổ hợp duy nhất", "variants", active.length < 2 || (axes && active.every(variant => axes.every(axis => present(variant.attributes, axis.id))) && new Set(combinations).size === active.length)],
-    ["Tiêu đề và mô tả SEO hợp lệ", "seo", !!product.seoTitle?.trim() && product.seoTitle.length <= 70 && (product.seoDescription?.length ?? 0) >= 50 && (product.seoDescription?.length ?? 0) <= 160]
+export interface PublicationChecklistProps {
+  product: Product;
+  definitions?: AttributeRow[];
+  primaryVisible?: boolean;
+  issues: ReturnType<typeof publishIssues>;
+  inspect: (tab: ProductTab, target?: string) => void;
+  dirty?: boolean;
+}
+
+export const PublicationChecklist = memo(function PublicationChecklist({
+  product,
+  definitions,
+  primaryVisible,
+  issues,
+  inspect,
+  dirty = false
+}: PublicationChecklistProps) {
+  const active = (product.variants ?? []).filter((variant) => variant.status === "active");
+  const cover = product.media?.find((image) => image.isCover);
+  const required = definitions?.filter((def) => def.isActive && def.isRequiredForPublish);
+  const axes = definitions?.filter((def) => def.isActive && def.isVariantAxis);
+  const combinations = active.map((variant) =>
+    JSON.stringify(
+      axes?.map((axis) => {
+        const value = variant.attributes?.find((item) => item.attributeId === axis.id);
+        return value?.valueNumber != null
+          ? Number(value.valueNumber)
+          : value?.optionId ?? value?.valueText;
+      })
+    )
+  );
+
+  const checks: Array<{
+    label: string;
+    tab: ProductTab;
+    target?: string;
+    passed: boolean | undefined;
+  }> = [
+    {
+      label: "Tên, mô tả ngắn và mô tả chi tiết",
+      tab: "information",
+      target: "name",
+      passed:
+        !!product.name?.trim() &&
+        !!product.shortDescription?.trim() &&
+        Number(product.descriptionWordCount) > 0
+    },
+    {
+      label: "Danh mục chính hiển thị & thuộc SP",
+      tab: "information",
+      target: "primaryCategoryId",
+      passed:
+        primaryVisible === undefined && product.primaryCategoryId
+          ? undefined
+          : !!primaryVisible &&
+            !!product.primaryCategoryId &&
+            !!product.categoryIds?.includes(product.primaryCategoryId)
+    },
+    {
+      label: "Có biến thể hoạt động & giá hợp lệ",
+      tab: "variants",
+      target: "variants",
+      passed:
+        active.length > 0 &&
+        active.every((variant) => {
+          const amount = Number(variant.priceVnd);
+          return Number.isSafeInteger(amount) && amount >= 1 && amount <= priceLimit;
+        })
+    },
+    {
+      label: "Ảnh bìa có văn bản ALT hợp lệ",
+      tab: "images",
+      target: "media.cover.altText",
+      passed:
+        !!cover?.altText &&
+        cover.altText.trim().length >= 3 &&
+        cover.altText.trim().length <= 200
+    },
+    {
+      label: "Thuộc tính sản phẩm bắt buộc",
+      tab: "attributes",
+      passed: required
+        ?.filter((def) => def.scope === "product")
+        .every((def) => present(product.attributes, def.id))
+    },
+    {
+      label: "Thuộc tính biến thể bắt buộc",
+      tab: "variants",
+      target: "variants",
+      passed: required
+        ?.filter((def) => def.scope === "variant")
+        .every((def) => active.every((variant) => present(variant.attributes, def.id)))
+    },
+    {
+      label: "Trục biến thể đầy đủ & không trùng",
+      tab: "variants",
+      target: "variants",
+      passed:
+        active.length < 2 ||
+        (axes !== undefined &&
+          active.every((variant) =>
+            axes.every((axis) => present(variant.attributes, axis.id))
+          ) &&
+          new Set(combinations).size === active.length)
+    },
+    {
+      label: "Tiêu đề và mô tả SEO (50–160 ký tự)",
+      tab: "seo",
+      target: "seoTitle",
+      passed:
+        !!product.seoTitle?.trim() &&
+        product.seoTitle.length <= 70 &&
+        (product.seoDescription?.length ?? 0) >= 50 &&
+        (product.seoDescription?.length ?? 0) <= 160
+    }
   ];
-  return <section className="product-checklist" aria-label="Checklist công khai">
-    {issues.length > 0 && <div className="alert" role="alert"><div><h2>Sản phẩm chưa đủ điều kiện công khai</h2>
-      <ul>{issues.map((issue, index) => <li key={`${issue.field}-${index}`}>
-        {issue.label && <strong>{issue.label} · </strong>}{issue.message}{" "}
-        {issue.tab && <button type="button" className="product-link-button" onClick={() => inspect(issue.tab!, issue.variantId ? `variant-${issue.variantId}`
-          : issue.attrId ? `attribute-${issue.attrId}` : issue.field)}>Xem {tabLabels[issue.tab]}</button>}
-      </li>)}</ul></div>
-    </div>}
-    {!compact && <details open={issues.length > 0 || undefined}>
-      <summary>Checklist công khai</summary>
-      <p>Kiểm tra sơ bộ trên dữ liệu đã lưu. Hệ thống kiểm tra lại khi công khai.</p>
-      <ul>{checks.map(([label, tab, passed]) => <li key={label}>
-        <span className="catalog-badge">{passed === undefined ? "Chưa kiểm tra" : passed ? "Đạt sơ bộ" : "Cần bổ sung"}</span>
-        <button className="product-link-button" type="button" onClick={() => inspect(tab)}>{label}</button>
-      </li>)}</ul>
-      <ThinDescriptionNote product={product} />
-    </details>}
-  </section>;
+
+  const totalCount = checks.length;
+  const passedCount = checks.filter((item) => item.passed === true).length;
+  const allPassed = passedCount === totalCount && issues.length === 0;
+  const percent = Math.round((passedCount / totalCount) * 100);
+
+  return (
+    <SectionCard aria-label="Điều kiện đăng bán">
+      <SectionCardHeader className="py-2.5">
+        <h2 className="text-[14px] font-semibold text-[var(--fg)]">Điều kiện đăng bán</h2>
+        <Badge tone={allPassed ? "ok" : issues.length > 0 ? "bad" : "warn"} className="tabular-nums">
+          {passedCount}/{totalCount}
+        </Badge>
+      </SectionCardHeader>
+
+      <SectionCardBody className="space-y-3 p-3.5">
+        <div className="space-y-1.5">
+          <div
+            role="progressbar"
+            aria-valuenow={passedCount}
+            aria-valuemin={0}
+            aria-valuemax={totalCount}
+            aria-label={`Đạt ${passedCount} trên ${totalCount} điều kiện đăng bán`}
+            className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--accent)]"
+          >
+            <div
+              style={{ width: `${percent}%` }}
+              className={cn(
+                "h-full rounded-full transition-all duration-300",
+                allPassed ? "bg-[var(--primary)]" : "bg-[var(--warn)]"
+              )}
+            />
+          </div>
+          <p className="text-[11.5px] text-[var(--muted)]">
+            {dirty
+              ? "Kiểm tra trên dữ liệu đã lưu · Lưu thay đổi trước khi công khai."
+              : "Kiểm tra sơ bộ theo BR-CAT-04. Hệ thống xác minh lại khi công khai."}
+          </p>
+        </div>
+
+        {issues.length > 0 && (
+          <Alert tone="bad" role="alert" title="Chưa đủ điều kiện công khai">
+            <ul className="mt-1 space-y-1.5 text-xs">
+              {issues.map((issue, index) => {
+                const target = issue.variantId
+                  ? `variant-${issue.variantId}`
+                  : issue.attrId
+                    ? `attribute-${issue.attrId}`
+                    : issue.field;
+                return (
+                  <li key={`${issue.field}-${index}`} className="leading-snug">
+                    {issue.label && <strong>{issue.label} · </strong>}
+                    <span>{issue.message}</span>{" "}
+                    {issue.tab && (
+                      <button
+                        type="button"
+                        onClick={() => inspect(issue.tab!, target)}
+                        className="font-semibold underline underline-offset-2 hover:opacity-80"
+                      >
+                        Đi tới {tabLabels[issue.tab]}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Alert>
+        )}
+
+        <ul className="divide-y divide-[var(--border-soft)] rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--bg)]">
+          {checks.map((item) => (
+            <li key={item.label}>
+              <button
+                type="button"
+                onClick={() => inspect(item.tab, item.target)}
+                className="group flex w-full items-center gap-2 px-2.5 py-2 text-left text-xs transition-colors hover:bg-[var(--canvas)]"
+              >
+                {item.passed === true ? (
+                  <CircleCheck
+                    size={14}
+                    aria-hidden="true"
+                    className="shrink-0 text-[var(--primary)]"
+                  />
+                ) : item.passed === false ? (
+                  <CircleAlert
+                    size={14}
+                    aria-hidden="true"
+                    className="shrink-0 text-[var(--warn-fg)]"
+                  />
+                ) : (
+                  <Clock
+                    size={14}
+                    aria-hidden="true"
+                    className="shrink-0 text-[var(--faint)]"
+                  />
+                )}
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 leading-snug",
+                    item.passed === true
+                      ? "text-[var(--fg-2)]"
+                      : item.passed === false
+                        ? "font-medium text-[var(--fg)]"
+                        : "text-[var(--muted)]"
+                  )}
+                >
+                  {item.label}
+                </span>
+                <ChevronRight
+                  size={13}
+                  aria-hidden="true"
+                  className="shrink-0 text-[var(--faint)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--fg-2)]"
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <ThinDescriptionNote product={product} />
+      </SectionCardBody>
+    </SectionCard>
+  );
+});
+
+export interface ArchiveModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  product: Product;
+  pending: boolean;
+  stale: boolean;
+  failure: unknown;
+  onDiscardAndReload: () => void;
+  save: (redirect?: string) => Promise<unknown>;
 }
 
-export function ArchiveForm({ product, actions, save }: {
-  product: Product; actions: EditorActions; save: (redirect?: string) => Promise<unknown>;
-}) {
+export function ArchiveModal({
+  open,
+  onOpenChange,
+  product,
+  pending,
+  stale,
+  failure,
+  onDiscardAndReload,
+  save
+}: ArchiveModalProps) {
   const [redirect, setRedirect] = useState("");
-  return <ProductForm actions={actions} save="Xác nhận lưu trữ" onSave={() => save(redirect.trim() || undefined)}>
-    <h2>Lưu trữ sản phẩm</h2>
-    {product.firstPublishedAt ? <><p>Sản phẩm đã từng công khai. Để trống để hệ thống dùng nghệ nhân, chất liệu hoặc danh mục chính đủ điều kiện.</p>
-      <Field name="redirectTo" label="Đường dẫn chuyển hướng" value={redirect} maxLength={2048} placeholder="/danh-muc/ten-danh-muc"
-        onChange={e => { setRedirect(e.target.value); actions.dirty(); }} /></> : <p>Sản phẩm này chưa từng công khai. Sau khi lưu trữ, đường dẫn công khai trả về 404.</p>}
-  </ProductForm>;
+  const formId = "product-archive-modal-form";
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (pending) return;
+        onOpenChange(nextOpen);
+      }}
+      title="Lưu trữ sản phẩm"
+      description={
+        product.firstPublishedAt
+          ? "Sản phẩm này đã từng công khai. Thiết lập đường dẫn chuyển hướng 301 hoặc để trống để hệ thống tự chọn đích thay thế phù hợp."
+          : "Sản phẩm này chưa từng công khai. Sau khi lưu trữ, đường dẫn công khai sẽ trả về 404."
+      }
+      size="md"
+      footer={
+        <>
+          <Button
+            variant="outline"
+            size="md"
+            disabled={pending}
+            onClick={() => onOpenChange(false)}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="danger"
+            size="md"
+            disabled={pending || stale}
+          >
+            {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            <span>{pending ? "Đang lưu trữ…" : "Xác nhận lưu trữ"}</span>
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending || stale) return;
+          void save(redirect.trim() || undefined);
+        }}
+        className="space-y-4"
+      >
+        {Boolean(failure) && (
+          <FormErrorBanner
+            error={failure}
+            onReload={stale ? onDiscardAndReload : undefined}
+            reloadLabel="Bỏ thay đổi và tải phiên bản mới"
+          />
+        )}
+
+        {product.firstPublishedAt ? (
+          <FormField
+            id="archive-redirectTo"
+            label="Đường dẫn chuyển hướng 301 (tùy chọn)"
+            hint="Để trống để hệ thống tự dùng trang nghệ nhân, chất liệu hoặc danh mục chính đủ điều kiện."
+            error={fieldMessage(failure, "redirectTo")}
+          >
+            <Input
+              id="archive-redirectTo"
+              name="redirectTo"
+              value={redirect}
+              maxLength={2048}
+              disabled={pending}
+              placeholder="/danh-muc/ten-danh-muc"
+              invalid={Boolean(fieldMessage(failure, "redirectTo"))}
+              onChange={(event) => setRedirect(event.target.value)}
+            />
+          </FormField>
+        ) : (
+          <Alert tone="info">
+            Bạn có thể khôi phục sản phẩm về trạng thái Bản nháp bất cứ lúc nào sau khi lưu trữ.
+          </Alert>
+        )}
+      </form>
+    </Modal>
+  );
 }

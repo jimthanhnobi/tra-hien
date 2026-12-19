@@ -1,10 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
-import { Plus, RotateCcw } from "lucide-react";
+import {
+  ExternalLink,
+  Filter,
+  RotateCcw,
+  UserRound,
+  X
+} from "lucide-react";
 import {
   CustomersApi,
   customerTagsKey,
@@ -12,6 +18,7 @@ import {
   type CustomerSummary
 } from "../../lib/customers-api";
 import {
+  buildSafeZaloUrl,
   contactStatusLabels,
   customerGroupLabels,
   customerGroups,
@@ -23,21 +30,67 @@ import {
   formatVnd,
   nextVnDate,
   parseMinLtvVnd,
+  toLocalPhone,
   validateDeliveredDateRange,
   type CustomerContactStatus,
   type CustomerGroup,
   type CustomerPermissions,
   type CustomerSort
 } from "../../lib/customers-forms";
-import { DataTable, paginationParams } from "../data-table";
 import { useAdmin } from "../providers";
-import { FormError } from "../ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  CopyableText,
+  DataTable,
+  DatePicker,
+  FormErrorBanner,
+  FormField,
+  Input,
+  Popover,
+  RowContextMenuButton,
+  Select,
+  buttonClassName,
+  paginationParams,
+  type RowContextMenuItem,
+  type SelectOption
+} from "../ui/index";
 import { ContactStatusBadge, CustomerGroupBadge, TagChip } from "./customer-badges";
+
+const SEARCH_DEBOUNCE_MS = 450;
+
+const CUSTOMER_COLUMN_LABELS: Readonly<Record<string, string>> = {
+  customer: "Khách hàng",
+  contact: "Liên hệ",
+  metrics: "Chi tiêu & Đơn",
+  activity: "Hoạt động gần nhất",
+  actions: "Thao tác"
+};
+
+const GROUP_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả nhóm" },
+  ...customerGroups.map((g) => ({ value: g, label: customerGroupLabels[g] }))
+];
+
+const CONTACT_STATUS_OPTIONS: readonly SelectOption[] = [
+  { value: "", label: "Tất cả trạng thái" },
+  { value: "active", label: contactStatusLabels.active },
+  { value: "do_not_contact", label: contactStatusLabels.do_not_contact },
+  { value: "erased", label: contactStatusLabels.erased }
+];
+
+const SORT_OPTIONS: readonly SelectOption[] = customerSortOptions.map((opt) => ({
+  value: opt,
+  label: customerSortLabels[opt]
+}));
 
 export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CustomersApi(admin), [admin]);
 
+  // SECURITY: search term stays strictly in memory + POST /api/v1/admin/customers/search JSON body,
+  // never pushed to URL query strings and never placed inside TanStack Query cache keys.
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState({ text: "", revision: 0 });
   const [group, setGroup] = useState<CustomerGroup | "">("");
@@ -47,17 +100,20 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   const [lastDeliveredAfter, setLastDeliveredAfter] = useState("");
   const [lastDeliveredBefore, setLastDeliveredBefore] = useState("");
   const [sort, setSort] = useState<CustomerSort>("createdAt:desc");
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
 
-  const searchPending = search.trim() !== term.text;
+  const trimmedSearch = search.trim();
+  const searchPending = trimmedSearch !== term.text;
   useEffect(() => {
     if (!searchPending) return;
+    const delay = trimmedSearch === "" ? 0 : SEARCH_DEBOUNCE_MS;
     const timer = window.setTimeout(() => {
-      setTerm(previous => ({ text: search.trim(), revision: previous.revision + 1 }));
-      setPagination(prev => ({ ...prev, pageIndex: 0 }));
-    }, 250);
+      setTerm((previous) => ({ text: trimmedSearch, revision: previous.revision + 1 }));
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [search, searchPending]);
+  }, [trimmedSearch, searchPending]);
 
   // GAP-P202-02 = B (`IMPLEMENTED_BUT_NOT_CONFIRMED` per ADR-P2-01):
   // `GET /api/v1/admin/tags` requires `customers.write`. Never fire it for `customers.read`-only users.
@@ -65,14 +121,26 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
     queryKey: customerTagsKey,
     queryFn: ({ signal }) => api.listTags(signal),
     enabled: perms.canManageTags,
+    staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
+
+  const tagOptions = useMemo<SelectOption[]>(() => {
+    const items = tagsQuery.data ?? [];
+    return [
+      { value: "", label: "Tất cả nhãn" },
+      ...items.map((tag) => ({ value: tag.id, label: tag.name }))
+    ];
+  }, [tagsQuery.data]);
 
   const minLtvCheck = useMemo(() => {
     try {
       return { value: parseMinLtvVnd(minLtvInput), error: null as string | null };
     } catch (error) {
-      return { value: undefined, error: error instanceof Error ? error.message : "Chi tiêu tối thiểu không hợp lệ." };
+      return {
+        value: undefined,
+        error: error instanceof Error ? error.message : "Chi tiêu tối thiểu không hợp lệ."
+      };
     }
   }, [minLtvInput]);
 
@@ -83,47 +151,65 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
 
   const hasFilterError = Boolean(minLtvCheck.error || dateRangeError);
   const effectiveTag = perms.canManageTags && tagId ? tagId : undefined;
-  // Backend filters half-open `[lastDeliveredAfter, lastDeliveredBefore)` at VN 00:00:00+07:00
-  // (`CustomerContracts.cs:389-393`, `EfCustomerQueries.cs:60-68`); convert inclusive UI end date `D` -> `D+1`.
+  // Backend filters half-open `[lastDeliveredAfter, lastDeliveredBefore)` at VN 00:00:00+07:00;
+  // convert inclusive UI end date `D` -> `D+1`.
   const effectiveLastDeliveredBefore =
     !dateRangeError && lastDeliveredBefore.trim()
       ? nextVnDate(lastDeliveredBefore)
       : undefined;
 
-  const queryParams = {
-    ...paginationParams(pagination),
-    group: group || undefined,
-    contactStatus: contactStatus || undefined,
-    tag: effectiveTag,
-    minLtv: minLtvCheck.value,
-    lastDeliveredAfter: lastDeliveredAfter.trim() || undefined,
-    lastDeliveredBefore: effectiveLastDeliveredBefore,
-    sort
-  };
-
-  const customersQuery = useQuery({
-    // Keep the actual term out of cache keys and use the revision to partition results.
-    queryKey: [...customersListKey, queryParams, term.revision],
-    queryFn: ({ signal }) => term.text
-      ? api.searchCustomers({ ...queryParams, q: term.text }, signal)
-      : api.listCustomers(queryParams, signal),
-    enabled: !hasFilterError
-  });
-
-  const hasActiveFilters = Boolean(
-    search.trim() ||
-      group ||
-      contactStatus ||
-      tagId ||
-      minLtvInput.trim() ||
-      lastDeliveredAfter ||
-      lastDeliveredBefore ||
-      sort !== "createdAt:desc"
+  const queryParams = useMemo(
+    () => ({
+      ...paginationParams(pagination),
+      group: group || undefined,
+      contactStatus: contactStatus || undefined,
+      tag: effectiveTag,
+      minLtv: minLtvCheck.value,
+      lastDeliveredAfter: lastDeliveredAfter.trim() || undefined,
+      lastDeliveredBefore: effectiveLastDeliveredBefore,
+      sort
+    }),
+    [
+      pagination,
+      group,
+      contactStatus,
+      effectiveTag,
+      minLtvCheck.value,
+      lastDeliveredAfter,
+      effectiveLastDeliveredBefore,
+      sort
+    ]
   );
 
-  function resetFilters() {
+  const customersQuery = useQuery({
+    // Keep the actual search term out of cache keys and use the revision to partition results.
+    queryKey: [...customersListKey, queryParams, term.revision],
+    queryFn: ({ signal }) =>
+      term.text
+        ? api.searchCustomers({ ...queryParams, q: term.text }, signal)
+        : api.listCustomers(queryParams, signal),
+    enabled: !hasFilterError,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
+  });
+
+  const advancedFilterCount = useMemo(() => {
+    let count = 0;
+    if (effectiveTag) count += 1;
+    if (minLtvInput.trim()) count += 1;
+    if (lastDeliveredAfter.trim() || lastDeliveredBefore.trim()) count += 1;
+    if (sort !== "createdAt:desc") count += 1;
+    return count;
+  }, [effectiveTag, minLtvInput, lastDeliveredAfter, lastDeliveredBefore, sort]);
+
+  const hasActiveFilters = Boolean(
+    trimmedSearch || group || contactStatus || advancedFilterCount > 0
+  );
+
+  const resetFilters = useCallback(() => {
     setSearch("");
-    setTerm(previous => ({ text: "", revision: previous.revision + 1 }));
+    setTerm((previous) => ({ text: "", revision: previous.revision + 1 }));
     setGroup("");
     setContactStatus("");
     setTagId("");
@@ -131,249 +217,515 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
     setLastDeliveredAfter("");
     setLastDeliveredBefore("");
     setSort("createdAt:desc");
-    setPagination(prev => ({ ...prev, pageIndex: 0 }));
-  }
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+  }, []);
 
-  const columns = useMemo<ColumnDef<CustomerSummary>[]>(() => [
-    {
-      id: "customer",
-      header: "Khách hàng",
-      cell: ({ row: { original: item } }) => (
-        <div className="customer-identity-cell">
-          <div className="customer-identity-head">
-            <Link className="customer-name-link" href={`/customers/${item.id}`}>
-              {item.fullName}
-            </Link>
-            <code className="customer-code">{item.code}</code>
-          </div>
-          <div className="inventory-badges">
-            <CustomerGroupBadge group={item.customerGroup} isVip={item.isVip} />
-            <ContactStatusBadge status={item.contactStatus} />
-          </div>
-          {item.tags.length > 0 && (
-            <div className="customer-tag-list">
-              {item.tags.map(tag => (
-                <TagChip key={tag.id} tag={tag} />
-              ))}
+  const getRowContextMenu = useCallback((item: CustomerSummary) => {
+    const localPhone = toLocalPhone(item.phoneE164);
+    const zaloUrl = buildSafeZaloUrl(item.phoneE164);
+    const items: RowContextMenuItem[] = [
+      {
+        id: "copy-name",
+        label: "Sao chép tên khách hàng",
+        copyValue: item.fullName,
+        copyLabel: "tên khách hàng"
+      },
+      {
+        id: "copy-code",
+        label: "Sao chép mã khách hàng",
+        hint: item.code,
+        copyValue: item.code,
+        copyLabel: "mã khách hàng"
+      },
+      ...(localPhone
+        ? [
+            {
+              id: "copy-phone",
+              label: "Sao chép số điện thoại",
+              hint: formatPhoneDisplay(item.phoneE164),
+              copyValue: localPhone,
+              copyLabel: "số điện thoại"
+            }
+          ]
+        : []),
+      ...(item.zaloName
+        ? [
+            {
+              id: "copy-zalo",
+              label: "Sao chép tên Zalo",
+              hint: item.zaloName,
+              copyValue: item.zaloName,
+              copyLabel: "tên Zalo"
+            }
+          ]
+        : []),
+      ...(item.email
+        ? [
+            {
+              id: "copy-email",
+              label: "Sao chép email",
+              hint: item.email,
+              copyValue: item.email,
+              copyLabel: "email"
+            }
+          ]
+        : []),
+      {
+        id: "open-profile",
+        label: "Mở hồ sơ 360°",
+        href: `/customers/${item.id}`,
+        icon: <UserRound size={14} aria-hidden="true" />,
+        dividerBefore: true
+      },
+      ...(zaloUrl
+        ? [
+            {
+              id: "open-zalo",
+              label: "Mở Zalo khách hàng",
+              icon: <ExternalLink size={14} aria-hidden="true" />,
+              onSelect: () => {
+                window.open(zaloUrl, "_blank", "noopener,noreferrer");
+              }
+            }
+          ]
+        : [])
+    ];
+    return {
+      title: `${item.code} · ${item.fullName}`,
+      items
+    };
+  }, []);
+
+  const columns = useMemo<ColumnDef<CustomerSummary>[]>(
+    () => [
+      {
+        id: "customer",
+        header: "Khách hàng",
+        cell: ({ row: { original: item } }) => (
+          <div className="min-w-[200px] max-w-[320px] space-y-1.5 py-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CopyableText
+                variant="inline-hover"
+                value={item.fullName}
+                label="tên khách hàng"
+                displayText={
+                  <Link
+                    href={`/customers/${item.id}`}
+                    className="font-semibold text-[var(--fg)] transition-colors hover:text-[var(--primary)] hover:underline"
+                  >
+                    {item.fullName}
+                  </Link>
+                }
+              />
+              <CopyableText
+                variant="code-badge"
+                size="xs"
+                value={item.code}
+                label="mã khách hàng"
+              />
             </div>
-          )}
-        </div>
-      )
-    },
-    {
-      id: "contact",
-      header: "Liên hệ",
-      cell: ({ row: { original: item } }) => (
-        <div className="customer-contact-cell">
-          <strong>{formatPhoneDisplay(item.phoneE164)}</strong>
-          {item.zaloName && <span>Zalo: {item.zaloName}</span>}
-          {item.email && <span className="customer-muted-small">{item.email}</span>}
-        </div>
-      )
-    },
-    {
-      id: "metrics",
-      header: "Chi tiêu & Đơn",
-      cell: ({ row: { original: item } }) => (
-        <div className="customer-metrics-cell">
-          <strong>{formatVnd(item.lifetimeValueVnd)}</strong>
-          <span>{formatInt(item.deliveredOrdersCount)} đơn đã giao</span>
-        </div>
-      )
-    },
-    {
-      id: "activity",
-      header: "Hoạt động gần nhất",
-      cell: ({ row: { original: item } }) => (
-        <div className="customer-activity-cell">
-          <span>Mua gần nhất: {formatVnDate(item.lastDeliveredAt)}</span>
-          <span>Liên hệ: {formatVnDate(item.lastContactedAt)}</span>
-        </div>
-      )
-    },
-    {
-      id: "actions",
-      header: "Thao tác",
-      cell: ({ row: { original: item } }) => (
-        <Link
-          className="button secondary"
-          href={`/customers/${item.id}`}
-          aria-label={`Hồ sơ 360° — ${item.fullName}`}
-        >
-          Hồ sơ 360°
-        </Link>
-      )
-    }
-  ], []);
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CustomerGroupBadge group={item.customerGroup} isVip={item.isVip} />
+              <ContactStatusBadge status={item.contactStatus} />
+            </div>
+            {item.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {item.tags.map((tag) => (
+                  <TagChip key={tag.id} tag={tag} />
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      },
+      {
+        id: "contact",
+        header: "Liên hệ",
+        cell: ({ row: { original: item } }) => {
+          const localPhone = toLocalPhone(item.phoneE164);
+          return (
+            <div className="flex min-w-[160px] max-w-[240px] flex-col items-start gap-1">
+              {localPhone ? (
+                <CopyableText
+                  variant="code-badge"
+                  size="xs"
+                  tone="primary"
+                  value={localPhone}
+                  displayText={formatPhoneDisplay(item.phoneE164)}
+                  label="số điện thoại"
+                />
+              ) : (
+                <span className="text-xs text-[var(--muted)]">Chưa có SĐT</span>
+              )}
+              {item.zaloName && (
+                <CopyableText
+                  variant="inline-hover"
+                  size="xs"
+                  value={item.zaloName}
+                  label="tên Zalo"
+                  displayText={
+                    <span className="text-xs text-[var(--fg-2)]">
+                      Zalo: <strong className="font-medium text-[var(--fg)]">{item.zaloName}</strong>
+                    </span>
+                  }
+                />
+              )}
+              {item.email && (
+                <CopyableText
+                  variant="code-badge"
+                  size="xs"
+                  value={item.email}
+                  label="email"
+                />
+              )}
+            </div>
+          );
+        }
+      },
+      {
+        id: "metrics",
+        header: "Chi tiêu & Đơn",
+        meta: { align: "right" as const },
+        cell: ({ row: { original: item } }) => (
+          <div className="flex flex-col items-end gap-0.5 tabular-nums">
+            <strong className="text-[13.5px] font-semibold text-[var(--fg)]">
+              {formatVnd(item.lifetimeValueVnd)}
+            </strong>
+            <span className="text-xs text-[var(--muted)]">
+              {formatInt(item.deliveredOrdersCount)} đơn đã giao
+            </span>
+          </div>
+        )
+      },
+      {
+        id: "activity",
+        header: "Hoạt động gần nhất",
+        cell: ({ row: { original: item } }) => (
+          <div className="flex flex-col gap-0.5 text-xs text-[var(--fg-2)] tabular-nums">
+            <span>
+              <span className="text-[var(--muted)]">Mua gần nhất: </span>
+              {formatVnDate(item.lastDeliveredAt)}
+            </span>
+            <span>
+              <span className="text-[var(--muted)]">Liên hệ: </span>
+              {formatVnDate(item.lastContactedAt)}
+            </span>
+          </div>
+        )
+      },
+      {
+        id: "actions",
+        header: "Thao tác",
+        enableHiding: false,
+        meta: { align: "right" as const },
+        cell: ({ row: { original: item } }) => (
+          <div className="flex items-center justify-end gap-1.5">
+            <Link
+              className={buttonClassName({ variant: "outline", size: "sm" })}
+              href={`/customers/${item.id}`}
+              aria-label={`Hồ sơ 360° — ${item.fullName}`}
+            >
+              Hồ sơ 360°
+            </Link>
+          </div>
+        )
+      }
+    ],
+    []
+  );
 
-  return (
-    <section className="inventory-panel" aria-labelledby="customers-list-heading">
-      <div className="inventory-section-header">
-        <div>
-          <h2 id="customers-list-heading">Danh sách khách hàng</h2>
-          <p className="hint">
-            Tìm nhanh theo tên không dấu, tên Zalo, mã KH hoặc 3–10 số cuối điện thoại.
-          </p>
-        </div>
-        {perms.canCreate && (
-          <Link className="button" href="/customers/new">
-            <Plus size={18} aria-hidden="true" />
-            <span>Tạo khách mới</span>
-          </Link>
-        )}
+  const selectedTagName = useMemo(() => {
+    if (!effectiveTag) return null;
+    return tagsQuery.data?.find((t) => t.id === effectiveTag)?.name ?? null;
+  }, [effectiveTag, tagsQuery.data]);
+
+  const toolbarFilters = (
+    <>
+      <div className="w-[144px] shrink-0">
+        <Select
+          size="sm"
+          searchable={false}
+          ariaLabel="Nhóm khách"
+          value={group}
+          options={GROUP_OPTIONS}
+          onValueChange={(next) => {
+            setGroup(next as CustomerGroup | "");
+            setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+          }}
+        />
       </div>
 
-      <div className="customer-filters-card">
-        <div className="inventory-filters">
-          <label className="product-field customer-filter-wide">
-            Tìm kiếm khách hàng
-            <input
-              type="search"
-              maxLength={200}
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              placeholder="Tên không dấu, Zalo, mã KH hoặc đuôi SĐT…"
-            />
-          </label>
+      <div className="w-[172px] shrink-0">
+        <Select
+          size="sm"
+          searchable={false}
+          ariaLabel="Trạng thái liên hệ"
+          value={contactStatus}
+          options={CONTACT_STATUS_OPTIONS}
+          onValueChange={(next) => {
+            setContactStatus(next as CustomerContactStatus | "");
+            setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+          }}
+        />
+      </div>
 
-          <label className="product-field">
-            Nhóm khách
-            <select
-              aria-label="Nhóm khách"
-              value={group}
-              onChange={event => {
-                setGroup(event.target.value as CustomerGroup | "");
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
-              }}
-            >
-              <option value="">Tất cả nhóm</option>
-              {customerGroups.map(g => (
-                <option key={g} value={g}>{customerGroupLabels[g]}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="product-field">
-            Trạng thái liên hệ
-            <select
-              aria-label="Trạng thái liên hệ"
-              value={contactStatus}
-              onChange={event => {
-                setContactStatus(event.target.value as CustomerContactStatus | "");
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
-              }}
-            >
-              <option value="">Tất cả trạng thái</option>
-              <option value="active">{contactStatusLabels.active}</option>
-              <option value="do_not_contact">{contactStatusLabels.do_not_contact}</option>
-              <option value="erased">{contactStatusLabels.erased}</option>
-            </select>
-          </label>
+      <Popover
+        open={moreFiltersOpen}
+        onOpenChange={setMoreFiltersOpen}
+        align="start"
+        ariaLabel="Bộ lọc nâng cao khách hàng"
+        className="w-[min(360px,calc(100vw-32px))] p-4"
+        trigger={
+          <Button variant="outline" size="sm" aria-expanded={moreFiltersOpen}>
+            <Filter size={13} aria-hidden="true" />
+            <span>Lọc thêm</span>
+            {advancedFilterCount > 0 && (
+              <Badge tone="primary" className="px-1.5 py-0 text-[10.5px]">
+                {advancedFilterCount}
+              </Badge>
+            )}
+          </Button>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2">
+            <span className="text-[13px] font-semibold text-[var(--fg)]">
+              Bộ lọc nâng cao
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-medium text-[var(--primary)] hover:underline"
+              >
+                Xóa tất cả
+              </button>
+            )}
+          </div>
 
           {perms.canManageTags && (
-            <label className="product-field">
-              Nhãn khách hàng
-              <select
-                aria-label="Nhãn khách hàng"
+            <FormField id="filter-customer-tag" label="Nhãn khách hàng">
+              <Select
+                id="filter-customer-tag"
+                size="sm"
+                searchable="auto"
+                ariaLabel="Nhãn khách hàng"
                 value={tagId}
-                onChange={event => {
-                  setTagId(event.target.value);
-                  setPagination(prev => ({ ...prev, pageIndex: 0 }));
+                options={tagOptions}
+                onValueChange={(next) => {
+                  setTagId(next);
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
                 }}
-              >
-                <option value="">Tất cả nhãn</option>
-                {(tagsQuery.data ?? []).map(tag => (
-                  <option key={tag.id} value={tag.id}>{tag.name}</option>
-                ))}
-              </select>
-            </label>
+              />
+            </FormField>
           )}
 
-          <label className="product-field">
-            Chi tiêu tối thiểu (VND)
-            <input
+          <FormField
+            id="filter-min-ltv"
+            label="Chi tiêu tối thiểu (VND)"
+            error={minLtvCheck.error ?? undefined}
+          >
+            <Input
+              id="filter-min-ltv"
+              size="sm"
               type="text"
               inputMode="numeric"
+              invalid={Boolean(minLtvCheck.error)}
               value={minLtvInput}
-              aria-invalid={Boolean(minLtvCheck.error)}
-              onChange={event => {
+              onChange={(event) => {
                 setMinLtvInput(event.target.value);
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
               }}
               placeholder="VD: 1000000"
             />
-          </label>
+          </FormField>
 
-          <label className="product-field">
-            Mua giao thành công từ ngày
-            <input
-              type="date"
-              value={lastDeliveredAfter}
-              aria-invalid={Boolean(dateRangeError)}
-              onChange={event => {
-                setLastDeliveredAfter(event.target.value);
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
-              }}
-            />
-          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField id="filter-delivered-after" label="Mua giao từ ngày">
+              <DatePicker
+                id="filter-delivered-after"
+                size="sm"
+                clearable
+                max={lastDeliveredBefore || undefined}
+                placeholder="Từ ngày"
+                ariaLabel="Mua giao từ ngày"
+                invalid={Boolean(dateRangeError)}
+                value={lastDeliveredAfter}
+                onValueChange={(next) => {
+                  setLastDeliveredAfter(next);
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+              />
+            </FormField>
 
-          <label className="product-field">
-            Mua giao thành công đến ngày
-            <input
-              type="date"
-              value={lastDeliveredBefore}
-              aria-invalid={Boolean(dateRangeError)}
-              onChange={event => {
-                setLastDeliveredBefore(event.target.value);
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
-              }}
-            />
-          </label>
+            <FormField id="filter-delivered-before" label="Mua giao đến ngày">
+              <DatePicker
+                id="filter-delivered-before"
+                size="sm"
+                clearable
+                min={lastDeliveredAfter || undefined}
+                align="end"
+                placeholder="Đến ngày"
+                ariaLabel="Mua giao đến ngày"
+                invalid={Boolean(dateRangeError)}
+                value={lastDeliveredBefore}
+                onValueChange={(next) => {
+                  setLastDeliveredBefore(next);
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+              />
+            </FormField>
+          </div>
+          {dateRangeError && (
+            <p role="alert" className="text-xs font-medium text-[var(--bad-fg)]">
+              {dateRangeError}
+            </p>
+          )}
 
-          <label className="product-field">
-            Sắp xếp
-            <select
-              aria-label="Sắp xếp"
+          <FormField id="filter-customer-sort" label="Sắp xếp">
+            <Select
+              id="filter-customer-sort"
+              size="sm"
+              searchable={false}
+              ariaLabel="Sắp xếp"
               value={sort}
-              onChange={event => {
-                setSort(event.target.value as CustomerSort);
-                setPagination(prev => ({ ...prev, pageIndex: 0 }));
+              options={SORT_OPTIONS}
+              onValueChange={(next) => {
+                setSort(next as CustomerSort);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
               }}
+            />
+          </FormField>
+
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border-soft)] pt-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMoreFiltersOpen(false)}
             >
-              {customerSortOptions.map(opt => (
-                <option key={opt} value={opt}>{customerSortLabels[opt]}</option>
-              ))}
-            </select>
-          </label>
+              Đóng
+            </Button>
+          </div>
         </div>
+      </Popover>
 
-        {(minLtvCheck.error || dateRangeError) && (
-          <div className="alert" role="alert">
-            <div>
-              {minLtvCheck.error && <p>{minLtvCheck.error}</p>}
-              {dateRangeError && <p>{dateRangeError}</p>}
-            </div>
-          </div>
-        )}
+      {hasActiveFilters && (
+        <Button variant="ghost" size="sm" onClick={resetFilters}>
+          <RotateCcw size={13} aria-hidden="true" />
+          <span>Xóa lọc</span>
+        </Button>
+      )}
+    </>
+  );
 
-        {perms.canManageTags && tagsQuery.isError && (
-          <div>
-            <FormError error={tagsQuery.error} />
-            <button type="button" className="button secondary" onClick={() => void tagsQuery.refetch()}>
-              Tải lại danh sách nhãn
-            </button>
-          </div>
-        )}
+  return (
+    <section className="min-w-0 space-y-3" aria-label="Danh sách khách hàng">
+      {(minLtvCheck.error || dateRangeError) && (
+        <Alert tone="bad" role="alert" title="Bộ lọc chưa hợp lệ">
+          {minLtvCheck.error && <p>{minLtvCheck.error}</p>}
+          {dateRangeError && <p>{dateRangeError}</p>}
+        </Alert>
+      )}
 
-        {hasActiveFilters && (
-          <div className="catalog-actions">
-            <button type="button" className="button secondary" onClick={resetFilters}>
-              <RotateCcw size={16} aria-hidden="true" />
-              <span>Xóa bộ lọc</span>
-            </button>
-          </div>
-        )}
-      </div>
+      {perms.canManageTags && tagsQuery.isError && (
+        <FormErrorBanner
+          error={tagsQuery.error}
+          onReload={() => void tagsQuery.refetch()}
+          reloadLabel="Tải lại nhãn"
+        />
+      )}
+
+      {hasActiveFilters && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+          <span>Đang lọc:</span>
+          {group && (
+            <Badge tone="primary" className="gap-1">
+              <span>Nhóm: {customerGroupLabels[group]}</span>
+              <button
+                type="button"
+                aria-label="Bỏ lọc nhóm khách"
+                onClick={() => {
+                  setGroup("");
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+                className="rounded hover:bg-[var(--primary)]/15"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </Badge>
+          )}
+          {contactStatus && (
+            <Badge tone="primary" className="gap-1">
+              <span>Trạng thái: {contactStatusLabels[contactStatus]}</span>
+              <button
+                type="button"
+                aria-label="Bỏ lọc trạng thái liên hệ"
+                onClick={() => {
+                  setContactStatus("");
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+                className="rounded hover:bg-[var(--primary)]/15"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </Badge>
+          )}
+          {selectedTagName && (
+            <Badge tone="primary" className="gap-1">
+              <span>Nhãn: {selectedTagName}</span>
+              <button
+                type="button"
+                aria-label="Bỏ lọc nhãn"
+                onClick={() => {
+                  setTagId("");
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+                className="rounded hover:bg-[var(--primary)]/15"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </Badge>
+          )}
+          {minLtvInput.trim() && !minLtvCheck.error && (
+            <Badge tone="primary" className="gap-1">
+              <span>LTV ≥ {formatVnd(minLtvCheck.value ?? 0)}</span>
+              <button
+                type="button"
+                aria-label="Bỏ lọc chi tiêu tối thiểu"
+                onClick={() => {
+                  setMinLtvInput("");
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+                className="rounded hover:bg-[var(--primary)]/15"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </Badge>
+          )}
+          {(lastDeliveredAfter || lastDeliveredBefore) && !dateRangeError && (
+            <Badge tone="primary" className="gap-1">
+              <span>
+                Mua giao: {lastDeliveredAfter || "…"} → {lastDeliveredBefore || "…"}
+              </span>
+              <button
+                type="button"
+                aria-label="Bỏ lọc ngày mua"
+                onClick={() => {
+                  setLastDeliveredAfter("");
+                  setLastDeliveredBefore("");
+                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                }}
+                className="rounded hover:bg-[var(--primary)]/15"
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </Badge>
+          )}
+          {sort !== "createdAt:desc" && (
+            <Badge tone="neu">Sắp xếp: {customerSortLabels[sort]}</Badge>
+          )}
+        </div>
+      )}
 
       <DataTable<CustomerSummary>
         caption="Danh sách khách hàng Trà Hiên"
@@ -383,9 +735,121 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
         pagination={pagination}
         onPaginationChange={setPagination}
         loading={!hasFilterError && (searchPending || customersQuery.isPending)}
+        fetching={!hasFilterError && customersQuery.isFetching && !customersQuery.isPending}
+        searchLoading={searchPending || (customersQuery.isFetching && Boolean(term.text))}
         error={customersQuery.error}
         onRetry={() => void customersQuery.refetch()}
-        getRowId={row => row.id}
+        onRefresh={() => void customersQuery.refetch()}
+        getRowId={(row) => row.id}
+        showRowNumbers={true}
+        enableColumnVisibility={true}
+        columnLabels={CUSTOMER_COLUMN_LABELS}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tên không dấu, Zalo, mã KH hoặc 3–10 số cuối SĐT…"
+        searchLabel="Tìm kiếm khách hàng"
+        toolbarFilters={toolbarFilters}
+        getRowContextMenu={getRowContextMenu}
+        itemUnitLabel="khách hàng"
+        emptyMessage={
+          hasActiveFilters
+            ? "Không tìm thấy khách hàng nào khớp điều kiện lọc hiện tại."
+            : "Chưa có khách hàng nào trong hệ thống."
+        }
+        renderMobileCard={(item, meta) => {
+          const localPhone = toLocalPhone(item.phoneE164);
+          return (
+            <div className="min-w-0 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <CopyableText
+                      variant="inline-hover"
+                      value={item.fullName}
+                      label="tên khách hàng"
+                      displayText={
+                        <Link
+                          href={`/customers/${item.id}`}
+                          className="text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary)]"
+                        >
+                          {item.fullName}
+                        </Link>
+                      }
+                    />
+                    <CopyableText
+                      variant="code-badge"
+                      size="xs"
+                      value={item.code}
+                      label="mã khách hàng"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <CustomerGroupBadge group={item.customerGroup} isVip={item.isVip} />
+                    <ContactStatusBadge status={item.contactStatus} />
+                  </div>
+                </div>
+
+                {meta.openContextMenu && (
+                  <RowContextMenuButton
+                    ariaLabel={`Sao chép & thao tác cho ${item.fullName}`}
+                    onOpen={meta.openContextMenu}
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {localPhone ? (
+                  <CopyableText
+                    variant="code-badge"
+                    size="xs"
+                    tone="primary"
+                    value={localPhone}
+                    displayText={formatPhoneDisplay(item.phoneE164)}
+                    label="số điện thoại"
+                  />
+                ) : (
+                  <span className="text-[var(--muted)]">Chưa có SĐT</span>
+                )}
+                {item.zaloName && (
+                  <CopyableText
+                    variant="inline-hover"
+                    size="xs"
+                    value={item.zaloName}
+                    label="tên Zalo"
+                    displayText={<span>Zalo: {item.zaloName}</span>}
+                  />
+                )}
+              </div>
+
+              {item.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {item.tags.map((tag) => (
+                    <TagChip key={tag.id} tag={tag} />
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-2">
+                <div className="min-w-0 text-xs tabular-nums">
+                  <strong className="font-semibold text-[var(--fg)]">
+                    {formatVnd(item.lifetimeValueVnd)}
+                  </strong>
+                  <span className="text-[var(--muted)]">
+                    {" · "}
+                    {formatInt(item.deliveredOrdersCount)} đơn · Mua gần nhất:{" "}
+                    {formatVnDate(item.lastDeliveredAt)}
+                  </span>
+                </div>
+                <Link
+                  href={`/customers/${item.id}`}
+                  className={buttonClassName({ variant: "outline", size: "sm" })}
+                >
+                  Hồ sơ 360°
+                </Link>
+              </div>
+            </div>
+          );
+        }}
       />
     </section>
   );

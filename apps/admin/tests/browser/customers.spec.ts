@@ -12,6 +12,58 @@ import type {
   CustomerTag,
   FollowUpItem
 } from "../../src/lib/customers-api";
+import {
+  confirmDialog,
+  expectCustomSelectText,
+  expectCustomSelectValue,
+  getCustomSelectOptions,
+  getCustomSelectTrigger,
+  getModal,
+  selectCustomOption,
+  type UiScope
+} from "./ui-helpers";
+
+function resolvePage(scope: UiScope): Page {
+  return "page" in scope ? scope.page() : scope;
+}
+
+async function pickDate(container: UiScope, label: string | RegExp, isoDate: string) {
+  const [yearStr, monthStr, dayStr] = isoDate.split("-");
+  const targetYear = Number(yearStr);
+  const targetMonth = Number(monthStr);
+  const displayDate = `${dayStr}/${monthStr}/${yearStr}`;
+
+  const page = resolvePage(container);
+  const trigger = container.getByRole("combobox", { name: label });
+  await expect(trigger).toBeVisible();
+  const dialogId = await trigger.getAttribute("aria-controls");
+  await trigger.click();
+
+  const dialog = dialogId
+    ? page.locator(`[id="${dialogId}"]`)
+    : page.locator('[data-ui-picker-content="true"]').last();
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole("button", { name: /Chọn nhanh tháng và năm/ }).click();
+  await dialog.getByRole("button", { name: "Chọn nhanh năm" }).click();
+
+  const yearButton = dialog.getByRole("button", { name: yearStr, exact: true });
+  for (let step = 0; step < 15 && (await yearButton.count()) === 0; step += 1) {
+    const rangeText = (await dialog.getByRole("button", { name: "Quay lại chọn tháng" }).innerText()).trim();
+    const startYear = Number(rangeText.split(/\D+/)[0]);
+    if (targetYear < startYear) {
+      await dialog.getByRole("button", { name: "Thập kỷ trước" }).click();
+    } else {
+      await dialog.getByRole("button", { name: "Thập kỷ sau" }).click();
+    }
+  }
+
+  await yearButton.click();
+  await dialog.getByRole("button", { name: `Thg ${targetMonth}`, exact: true }).click();
+  await dialog.getByRole("button", { name: displayDate, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toContainText(displayDate);
+}
 
 const uid = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const actorId = uid(901);
@@ -1033,21 +1085,27 @@ test("P2-14-B01 customer list filters, create duplicate-phone UX and redirect to
   const fx = await setupCrmFixture(page, { permissions: ownerPerms, roles: ["owner"] });
 
   await page.goto("/customers");
-  await expect(page.getByRole("heading", { name: "Danh sách khách hàng" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Khách hàng" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toBeVisible();
 
-  // Filter by group and sort
-  await page.getByLabel("Nhóm khách").selectOption("wholesale");
+  // Filter by group and reset
+  await selectCustomOption(page, "Nhóm khách", "wholesale");
   await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await page.getByRole("button", { name: "Xóa lọc" }).click();
   await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
 
   // P1-F1: same-day inclusive filter D..D sends lastDeliveredAfter=D & lastDeliveredBefore=D+1 (half-open)
-  await page.getByLabel("Mua giao thành công từ ngày").fill("2026-11-20");
-  await page.getByLabel("Mua giao thành công đến ngày").fill("2026-11-20");
+  await page.getByRole("button", { name: /Lọc thêm/ }).click();
+  const filterPopover = page.getByRole("dialog", { name: "Bộ lọc nâng cao khách hàng" });
+  await expect(filterPopover).toBeVisible();
+  await pickDate(filterPopover, "Mua giao từ ngày", "2026-11-20");
+  await pickDate(filterPopover, "Mua giao đến ngày", "2026-11-20");
+  await filterPopover.getByRole("button", { name: "Đóng", exact: true }).click();
+  await expect(filterPopover).toBeHidden();
+
   await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toHaveCount(0);
   expect(
@@ -1059,7 +1117,7 @@ test("P2-14-B01 customer list filters, create duplicate-phone UX and redirect to
         c.query.get("lastDeliveredBefore") === "2026-11-21"
     )
   ).toBe(true);
-  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await page.getByRole("button", { name: "Xóa lọc" }).click();
   await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toBeVisible();
 
   // Navigate to create new customer
@@ -1067,7 +1125,7 @@ test("P2-14-B01 customer list filters, create duplicate-phone UX and redirect to
   await expect(page.getByRole("heading", { name: "Tạo hồ sơ khách hàng mới" })).toBeVisible();
 
   // Duplicate phone triggers 409 customer_phone_exists + clickable link to existing customer
-  await page.getByLabel("Họ tên khách hàng *").fill("Khách Trùng SĐT");
+  await page.getByLabel("Họ tên khách hàng").fill("Khách Trùng SĐT");
   await page.getByLabel("Số điện thoại di động VN").fill("0912 345 678");
   await page.getByRole("button", { name: "Tạo khách hàng" }).click();
   await expect(page.getByRole("alert").first()).toContainText("Số điện thoại đã tồn tại");
@@ -1107,17 +1165,21 @@ test("P2-14-B02 customer 360 profile: edit, 409 conflict reload, tags, correct-i
   await page.getByRole("button", { name: "Lưu nhãn khách hàng" }).click();
   await expect(page.getByText("Đã cập nhật nhãn khách hàng.")).toBeVisible();
 
-  // Correct identity: web account rejects phone change with 409 account_exists
-  await page.getByLabel("Số điện thoại di động VN").fill("0933 444 555");
-  await page.getByLabel("Lý do đính chính *").fill("Thử đổi số khi có tài khoản web");
-  await page.getByRole("button", { name: "Lưu đính chính danh tính" }).click();
-  await expect(page.getByRole("alert").first()).toContainText("đã có tài khoản web");
+  // Correct identity modal: web account rejects phone change with 409 account_exists
+  await page.getByRole("button", { name: "Đính chính danh tính" }).click();
+  const identityModal = getModal(page, "Đính chính danh tính khách hàng");
+  await expect(identityModal).toBeVisible();
+  await identityModal.getByLabel("Số điện thoại di động VN").fill("0933 444 555");
+  await identityModal.getByLabel("Lý do đính chính").fill("Thử đổi số khi có tài khoản web");
+  await identityModal.getByRole("button", { name: "Lưu đính chính danh tính" }).click();
+  await expect(identityModal.getByRole("alert").first()).toContainText("đã có tài khoản web");
 
   // Owner updates origin without touching phone -> succeeds!
-  await page.getByLabel("Số điện thoại di động VN").fill("0912345678");
-  await page.getByLabel("Nguồn tạo hồ sơ (Owner)").selectOption("legacy_import");
-  await page.getByLabel("Lý do đính chính *").fill("Điều chỉnh nguồn gốc khách cũ");
-  await page.getByRole("button", { name: "Lưu đính chính danh tính" }).click();
+  await identityModal.getByLabel("Số điện thoại di động VN").fill("0912345678");
+  await selectCustomOption(identityModal, "Nguồn tạo hồ sơ", "legacy_import");
+  await identityModal.getByLabel("Lý do đính chính").fill("Điều chỉnh nguồn gốc khách cũ");
+  await identityModal.getByRole("button", { name: "Lưu đính chính danh tính" }).click();
+  await expect(identityModal).toBeHidden();
   await expect(page.getByText("Đã đính chính danh tính khách hàng")).toBeVisible();
 
   // Orders tab shows customer orders without cost/COGS
@@ -1142,40 +1204,48 @@ test("P2-14-B03 addresses CRUD with province/ward dropdowns and 422 administrati
   const fx = await setupCrmFixture(page, { permissions: salesPerms, roles: ["sales"], geoNotReady: true });
 
   await page.goto(`/customers/${custA}`);
-  await page.getByRole("tab", { name: /Sổ địa chỉ/ }).click();
+  await page.getByRole("tab", { name: /^Địa chỉ/ }).click();
   await expect(page.getByText("Số 12 phố Tràng Tiền, Phường Phúc Xá, Thành phố Hà Nội")).toBeVisible();
 
   // Open form while geo data is not ready -> clear banner, no crash
   await page.getByRole("button", { name: "Thêm địa chỉ mới" }).click();
-  await expect(page.getByText("Danh mục địa giới hành chính chưa sẵn sàng.")).toBeVisible();
+  const addrModal = getModal(page, "Thêm địa chỉ giao hàng mới");
+  await expect(addrModal).toBeVisible();
+  await expect(addrModal.getByText("Danh mục địa giới hành chính chưa sẵn sàng")).toBeVisible();
 
   // Recover geo data and reopen form
   fx.setGeoNotReady(false);
-  await page.getByRole("button", { name: "Hủy" }).click();
+  await addrModal.getByRole("button", { name: "Hủy" }).click();
+  await expect(addrModal).toBeHidden();
   await page.getByRole("button", { name: "Thêm địa chỉ mới" }).click();
+  await expect(addrModal).toBeVisible();
 
-  await page.getByLabel("Nhãn địa chỉ (tùy chọn)").fill("Văn phòng");
-  await page.getByLabel("Tên người nhận *").fill("Anh Quân VP");
-  await page.getByLabel("SĐT người nhận *").fill("0912345678");
-  await page.getByLabel("Tỉnh / Thành phố *").selectOption("79");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Tân Định");
-  await page.getByLabel("Phường / Xã *").selectOption("26734");
-  await page.getByLabel("Số nhà, tên đường / thôn xóm *").fill("88 Hai Bà Trưng");
-  await page.getByRole("button", { name: "Lưu địa chỉ" }).click();
+  await addrModal.getByLabel("Nhãn địa chỉ (tùy chọn)").fill("Văn phòng");
+  await addrModal.getByLabel("Tên người nhận").fill("Anh Quân VP");
+  await addrModal.getByLabel("SĐT người nhận").fill("0912345678");
+  await selectCustomOption(addrModal, "Tỉnh / Thành phố", "79");
+  const wardTrigger = getCustomSelectTrigger(addrModal, "Phường / Xã");
+  await expect(wardTrigger).toBeEnabled();
+  await expect(wardTrigger).toHaveText("Chọn Phường / Xã");
+  await selectCustomOption(addrModal, "Phường / Xã", "26734");
+  await expectCustomSelectText(addrModal, "Phường / Xã", "Phường Tân Định");
+  await addrModal.getByLabel("Số nhà, tên đường / thôn xóm").fill("88 Hai Bà Trưng");
+  await addrModal.getByRole("button", { name: "Lưu địa chỉ" }).click();
+  await expect(addrModal).toBeHidden();
 
   await expect(page.getByText("88 Hai Bà Trưng, Phường Tân Định, Thành phố Hồ Chí Minh")).toBeVisible();
 
   // Delete the newly created address (Confirmation dialog + 204 response)
-  await page.getByRole("button", { name: "Xóa" }).nth(1).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Xóa địa chỉ" }).click();
-  await expect(page.getByText("Đã xóa địa chỉ khỏi sổ địa chỉ khách hàng.")).toBeVisible();
+  await page.getByRole("button", { name: "Xóa địa chỉ Văn phòng" }).click();
+  await confirmDialog(page, "Xóa địa chỉ", "Xóa địa chỉ giao hàng này?");
+  await expect(page.getByText("Đã xóa địa chỉ khỏi sổ địa chỉ khách hàng")).toBeVisible();
 });
 
 test("P2-14-B04 interactions timeline: manual 6 kinds, campaign_message read-only edit guard & complete-follow-up", async ({ page }) => {
   await setupCrmFixture(page, { permissions: salesPerms, roles: ["sales"] });
 
   await page.goto(`/customers/${custA}`);
-  await page.getByRole("tab", { name: "Tương tác & Hẹn chăm sóc" }).click();
+  await page.getByRole("tab", { name: "Tương tác", exact: true }).click();
 
   // Both manual and campaign_message rows display
   await expect(page.getByText("Khách hỏi ấm Thạch Biều đất Chu Nê 180ml")).toBeVisible();
@@ -1186,18 +1256,26 @@ test("P2-14-B04 interactions timeline: manual 6 kinds, campaign_message read-onl
   await expect(campaignCard.getByText("Tương tác chiến dịch tự động — không chỉnh sửa nội dung")).toBeVisible();
   await expect(campaignCard.getByRole("button", { name: "Chỉnh sửa" })).toHaveCount(0);
   await campaignCard.getByRole("button", { name: "Hoàn thành hẹn" }).click();
-  await campaignCard.getByLabel("Kết quả chăm sóc *").fill("Khách đã phản hồi qua Zalo sau tin chiến dịch");
-  await campaignCard.getByRole("button", { name: "Xác nhận hoàn thành" }).click();
+  const completeModal = getModal(page, "Hoàn thành lịch hẹn chăm sóc");
+  await expect(completeModal).toBeVisible();
+  await completeModal.getByLabel("Kết quả chăm sóc").fill("Khách đã phản hồi qua Zalo sau tin chiến dịch");
+  await completeModal.getByRole("button", { name: "Xác nhận hoàn thành" }).click();
+  await expect(completeModal).toBeHidden();
   await expect(campaignCard.getByText("Đã hoàn thành hẹn")).toBeVisible();
 
   // Create new manual interaction: kind dropdown must NOT include campaign_message
   await page.getByRole("button", { name: "Ghi tương tác mới" }).click();
-  const kindSelect = page.getByLabel("Loại tương tác *");
-  await expect(kindSelect.locator("option")).toHaveCount(6);
-  await expect(kindSelect).not.toContainText("Tin chiến dịch");
+  const ixModal = getModal(page, "Ghi nhận tương tác mới");
+  await expect(ixModal).toBeVisible();
+  const kindOptions = await getCustomSelectOptions(ixModal, "Loại tương tác");
+  expect(kindOptions).toHaveLength(6);
+  expect(
+    kindOptions.some(opt => opt.value === "campaign_message" || opt.label.includes("Tin chiến dịch"))
+  ).toBe(false);
 
-  await page.getByLabel("Nội dung trao đổi *").fill("Gửi báo giá ấm Tử Sa mới về");
-  await page.getByRole("button", { name: "Lưu tương tác" }).click();
+  await ixModal.getByLabel("Nội dung trao đổi").fill("Gửi báo giá ấm Tử Sa mới về");
+  await ixModal.getByRole("button", { name: "Lưu tương tác" }).click();
+  await expect(ixModal).toBeHidden();
   await expect(page.getByText("Gửi báo giá ấm Tử Sa mới về")).toBeVisible();
 });
 
@@ -1205,20 +1283,24 @@ test("P2-14-B05 follow-ups queue filters (today/overdue/week), DNC badge and inl
   await setupCrmFixture(page, { permissions: salesPerms, roles: ["sales"] });
 
   await page.goto("/customers/follow-ups");
-  await expect(page.getByRole("heading", { name: "Hàng đợi hẹn chăm sóc" })).toBeVisible();
-  await expect(page.getByText("Nguyễn Minh Quân")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Hàng đợi hẹn chăm sóc" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
   await expect(page.getByText("Không liên hệ (DNC)", { exact: true })).toBeVisible();
 
   // Switch to overdue filter
-  await page.getByRole("button", { name: "Quá hạn" }).click();
-  await expect(page.getByText("Nguyễn Minh Quân")).toBeVisible();
-  await expect(page.getByText("Trần Thị Lan")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Quá hạn" }).click();
+  await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Trần Thị Lan", exact: true })).toHaveCount(0);
 
-  // Complete overdue follow-up inline
-  await page.getByRole("button", { name: "Hoàn thành hẹn" }).click();
-  await page.getByLabel("Kết quả chăm sóc *").fill("Đã gọi khách, chốt đơn cuối tuần");
-  await page.getByRole("button", { name: "Xác nhận hoàn thành" }).click();
-  await expect(page.getByText(/Đã hoàn thành hẹn chăm sóc cho khách Nguyễn Minh Quân/)).toBeVisible();
+  // Complete overdue follow-up via modal
+  await page.getByRole("button", { name: "Hoàn thành" }).click();
+  const completeModal = getModal(page, "Hoàn thành lịch hẹn chăm sóc");
+  await expect(completeModal).toBeVisible();
+  await completeModal.getByLabel("Kết quả chăm sóc").fill("Đã gọi khách, chốt đơn cuối tuần");
+  await completeModal.getByRole("button", { name: "Xác nhận hoàn thành" }).click();
+  await expect(completeModal).toBeHidden();
+  const completedToast = page.locator('[data-ui-toast="ok"]').filter({ hasText: "Đã hoàn thành hẹn chăm sóc" });
+  await expect(completedToast).toContainText("Nguyễn Minh Quân");
 });
 
 test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plus tags CRUD", async ({ page }) => {
@@ -1248,24 +1330,35 @@ test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plu
   await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
   await expect(applyButton).toBeEnabled();
   await applyButton.click();
-  await page.getByRole("dialog").getByRole("button", { name: "Nhập dữ liệu" }).click();
-  await expect(page.getByText(/Đã nhập thành công 1 khách hàng mới/)).toBeVisible();
+  await confirmDialog(page, "Nhập dữ liệu", "Xác nhận nhập danh sách khách hàng cũ?");
+  await expect(page.getByText(/Đã nhập 1 khách hàng mới/)).toBeVisible();
 
-  // Tags CRUD
+  // Tags CRUD via centered modals
   await page.goto("/customers/tags");
-  await expect(page.getByRole("heading", { name: "Quản lý nhãn khách hàng" })).toBeVisible();
-  await page.getByLabel("Tên nhãn *").fill("Tử sa");
-  await page.getByRole("button", { name: "Thêm nhãn" }).click();
-  await expect(page.getByRole("alert").first()).toContainText("Tên nhãn khách hàng đã tồn tại");
+  await expect(page.getByRole("region", { name: "Quản lý nhãn khách hàng" })).toBeVisible();
+  await page.getByRole("button", { name: "Thêm nhãn mới" }).click();
+  const createTagModal = getModal(page, "Tạo nhãn khách hàng mới");
+  await expect(createTagModal).toBeVisible();
+  await createTagModal.getByLabel("Tên nhãn").fill("Tử sa");
+  await createTagModal.getByRole("button", { name: "Thêm nhãn" }).click();
+  await expect(createTagModal.getByRole("alert").first()).toContainText("Tên nhãn khách hàng đã tồn tại");
 
-  await page.getByLabel("Tên nhãn *").fill("Sưu tầm");
-  await page.getByRole("button", { name: "Thêm nhãn" }).click();
-  await expect(page.getByText('Đã tạo nhãn "Sưu tầm".')).toBeVisible();
+  await createTagModal.getByLabel("Tên nhãn").fill("Sưu tầm");
+  await createTagModal.getByRole("button", { name: "Thêm nhãn" }).click();
+  await expect(createTagModal).toBeHidden();
+  await expect(
+    page.locator('[data-ui-toast="ok"]').filter({ hasText: "Đã tạo nhãn khách hàng mới" })
+  ).toContainText("Sưu tầm");
 
   await page.getByRole("button", { name: "Đổi tên / màu nhãn Sưu tầm" }).click();
-  await page.locator('input[id^="edit-tag-name-"]').fill("Sưu tầm cao cấp");
-  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
-  await expect(page.getByText('Đã cập nhật nhãn "Sưu tầm cao cấp".')).toBeVisible();
+  const editTagModal = getModal(page, "Đổi tên / màu nhãn");
+  await expect(editTagModal).toBeVisible();
+  await editTagModal.getByLabel("Tên nhãn").fill("Sưu tầm cao cấp");
+  await editTagModal.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(editTagModal).toBeHidden();
+  await expect(
+    page.locator('[data-ui-toast="ok"]').filter({ hasText: "Đã cập nhật nhãn khách hàng" })
+  ).toContainText("Sưu tầm cao cấp");
 });
 
 test("P2-14-B07 customers.read-only user fires ZERO 403/write/tags/addresses/geo requests across all routes & tabs", async ({ page }) => {
@@ -1280,22 +1373,23 @@ test("P2-14-B07 customers.read-only user fires ZERO 403/write/tags/addresses/geo
 
   // Follow-ups queue is readable without complete button
   await page.goto("/customers/follow-ups");
-  await expect(page.getByText("Nguyễn Minh Quân")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Hoàn thành hẹn" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Hoàn thành/ })).toHaveCount(0);
 
-  // 360 profile: check ALL 5 tabs for read-only rendering
+  // 360 profile: check ALL 6 tabs for read-only rendering
   await page.goto(`/customers/${custA}`);
   await expect(page.getByRole("heading", { name: "Nguyễn Minh Quân" })).toBeVisible();
   await expect(page.getByText("Tử sa").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Lưu thay đổi hồ sơ" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Lưu nhãn khách hàng" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Đính chính danh tính" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Lưu đính chính danh tính" })).toHaveCount(0);
 
-  await page.getByRole("tab", { name: /Sổ địa chỉ/ }).click();
+  await page.getByRole("tab", { name: /^Địa chỉ/ }).click();
   await expect(page.getByText("Số 12 phố Tràng Tiền, Phường Phúc Xá, Thành phố Hà Nội")).toBeVisible();
   await expect(page.getByRole("button", { name: "Thêm địa chỉ mới" })).toHaveCount(0);
 
-  await page.getByRole("tab", { name: "Tương tác & Hẹn chăm sóc" }).click();
+  await page.getByRole("tab", { name: "Tương tác", exact: true }).click();
   await expect(page.getByText("Khách hỏi ấm Thạch Biều đất Chu Nê 180ml")).toBeVisible();
   await expect(page.getByRole("button", { name: "Ghi tương tác mới" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Hoàn thành hẹn" })).toHaveCount(0);
@@ -1333,22 +1427,22 @@ test("P2-14-B08 mobile 375x812 responsive layout & axe-core accessibility across
   await page.setViewportSize({ width: 375, height: 812 });
   await setupCrmFixture(page, { permissions: ownerPerms, roles: ["owner"] });
 
-  const routes = [
-    "/customers",
-    "/customers/new",
-    "/customers/follow-ups",
-    "/customers/import",
-    "/customers/tags",
-    `/customers/${custA}`
+  const routes: Array<{ path: string; heading: string }> = [
+    { path: "/customers", heading: "Khách hàng" },
+    { path: "/customers/new", heading: "Tạo hồ sơ khách hàng mới" },
+    { path: "/customers/follow-ups", heading: "Khách hàng" },
+    { path: "/customers/import", heading: "Khách hàng" },
+    { path: "/customers/tags", heading: "Khách hàng" },
+    { path: `/customers/${custA}`, heading: "Nguyễn Minh Quân" }
   ];
 
-  for (const route of routes) {
-    await page.goto(route);
-    await expect(page.getByRole("heading", { level: 1, name: "Khách hàng" })).toBeVisible();
+  for (const { path, heading } of routes) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    expect(noOverflow, `Horizontal overflow detected on ${route} at 375x812`).toBe(true);
+    expect(noOverflow, `Horizontal overflow detected on ${path} at 375x812`).toBe(true);
     const axe = await new AxeBuilder({ page }).analyze();
-    expect(axe.violations, `Axe violations on ${route}`).toEqual([]);
+    expect(axe.violations, `Axe violations on ${path}`).toEqual([]);
   }
 });
 
@@ -1356,88 +1450,125 @@ test("P2-14-B09 province/ward dropdown edge cases: empty lists, 500 retry, 422 r
   const fx = await setupCrmFixture(page, { permissions: salesPerms, roles: ["sales"], geoNotReady: true });
 
   await page.goto(`/customers/${custA}`);
-  await page.getByRole("tab", { name: /Sổ địa chỉ/ }).click();
+  await page.getByRole("tab", { name: /^Địa chỉ/ }).click();
   await page.getByRole("button", { name: "Thêm địa chỉ mới" }).click();
+  const addrModal = getModal(page, "Thêm địa chỉ giao hàng mới");
+  await expect(addrModal).toBeVisible();
 
-  // 1) 422 administrative_data_not_ready -> in-place recovery via "Kiểm tra lại danh mục"
-  await expect(page.getByText("Danh mục địa giới hành chính chưa sẵn sàng.")).toBeVisible();
+  // 1) 422 administrative_data_not_ready -> in-place recovery via "Kiểm tra lại"
+  await expect(addrModal.getByText("Danh mục địa giới hành chính chưa sẵn sàng")).toBeVisible();
   fx.setGeoNotReady(false);
   fx.setGeoEmptyProvinces(true);
-  await page.getByRole("button", { name: "Kiểm tra lại danh mục" }).click();
+  await addrModal.getByRole("button", { name: "Kiểm tra lại" }).click();
 
   // 2) Empty active provinces state keeps Save disabled cleanly
-  await expect(page.getByText("Chưa có Tỉnh/Thành phố đang hoạt động.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Lưu địa chỉ" })).toBeDisabled();
+  await expect(addrModal.getByText("Chưa có Tỉnh/Thành phố đang hoạt động")).toBeVisible();
+  await expect(addrModal.getByRole("button", { name: "Lưu địa chỉ" })).toBeDisabled();
 
   // 3) Transient 500 error on provinces -> Retry button recovers cleanly
   fx.setGeoEmptyProvinces(false);
-  await page.getByRole("button", { name: "Hủy" }).click();
   fx.failNextProvinceFetch(500);
+  await page.reload();
+  await page.getByRole("tab", { name: /^Địa chỉ/ }).click();
   await page.getByRole("button", { name: "Thêm địa chỉ mới" }).click();
-  await expect(page.getByRole("button", { name: "Thử tải lại Tỉnh/Thành phố" })).toBeVisible();
-  await page.getByRole("button", { name: "Thử tải lại Tỉnh/Thành phố" }).click();
-  await expect(page.getByLabel("Tỉnh / Thành phố *")).toContainText("Thành phố Hà Nội");
+  await expect(addrModal).toBeVisible();
+  await expect(addrModal.getByRole("button", { name: "Tải lại Tỉnh/TP" })).toBeVisible();
+  await addrModal.getByRole("button", { name: "Tải lại Tỉnh/TP" }).click();
+  await expect(addrModal.getByRole("button", { name: "Tải lại Tỉnh/TP" })).toBeHidden();
+  const provinceOpts = await getCustomSelectOptions(addrModal, "Tỉnh / Thành phố");
+  expect(provinceOpts.some(o => o.value === "01" && o.label === "Thành phố Hà Nội")).toBe(true);
 
   // 4) Transient 500 error on wards -> Retry button recovers cleanly
   fx.failNextWardFetch(500);
-  await page.getByLabel("Tỉnh / Thành phố *").selectOption("01");
-  await expect(page.getByRole("button", { name: "Thử tải lại Phường/Xã" })).toBeVisible();
-  await page.getByRole("button", { name: "Thử tải lại Phường/Xã" }).click();
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Phúc Xá");
+  await selectCustomOption(addrModal, "Tỉnh / Thành phố", "01");
+  await expect(addrModal.getByRole("button", { name: "Tải lại Phường/Xã" })).toBeVisible();
+  await addrModal.getByRole("button", { name: "Tải lại Phường/Xã" }).click();
+  const wardTrigger = getCustomSelectTrigger(addrModal, "Phường / Xã");
+  await expect(wardTrigger).toBeEnabled();
+  await expect(wardTrigger).toHaveText("Chọn Phường / Xã");
+  const hanoiWards = await getCustomSelectOptions(addrModal, "Phường / Xã");
+  expect(hanoiWards.some(o => o.value === "00001" && o.label === "Phường Phúc Xá")).toBe(true);
 
   // 5) Selecting a ward then switching province resets wardCode immediately
-  await page.getByLabel("Phường / Xã *").selectOption("00001");
-  await expect(page.getByLabel("Phường / Xã *")).toHaveValue("00001");
-  await page.getByLabel("Tỉnh / Thành phố *").selectOption("79");
-  await expect(page.getByLabel("Phường / Xã *")).toHaveValue("");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Tân Định");
-  await expect(page.getByLabel("Phường / Xã *")).not.toContainText("Phường Phúc Xá");
+  await selectCustomOption(addrModal, "Phường / Xã", "00001");
+  await expectCustomSelectValue(addrModal, "Phường / Xã", "00001");
+  await selectCustomOption(addrModal, "Tỉnh / Thành phố", "79");
+  await expectCustomSelectValue(addrModal, "Phường / Xã", "");
+  await expect(wardTrigger).toBeEnabled();
+  await expect(wardTrigger).toHaveText("Chọn Phường / Xã");
+  const hcmWards = await getCustomSelectOptions(addrModal, "Phường / Xã");
+  expect(hcmWards.some(o => o.label === "Phường Tân Định")).toBe(true);
+  expect(hcmWards.some(o => o.label === "Phường Phúc Xá")).toBe(false);
 
-  // 6) Deterministic out-of-order response race (P2-F4): Province 01 request hits interceptor and stays pending
-  //    while Province 79 resolves first, then Province 01 resolves late -> UI stays strictly on Province 79!
+  // 6) Deterministic out-of-order response race (P2-F4): reload for fresh query cache so Province 01 request hits interceptor
+  //    and stays pending while Province 79 resolves first, then Province 01 resolves late -> UI stays strictly on Province 79!
+  await page.reload();
+  await page.getByRole("tab", { name: /^Địa chỉ/ }).click();
+  await page.getByRole("button", { name: "Thêm địa chỉ mới" }).click();
+  await expect(addrModal).toBeVisible();
+  await expect(getCustomSelectTrigger(addrModal, "Tỉnh / Thành phố")).toBeEnabled();
+
   const hanoiGate = fx.holdNextWardFetch("01");
-  await page.getByLabel("Tỉnh / Thành phố *").selectOption("01");
+  await selectCustomOption(addrModal, "Tỉnh / Thành phố", "01");
   await hanoiGate.started;
-  await page.getByLabel("Tỉnh / Thành phố *").selectOption("79");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Tân Định");
+  await selectCustomOption(addrModal, "Tỉnh / Thành phố", "79");
+  await expect(wardTrigger).toBeEnabled();
+  await expect(wardTrigger).toHaveText("Chọn Phường / Xã");
   hanoiGate.release();
   await hanoiGate.finished;
   expect(fx.calls.some(c => c.path === "/api/v1/store/provinces/01/wards")).toBe(true);
   expect(fx.calls.some(c => c.path === "/api/v1/store/provinces/79/wards")).toBe(true);
-  await expect(page.getByLabel("Tỉnh / Thành phố *")).toHaveValue("79");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Tân Định");
-  await expect(page.getByLabel("Phường / Xã *")).not.toContainText("Phường Phúc Xá");
+  await expectCustomSelectValue(addrModal, "Tỉnh / Thành phố", "79");
+  const raceWards = await getCustomSelectOptions(addrModal, "Phường / Xã");
+  expect(raceWards.some(o => o.label === "Phường Tân Định")).toBe(true);
+  expect(raceWards.some(o => o.label === "Phường Phúc Xá")).toBe(false);
 
-  // 7) P2-F3: wardFilter on >15 wards preserves currently selected active ward option visibly in <select>
-  await page.getByLabel("Phường / Xã *").selectOption("26734");
-  await expect(page.getByLabel("Phường / Xã *")).toHaveValue("26734");
-  await page.getByLabel("Lọc nhanh Phường / Xã").fill("Đa Kao");
-  await expect(page.getByLabel("Phường / Xã *")).toHaveValue("26734");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Tân Định (đang chọn)");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Đa Kao");
+  // 7) P2-F3: built-in searchable <Select> on >15 wards filters options cleanly while preserving selected ward on Escape
+  await selectCustomOption(addrModal, "Phường / Xã", "26734");
+  await expectCustomSelectValue(addrModal, "Phường / Xã", "26734");
+  await expectCustomSelectText(addrModal, "Phường / Xã", "Phường Tân Định");
+  const wardListboxId = await wardTrigger.getAttribute("aria-controls");
+  await wardTrigger.click();
+  const wardListbox = page.locator(`[id="${wardListboxId}"]`);
+  await expect(wardListbox).toBeVisible();
+  const wardSearch = page
+    .locator('[data-ui-select-content="true"]')
+    .filter({ has: wardListbox })
+    .locator('input[type="text"]');
+  await wardSearch.fill("Đa Kao");
+  await expect(wardListbox.getByRole("option", { name: "Phường Đa Kao" })).toBeVisible();
+  await expect(wardListbox.getByRole("option", { name: "Phường Tân Định" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(wardTrigger).toHaveAttribute("aria-expanded", "false");
+  await expectCustomSelectValue(addrModal, "Phường / Xã", "26734");
+  await expectCustomSelectText(addrModal, "Phường / Xã", "Phường Tân Định");
 
   // 8) Empty wards for Province 48 reveals wardNameText fallback and lets staff save cleanly
-  await page.getByLabel("Tỉnh / Thành phố *").selectOption("48");
-  await expect(page.getByText(/chưa có phường\/xã hoạt động trong danh mục/i)).toBeVisible();
-  await page.getByLabel("Tên Phường / Xã nhập tay (dự phòng)").fill("Phường Hải Châu 1");
-  await page.getByLabel("Tên người nhận *").fill("Anh Quân Đà Nẵng");
-  await page.getByLabel("SĐT người nhận *").fill("0912345678");
-  await page.getByLabel("Số nhà, tên đường / thôn xóm *").fill("15 Bạch Đằng");
-  await page.getByRole("button", { name: "Lưu địa chỉ" }).click();
+  await selectCustomOption(addrModal, "Tỉnh / Thành phố", "48");
+  await expect(addrModal.getByText(/chưa có phường\/xã hoạt động trong danh mục/i)).toBeVisible();
+  await addrModal.getByLabel("Tên Phường / Xã nhập tay (dự phòng)").fill("Phường Hải Châu 1");
+  await addrModal.getByLabel("Tên người nhận").fill("Anh Quân Đà Nẵng");
+  await addrModal.getByLabel("SĐT người nhận").fill("0912345678");
+  await addrModal.getByLabel("Số nhà, tên đường / thôn xóm").fill("15 Bạch Đằng");
+  await addrModal.getByRole("button", { name: "Lưu địa chỉ" }).click();
+  await expect(addrModal).toBeHidden();
   await expect(page.getByText("15 Bạch Đằng, Phường Hải Châu 1, Thành phố Đà Nẵng")).toBeVisible();
 
   // 9) P2-F2: Editing an address on an inactive historical province ("99") sends 0 ward requests & saves cleanly
   await page.goto(`/customers/${custB}`);
-  await page.getByRole("tab", { name: /Sổ địa chỉ/ }).click();
+  await page.getByRole("tab", { name: /^Địa chỉ/ }).click();
   await expect(page.getByText("Địa giới cũ (ngừng hoạt động)")).toBeVisible();
   await page.getByRole("button", { name: "Sửa" }).click();
-  await expect(page.getByLabel("Tỉnh / Thành phố *")).toContainText("Tỉnh Lịch Sử (địa giới cũ)");
-  await expect(page.getByLabel("Phường / Xã *")).toContainText("Phường Lịch Sử (địa giới cũ)");
-  await expect(page.getByRole("button", { name: "Thử tải lại Phường/Xã" })).toHaveCount(0);
+  const editAddrModal = getModal(page, "Chỉnh sửa địa chỉ giao hàng");
+  await expect(editAddrModal).toBeVisible();
+  await expectCustomSelectText(editAddrModal, "Tỉnh / Thành phố", "Tỉnh Lịch Sử (địa giới cũ)");
+  await expectCustomSelectText(editAddrModal, "Phường / Xã", "Phường Lịch Sử (địa giới cũ)");
+  await expect(editAddrModal.getByRole("button", { name: "Tải lại Phường/Xã" })).toHaveCount(0);
   expect(fx.calls.filter(c => c.path === "/api/v1/store/provinces/99/wards")).toEqual([]);
-  await page.getByLabel("Tên người nhận *").fill("Trần Thị Lan (Đã cập nhật)");
-  await page.getByRole("button", { name: "Cập nhật địa chỉ" }).click();
-  await expect(page.getByText("Đã cập nhật địa chỉ giao hàng.")).toBeVisible();
+  await editAddrModal.getByLabel("Tên người nhận").fill("Trần Thị Lan (Đã cập nhật)");
+  await editAddrModal.getByRole("button", { name: "Cập nhật địa chỉ" }).click();
+  await expect(editAddrModal).toBeHidden();
+  await expect(page.getByText("Đã cập nhật địa chỉ giao hàng")).toBeVisible();
   await expect(page.getByText("Trần Thị Lan (Đã cập nhật)")).toBeVisible();
 });
 
@@ -1460,13 +1591,13 @@ test("P3-05-B01 customer web accountSummary & Admin verify-account-phone flow wi
   await expect(verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" })).toBeVisible();
 
   // Client-side validation rejects note shorter than 3 chars without calling API.
-  await verifySection.getByLabel("Ghi chú xác minh SĐT *").fill("ab");
+  await verifySection.getByLabel("Ghi chú xác minh SĐT").fill("ab");
   await verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" }).click();
   await expect(verifySection.getByText("Ghi chú xác minh SĐT cần từ 3 đến 500 ký tự.")).toBeVisible();
   expect(fx.calls.filter(c => c.path.endsWith("/verify-account-phone"))).toEqual([]);
 
   // Submit valid verification note -> sends POST verify-account-phone with CSRF + { note, rowVersion }.
-  await verifySection.getByLabel("Ghi chú xác minh SĐT *").fill("Đã gọi xác minh chủ SĐT qua Zalo cá nhân");
+  await verifySection.getByLabel("Ghi chú xác minh SĐT").fill("Đã gọi xác minh chủ SĐT qua Zalo cá nhân");
   await verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" }).click();
 
   await expect(page.getByText("Đã xác minh SĐT tài khoản và mở lịch sử đơn hàng cũ.")).toBeVisible();

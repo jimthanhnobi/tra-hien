@@ -1,8 +1,16 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Lock, MessageSquarePlus, Pencil } from "lucide-react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Lock,
+  MessageSquarePlus,
+  Pencil
+} from "lucide-react";
 import {
   CustomersApi,
   customerInteractionsKey,
@@ -27,7 +35,25 @@ import {
   type ManualInteractionKind
 } from "../../lib/customers-forms";
 import { useAdmin } from "../providers";
-import { Feedback, FormError, Pending } from "../ui";
+import {
+  Badge,
+  Button,
+  CopyableText,
+  DateTimePicker,
+  EmptyState,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Modal,
+  SectionCard,
+  SectionCardBody,
+  SectionCardFooter,
+  SectionCardHeader,
+  Select,
+  Textarea,
+  useToast,
+  type SelectOption
+} from "../ui/index";
 
 const emptyInteractionDraft: InteractionFormDraft = {
   channel: "zalo_personal",
@@ -38,8 +64,25 @@ const emptyInteractionDraft: InteractionFormDraft = {
   orderId: ""
 };
 
+const CHANNEL_OPTIONS: readonly SelectOption[] = interactionChannels.map((ch) => ({
+  value: ch,
+  label: interactionChannelLabels[ch]
+}));
+
+const MANUAL_KIND_OPTIONS: readonly SelectOption[] = manualInteractionKinds.map((k) => ({
+  value: k,
+  label: interactionKindLabels[k]
+}));
+
+const PAGE_SIZE_OPTIONS: readonly SelectOption[] = [10, 20, 50, 100].map((size) => ({
+  value: String(size),
+  label: String(size)
+}));
+
 function draftFromInteraction(item: CustomerInteraction): InteractionFormDraft {
-  const safeKind: ManualInteractionKind = manualInteractionKinds.includes(item.kind as ManualInteractionKind)
+  const safeKind: ManualInteractionKind = manualInteractionKinds.includes(
+    item.kind as ManualInteractionKind
+  )
     ? (item.kind as ManualInteractionKind)
     : "note";
   return {
@@ -63,135 +106,173 @@ export function CustomerInteractionsPanel({
 }) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CustomersApi(admin), [admin]);
+  const toast = useToast();
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
-  const [showCreate, setShowCreate] = useState(false);
-  const [createDraft, setCreateDraft] = useState<InteractionFormDraft>(emptyInteractionDraft);
-  const [createErrors, setCreateErrors] = useState<InteractionFormErrors>({});
-  const [createServerError, setCreateServerError] = useState<unknown>();
-
+  const [formMode, setFormMode] = useState<"closed" | "create" | "edit">("closed");
   const [editingItem, setEditingItem] = useState<CustomerInteraction | null>(null);
-  const [editDraft, setEditDraft] = useState<InteractionFormDraft>(emptyInteractionDraft);
-  const [editErrors, setEditErrors] = useState<InteractionFormErrors>({});
-  const [editServerError, setEditServerError] = useState<unknown>();
+  const [draft, setDraft] = useState<InteractionFormDraft>(emptyInteractionDraft);
+  const [fieldErrors, setFieldErrors] = useState<InteractionFormErrors>({});
+  const [formServerError, setFormServerError] = useState<unknown>();
 
-  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [completingItem, setCompletingItem] = useState<CustomerInteraction | null>(null);
   const [followUpResult, setFollowUpResult] = useState("");
   const [followUpResultError, setFollowUpResultError] = useState<string | null>(null);
   const [completeServerError, setCompleteServerError] = useState<unknown>();
 
-  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
+  const formOpen = canEdit && formMode !== "closed";
+
   const interactionsQuery = useQuery({
     queryKey: [...customerInteractionsKey(customerId), { page, pageSize }],
-    queryFn: ({ signal }) => api.listInteractions(customerId, { page, pageSize }, signal)
+    queryFn: ({ signal }) => api.listInteractions(customerId, { page, pageSize }, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
   });
 
-  // Load recent customer orders only when the editor opens create/edit to pick an optional linked order.
+  // Load recent customer orders only when the editor opens create/edit modal to pick an optional linked order.
   const ordersForSelectQuery = useQuery({
     queryKey: [...customerOrdersKey(customerId), { page: 1, pageSize: 20 }],
     queryFn: ({ signal }) => api.listOrders(customerId, { page: 1, pageSize: 20 }, signal),
-    enabled: canEdit && (showCreate || editingItem !== null),
+    enabled: formOpen,
+    staleTime: 60_000,
     refetchOnWindowFocus: false
   });
 
   const items = interactionsQuery.data?.items ?? [];
   const totalItems = Number(interactionsQuery.data?.totalItems ?? 0);
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const selectableOrders = ordersForSelectQuery.data?.items ?? [];
+  const selectableOrders = useMemo(
+    () => ordersForSelectQuery.data?.items ?? [],
+    [ordersForSelectQuery.data]
+  );
+
+  const orderOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [{ value: "", label: "Không gắn đơn hàng" }];
+    if (
+      formMode === "edit" &&
+      editingItem?.orderId &&
+      !selectableOrders.some((o) => o.id === editingItem.orderId)
+    ) {
+      opts.push({
+        value: editingItem.orderId,
+        label: editingItem.orderCode ?? editingItem.orderId
+      });
+    }
+    for (const ord of selectableOrders) {
+      opts.push({
+        value: ord.id,
+        label: `${ord.code} (${formatVnDateTime(ord.placedAt)})`,
+        keywords: ord.code
+      });
+    }
+    return opts;
+  }, [formMode, editingItem, selectableOrders]);
 
   function openCreate() {
-    setShowCreate(true);
+    setFormMode("create");
     setEditingItem(null);
-    setCompletingId(null);
-    setCreateDraft(emptyInteractionDraft);
-    setCreateErrors({});
-    setCreateServerError(undefined);
-    setNotice("");
+    setDraft(emptyInteractionDraft);
+    setFieldErrors({});
+    setFormServerError(undefined);
   }
 
   function openEdit(item: CustomerInteraction) {
     if (!canEditInteraction(item)) return;
+    setFormMode("edit");
     setEditingItem(item);
-    setShowCreate(false);
-    setCompletingId(null);
-    setEditDraft(draftFromInteraction(item));
-    setEditErrors({});
-    setEditServerError(undefined);
-    setNotice("");
+    setDraft(draftFromInteraction(item));
+    setFieldErrors({});
+    setFormServerError(undefined);
+  }
+
+  function closeForm() {
+    if (pending) return;
+    setFormMode("closed");
+    setEditingItem(null);
+    setFieldErrors({});
+    setFormServerError(undefined);
   }
 
   function openComplete(item: CustomerInteraction) {
-    setCompletingId(item.id);
-    setEditingItem(null);
+    setCompletingItem(item);
     setFollowUpResult("");
     setFollowUpResultError(null);
     setCompleteServerError(undefined);
-    setNotice("");
   }
 
-  async function handleCreate(event: React.FormEvent) {
+  function closeComplete() {
+    if (pending) return;
+    setCompletingItem(null);
+    setFollowUpResult("");
+    setFollowUpResultError(null);
+    setCompleteServerError(undefined);
+  }
+
+  async function handleSubmitForm(event: React.FormEvent) {
     event.preventDefault();
     if (busy.current) return;
-    setCreateServerError(undefined);
-    setNotice("");
-    const { payload, errors } = buildCreateInteractionPayload(createDraft);
-    if (errors || !payload) {
-      setCreateErrors(errors ?? {});
+    setFormServerError(undefined);
+
+    if (formMode === "create") {
+      const { payload, errors } = buildCreateInteractionPayload(draft);
+      if (errors || !payload) {
+        setFieldErrors(errors ?? {});
+        return;
+      }
+      setFieldErrors({});
+      busy.current = true;
+      setPending(true);
+      try {
+        await api.createInteraction(customerId, payload);
+        setFormMode("closed");
+        setDraft(emptyInteractionDraft);
+        setPage(1);
+        toast.success("Đã ghi nhận tương tác mới");
+        await onMutated();
+        await interactionsQuery.refetch();
+      } catch (error) {
+        setFormServerError(error);
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
       return;
     }
-    setCreateErrors({});
-    busy.current = true;
-    setPending(true);
-    try {
-      await api.createInteraction(customerId, payload);
-      setShowCreate(false);
-      setCreateDraft(emptyInteractionDraft);
-      setPage(1);
-      setNotice("Đã ghi nhận tương tác mới.");
-      await onMutated();
-      await interactionsQuery.refetch();
-    } catch (error) {
-      setCreateServerError(error);
-    } finally {
-      busy.current = false;
-      setPending(false);
+
+    if (formMode === "edit" && editingItem) {
+      const { payload, errors } = buildPatchInteractionPayload(editingItem, draft);
+      if (errors || !payload) {
+        setFieldErrors(errors ?? {});
+        return;
+      }
+      setFieldErrors({});
+      busy.current = true;
+      setPending(true);
+      try {
+        await api.patchInteraction(customerId, editingItem.id, payload);
+        setFormMode("closed");
+        setEditingItem(null);
+        toast.success("Đã cập nhật tương tác");
+        await onMutated();
+        await interactionsQuery.refetch();
+      } catch (error) {
+        setFormServerError(error);
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
     }
   }
 
-  async function handleUpdate(event: React.FormEvent) {
+  async function handleComplete(event: React.FormEvent) {
     event.preventDefault();
-    if (busy.current || !editingItem) return;
-    setEditServerError(undefined);
-    setNotice("");
-    const { payload, errors } = buildPatchInteractionPayload(editingItem, editDraft);
-    if (errors || !payload) {
-      setEditErrors(errors ?? {});
-      return;
-    }
-    setEditErrors({});
-    busy.current = true;
-    setPending(true);
-    try {
-      await api.patchInteraction(customerId, editingItem.id, payload);
-      setEditingItem(null);
-      setNotice("Đã cập nhật tương tác.");
-      await onMutated();
-      await interactionsQuery.refetch();
-    } catch (error) {
-      setEditServerError(error);
-    } finally {
-      busy.current = false;
-      setPending(false);
-    }
-  }
-
-  async function handleComplete(item: CustomerInteraction) {
-    if (busy.current) return;
+    if (busy.current || !completingItem) return;
     const validation = validateFollowUpResult(followUpResult);
     if (validation) {
       setFollowUpResultError(validation);
@@ -199,14 +280,15 @@ export function CustomerInteractionsPanel({
     }
     setFollowUpResultError(null);
     setCompleteServerError(undefined);
-    setNotice("");
     busy.current = true;
     setPending(true);
     try {
-      await api.completeFollowUp(customerId, item.id, { result: followUpResult.trim() });
-      setCompletingId(null);
+      await api.completeFollowUp(customerId, completingItem.id, {
+        result: followUpResult.trim()
+      });
+      setCompletingItem(null);
       setFollowUpResult("");
-      setNotice("Đã hoàn thành lịch hẹn chăm sóc.");
+      toast.success("Đã hoàn thành lịch hẹn chăm sóc");
       await onMutated();
       await interactionsQuery.refetch();
     } catch (error) {
@@ -217,432 +299,434 @@ export function CustomerInteractionsPanel({
     }
   }
 
+  const isEdit = formMode === "edit";
+  const followUpLocked = isEdit && editingItem?.followUpDoneAt !== null;
+
   return (
-    <div className="inventory-stack">
-      <div className="inventory-section-header">
-        <div>
-          <h3>Lịch sử tương tác &amp; hẹn chăm sóc ({totalItems})</h3>
-          <p className="hint">
-            Mọi mốc thời gian hiển thị theo giờ Việt Nam (Asia/Ho_Chi_Minh). Tương tác chiến dịch được hệ thống ghi tự động và chỉ đọc.
-          </p>
-        </div>
-        {canEdit && !showCreate && (
-          <button type="button" className="button" onClick={openCreate}>
-            <MessageSquarePlus size={17} aria-hidden="true" />
-            <span>Ghi tương tác mới</span>
-          </button>
+    <div className="min-w-0 space-y-4">
+      <SectionCard>
+        <SectionCardHeader>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+              Lịch sử tương tác &amp; hẹn chăm sóc ({totalItems})
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              Mọi mốc thời gian hiển thị theo giờ Việt Nam (Asia/Ho_Chi_Minh). Tương tác chiến dịch được hệ thống ghi tự động và chỉ đọc.
+            </p>
+          </div>
+          {canEdit && (
+            <Button variant="primary" size="sm" onClick={openCreate}>
+              <MessageSquarePlus size={14} aria-hidden="true" />
+              <span>Ghi tương tác mới</span>
+            </Button>
+          )}
+        </SectionCardHeader>
+
+        <SectionCardBody className="space-y-3">
+          {interactionsQuery.isPending ? (
+            <InlineLoading label="Đang tải lịch sử tương tác…" />
+          ) : interactionsQuery.isError ? (
+            <FormErrorBanner
+              error={interactionsQuery.error}
+              onReload={() => void interactionsQuery.refetch()}
+              reloadLabel="Thử tải lại"
+            />
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<MessageSquarePlus size={22} aria-hidden="true" />}
+              title="Chưa có lịch sử tương tác"
+              description="Ghi nhận cuộc gọi, tin nhắn Zalo hoặc hẹn chăm sóc để đội ngũ cùng nắm bối cảnh khách hàng."
+              action={
+                canEdit ? (
+                  <Button variant="outline" size="sm" onClick={openCreate}>
+                    <MessageSquarePlus size={14} aria-hidden="true" />
+                    <span>Ghi tương tác đầu tiên</span>
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <ol
+              className={`space-y-3 transition-opacity ${
+                interactionsQuery.isFetching ? "opacity-60" : ""
+              }`}
+              aria-label="Dòng thời gian tương tác khách hàng"
+            >
+              {items.map((item) => {
+                const isCampaign = !canEditInteraction(item);
+                const followUpPending = canCompleteFollowUp(item);
+
+                return (
+                  <li
+                    key={item.id}
+                    className={`rounded-[var(--radius)] border p-3.5 ${
+                      isCampaign
+                        ? "border-[#f2d080]/80 bg-[var(--warn-bg)]/25"
+                        : "border-[var(--border)] bg-[var(--bg)]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={isCampaign ? "warn" : "ok"} showDot>
+                          {interactionKindLabels[item.kind] ?? item.kind}
+                        </Badge>
+                        <Badge tone="neu">
+                          {interactionChannelLabels[item.channel] ?? item.channel}
+                        </Badge>
+                        {item.orderCode && (
+                          <CopyableText
+                            variant="code-badge"
+                            size="xs"
+                            value={item.orderCode}
+                            displayText={`Đơn: ${item.orderCode}`}
+                            label="mã đơn hàng"
+                          />
+                        )}
+                      </div>
+                      <span className="text-xs text-[var(--muted)] tabular-nums">
+                        {formatVnDateTime(item.occurredAt)}
+                        {item.staffDisplayName ? ` · ${item.staffDisplayName}` : ""}
+                      </span>
+                    </div>
+
+                    <p className="mt-2.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-[var(--fg)]">
+                      {item.content}
+                    </p>
+
+                    {item.followUpAt && (
+                      <div
+                        className={`mt-3 rounded-[var(--radius-md)] border px-3 py-2 text-xs ${
+                          item.followUpDoneAt
+                            ? "border-[var(--primary-border)] bg-[var(--ok-bg)]/60 text-[var(--ok-fg)]"
+                            : "border-[#f2d080] bg-[var(--warn-bg)]/70 text-[var(--warn-fg)]"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={item.followUpDoneAt ? "ok" : "warn"} showDot>
+                            {item.followUpDoneAt ? "Đã hoàn thành hẹn" : "Đang hẹn chăm sóc"}
+                          </Badge>
+                          <span className="tabular-nums">
+                            Hẹn lúc: <strong>{formatVnDateTime(item.followUpAt)}</strong>
+                          </span>
+                        </div>
+                        {item.followUpDoneAt && (
+                          <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--fg-2)]">
+                            Hoàn thành lúc {formatVnDateTime(item.followUpDoneAt)}
+                            {item.followUpResult ? ` — Kết quả: ${item.followUpResult}` : ""}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {isCampaign && (
+                      <p className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                        <Lock size={13} aria-hidden="true" />
+                        <span>Tương tác chiến dịch tự động — không chỉnh sửa nội dung</span>
+                      </p>
+                    )}
+
+                    {canEdit && (!isCampaign || followUpPending) && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-soft)] pt-2.5">
+                        {!isCampaign && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openEdit(item)}
+                          >
+                            <Pencil size={13} aria-hidden="true" />
+                            <span>Chỉnh sửa</span>
+                          </Button>
+                        )}
+                        {followUpPending && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => openComplete(item)}
+                          >
+                            <CheckCircle2 size={14} aria-hidden="true" />
+                            <span>Hoàn thành hẹn</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </SectionCardBody>
+
+        {totalItems > 0 && (totalPages > 1 || pageSize !== 20) && (
+          <SectionCardFooter className="text-xs">
+            <p role="status" className="text-[var(--muted)] tabular-nums">
+              Trang {page} / {totalPages} · {totalItems} tương tác
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center gap-1.5 font-medium text-[var(--fg)]">
+                <span className="whitespace-nowrap">Mỗi trang</span>
+                <div className="w-[74px] shrink-0">
+                  <Select
+                    size="sm"
+                    searchable={false}
+                    align="end"
+                    ariaLabel="Số tương tác mỗi trang"
+                    value={String(pageSize)}
+                    options={PAGE_SIZE_OPTIONS}
+                    onValueChange={(next) => {
+                      setPageSize(Number(next));
+                      setPage(1);
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                >
+                  <ChevronLeft size={14} aria-hidden="true" />
+                  <span>Trước</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                >
+                  <span>Sau</span>
+                  <ChevronRight size={14} aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          </SectionCardFooter>
         )}
-      </div>
+      </SectionCard>
 
-      {notice && <Feedback>{notice}</Feedback>}
+      <Modal
+        open={formOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeForm();
+        }}
+        size="lg"
+        title={formMode === "create" ? "Ghi nhận tương tác mới" : "Chỉnh sửa tương tác"}
+        subtitle="Mọi mốc thời gian sử dụng giờ Việt Nam (UTC+7)."
+        footer={
+          <>
+            <Button variant="outline" size="md" disabled={pending} onClick={closeForm}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="customer-interaction-form"
+              variant="primary"
+              size="md"
+              disabled={pending}
+            >
+              {pending && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
+              <span>
+                {pending
+                  ? "Đang lưu…"
+                  : formMode === "create"
+                    ? "Lưu tương tác"
+                    : "Lưu thay đổi"}
+              </span>
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="customer-interaction-form"
+          onSubmit={(event) => void handleSubmitForm(event)}
+          noValidate
+          className="min-w-0 space-y-4"
+        >
+          <FormErrorBanner error={formServerError} />
 
-      {canEdit && showCreate && (
-        <form className="catalog-form inventory-form-card" onSubmit={event => void handleCreate(event)} noValidate>
-          <h3>Ghi nhận tương tác mới</h3>
-          <FormError error={createServerError} />
-
-          <div className="catalog-fields">
-            <div className="product-field">
-              <label htmlFor="ix-create-channel">Kênh liên hệ *</label>
-              <select
-                id="ix-create-channel"
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField id="ix-channel" label="Kênh liên hệ" required>
+              <Select
+                id="ix-channel"
+                searchable={false}
                 disabled={pending}
-                value={createDraft.channel}
-                onChange={e => setCreateDraft(prev => ({ ...prev, channel: e.target.value as InteractionChannel }))}
-              >
-                {interactionChannels.map(ch => (
-                  <option key={ch} value={ch}>{interactionChannelLabels[ch]}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="product-field">
-              <label htmlFor="ix-create-kind">Loại tương tác *</label>
-              <select
-                id="ix-create-kind"
-                disabled={pending}
-                value={createDraft.kind}
-                onChange={e => setCreateDraft(prev => ({ ...prev, kind: e.target.value as ManualInteractionKind }))}
-              >
-                {manualInteractionKinds.map(k => (
-                  <option key={k} value={k}>{interactionKindLabels[k]}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="product-field">
-              <label htmlFor="ix-create-occurred">Thời điểm tương tác (giờ VN, để trống = hiện tại)</label>
-              <input
-                id="ix-create-occurred"
-                type="datetime-local"
-                disabled={pending}
-                value={createDraft.occurredAt}
-                aria-invalid={Boolean(createErrors.occurredAt)}
-                onChange={e => setCreateDraft(prev => ({ ...prev, occurredAt: e.target.value }))}
+                ariaLabel="Kênh liên hệ"
+                value={draft.channel}
+                options={CHANNEL_OPTIONS}
+                onValueChange={(next) =>
+                  setDraft((prev) => ({ ...prev, channel: next as InteractionChannel }))
+                }
               />
-              {createErrors.occurredAt && <p className="field-error">{createErrors.occurredAt}</p>}
-            </div>
+            </FormField>
 
-            <div className="product-field">
-              <label htmlFor="ix-create-followup">Hẹn chăm sóc lại (giờ VN, tùy chọn)</label>
-              <input
-                id="ix-create-followup"
-                type="datetime-local"
+            <FormField id="ix-kind" label="Loại tương tác" required>
+              <Select
+                id="ix-kind"
+                searchable={false}
                 disabled={pending}
-                value={createDraft.followUpAt}
-                aria-invalid={Boolean(createErrors.followUpAt)}
-                onChange={e => setCreateDraft(prev => ({ ...prev, followUpAt: e.target.value }))}
+                ariaLabel="Loại tương tác"
+                value={draft.kind}
+                options={MANUAL_KIND_OPTIONS}
+                onValueChange={(next) =>
+                  setDraft((prev) => ({ ...prev, kind: next as ManualInteractionKind }))
+                }
               />
-              {createErrors.followUpAt && <p className="field-error">{createErrors.followUpAt}</p>}
-            </div>
+            </FormField>
 
-            <div className="product-field">
-              <label htmlFor="ix-create-order">Đơn hàng liên kết (tùy chọn)</label>
-              <select
-                id="ix-create-order"
+            <FormField
+              id="ix-occurred"
+              label={
+                formMode === "create"
+                  ? "Thời điểm tương tác (để trống = hiện tại)"
+                  : "Thời điểm tương tác (giờ VN)"
+              }
+              error={fieldErrors.occurredAt}
+            >
+              <DateTimePicker
+                id="ix-occurred"
+                clearable={!isEdit}
                 disabled={pending}
-                value={createDraft.orderId}
-                aria-invalid={Boolean(createErrors.orderId)}
-                onChange={e => setCreateDraft(prev => ({ ...prev, orderId: e.target.value }))}
-              >
-                <option value="">Không gắn đơn hàng</option>
-                {selectableOrders.map(ord => (
-                  <option key={ord.id} value={ord.id}>
-                    {ord.code} ({formatVnDateTime(ord.placedAt)})
-                  </option>
-                ))}
-              </select>
-              {createErrors.orderId && <p className="field-error">{createErrors.orderId}</p>}
-            </div>
+                invalid={Boolean(fieldErrors.occurredAt)}
+                ariaLabel="Thời điểm tương tác"
+                ariaDescribedBy={fieldErrors.occurredAt ? "ix-occurred-error" : undefined}
+                value={draft.occurredAt}
+                onValueChange={(next) => setDraft((prev) => ({ ...prev, occurredAt: next }))}
+              />
+            </FormField>
+
+            <FormField
+              id="ix-followup"
+              label="Hẹn chăm sóc lại (giờ VN, tùy chọn)"
+              hint={
+                followUpLocked
+                  ? "Lịch hẹn đã hoàn thành — không thể thay đổi thời điểm hẹn."
+                  : undefined
+              }
+              error={fieldErrors.followUpAt}
+            >
+              <DateTimePicker
+                id="ix-followup"
+                clearable
+                align="end"
+                disabled={pending || followUpLocked}
+                invalid={Boolean(fieldErrors.followUpAt)}
+                ariaLabel="Hẹn chăm sóc lại"
+                ariaDescribedBy={
+                  [
+                    followUpLocked ? "ix-followup-hint" : null,
+                    fieldErrors.followUpAt ? "ix-followup-error" : null
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+                value={draft.followUpAt}
+                onValueChange={(next) => setDraft((prev) => ({ ...prev, followUpAt: next }))}
+              />
+            </FormField>
           </div>
 
-          <div className="product-field">
-            <label htmlFor="ix-create-content">Nội dung trao đổi *</label>
-            <textarea
-              id="ix-create-content"
-              rows={3}
+          <FormField
+            id="ix-order"
+            label="Đơn hàng liên kết (tùy chọn)"
+            error={fieldErrors.orderId}
+          >
+            <Select
+              id="ix-order"
+              searchable="auto"
+              searchPlaceholder="Tìm mã đơn hàng…"
+              disabled={pending}
+              invalid={Boolean(fieldErrors.orderId)}
+              ariaLabel="Đơn hàng liên kết"
+              value={draft.orderId}
+              options={orderOptions}
+              onValueChange={(next) => setDraft((prev) => ({ ...prev, orderId: next }))}
+            />
+          </FormField>
+
+          <FormField
+            id="ix-content"
+            label="Nội dung trao đổi"
+            required
+            error={fieldErrors.content}
+          >
+            <Textarea
+              id="ix-content"
+              rows={4}
               maxLength={4000}
               required
               disabled={pending}
-              value={createDraft.content}
-              aria-invalid={Boolean(createErrors.content)}
-              onChange={e => setCreateDraft(prev => ({ ...prev, content: e.target.value }))}
+              invalid={Boolean(fieldErrors.content)}
+              value={draft.content}
+              onChange={(e) => setDraft((prev) => ({ ...prev, content: e.target.value }))}
               placeholder="Ghi ngắn gọn nhu cầu khách, mẫu ấm/trà đang quan tâm, cam kết gọi lại…"
             />
-            {createErrors.content && <p className="field-error">{createErrors.content}</p>}
-          </div>
-
-          <div className="catalog-actions inventory-form-actions">
-            <button type="submit" className="button" disabled={pending}>
-              {pending ? "Đang lưu…" : "Lưu tương tác"}
-            </button>
-            <button
-              type="button"
-              className="button secondary"
-              disabled={pending}
-              onClick={() => setShowCreate(false)}
-            >
-              Hủy
-            </button>
-          </div>
+          </FormField>
         </form>
-      )}
+      </Modal>
 
-      {interactionsQuery.isPending ? (
-        <Pending>Đang tải lịch sử tương tác…</Pending>
-      ) : interactionsQuery.isError ? (
-        <div>
-          <FormError error={interactionsQuery.error} />
-          <button type="button" className="button secondary" onClick={() => void interactionsQuery.refetch()}>
-            Thử tải lại
-          </button>
-        </div>
-      ) : items.length === 0 ? (
-        <div className="empty-state">
-          <h3>Chưa có lịch sử tương tác</h3>
-          <p>Ghi nhận cuộc gọi, tin nhắn Zalo hoặc hẹn chăm sóc để đội ngũ cùng nắm bối cảnh khách hàng.</p>
-        </div>
-      ) : (
-        <>
-          <ol className="customer-timeline" aria-label="Dòng thời gian tương tác khách hàng">
-            {items.map(item => {
-              const isCampaign = !canEditInteraction(item);
-              const isEditing = editingItem?.id === item.id;
-              const isCompleting = completingId === item.id;
-              const followUpPending = canCompleteFollowUp(item);
-
-              return (
-                <li key={item.id} className={`customer-card ${isCampaign ? "is-campaign" : ""}`}>
-                  {isEditing ? (
-                    <form className="inventory-stack" onSubmit={event => void handleUpdate(event)} noValidate>
-                      <h4>Chỉnh sửa tương tác</h4>
-                      <FormError error={editServerError} />
-                      <div className="catalog-fields">
-                        <div className="product-field">
-                          <label htmlFor={`ix-edit-channel-${item.id}`}>Kênh liên hệ</label>
-                          <select
-                            id={`ix-edit-channel-${item.id}`}
-                            disabled={pending}
-                            value={editDraft.channel}
-                            onChange={e => setEditDraft(prev => ({ ...prev, channel: e.target.value as InteractionChannel }))}
-                          >
-                            {interactionChannels.map(ch => (
-                              <option key={ch} value={ch}>{interactionChannelLabels[ch]}</option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="product-field">
-                          <label htmlFor={`ix-edit-kind-${item.id}`}>Loại tương tác</label>
-                          <select
-                            id={`ix-edit-kind-${item.id}`}
-                            disabled={pending}
-                            value={editDraft.kind}
-                            onChange={e => setEditDraft(prev => ({ ...prev, kind: e.target.value as ManualInteractionKind }))}
-                          >
-                            {manualInteractionKinds.map(k => (
-                              <option key={k} value={k}>{interactionKindLabels[k]}</option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="product-field">
-                          <label htmlFor={`ix-edit-occurred-${item.id}`}>Thời điểm tương tác (giờ VN)</label>
-                          <input
-                            id={`ix-edit-occurred-${item.id}`}
-                            type="datetime-local"
-                            disabled={pending}
-                            value={editDraft.occurredAt}
-                            aria-invalid={Boolean(editErrors.occurredAt)}
-                            onChange={e => setEditDraft(prev => ({ ...prev, occurredAt: e.target.value }))}
-                          />
-                          {editErrors.occurredAt && <p className="field-error">{editErrors.occurredAt}</p>}
-                        </div>
-
-                        <div className="product-field">
-                          <label htmlFor={`ix-edit-followup-${item.id}`}>Hẹn chăm sóc lại (giờ VN)</label>
-                          <input
-                            id={`ix-edit-followup-${item.id}`}
-                            type="datetime-local"
-                            disabled={pending || item.followUpDoneAt !== null}
-                            value={editDraft.followUpAt}
-                            aria-invalid={Boolean(editErrors.followUpAt)}
-                            onChange={e => setEditDraft(prev => ({ ...prev, followUpAt: e.target.value }))}
-                          />
-                          {item.followUpDoneAt !== null && (
-                            <p className="hint">Lịch hẹn đã hoàn thành — không thể thay đổi thời điểm hẹn.</p>
-                          )}
-                          {editErrors.followUpAt && <p className="field-error">{editErrors.followUpAt}</p>}
-                        </div>
-
-                        <div className="product-field">
-                          <label htmlFor={`ix-edit-order-${item.id}`}>Đơn hàng liên kết</label>
-                          <select
-                            id={`ix-edit-order-${item.id}`}
-                            disabled={pending}
-                            value={editDraft.orderId}
-                            onChange={e => setEditDraft(prev => ({ ...prev, orderId: e.target.value }))}
-                          >
-                            <option value="">Không gắn đơn hàng</option>
-                            {item.orderId && !selectableOrders.some(o => o.id === item.orderId) && (
-                              <option value={item.orderId}>{item.orderCode ?? item.orderId}</option>
-                            )}
-                            {selectableOrders.map(ord => (
-                              <option key={ord.id} value={ord.id}>
-                                {ord.code} ({formatVnDateTime(ord.placedAt)})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="product-field">
-                        <label htmlFor={`ix-edit-content-${item.id}`}>Nội dung trao đổi *</label>
-                        <textarea
-                          id={`ix-edit-content-${item.id}`}
-                          rows={3}
-                          maxLength={4000}
-                          required
-                          disabled={pending}
-                          value={editDraft.content}
-                          aria-invalid={Boolean(editErrors.content)}
-                          onChange={e => setEditDraft(prev => ({ ...prev, content: e.target.value }))}
-                        />
-                        {editErrors.content && <p className="field-error">{editErrors.content}</p>}
-                      </div>
-
-                      <div className="catalog-actions inventory-form-actions">
-                        <button type="submit" className="button" disabled={pending}>
-                          {pending ? "Đang lưu…" : "Lưu thay đổi"}
-                        </button>
-                        <button
-                          type="button"
-                          className="button secondary"
-                          disabled={pending}
-                          onClick={() => setEditingItem(null)}
-                        >
-                          Hủy
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="customer-card-header">
-                        <div className="inventory-badges">
-                          <span className={`inventory-badge ${isCampaign ? "is-warning" : "is-ok"}`}>
-                            {interactionKindLabels[item.kind] ?? item.kind}
-                          </span>
-                          <span className="inventory-badge is-muted">
-                            {interactionChannelLabels[item.channel] ?? item.channel}
-                          </span>
-                          {item.orderCode && (
-                            <span className="inventory-badge is-muted">Đơn: {item.orderCode}</span>
-                          )}
-                        </div>
-                        <span className="customer-timestamp">
-                          {formatVnDateTime(item.occurredAt)}
-                          {item.staffDisplayName ? ` · ${item.staffDisplayName}` : ""}
-                        </span>
-                      </div>
-
-                      <p className="customer-multiline">{item.content}</p>
-
-                      {item.followUpAt && (
-                        <div className={`customer-followup-box ${item.followUpDoneAt ? "is-done" : "is-pending"}`}>
-                          <div className="inventory-badges">
-                            <span className={`inventory-badge ${item.followUpDoneAt ? "is-ok" : "is-warning"}`}>
-                              {item.followUpDoneAt ? "Đã hoàn thành hẹn" : "Đang hẹn chăm sóc"}
-                            </span>
-                            <span>Hẹn lúc: <strong>{formatVnDateTime(item.followUpAt)}</strong></span>
-                          </div>
-                          {item.followUpDoneAt && (
-                            <p className="hint">
-                              Hoàn thành lúc {formatVnDateTime(item.followUpDoneAt)}
-                              {item.followUpResult ? ` — Kết quả: ${item.followUpResult}` : ""}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {isCampaign && (
-                        <p className="customer-readonly-pill">
-                          <Lock size={14} aria-hidden="true" />
-                          <span>Tương tác chiến dịch tự động — không chỉnh sửa nội dung</span>
-                        </p>
-                      )}
-
-                      {isCompleting ? (
-                        <div className="customer-inline-form">
-                          <FormError error={completeServerError} />
-                          <div className="product-field">
-                            <label htmlFor={`ix-complete-result-${item.id}`}>Kết quả chăm sóc *</label>
-                            <textarea
-                              id={`ix-complete-result-${item.id}`}
-                              rows={2}
-                              maxLength={4000}
-                              disabled={pending}
-                              value={followUpResult}
-                              aria-invalid={Boolean(followUpResultError)}
-                              onChange={e => setFollowUpResult(e.target.value)}
-                              placeholder="Nhập kết quả trao đổi với khách…"
-                            />
-                            {followUpResultError && <p className="field-error">{followUpResultError}</p>}
-                          </div>
-                          <div className="catalog-actions inventory-form-actions">
-                            <button
-                              type="button"
-                              className="button"
-                              disabled={pending}
-                              onClick={() => void handleComplete(item)}
-                            >
-                              <CheckCircle2 size={16} aria-hidden="true" />
-                              <span>{pending ? "Đang lưu…" : "Xác nhận hoàn thành"}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="button secondary"
-                              disabled={pending}
-                              onClick={() => setCompletingId(null)}
-                            >
-                              Hủy
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        canEdit && (
-                          <div className="catalog-actions inventory-form-actions">
-                            {!isCampaign && (
-                              <button
-                                type="button"
-                                className="button secondary"
-                                onClick={() => openEdit(item)}
-                              >
-                                <Pencil size={15} aria-hidden="true" />
-                                <span>Chỉnh sửa</span>
-                              </button>
-                            )}
-                            {followUpPending && (
-                              <button
-                                type="button"
-                                className="button"
-                                onClick={() => openComplete(item)}
-                              >
-                                <CheckCircle2 size={16} aria-hidden="true" />
-                                <span>Hoàn thành hẹn</span>
-                              </button>
-                            )}
-                          </div>
-                        )
-                      )}
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-
-          {totalPages > 1 && (
-            <div className="pagination">
-              <p role="status">
-                Trang {page} / {totalPages} · {totalItems} tương tác
-              </p>
-              <label>
-                Số mục
-                <select
-                  aria-label="Số tương tác mỗi trang"
-                  value={pageSize}
-                  onChange={e => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                >
-                  {[10, 20, 50, 100].map(size => (
-                    <option key={size} value={size}>{size}</option>
-                  ))}
-                </select>
-              </label>
-              <div>
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={page <= 1}
-                  onClick={() => setPage(prev => Math.max(1, prev - 1))}
-                >
-                  Trang trước
-                </button>
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
-                >
-                  Trang sau
-                </button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
+      <Modal
+        open={Boolean(completingItem)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeComplete();
+        }}
+        size="md"
+        title="Hoàn thành lịch hẹn chăm sóc"
+        subtitle={
+          completingItem?.followUpAt
+            ? `Lịch hẹn lúc ${formatVnDateTime(completingItem.followUpAt)}`
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="outline" size="md" disabled={pending} onClick={closeComplete}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="ix-complete-followup-form"
+              variant="primary"
+              size="md"
+              disabled={pending}
+            >
+              {pending ? (
+                <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+              ) : (
+                <CheckCircle2 size={14} aria-hidden="true" />
+              )}
+              <span>{pending ? "Đang lưu…" : "Xác nhận hoàn thành"}</span>
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="ix-complete-followup-form"
+          onSubmit={(event) => void handleComplete(event)}
+          noValidate
+          className="min-w-0 space-y-3"
+        >
+          <FormErrorBanner error={completeServerError} />
+          <FormField
+            id="ix-complete-result"
+            label="Kết quả chăm sóc"
+            required
+            error={followUpResultError ?? undefined}
+          >
+            <Textarea
+              id="ix-complete-result"
+              rows={3}
+              maxLength={4000}
+              disabled={pending}
+              invalid={Boolean(followUpResultError)}
+              value={followUpResult}
+              onChange={(e) => {
+                setFollowUpResult(e.target.value);
+                if (followUpResultError) setFollowUpResultError(null);
+              }}
+              placeholder="Nhập kết quả trao đổi với khách…"
+            />
+          </FormField>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -1,10 +1,21 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import {
+  Ban,
+  BookOpen,
+  CheckCircle2,
+  FileX2,
+  Loader2,
+  PackagePlus,
+  Plus,
+  Trash2
+} from "lucide-react";
 import { ApiError, isConcurrencyConflict } from "../../lib/api";
+import { cn } from "../../lib/cn";
 import {
   InventoryApi,
   inventoryAlertsKey,
@@ -24,6 +35,7 @@ import {
   isUuid,
   receiptStatusLabels,
   resolvePostIdempotencyKey,
+  shortVariantId,
   toVnDateTimeLocal,
   type InventoryPermissions,
   type PostIdempotencyState,
@@ -32,7 +44,31 @@ import {
 } from "../../lib/inventory-forms";
 import { useProductNavigationGuard } from "../products/product-navigation";
 import { useAdmin } from "../providers";
-import { Confirmation, Feedback, FormError, Pending } from "../ui";
+import {
+  Alert,
+  Button,
+  ConfirmDialog,
+  CopyableText,
+  DateTimePicker,
+  EmptyState,
+  FormErrorBanner,
+  FormField,
+  InlineLoading,
+  Input,
+  PageHeader,
+  RECEIPT_STATUS_BADGE,
+  RowContextMenu,
+  RowContextMenuButton,
+  SectionCard,
+  SectionCardBody,
+  SectionCardHeader,
+  StatusBadge,
+  Textarea,
+  buttonClassName,
+  useRowContextMenu,
+  useToast,
+  type RowContextMenuItem
+} from "../ui/index";
 import { VariantIdentity, VariantPicker, useHydratedVariantLabels } from "./variant-picker";
 
 function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDraft {
@@ -40,40 +76,64 @@ function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDra
     supplierName: doc.document.supplierName ?? "",
     receivedAt: toVnDateTimeLocal(doc.document.receivedAt),
     note: doc.document.note ?? "",
-    lines: doc.lines.map(line => ({
+    lines: doc.lines.map((line) => ({
       variantId: line.variantId,
       quantity: String(line.quantity),
-      unitCostVnd: canReadCosts && line.unitCostVnd !== null && line.unitCostVnd !== undefined ? String(line.unitCostVnd) : "",
+      unitCostVnd:
+        canReadCosts && line.unitCostVnd !== null && line.unitCostVnd !== undefined
+          ? String(line.unitCostVnd)
+          : "",
       isExisting: true
     }))
   };
 }
 
 function draftsEqual(a: ReceiptFormDraft, b: ReceiptFormDraft): boolean {
-  if (a.supplierName !== b.supplierName || a.receivedAt !== b.receivedAt || a.note !== b.note) return false;
+  if (
+    a.supplierName !== b.supplierName ||
+    a.receivedAt !== b.receivedAt ||
+    a.note !== b.note
+  ) {
+    return false;
+  }
   if (a.lines.length !== b.lines.length) return false;
   return a.lines.every((line, i) => {
     const other = b.lines[i];
-    return line.variantId === other.variantId
-      && line.quantity === other.quantity
-      && line.unitCostVnd === other.unitCostVnd
-      && line.isExisting === other.isExisting;
+    return (
+      line.variantId === other.variantId &&
+      line.quantity === other.quantity &&
+      line.unitCostVnd === other.unitCostVnd &&
+      line.isExisting === other.isExisting
+    );
   });
 }
 
-export function ReceiptCreate({ perms, initialVariantId }: { perms: InventoryPermissions; initialVariantId?: string }) {
+export function ReceiptCreate({
+  perms,
+  initialVariantId
+}: {
+  perms: InventoryPermissions;
+  initialVariantId?: string;
+}) {
   const initialDraft: ReceiptFormDraft = {
     supplierName: "",
     receivedAt: "",
     note: "",
-    lines: initialVariantId && isUuid(initialVariantId)
-      ? [{ variantId: initialVariantId, quantity: "1", unitCostVnd: "", isExisting: false }]
-      : []
+    lines:
+      initialVariantId && isUuid(initialVariantId)
+        ? [{ variantId: initialVariantId, quantity: "1", unitCostVnd: "", isExisting: false }]
+        : []
   };
   return <ReceiptEditorBody mode="create" perms={perms} initialDraft={initialDraft} />;
 }
 
-export function ReceiptDetail({ id, perms }: { id: string; perms: InventoryPermissions }) {
+export function ReceiptDetail({
+  id,
+  perms
+}: {
+  id: string;
+  perms: InventoryPermissions;
+}) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -83,22 +143,34 @@ export function ReceiptDetail({ id, perms }: { id: string; perms: InventoryPermi
     refetchOnWindowFocus: false
   });
 
-  if (query.isPending) return <Pending>Đang tải phiếu nhập…</Pending>;
+  if (query.isPending) {
+    return <InlineLoading label="Đang tải phiếu nhập…" />;
+  }
+
   if (query.isError) {
     if (query.error instanceof ApiError && query.error.status === 404) {
       return (
-        <section className="empty-state">
-          <h2>Không tìm thấy phiếu nhập</h2>
-          <p>Phiếu nhập không tồn tại hoặc đường dẫn không hợp lệ.</p>
-          <Link className="button" href="/inventory/receipts">Về danh sách phiếu nhập</Link>
-        </section>
+        <EmptyState
+          icon={<FileX2 size={22} />}
+          title="Không tìm thấy phiếu nhập"
+          description="Phiếu nhập không tồn tại hoặc đường dẫn không hợp lệ."
+          action={
+            <Link
+              href="/inventory/receipts"
+              className={buttonClassName({ variant: "primary", size: "md" })}
+            >
+              Về danh sách phiếu nhập
+            </Link>
+          }
+        />
       );
     }
     return (
-      <div>
-        <FormError error={query.error} />
-        <button type="button" className="button secondary" onClick={() => void query.refetch()}>Thử tải lại</button>
-      </div>
+      <FormErrorBanner
+        error={query.error}
+        onReload={() => void query.refetch()}
+        reloadLabel="Thử tải lại"
+      />
     );
   }
 
@@ -111,7 +183,8 @@ export function ReceiptDetail({ id, perms }: { id: string; perms: InventoryPermi
       initialDraft={receiptToDraft(query.data, perms.canReadCosts)}
       onReloadLatest={async () => {
         const result = await query.refetch();
-        if (result.data) setReloadNonce(n => n + 1);
+        if (result.error) throw result.error;
+        if (result.data) setReloadNonce((n) => n + 1);
       }}
     />
   );
@@ -133,16 +206,21 @@ function ReceiptEditorBody({
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const router = useRouter();
+  const toast = useToast();
 
   const [doc, setDoc] = useState<ReceiptView | undefined>(initialDoc);
   const [baseline, setBaseline] = useState<ReceiptFormDraft>(initialDraft);
   const [draft, setDraft] = useState<ReceiptFormDraft>(initialDraft);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [postConfirmOpen, setPostConfirmOpen] = useState(false);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<ReceiptValidationErrors>({ lineFields: {} });
   const [apiError, setApiError] = useState<unknown>();
-  const [feedback, setFeedback] = useState("");
   const [staleConflict, setStaleConflict] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"save" | "post" | "cancel" | "reload" | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "save" | "post" | "cancel" | "reload" | null
+  >(null);
+  const lineContextMenu = useRowContextMenu<string>();
   const busy = useRef(false);
   const postIdemRef = useRef<PostIdempotencyState | null>(null);
 
@@ -151,15 +229,14 @@ function ReceiptEditorBody({
   const lineErrors = useMemo(() => extractLineErrors(apiError), [apiError]);
   const statusChanged = isInvalidStatusTransition(apiError);
 
-  const variantIds = useMemo(() => draft.lines.map(l => l.variantId), [draft.lines]);
+  const variantIds = useMemo(() => draft.lines.map((l) => l.variantId), [draft.lines]);
   const labels = useHydratedVariantLabels(variantIds, perms.canRead);
 
   useProductNavigationGuard(dirty, pendingAction !== null);
 
-  async function handleSave(event: React.FormEvent) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || staleConflict) return;
-    setFeedback("");
     setApiError(undefined);
 
     if (mode === "create") {
@@ -175,9 +252,17 @@ function ReceiptEditorBody({
         const created = await api.createReceipt(built.payload);
         queries.setQueryData(inventoryReceiptKey(created.document.id), created);
         void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "list"] });
+        void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "summary"] });
+        toast.success("Đã tạo phiếu nhập nháp", created.document.code);
         router.replace(`/inventory/receipts/${created.document.id}`);
       } catch (error) {
         setApiError(error);
+        toast.error(
+          isConcurrencyConflict(error)
+            ? "Xung đột phiên bản phiếu nhập"
+            : "Thao tác phiếu nhập thất bại",
+          "Kiểm tra thông báo chi tiết trên màn hình."
+        );
       } finally {
         busy.current = false;
         setPendingAction(null);
@@ -202,10 +287,17 @@ function ReceiptEditorBody({
       setDraft(nextDraft);
       queries.setQueryData(inventoryReceiptKey(updated.document.id), updated);
       void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "list"] });
-      setFeedback("Đã lưu bản nháp phiếu nhập.");
+      void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "summary"] });
+      toast.success("Đã lưu bản nháp phiếu nhập", updated.document.code);
     } catch (error) {
       setApiError(error);
       if (isConcurrencyConflict(error)) setStaleConflict(true);
+      toast.error(
+        isConcurrencyConflict(error)
+          ? "Xung đột phiên bản phiếu nhập"
+          : "Thao tác phiếu nhập thất bại",
+        "Kiểm tra thông báo chi tiết trên màn hình."
+      );
     } finally {
       busy.current = false;
       setPendingAction(null);
@@ -214,14 +306,21 @@ function ReceiptEditorBody({
 
   async function handlePost() {
     if (busy.current || staleConflict || !doc) return;
-    setFeedback("");
     setApiError(undefined);
-    const idem = resolvePostIdempotencyKey(postIdemRef.current, doc.document.id, doc.document.rowVersion);
+    const idem = resolvePostIdempotencyKey(
+      postIdemRef.current,
+      doc.document.id,
+      doc.document.rowVersion
+    );
     postIdemRef.current = idem;
     busy.current = true;
     setPendingAction("post");
     try {
-      const posted = await api.postReceipt(doc.document.id, doc.document.rowVersion, idem.key);
+      const posted = await api.postReceipt(
+        doc.document.id,
+        doc.document.rowVersion,
+        idem.key
+      );
       const nextDoc: ReceiptView = {
         ...doc,
         document: {
@@ -235,11 +334,21 @@ function ReceiptEditorBody({
       void queries.invalidateQueries({ queryKey: inventoryReceiptsKey });
       void queries.invalidateQueries({ queryKey: inventoryStockKey });
       void queries.invalidateQueries({ queryKey: inventoryAlertsKey });
-      setFeedback(`Đã chốt phiếu nhập ${doc.document.code} vào sổ kho.`);
+      toast.success(
+        `Đã chốt phiếu nhập ${doc.document.code}`,
+        "Tồn kho và sổ kho đã được cập nhật."
+      );
     } catch (error) {
       setApiError(error);
       if (isConcurrencyConflict(error)) setStaleConflict(true);
+      toast.error(
+        isConcurrencyConflict(error)
+          ? "Xung đột phiên bản phiếu nhập"
+          : "Thao tác phiếu nhập thất bại",
+        "Kiểm tra thông báo chi tiết trên màn hình."
+      );
     } finally {
+      setPostConfirmOpen(false);
       busy.current = false;
       setPendingAction(null);
     }
@@ -247,7 +356,6 @@ function ReceiptEditorBody({
 
   async function handleCancel() {
     if (busy.current || staleConflict || !doc) return;
-    setFeedback("");
     setApiError(undefined);
     busy.current = true;
     setPendingAction("cancel");
@@ -259,11 +367,19 @@ function ReceiptEditorBody({
       setDraft(nextDraft);
       queries.setQueryData(inventoryReceiptKey(cancelled.document.id), cancelled);
       void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "list"] });
-      setFeedback(`Đã hủy phiếu nhập nháp ${cancelled.document.code}.`);
+      void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "summary"] });
+      toast.info(`Đã hủy phiếu nhập nháp ${cancelled.document.code}`);
     } catch (error) {
       setApiError(error);
       if (isConcurrencyConflict(error)) setStaleConflict(true);
+      toast.error(
+        isConcurrencyConflict(error)
+          ? "Xung đột phiên bản phiếu nhập"
+          : "Thao tác phiếu nhập thất bại",
+        "Kiểm tra thông báo chi tiết trên màn hình."
+      );
     } finally {
+      setCancelConfirmOpen(false);
       busy.current = false;
       setPendingAction(null);
     }
@@ -275,309 +391,712 @@ function ReceiptEditorBody({
     setPendingAction("reload");
     try {
       await onReloadLatest();
+      toast.info("Đã tải phiên bản phiếu nhập mới nhất");
+    } catch (error) {
+      setApiError(error);
+      toast.error(
+        "Thao tác phiếu nhập thất bại",
+        "Kiểm tra thông báo chi tiết trên màn hình."
+      );
     } finally {
       busy.current = false;
       setPendingAction(null);
     }
   }
 
+  const totalQuantity = draft.lines.reduce((sum, line) => {
+    const qty = Number(line.quantity);
+    return Number.isFinite(qty) && qty > 0 ? sum + qty : sum;
+  }, 0);
+
   const totalReceiptVnd = perms.canReadCosts
     ? draft.lines.reduce((sum, line) => {
-      const qty = Number(line.quantity);
-      const cost = Number(line.unitCostVnd.replaceAll(".", ""));
-      if (!Number.isFinite(qty) || !Number.isFinite(cost) || line.unitCostVnd.trim() === "") return sum;
-      return sum + qty * cost;
-    }, 0)
+        const qty = Number(line.quantity);
+        const cost = Number(line.unitCostVnd.replaceAll(".", ""));
+        if (
+          !Number.isFinite(qty) ||
+          !Number.isFinite(cost) ||
+          line.unitCostVnd.trim() === ""
+        ) {
+          return sum;
+        }
+        return sum + qty * cost;
+      }, 0)
     : null;
 
-  return (
-    <section className="inventory-panel" aria-labelledby="receipt-editor-heading">
-      <div className="inventory-section-header">
-        <div>
-          <Link className="product-link-button" href="/inventory/receipts">← Danh sách phiếu nhập</Link>
-          <h2 id="receipt-editor-heading">
-            {mode === "create" ? "Tạo phiếu nhập kho" : `Phiếu nhập ${doc?.document.code ?? ""}`}
-          </h2>
-          {doc && (
-            <div className="inventory-badges">
-              <span className={`inventory-badge ${doc.document.status === "posted" ? "is-ok" : doc.document.status === "cancelled" ? "is-muted" : "is-warning"}`}>
-                {receiptStatusLabels[doc.document.status] ?? doc.document.status}
-              </span>
-              <span className="hint">Tạo lúc {formatVnDateTime(doc.document.createdAt)}</span>
-              {doc.document.postedAt && <span className="hint">Chốt lúc {formatVnDateTime(doc.document.postedAt)}</span>}
-            </div>
-          )}
-        </div>
-      </div>
+  const docStatusMeta = doc
+    ? (RECEIPT_STATUS_BADGE[doc.document.status] ?? {
+        label: receiptStatusLabels[doc.document.status] ?? doc.document.status,
+        tone: "neu" as const
+      })
+    : undefined;
 
-      {feedback && <Feedback>{feedback}</Feedback>}
-      <FormError error={apiError} />
+  const activeLineMenu = useMemo(() => {
+    const variantId = lineContextMenu.state?.payload;
+    if (!variantId) return null;
+    const label = labels[variantId.toLowerCase()];
+    const fullName = label
+      ? label.variantName
+        ? `${label.productName} · ${label.variantName}`
+        : label.productName
+      : undefined;
+    const items: RowContextMenuItem[] = [
+      ...(label?.sku
+        ? [
+            {
+              id: "copy-sku",
+              label: "Sao chép SKU",
+              hint: label.sku,
+              copyValue: label.sku,
+              copyLabel: "SKU"
+            }
+          ]
+        : []),
+      ...(label?.productName
+        ? [
+            {
+              id: "copy-product-name",
+              label: "Sao chép tên sản phẩm",
+              copyValue: label.productName,
+              copyLabel: "tên sản phẩm"
+            }
+          ]
+        : []),
+      ...(label?.variantName && fullName
+        ? [
+            {
+              id: "copy-variant-name",
+              label: "Sao chép tên biến thể",
+              copyValue: fullName,
+              copyLabel: "tên biến thể"
+            }
+          ]
+        : []),
+      {
+        id: "copy-variant-id",
+        label: "Sao chép mã biến thể",
+        hint: shortVariantId(variantId),
+        copyValue: variantId,
+        copyLabel: "mã biến thể"
+      },
+      ...(doc?.document.code
+        ? [
+            {
+              id: "copy-receipt-code",
+              label: "Sao chép mã phiếu nhập",
+              hint: doc.document.code,
+              copyValue: doc.document.code,
+              copyLabel: "mã phiếu nhập"
+            }
+          ]
+        : []),
+      ...(perms.canViewMovements
+        ? [
+            {
+              id: "open-movements",
+              label: "Xem sổ kho",
+              href: `/inventory/${variantId}/movements`,
+              icon: <BookOpen size={14} aria-hidden="true" className="opacity-70" />,
+              dividerBefore: true
+            }
+          ]
+        : [])
+    ];
+    return { title: label?.sku ?? shortVariantId(variantId), items };
+  }, [doc, labels, lineContextMenu.state, perms.canViewMovements]);
+
+  return (
+    <section
+      className="min-w-0 space-y-5"
+      aria-label={mode === "create" ? "Tạo phiếu nhập kho" : `Phiếu nhập ${doc?.document.code ?? ""}`}
+    >
+      <PageHeader
+        backHref="/inventory/receipts"
+        backLabel="Danh sách phiếu nhập"
+        title={
+          mode === "create"
+            ? "Tạo phiếu nhập kho"
+            : `Phiếu nhập ${doc?.document.code ?? ""}`
+        }
+        badge={
+          docStatusMeta ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {doc?.document.code && (
+                <CopyableText
+                  variant="code-badge"
+                  size="sm"
+                  value={doc.document.code}
+                  label="mã phiếu nhập"
+                />
+              )}
+              <StatusBadge label={docStatusMeta.label} tone={docStatusMeta.tone} />
+            </div>
+          ) : undefined
+        }
+        meta={
+          doc ? (
+            <>
+              <span className="tabular-nums">
+                Tạo lúc {formatVnDateTime(doc.document.createdAt)}
+              </span>
+              {doc.document.postedAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    Chốt lúc {formatVnDateTime(doc.document.postedAt)}
+                  </span>
+                </>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+
+      <FormErrorBanner error={apiError} />
 
       {(staleConflict || statusChanged) && onReloadLatest && (
-        <div className="inventory-conflict-bar" role="status">
-          <p>
-            {staleConflict
+        <Alert
+          tone="warn"
+          role="status"
+          title={
+            staleConflict
+              ? "Xung đột phiên bản phiếu nhập"
+              : "Trạng thái phiếu nhập đã thay đổi"
+          }
+          description={
+            staleConflict
               ? "Phiếu nhập đã được cập nhật ở phiên khác. Dữ liệu bạn đang sửa vẫn được giữ nguyên trên màn hình."
-              : "Trạng thái phiếu nhập đã thay đổi. Hãy tải lại phiên bản mới nhất."}
-          </p>
-          <button
-            type="button"
-            className="button secondary"
-            disabled={pendingAction !== null}
-            onClick={() => void handleReload()}
-          >
-            {pendingAction === "reload" ? "Đang tải…" : "Bỏ thay đổi và tải phiên bản mới"}
-          </button>
-        </div>
+              : "Trạng thái phiếu nhập đã thay đổi. Hãy tải lại phiên bản mới nhất."
+          }
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pendingAction !== null}
+              onClick={() => void handleReload()}
+            >
+              {pendingAction === "reload" && (
+                <Loader2 size={13} aria-hidden="true" className="animate-spin" />
+              )}
+              <span>
+                {pendingAction === "reload"
+                  ? "Đang tải…"
+                  : "Bỏ thay đổi và tải phiên bản mới"}
+              </span>
+            </Button>
+          }
+        />
       )}
 
-      <form className="catalog-form inventory-form-card" onSubmit={handleSave} noValidate>
-        <fieldset className="catalog-fieldset" disabled={!isDraft || pendingAction !== null}>
-          <div className="catalog-fields">
-            <div className="product-field">
-              <label htmlFor="receipt-supplier">Nhà cung cấp</label>
-              <input
-                id="receipt-supplier"
-                type="text"
-                maxLength={200}
-                value={draft.supplierName}
-                aria-invalid={Boolean(fieldErrors.supplierName)}
-                onChange={event => setDraft(prev => ({ ...prev, supplierName: event.target.value }))}
-                placeholder="Tên nhà cung cấp hoặc xưởng gốm…"
-              />
-              {fieldErrors.supplierName && <p className="field-error">{fieldErrors.supplierName}</p>}
-            </div>
+      <form
+        onSubmit={handleSave}
+        noValidate
+        className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]"
+      >
+        <div className="min-w-0 space-y-5">
+          <SectionCard>
+            <SectionCardHeader>
+              <div>
+                <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+                  Thông tin phiếu nhập
+                </h2>
+                <p className="text-[12.5px] text-[var(--muted)]">
+                  Nhà cung cấp, thời điểm nhận hàng theo giờ Việt Nam và ghi chú lô nhập.
+                </p>
+              </div>
+            </SectionCardHeader>
 
-            <div className="product-field">
-              <label htmlFor="receipt-received-at">Ngày giờ nhận hàng (giờ VN)</label>
-              <input
-                id="receipt-received-at"
-                type="datetime-local"
-                value={draft.receivedAt}
-                aria-invalid={Boolean(fieldErrors.receivedAt)}
-                onChange={event => setDraft(prev => ({ ...prev, receivedAt: event.target.value }))}
-              />
-              {fieldErrors.receivedAt && <p className="field-error">{fieldErrors.receivedAt}</p>}
-            </div>
-          </div>
-
-          <div className="product-field">
-            <label htmlFor="receipt-note">Ghi chú</label>
-            <textarea
-              id="receipt-note"
-              rows={3}
-              maxLength={2000}
-              value={draft.note}
-              aria-invalid={Boolean(fieldErrors.note)}
-              onChange={event => setDraft(prev => ({ ...prev, note: event.target.value }))}
-            />
-            {fieldErrors.note && <p className="field-error">{fieldErrors.note}</p>}
-          </div>
-
-          <div className="inventory-lines-header">
-            <h3>Danh sách dòng nhập ({draft.lines.length})</h3>
-            {isDraft && (
-              <button
-                type="button"
-                className="button secondary"
-                disabled={staleConflict}
-                onClick={() => setPickerOpen(true)}
+            <SectionCardBody>
+              <fieldset
+                disabled={!isDraft || pendingAction !== null}
+                className="min-w-0 space-y-4"
               >
-                Thêm biến thể
-              </button>
-            )}
-          </div>
-
-          {fieldErrors.lines && <p className="field-error" role="alert">{fieldErrors.lines}</p>}
-
-          {draft.lines.length === 0 ? (
-            <p className="inventory-muted-note">Chưa có dòng biến thể nào. Hãy thêm biến thể để nhập kho.</p>
-          ) : (
-            <ul className="inventory-lines-list">
-              {draft.lines.map(line => {
-                const key = line.variantId.toLowerCase();
-                const label = labels[key];
-                const serverLineErr = lineErrors[key];
-                const localLineErr = fieldErrors.lineFields[line.variantId];
-                const showCostInput = mode === "create" || perms.canReadCosts || !line.isExisting || isDraft;
-                const costRequired = mode === "create" || !line.isExisting || perms.canReadCosts;
-                const lineQty = Number(line.quantity);
-                const lineCost = Number(line.unitCostVnd.replaceAll(".", ""));
-                const subtotal = perms.canReadCosts && line.unitCostVnd.trim() !== "" && Number.isFinite(lineQty) && Number.isFinite(lineCost)
-                  ? lineQty * lineCost
-                  : null;
-
-                return (
-                  <li
-                    key={line.variantId}
-                    className={`inventory-line-card ${(serverLineErr || localLineErr) ? "is-error" : ""}`}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <FormField
+                    id="receipt-supplier"
+                    label="Nhà cung cấp"
+                    error={fieldErrors.supplierName}
                   >
-                    <div className="inventory-line-top">
-                      <VariantIdentity variantId={line.variantId} label={label} />
-                      {isDraft && (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          aria-label={`Xóa dòng ${label?.sku ?? line.variantId}`}
-                          disabled={staleConflict}
-                          onClick={() => setDraft(prev => ({
-                            ...prev,
-                            lines: prev.lines.filter(item => item.variantId !== line.variantId)
-                          }))}
-                        >
-                          Xóa dòng
-                        </button>
-                      )}
+                    <Input
+                      id="receipt-supplier"
+                      type="text"
+                      maxLength={200}
+                      value={draft.supplierName}
+                      invalid={Boolean(fieldErrors.supplierName)}
+                      onChange={(event) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          supplierName: event.target.value
+                        }))
+                      }
+                      placeholder="Tên nhà cung cấp hoặc xưởng gốm…"
+                    />
+                  </FormField>
+
+                  <FormField
+                    id="receipt-received-at"
+                    label="Ngày giờ nhận hàng (giờ VN)"
+                    error={fieldErrors.receivedAt}
+                  >
+                    <DateTimePicker
+                      id="receipt-received-at"
+                      clearable
+                      disabled={!isDraft || pendingAction !== null}
+                      value={draft.receivedAt}
+                      invalid={Boolean(fieldErrors.receivedAt)}
+                      ariaDescribedBy={
+                        fieldErrors.receivedAt ? "receipt-received-at-error" : undefined
+                      }
+                      onValueChange={(next) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          receivedAt: next
+                        }))
+                      }
+                    />
+                  </FormField>
+                </div>
+
+                <FormField id="receipt-note" label="Ghi chú" error={fieldErrors.note}>
+                  <Textarea
+                    id="receipt-note"
+                    rows={3}
+                    maxLength={2000}
+                    value={draft.note}
+                    invalid={Boolean(fieldErrors.note)}
+                    onChange={(event) =>
+                      setDraft((prev) => ({ ...prev, note: event.target.value }))
+                    }
+                    placeholder="Ghi chú tình trạng kiện hàng, chứng từ kèm theo…"
+                  />
+                </FormField>
+              </fieldset>
+            </SectionCardBody>
+          </SectionCard>
+
+          <SectionCard>
+            <SectionCardHeader>
+              <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+                Danh sách dòng nhập ({draft.lines.length})
+              </h2>
+
+              {isDraft && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={staleConflict || pendingAction !== null}
+                  onClick={() => setPickerOpen(true)}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>Thêm biến thể</span>
+                </Button>
+              )}
+            </SectionCardHeader>
+
+            <SectionCardBody className="space-y-3">
+              {fieldErrors.lines && (
+                <Alert tone="bad" role="alert">
+                  {fieldErrors.lines}
+                </Alert>
+              )}
+
+              <div className="min-w-0 space-y-3">
+                {draft.lines.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-[var(--radius)] border border-dashed border-[var(--border)] bg-[var(--canvas)]/60 px-5 py-9 text-center">
+                    <div
+                      aria-hidden="true"
+                      className="mb-2.5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--muted)]"
+                    >
+                      <PackagePlus size={19} />
                     </div>
-
-                    {isDraft ? (
-                      <div className="inventory-line-inputs">
-                        <div className="product-field">
-                          <label htmlFor={`qty-${line.variantId}`}>Số lượng</label>
-                          <input
-                            id={`qty-${line.variantId}`}
-                            type="text"
-                            inputMode="numeric"
-                            value={line.quantity}
-                            aria-invalid={Boolean(localLineErr?.quantity)}
-                            onChange={event => {
-                              const value = event.target.value;
-                              setDraft(prev => ({
-                                ...prev,
-                                lines: prev.lines.map(item => item.variantId === line.variantId ? { ...item, quantity: value } : item)
-                              }));
-                            }}
-                          />
-                          {localLineErr?.quantity && <p className="field-error">{localLineErr.quantity}</p>}
-                        </div>
-
-                        {showCostInput && (
-                          <div className="product-field">
-                            <label htmlFor={`cost-${line.variantId}`}>
-                              {costRequired ? "Đơn giá vốn (VND)" : "Đơn giá vốn mới (VND, để trống để giữ giá cũ)"}
-                            </label>
-                            <input
-                              id={`cost-${line.variantId}`}
-                              type="text"
-                              inputMode="numeric"
-                              value={line.unitCostVnd}
-                              placeholder={costRequired ? "0" : "Giữ nguyên giá cũ"}
-                              aria-invalid={Boolean(localLineErr?.unitCostVnd)}
-                              onChange={event => {
-                                const value = event.target.value;
-                                setDraft(prev => ({
-                                  ...prev,
-                                  lines: prev.lines.map(item => item.variantId === line.variantId ? { ...item, unitCostVnd: value } : item)
-                                }));
-                              }}
-                            />
-                            {localLineErr?.unitCostVnd && <p className="field-error">{localLineErr.unitCostVnd}</p>}
-                          </div>
-                        )}
-
-                        {perms.canReadCosts && (
-                          <div className="inventory-line-subtotal">
-                            <span>Thành tiền</span>
-                            <strong>{subtotal !== null ? formatCostVnd(subtotal) : "—"}</strong>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="inventory-line-readonly">
-                        <span>Số lượng: <strong>{formatInt(line.quantity)}</strong></span>
-                        {perms.canReadCosts && (
-                          <>
-                            <span>Đơn giá vốn: <strong>{formatCostVnd(line.unitCostVnd)}</strong></span>
-                            <span>Thành tiền: <strong>{subtotal !== null ? formatCostVnd(subtotal) : "—"}</strong></span>
-                          </>
-                        )}
-                      </div>
+                    <p className="text-[13.5px] font-medium text-[var(--fg)]">
+                      Chưa có dòng biến thể nào
+                    </p>
+                    <p className="mt-1 max-w-sm text-[12.5px] text-[var(--muted)]">
+                      Chọn biến thể sản phẩm để khai báo số lượng và đơn giá vốn nhập kho.
+                    </p>
+                    {isDraft && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={staleConflict || pendingAction !== null}
+                        onClick={() => setPickerOpen(true)}
+                        className="mt-3.5"
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>Chọn biến thể nhập kho</span>
+                      </Button>
                     )}
+                  </div>
+                ) : (
+                  <ul className="m-0 list-none space-y-3 p-0">
+                    {draft.lines.map((line, lineIndex) => {
+                      const key = line.variantId.toLowerCase();
+                      const label = labels[key];
+                      const serverLineErr = lineErrors[key];
+                      const localLineErr = fieldErrors.lineFields[line.variantId];
+                      const showCostInput =
+                        mode === "create" ||
+                        perms.canReadCosts ||
+                        !line.isExisting ||
+                        isDraft;
+                      const costRequired =
+                        mode === "create" || !line.isExisting || perms.canReadCosts;
+                      const lineQty = Number(line.quantity);
+                      const lineCost = Number(line.unitCostVnd.replaceAll(".", ""));
+                      const subtotal =
+                        perms.canReadCosts &&
+                        line.unitCostVnd.trim() !== "" &&
+                        Number.isFinite(lineQty) &&
+                        Number.isFinite(lineCost)
+                          ? lineQty * lineCost
+                          : null;
 
-                    {serverLineErr && (
-                      <div className="inventory-line-alert" role="alert">
-                        {serverLineErr.messages.map((msg, i) => <p key={i}>{msg}</p>)}
-                      </div>
+                      return (
+                        <li
+                          key={line.variantId}
+                          onContextMenu={(event) =>
+                            lineContextMenu.handleContextMenu(event, line.variantId)
+                          }
+                          className={cn(
+                            "group/row rounded-[var(--radius)] border bg-[var(--bg)] p-3.5 transition-colors",
+                            serverLineErr || localLineErr
+                              ? "border-[var(--bad)] bg-[var(--bad-bg)]/20"
+                              : "border-[var(--border)]"
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                              <span
+                                data-row-number={lineIndex + 1}
+                                className="mt-0.5 inline-flex min-w-7 shrink-0 items-center justify-center rounded-[5px] border border-[var(--border-soft)] bg-[var(--canvas)] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 tabular-nums text-[var(--muted)]"
+                              >
+                                #{lineIndex + 1}
+                              </span>
+                              <VariantIdentity variantId={line.variantId} label={label} />
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <RowContextMenuButton
+                                ariaLabel={`Tùy chọn sao chép dòng ${lineIndex + 1}`}
+                                onOpen={(anchor) =>
+                                  lineContextMenu.openAtElement(anchor, line.variantId)
+                                }
+                              />
+                              {isDraft && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Xóa dòng ${label?.sku ?? line.variantId}`}
+                                  disabled={staleConflict || pendingAction !== null}
+                                  onClick={() =>
+                                    setDraft((prev) => ({
+                                      ...prev,
+                                      lines: prev.lines.filter(
+                                        (item) => item.variantId !== line.variantId
+                                      )
+                                    }))
+                                  }
+                                >
+                                  <Trash2
+                                    size={14}
+                                    aria-hidden="true"
+                                    className="text-[var(--bad-fg)]"
+                                  />
+                                  <span className="text-[var(--bad-fg)]">Xóa dòng</span>
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isDraft ? (
+                            <fieldset
+                              disabled={pendingAction !== null}
+                              className="m-0 border-0 p-0"
+                            >
+                              <div
+                                className={cn(
+                                  "mt-3 grid grid-cols-1 gap-3",
+                                  showCostInput && perms.canReadCosts
+                                    ? "sm:grid-cols-3"
+                                    : showCostInput
+                                      ? "sm:grid-cols-2"
+                                      : "sm:grid-cols-1"
+                                )}
+                              >
+                                <FormField
+                                  id={`qty-${line.variantId}`}
+                                  label="Số lượng"
+                                  required
+                                  error={localLineErr?.quantity}
+                                >
+                                  <Input
+                                    id={`qty-${line.variantId}`}
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={line.quantity}
+                                    invalid={Boolean(localLineErr?.quantity)}
+                                    onChange={(event) => {
+                                      const value = event.target.value;
+                                      setDraft((prev) => ({
+                                        ...prev,
+                                        lines: prev.lines.map((item) =>
+                                          item.variantId === line.variantId
+                                            ? { ...item, quantity: value }
+                                            : item
+                                        )
+                                      }));
+                                    }}
+                                  />
+                                </FormField>
+
+                                {showCostInput && (
+                                  <FormField
+                                    id={`cost-${line.variantId}`}
+                                    label={
+                                      costRequired
+                                        ? "Đơn giá vốn (VND)"
+                                        : "Đơn giá vốn mới (VND, để trống để giữ giá cũ)"
+                                    }
+                                    required={costRequired}
+                                    error={localLineErr?.unitCostVnd}
+                                  >
+                                    <Input
+                                      id={`cost-${line.variantId}`}
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={line.unitCostVnd}
+                                      placeholder={
+                                        costRequired ? "0" : "Giữ nguyên giá cũ"
+                                      }
+                                      invalid={Boolean(localLineErr?.unitCostVnd)}
+                                      onChange={(event) => {
+                                        const value = event.target.value;
+                                        setDraft((prev) => ({
+                                          ...prev,
+                                          lines: prev.lines.map((item) =>
+                                            item.variantId === line.variantId
+                                              ? { ...item, unitCostVnd: value }
+                                              : item
+                                          )
+                                        }));
+                                      }}
+                                    />
+                                  </FormField>
+                                )}
+
+                                {perms.canReadCosts && (
+                                  <div className="flex flex-col justify-between rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3 py-2">
+                                    <span className="text-[12px] font-medium text-[var(--muted)]">
+                                      Thành tiền
+                                    </span>
+                                    <strong className="mt-1 text-[14px] font-semibold tabular-nums text-[var(--fg)]">
+                                      {subtotal !== null
+                                        ? formatCostVnd(subtotal)
+                                        : "Chưa tính"}
+                                    </strong>
+                                  </div>
+                                )}
+                              </div>
+                            </fieldset>
+                          ) : (
+                            <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3.5 py-2.5 text-[13px] text-[var(--muted)]">
+                              <span className="tabular-nums">
+                                Số lượng:{" "}
+                                <strong className="font-semibold text-[var(--fg)]">
+                                  {formatInt(line.quantity)}
+                                </strong>
+                              </span>
+                              {perms.canReadCosts && (
+                                <>
+                                  <span className="tabular-nums">
+                                    Đơn giá vốn:{" "}
+                                    <strong className="font-semibold text-[var(--fg)]">
+                                      {formatCostVnd(line.unitCostVnd)}
+                                    </strong>
+                                  </span>
+                                  <span className="tabular-nums">
+                                    Thành tiền:{" "}
+                                    <strong className="font-semibold text-[var(--fg)]">
+                                      {subtotal !== null
+                                        ? formatCostVnd(subtotal)
+                                        : "Chưa có"}
+                                    </strong>
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          )}
+
+                          {serverLineErr && (
+                            <Alert tone="bad" role="alert" className="mt-3">
+                              <div className="space-y-0.5">
+                                {serverLineErr.messages.map((msg, i) => (
+                                  <p key={i}>{msg}</p>
+                                ))}
+                              </div>
+                            </Alert>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </SectionCardBody>
+          </SectionCard>
+        </div>
+
+        <aside className="space-y-4 xl:sticky xl:top-[76px]">
+          <SectionCard>
+            <SectionCardHeader>
+              <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+                Tổng kết & Thao tác
+              </h2>
+            </SectionCardHeader>
+
+            <SectionCardBody className="space-y-4">
+              <dl className="space-y-2.5 text-[13px]">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--muted)]">Số dòng biến thể</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--fg)]">
+                    {formatInt(draft.lines.length)}
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--muted)]">Tổng số lượng nhập</dt>
+                  <dd className="font-semibold tabular-nums text-[var(--fg)]">
+                    {formatInt(totalQuantity)}
+                  </dd>
+                </div>
+
+                {perms.canReadCosts && (
+                  <div className="flex items-center justify-between gap-3 border-t border-[var(--border-soft)] pt-2.5">
+                    <dt className="font-medium text-[var(--fg)]">
+                      Tổng giá trị phiếu nhập
+                    </dt>
+                    <dd className="text-[15px] font-bold tabular-nums text-[var(--primary-ink)]">
+                      {formatCostVnd(totalReceiptVnd)}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {isDraft && (
+                <div className="space-y-2 border-t border-[var(--border-soft)] pt-4">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="md"
+                    disabled={pendingAction !== null || staleConflict}
+                    className="w-full"
+                  >
+                    {pendingAction === "save" && (
+                      <Loader2 size={14} aria-hidden="true" className="animate-spin" />
                     )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                    <span>
+                      {pendingAction === "save"
+                        ? "Đang lưu…"
+                        : mode === "create"
+                          ? "Tạo phiếu nhập nháp"
+                          : "Lưu bản nháp"}
+                    </span>
+                  </Button>
 
-          {perms.canReadCosts && draft.lines.length > 0 && (
-            <p className="inventory-total-line">
-              Tổng giá trị phiếu nhập: <strong>{formatCostVnd(totalReceiptVnd)}</strong>
-            </p>
-          )}
-        </fieldset>
+                  {mode === "detail" && doc && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="md"
+                        disabled={
+                          pendingAction !== null ||
+                          staleConflict ||
+                          dirty ||
+                          draft.lines.length === 0
+                        }
+                        onClick={() => setPostConfirmOpen(true)}
+                        className="w-full"
+                      >
+                        <CheckCircle2 size={15} aria-hidden="true" />
+                        <span>Chốt phiếu nhập</span>
+                      </Button>
 
-        {isDraft && (
-          <div className="catalog-actions inventory-form-actions">
-            <button
-              type="submit"
-              className="button"
-              disabled={pendingAction !== null || staleConflict}
-            >
-              {pendingAction === "save" ? "Đang lưu…" : mode === "create" ? "Tạo phiếu nhập nháp" : "Lưu bản nháp"}
-            </button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="md"
+                        disabled={pendingAction !== null || staleConflict}
+                        onClick={() => setCancelConfirmOpen(true)}
+                        className="w-full"
+                      >
+                        <Ban size={15} aria-hidden="true" />
+                        <span>Hủy phiếu nháp</span>
+                      </Button>
 
-            {mode === "detail" && doc && (
-              <>
-                <Confirmation
-                  title={`Chốt phiếu nhập ${doc.document.code}?`}
-                  confirmLabel="Xác nhận chốt phiếu"
-                  pending={pendingAction === "post"}
-                  trigger={
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={pendingAction !== null || staleConflict || dirty || draft.lines.length === 0}
-                    >
-                      Chốt phiếu nhập
-                    </button>
-                  }
-                  onConfirm={async () => {
-                    await handlePost();
-                  }}
+                      {(dirty || draft.lines.length === 0) && (
+                        <p className="rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3 py-2 text-[12px] leading-relaxed text-[var(--muted)]">
+                          {dirty
+                            ? "Hãy lưu các thay đổi trước khi chốt phiếu nhập."
+                            : "Cần ít nhất 1 dòng biến thể để chốt phiếu nhập."}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="border-t border-[var(--border-soft)] pt-3">
+                <Link
+                  href="/inventory/receipts"
+                  className={buttonClassName({
+                    variant: "outline",
+                    size: "md",
+                    className: "w-full"
+                  })}
                 >
-                  Chốt phiếu nhập sẽ cộng tồn kho và ghi sổ kho cho {draft.lines.length} dòng biến thể. Thao tác này không thể hoàn tác.
-                </Confirmation>
-
-                <Confirmation
-                  title={`Hủy phiếu nhập nháp ${doc.document.code}?`}
-                  confirmLabel="Xác nhận hủy phiếu"
-                  pending={pendingAction === "cancel"}
-                  trigger={
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={pendingAction !== null || staleConflict}
-                    >
-                      Hủy phiếu nháp
-                    </button>
-                  }
-                  onConfirm={async () => {
-                    await handleCancel();
-                  }}
-                >
-                  Phiếu nhập nháp sẽ chuyển sang trạng thái Đã hủy và không thể chỉnh sửa hoặc chốt về sau.
-                </Confirmation>
-              </>
-            )}
-
-            <Link className="button secondary" href="/inventory/receipts">Quay lại</Link>
-          </div>
-        )}
-
-        {isDraft && mode === "detail" && (dirty || draft.lines.length === 0) && (
-          <p className="hint">
-            {dirty
-              ? "Hãy lưu các thay đổi trước khi chốt phiếu nhập."
-              : "Cần ít nhất 1 dòng biến thể để chốt phiếu nhập."}
-          </p>
-        )}
+                  Quay lại danh sách
+                </Link>
+              </div>
+            </SectionCardBody>
+          </SectionCard>
+        </aside>
       </form>
+
+      {mode === "detail" && doc && (
+        <>
+          <ConfirmDialog
+            open={postConfirmOpen}
+            onOpenChange={setPostConfirmOpen}
+            title={`Chốt phiếu nhập ${doc.document.code}?`}
+            description={`Chốt phiếu nhập sẽ cộng tồn kho và ghi sổ kho cho ${draft.lines.length} dòng biến thể. Thao tác này không thể hoàn tác.`}
+            confirmLabel="Xác nhận chốt phiếu"
+            cancelLabel="Hủy"
+            tone="primary"
+            busy={pendingAction === "post"}
+            onConfirm={() => {
+              void handlePost();
+            }}
+          />
+
+          <ConfirmDialog
+            open={cancelConfirmOpen}
+            onOpenChange={setCancelConfirmOpen}
+            title={`Hủy phiếu nhập nháp ${doc.document.code}?`}
+            description="Phiếu nhập nháp sẽ chuyển sang trạng thái Đã hủy và không thể chỉnh sửa hoặc chốt về sau."
+            confirmLabel="Xác nhận hủy phiếu"
+            cancelLabel="Hủy"
+            tone="danger"
+            busy={pendingAction === "cancel"}
+            onConfirm={() => {
+              void handleCancel();
+            }}
+          />
+        </>
+      )}
 
       <VariantPicker
         open={pickerOpen}
@@ -586,15 +1105,28 @@ function ReceiptEditorBody({
         canWrite={perms.canWrite}
         title="Thêm biến thể vào phiếu nhập"
         onClose={() => setPickerOpen(false)}
-        onSelect={items => {
-          setDraft(prev => {
-            const existing = new Set(prev.lines.map(l => l.variantId.toLowerCase()));
+        onSelect={(items) => {
+          setDraft((prev) => {
+            const existing = new Set(prev.lines.map((l) => l.variantId.toLowerCase()));
             const added = items
-              .filter(item => !existing.has(item.variantId.toLowerCase()))
-              .map(item => ({ variantId: item.variantId, quantity: "1", unitCostVnd: "", isExisting: false }));
+              .filter((item) => !existing.has(item.variantId.toLowerCase()))
+              .map((item) => ({
+                variantId: item.variantId,
+                quantity: "1",
+                unitCostVnd: "",
+                isExisting: false
+              }));
             return { ...prev, lines: [...prev.lines, ...added] };
           });
         }}
+      />
+
+      <RowContextMenu
+        open={Boolean(lineContextMenu.state && activeLineMenu)}
+        position={lineContextMenu.state?.position ?? null}
+        title={activeLineMenu?.title}
+        items={activeLineMenu?.items ?? []}
+        onClose={lineContextMenu.close}
       />
     </section>
   );
