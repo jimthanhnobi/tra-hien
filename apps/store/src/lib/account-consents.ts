@@ -14,7 +14,7 @@ export const ACCOUNT_CONSENT_CHANNELS: ReadonlyArray<{
   {
     code: "zalo_personal",
     label: "Zalo cá nhân",
-    description: "Tin nhắn giới thiệu thủ công từ Trà Hiên qua Zalo."
+    description: "Tin nhắn giới thiệu thủ công từ Trà Tâm Giao qua Zalo."
   },
   {
     code: "email",
@@ -29,7 +29,7 @@ export const ACCOUNT_CONSENT_CHANNELS: ReadonlyArray<{
   {
     code: "zalo_oa",
     label: "Zalo OA",
-    description: "Thông báo qua tài khoản Zalo Official Account của Trà Hiên."
+    description: "Thông báo qua tài khoản Zalo Official Account của Trà Tâm Giao."
   }
 ];
 

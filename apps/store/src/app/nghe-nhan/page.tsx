@@ -33,27 +33,27 @@ export default async function ArtisansListPage() {
   ]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
-      <div>
+      <div className="border-b border-[#EAEAEA] pb-5">
         <Breadcrumbs
           items={[
             { label: "Trang chủ", href: "/" },
             { label: "Nghệ nhân" }
           ]}
         />
-        <h1 className="text-3xl font-bold text-[#1C1917]">Nghệ nhân chế tác</h1>
-        <p className="mt-2 max-w-3xl text-base text-[#57534E]">
-          Các nghệ nhân và xưởng thủ công hợp tác cùng Trà Hiên, cùng tuyển tập tác phẩm tiêu biểu.
+        <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">Nghệ nhân chế tác</h1>
+        <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
+          Các nghệ nhân và xưởng thủ công hợp tác cùng Trà Tâm Giao, cùng tuyển tập tác phẩm tiêu biểu.
         </p>
       </div>
 
       {artisans.length > 0 ? (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {artisans.map((artisan) => (
             <article
               key={artisan.slug}
-              className="flex flex-col rounded-xl border border-[#DFD6C8] bg-white p-6"
+              className="flex flex-col rounded-none border border-[#EAEAEA] bg-white p-5 transition-colors hover:border-[#CCCCCC]"
             >
               <div className="flex items-center gap-4">
                 {artisan.image?.url ? (
@@ -63,25 +63,31 @@ export default async function ArtisansListPage() {
                     width={toNumber(artisan.image.width) || 72}
                     height={toNumber(artisan.image.height) || 72}
                     sizes="64px"
-                    className="h-16 w-16 rounded-full object-cover"
+                    className="h-16 w-16 shrink-0 rounded-[2px] border border-[#EAEAEA] object-cover"
                   />
                 ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#F3EDE4] text-lg font-bold text-[#7C2D12]">
+                  <div
+                    aria-hidden="true"
+                    className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[2px] border border-[#E5C158] bg-[#FAF6F0] text-lg font-bold text-[#3B1F11]"
+                  >
                     {artisan.name.slice(0, 1)}
                   </div>
                 )}
-                <h2 className="text-xl font-bold text-[#1C1917]">
-                  <Link href={`/nghe-nhan/${artisan.slug}`} className="hover:text-[#7C2D12]">
+                <h2 className="text-lg font-bold text-[#0A0A0A]">
+                  <Link
+                    href={`/nghe-nhan/${artisan.slug}`}
+                    className="transition-colors hover:text-[#3B1F11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
+                  >
                     {artisan.name}
                   </Link>
                 </h2>
               </div>
               {artisan.summary ? (
-                <p className="mt-3 text-sm text-[#57534E]">{artisan.summary}</p>
+                <p className="mt-3 text-sm leading-relaxed text-[#474747]">{artisan.summary}</p>
               ) : null}
               <Link
                 href={`/nghe-nhan/${artisan.slug}`}
-                className="mt-auto pt-4 text-sm font-semibold text-[#7C2D12] hover:underline"
+                className="mt-auto pt-4 text-sm font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 Xem hồ sơ &amp; tác phẩm của {artisan.name} →
               </Link>
@@ -89,7 +95,7 @@ export default async function ArtisansListPage() {
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border border-[#DFD6C8] bg-white p-8 text-center text-sm text-[#57534E]">
+        <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
           Chưa có hồ sơ nghệ nhân nào được xuất bản.
         </div>
       )}

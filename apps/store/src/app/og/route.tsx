@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
-import { resolveSiteHost } from "@/lib/seo/config";
+import { DEFAULT_BRAND_NAME, resolveSiteHost } from "@/lib/seo/config";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +19,13 @@ function cleanParam(value: string | null, maxLen: number): string {
  */
 export async function GET(request: NextRequest): Promise<Response> {
   const { searchParams } = request.nextUrl;
-  const title = cleanParam(searchParams.get("title"), 90) || "Trà Hiên — Trà cụ thủ công tuyển chọn";
+  const title =
+    cleanParam(searchParams.get("title"), 90) ||
+    `${DEFAULT_BRAND_NAME} — Trà cụ thủ công tuyển chọn`;
   const subtitle =
     cleanParam(searchParams.get("subtitle"), 140) ||
     "Ấm tử sa nguyên khoáng, chất đất minh bạch, nghệ nhân chế tác.";
-  const badge = cleanParam(searchParams.get("badge"), 40) || "TRÀ HIÊN";
+  const badge = cleanParam(searchParams.get("badge"), 40) || DEFAULT_BRAND_NAME.toUpperCase();
   const price = cleanParam(searchParams.get("price"), 32);
 
   return new ImageResponse(

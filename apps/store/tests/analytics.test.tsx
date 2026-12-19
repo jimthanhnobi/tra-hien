@@ -279,3 +279,9 @@ test("ISR-safe Content-Security-Policy allows GA4 + VietQR data: images without 
   const devCsp = buildStoreContentSecurityPolicy({ isDev: true });
   assert.match(devCsp, /unsafe-eval/);
 });
+
+test("CSP enforces strict frame-src 'self' without YouTube third-party origins", () => {
+  const prodCsp = buildStoreContentSecurityPolicy({ isDev: false });
+  assert.match(prodCsp, /(?:^|;\s*)frame-src 'self'(?:;|$)/);
+  assert.doesNotMatch(prodCsp, /youtube\.com|youtube-nocookie\.com/i);
+});

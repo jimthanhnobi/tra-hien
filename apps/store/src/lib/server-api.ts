@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { components } from "@teapremium/api-client";
 
 export type PublicSettings = components["schemas"]["PublicSettings"];
@@ -150,21 +151,21 @@ export async function serverStoreFetch<T>(
   }
 }
 
-export async function getPublicSettings(): Promise<PublicSettings | null> {
+export const getPublicSettings = cache(async (): Promise<PublicSettings | null> => {
   const res = await serverStoreFetch<PublicSettings>("/api/v1/store/settings", {
     revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
     tags: ["settings"]
   });
   return res.data;
-}
+});
 
-export async function getStoreNavigation(): Promise<StoreNavigation | null> {
+export const getStoreNavigation = cache(async (): Promise<StoreNavigation | null> => {
   const res = await serverStoreFetch<StoreNavigation>("/api/v1/store/navigation", {
     revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
     tags: ["catalog", "navigation"]
   });
   return res.data;
-}
+});
 
 export async function getStoreProducts(
   params: URLSearchParams,
@@ -251,12 +252,12 @@ export async function getStoreCollection(slug: string): Promise<ServerFetchResul
   );
 }
 
-export async function getStoreMaterials(): Promise<ServerFetchResult<StoreTaxonomySummary[]>> {
+export const getStoreMaterials = cache(async (): Promise<ServerFetchResult<StoreTaxonomySummary[]>> => {
   return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/materials", {
     revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
     tags: ["catalog"]
   });
-}
+});
 
 export async function getStoreMaterial(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
   return serverStoreFetch<StoreTaxonomyDetail>(
@@ -268,12 +269,12 @@ export async function getStoreMaterial(slug: string): Promise<ServerFetchResult<
   );
 }
 
-export async function getStoreArtisans(): Promise<ServerFetchResult<StoreTaxonomySummary[]>> {
+export const getStoreArtisans = cache(async (): Promise<ServerFetchResult<StoreTaxonomySummary[]>> => {
   return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/artisans", {
     revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
     tags: ["catalog"]
   });
-}
+});
 
 export async function getStoreArtisan(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
   return serverStoreFetch<StoreTaxonomyDetail>(

@@ -84,23 +84,23 @@ export default async function ArticleDetailPage({
         {article.category ? (
           <Link
             href={`/kien-thuc/chuyen-muc/${article.category.slug}`}
-            className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12] hover:underline"
+            className="text-xs font-semibold uppercase tracking-wider text-[#8A4B16] transition-colors hover:text-[#3B1F11]"
           >
             {article.category.name}
           </Link>
         ) : null}
-        <h1 className="text-3xl font-bold leading-tight text-[#1C1917] sm:text-4xl">
+        <h1 className="text-2xl font-bold leading-tight text-[#0A0A0A] sm:text-3xl">
           {article.title}
         </h1>
         {article.excerpt ? (
-          <p className="text-base text-[#57534E]">{article.excerpt}</p>
+          <p className="text-base text-[#474747]">{article.excerpt}</p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-4 border-y border-[#DFD6C8] py-3 text-sm text-[#57534E]">
+        <div className="flex flex-wrap items-center gap-4 border-y border-[#EAEAEA] py-3 text-sm text-[#474747]">
           <span>
             Tác giả:{" "}
             <Link
               href={`/tac-gia/${article.author.slug}`}
-              className="font-semibold text-[#7C2D12] hover:underline"
+              className="font-semibold text-[#3B1F11] transition-colors hover:text-[#8A4B16]"
             >
               {article.author.name}
             </Link>
@@ -118,7 +118,7 @@ export default async function ArticleDetailPage({
       </header>
 
       {data.coverUrl ? (
-        <figure className="overflow-hidden rounded-2xl border border-[#DFD6C8] bg-[#F3EDE4]">
+        <figure className="overflow-hidden rounded-none border border-[#EAEAEA] bg-[#F4F4F4]">
           <StoreImage
             src={data.coverUrl}
             alt={data.coverAlt || article.title}
@@ -131,7 +131,7 @@ export default async function ArticleDetailPage({
         </figure>
       ) : null}
 
-      <div className="space-y-6 rounded-2xl border border-[#DFD6C8] bg-white p-6 sm:p-8">
+      <div className="space-y-6 rounded-none border border-[#EAEAEA] bg-white p-6 shadow-xs sm:p-8">
         {data.parts.map((part, idx) => {
           if (part.html) {
             return <RichHtml key={`html-${idx}`} html={part.html} />;
@@ -144,12 +144,12 @@ export default async function ArticleDetailPage({
               <aside
                 key={`product-${idx}`}
                 data-testid={`embedded-product-${embedded.slug}`}
-                className="flex flex-col gap-4 rounded-xl border border-[#DFD6C8] bg-[#FAF7F2] p-4 sm:flex-row sm:items-center"
+                className="flex flex-col gap-4 rounded-none border border-[#EAEAEA] bg-[#FAF6F0] p-4 sm:flex-row sm:items-center"
               >
                 {embedded.cover?.url ? (
                   <Link
                     href={`/san-pham/${embedded.slug}`}
-                    className="block h-24 w-28 shrink-0 overflow-hidden rounded-lg bg-[#EFE7DB]"
+                    className="block h-24 w-28 shrink-0 overflow-hidden rounded-none border border-[#EAEAEA] bg-white"
                   >
                     <StoreImage
                       src={embedded.cover.url}
@@ -162,31 +162,34 @@ export default async function ArticleDetailPage({
                   </Link>
                 ) : null}
                 <div className="flex-1 space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#7C2D12]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#8A4B16]">
                     Tác phẩm liên quan
                   </p>
-                  <p className="font-semibold text-[#1C1917]">
-                    <Link href={`/san-pham/${embedded.slug}`} className="hover:text-[#7C2D12]">
+                  <p className="font-semibold text-[#0A0A0A]">
+                    <Link
+                      href={`/san-pham/${embedded.slug}`}
+                      className="transition-colors hover:text-[#8A4B16]"
+                    >
                       {embedded.name}
                     </Link>
                   </p>
                   <div className="flex flex-wrap items-center gap-3 text-sm">
-                    <span className="font-bold text-[#7C2D12]">
+                    <span className="font-bold text-[#DF0000]">
                       {formatVnd(embedded.price.effectivePriceVnd)}
                     </span>
                     {embedded.price.originalPriceVnd ? (
-                      <span className="text-xs text-[#57534E] line-through">
+                      <span className="text-xs text-[#474747] line-through">
                         {formatVnd(embedded.price.originalPriceVnd)}
                       </span>
                     ) : null}
-                    <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-[#1C1917]">
+                    <span className="rounded-[2px] border border-[#EAEAEA] bg-white px-2 py-0.5 text-xs font-medium text-[#0A0A0A]">
                       {availabilityLabel(embedded.availability)}
                     </span>
                   </div>
                 </div>
                 <Link
                   href={`/san-pham/${embedded.slug}`}
-                  className="shrink-0 rounded-lg bg-[#7C2D12] px-4 py-2 text-center text-sm font-semibold text-white hover:bg-[#62220D]"
+                  className="shrink-0 rounded-[2px] bg-[#3B1F11] px-4 py-2 text-center text-xs font-bold uppercase tracking-wide text-white transition-colors hover:bg-[#9E661F]"
                 >
                   Xem {embedded.name}
                 </Link>

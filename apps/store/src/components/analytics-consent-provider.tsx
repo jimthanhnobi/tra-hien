@@ -14,8 +14,6 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-
-const CookiePreferencesDialog = lazy(() => import("@/components/cookie-preferences-dialog"));
 import {
   isAnalyticsGranted,
   readConsentStateFromDocument,
@@ -24,13 +22,9 @@ import {
   type ConsentState
 } from "@/lib/analytics/consent";
 import { captureFirstTouchUtmInBrowser } from "@/lib/analytics/utm";
-import {
-  buildConsentModeV2Payload,
-  buildGtagScriptUrl,
-  sanitizeGa4MeasurementId,
-  type Ga4EcommerceEventName,
-  type Ga4EventPayloadMap
-} from "@/lib/analytics/ga4";
+import type { Ga4EcommerceEventName, Ga4EventPayloadMap } from "@/lib/analytics/ga4";
+
+const CookiePreferencesDialog = lazy(() => import("@/components/cookie-preferences-dialog"));
 
 declare global {
   interface Window {
@@ -51,62 +45,37 @@ type AnalyticsConsentContextValue = {
   trackEvent: <K extends Ga4EcommerceEventName>(name: K, params: Ga4EventPayloadMap[K]) => boolean;
 };
 
-const NOOP_CONTEXT: AnalyticsConsentContextValue = {
+const GA4_RE = /^G-[A-Z0-9]{4,20}$/;
+const consentPayload = (g: boolean) => ({
+  analytics_storage: g ? "granted" : "denied",
+  ad_storage: "denied",
+  ad_user_data: "denied",
+  ad_personalization: "denied"
+});
+
+const noop = () => {};
+const Ctx = createContext<AnalyticsConsentContextValue>({
   hydrated: false,
   consentState: "unknown",
   analyticsGranted: false,
   ga4MeasurementId: null,
-  openPreferences: () => {},
-  closePreferences: () => {},
-  setDecision: () => {},
+  openPreferences: noop,
+  closePreferences: noop,
+  setDecision: noop,
   trackEvent: () => false
-};
+});
 
-const AnalyticsConsentContext = createContext<AnalyticsConsentContextValue>(NOOP_CONTEXT);
+const listeners = new Set<() => void>();
+const subConsent = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+const subNoop = () => noop;
+const srvUnknown = (): ConsentState => "unknown";
+const cliTrue = () => true;
+const srvFalse = () => false;
 
-// Lightweight external store for tp_consent cookie so React 19 stays hydration-safe without setState in useEffect.
-const consentListeners = new Set<() => void>();
-
-function subscribeConsentStore(listener: () => void): () => void {
-  consentListeners.add(listener);
-  return () => {
-    consentListeners.delete(listener);
-  };
-}
-
-function emitConsentStoreChange(): void {
-  for (const listener of consentListeners) {
-    listener();
-  }
-}
-
-function getClientConsentSnapshot(): ConsentState {
-  return readConsentStateFromDocument();
-}
-
-function getServerConsentSnapshot(): ConsentState {
-  return "unknown";
-}
-
-function subscribeHydration(): () => void {
-  return () => {};
-}
-
-function getClientHydratedSnapshot(): boolean {
-  return true;
-}
-
-function getServerHydratedSnapshot(): boolean {
-  return false;
-}
-
-function ensureGtagStub(): ((...args: unknown[]) => void) | null {
+function ensureGtag() {
   if (typeof window === "undefined") return null;
-  if (!Array.isArray(window.dataLayer)) {
-    window.dataLayer = [];
-  }
+  if (!Array.isArray(window.dataLayer)) window.dataLayer = [];
   if (typeof window.gtag !== "function") {
-    // Official Google gtag stub pushes the `arguments` object into window.dataLayer.
     window.gtag = function gtag() {
       // eslint-disable-next-line prefer-rest-params
       window.dataLayer?.push(arguments);
@@ -124,228 +93,124 @@ export function AnalyticsConsentProvider({
   attributionRequiresCookieConsent?: boolean;
   children: React.ReactNode;
 }) {
-  const safeMeasurementId = useMemo(
-    () => sanitizeGa4MeasurementId(ga4MeasurementId),
-    [ga4MeasurementId]
-  );
-  const gtagScriptUrl = useMemo(
-    () => (safeMeasurementId ? buildGtagScriptUrl(safeMeasurementId) : null),
-    [safeMeasurementId]
-  );
-
-  const hydrated = useSyncExternalStore(
-    subscribeHydration,
-    getClientHydratedSnapshot,
-    getServerHydratedSnapshot
-  );
-  const consentState = useSyncExternalStore(
-    subscribeConsentStore,
-    getClientConsentSnapshot,
-    getServerConsentSnapshot
-  );
+  const mid = typeof ga4MeasurementId === "string" && GA4_RE.test(ga4MeasurementId.trim()) ? ga4MeasurementId.trim() : null;
+  const hydrated = useSyncExternalStore(subNoop, cliTrue, srvFalse);
+  const consentState = useSyncExternalStore(subConsent, readConsentStateFromDocument, srvUnknown);
   const analyticsGranted = hydrated && isAnalyticsGranted(consentState);
 
-  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const pathname = usePathname();
-  const configuredMeasurementIdRef = useRef<string | null>(null);
-  const lastAppliedConsentRef = useRef<ConsentDecision | null>(null);
-  const revokedInSessionRef = useRef(false);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const cfgIdRef = useRef<string | null>(null);
+  const lastRef = useRef<ConsentDecision | null>(null);
+  const revokedRef = useRef(false);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
 
-  const restoreFocusToTrigger = useCallback(() => {
-    const previous = previousFocusRef.current;
-    previousFocusRef.current = null;
-    if (previous && previous.isConnected && typeof previous.focus === "function") {
-      previous.focus();
-    }
+  const restoreFocus = useCallback(() => {
+    const p = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (p && p.isConnected && typeof p.focus === "function") p.focus();
   }, []);
 
-  // Initialize Consent Mode v2 + GA4 config strictly AFTER consent is granted (idempotent via lastAppliedConsentRef).
-  const ensureGa4Configured = useCallback((measurementId: string) => {
+  const ensureGa4 = useCallback((id: string) => {
     if (typeof window === "undefined") return;
-    window[`ga-disable-${measurementId}`] = false;
-    const gtag = ensureGtagStub();
+    window[`ga-disable-${id}`] = false;
+    const gtag = ensureGtag();
     if (!gtag) return;
-
-    if (configuredMeasurementIdRef.current !== measurementId) {
-      configuredMeasurementIdRef.current = measurementId;
-      gtag("consent", "default", buildConsentModeV2Payload(false));
-      gtag("consent", "update", buildConsentModeV2Payload(true));
+    if (cfgIdRef.current !== id) {
+      cfgIdRef.current = id;
+      gtag("consent", "default", consentPayload(false));
+      gtag("consent", "update", consentPayload(true));
       gtag("js", new Date());
-      gtag("config", measurementId, {
-        anonymize_ip: true,
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false
-      });
-      lastAppliedConsentRef.current = "granted";
-    } else if (lastAppliedConsentRef.current !== "granted") {
-      gtag("consent", "update", buildConsentModeV2Payload(true));
-      lastAppliedConsentRef.current = "granted";
+      gtag("config", id, { anonymize_ip: true, allow_google_signals: false, allow_ad_personalization_signals: false });
+      lastRef.current = "granted";
+    } else if (lastRef.current !== "granted") {
+      gtag("consent", "update", consentPayload(true));
+      lastRef.current = "granted";
     }
   }, []);
 
-  // Capture first-touch `tp_utm` cookie (BR-MKT-09 & BR-SEO-95); respects `marketing.attribution_requires_cookie_consent` (GAP-P5-03).
   useEffect(() => {
-    if (attributionRequiresCookieConsent && !analyticsGranted) {
-      return;
-    }
-    captureFirstTouchUtmInBrowser();
+    if (!attributionRequiresCookieConsent || analyticsGranted) captureFirstTouchUtmInBrowser();
   }, [pathname, attributionRequiresCookieConsent, analyticsGranted]);
 
   useEffect(() => {
-    if (!hydrated || !safeMeasurementId) return;
-    if (analyticsGranted && !revokedInSessionRef.current) {
-      ensureGa4Configured(safeMeasurementId);
-      if (gtagScriptUrl && !document.getElementById("tp-ga4-gtag")) {
-        const script = document.createElement("script");
-        script.id = "tp-ga4-gtag";
-        script.async = true;
-        script.src = gtagScriptUrl;
-        document.head.appendChild(script);
-      }
+    if (!hydrated || !mid || !analyticsGranted || revokedRef.current) return;
+    ensureGa4(mid);
+    if (!document.getElementById("tp-ga4-gtag")) {
+      const s = document.createElement("script");
+      s.id = "tp-ga4-gtag";
+      s.async = true;
+      s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(mid)}`;
+      document.head.appendChild(s);
     }
-  }, [hydrated, analyticsGranted, safeMeasurementId, gtagScriptUrl, ensureGa4Configured]);
+  }, [hydrated, analyticsGranted, mid, ensureGa4]);
 
-  const setDecision = useCallback(
-    (decision: ConsentDecision) => {
-      writeConsentStateToDocument(decision);
-      const granted = decision === "granted";
-      revokedInSessionRef.current = !granted;
-
-      if (safeMeasurementId && typeof window !== "undefined") {
-        if (granted) {
-          ensureGa4Configured(safeMeasurementId);
-        } else {
-          // Immediately revoke Consent Mode v2 and activate GA4 runtime kill switch.
-          window[`ga-disable-${safeMeasurementId}`] = true;
-          if (typeof window.gtag === "function" && lastAppliedConsentRef.current !== "denied") {
-            window.gtag("consent", "update", buildConsentModeV2Payload(false));
-            lastAppliedConsentRef.current = "denied";
-          }
+  const setDecision = useCallback((decision: ConsentDecision) => {
+    writeConsentStateToDocument(decision);
+    const granted = decision === "granted";
+    revokedRef.current = !granted;
+    if (mid && typeof window !== "undefined") {
+      if (granted) {
+        ensureGa4(mid);
+      } else {
+        window[`ga-disable-${mid}`] = true;
+        if (typeof window.gtag === "function" && lastRef.current !== "denied") {
+          window.gtag("consent", "update", consentPayload(false));
+          lastRef.current = "denied";
         }
       }
-
-      emitConsentStoreChange();
-      setPreferencesOpen(false);
-      restoreFocusToTrigger();
-    },
-    [safeMeasurementId, ensureGa4Configured, restoreFocusToTrigger]
-  );
+    }
+    listeners.forEach((fn) => fn());
+    setPrefsOpen(false);
+    restoreFocus();
+  }, [mid, ensureGa4, restoreFocus]);
 
   const openPreferences = useCallback(() => {
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
-      previousFocusRef.current = document.activeElement;
+      prevFocusRef.current = document.activeElement;
     }
-    setPreferencesOpen(true);
+    setPrefsOpen(true);
   }, []);
 
-  const closePreferences = useCallback(() => {
-    setPreferencesOpen(false);
-    restoreFocusToTrigger();
-  }, [restoreFocusToTrigger]);
+  const closePreferences = useCallback(() => { setPrefsOpen(false); restoreFocus(); }, [restoreFocus]);
 
-  const trackEvent = useCallback(
-    <K extends Ga4EcommerceEventName>(name: K, params: Ga4EventPayloadMap[K]): boolean => {
-      if (typeof window === "undefined") return false;
-      if (!safeMeasurementId) return false;
-      if (revokedInSessionRef.current || !isAnalyticsGranted(readConsentStateFromDocument())) {
-        return false;
-      }
-      ensureGa4Configured(safeMeasurementId);
-      if (typeof window.gtag !== "function") return false;
-      window.gtag("event", name, params);
-      return true;
-    },
-    [safeMeasurementId, ensureGa4Configured]
+  const trackEvent = useCallback(<K extends Ga4EcommerceEventName>(name: K, params: Ga4EventPayloadMap[K]): boolean => {
+    if (typeof window === "undefined" || !mid || revokedRef.current || !isAnalyticsGranted(readConsentStateFromDocument())) return false;
+    ensureGa4(mid);
+    if (typeof window.gtag !== "function") return false;
+    window.gtag("event", name, params);
+    return true;
+  }, [mid, ensureGa4]);
+
+  const value = useMemo<AnalyticsConsentContextValue>(
+    () => ({ hydrated, consentState, analyticsGranted, ga4MeasurementId: mid, openPreferences, closePreferences, setDecision, trackEvent }),
+    [hydrated, consentState, analyticsGranted, mid, openPreferences, closePreferences, setDecision, trackEvent]
   );
-
-  const contextValue = useMemo<AnalyticsConsentContextValue>(
-    () => ({
-      hydrated,
-      consentState,
-      analyticsGranted,
-      ga4MeasurementId: safeMeasurementId,
-      openPreferences,
-      closePreferences,
-      setDecision,
-      trackEvent
-    }),
-    [
-      hydrated,
-      consentState,
-      analyticsGranted,
-      safeMeasurementId,
-      openPreferences,
-      closePreferences,
-      setDecision,
-      trackEvent
-    ]
-  );
-
-  const showBanner = hydrated && consentState === "unknown" && !preferencesOpen;
 
   return (
-    <AnalyticsConsentContext.Provider value={contextValue}>
+    <Ctx.Provider value={value}>
       {children}
-
-      {showBanner ? (
-        <aside
-          role="region"
-          aria-labelledby="tp-cookie-banner-title"
-          data-testid="cookie-consent-banner"
-          className="fixed bottom-4 left-4 right-4 z-40 rounded-2xl border border-[#DFD6C8] bg-white p-5 text-[#1C1917] shadow-xl sm:right-auto sm:max-w-lg"
-        >
-          <h2 id="tp-cookie-banner-title" className="text-base font-bold text-[#1C1917]">
-            Tùy chọn cookie phân tích
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-[#57534E]">
-            Trà Hiên chỉ tải Google Analytics 4 sau khi bạn đồng ý để đo lường trải nghiệm mua sắm
-            (không thu thập tên, SĐT, email hay địa chỉ). Bạn có thể thay đổi hoặc rút lại bất cứ
-            lúc nào tại mục{" "}
-            <strong className="font-semibold text-[#1C1917]">Cài đặt cookie</strong> ở chân trang
-            hoặc xem{" "}
-            <Link
-              href="/trang/chinh-sach-bao-mat"
-              className="font-medium text-[#7C2D12] underline hover:text-[#62220D]"
-            >
-              Chính sách bảo mật
-            </Link>
-            .
+      {hydrated && consentState === "unknown" && !prefsOpen ? (
+        <aside role="region" aria-labelledby="tp-cookie-banner-title" data-testid="cookie-consent-banner" className="th-cookie-banner">
+          <h2 id="tp-cookie-banner-title" className="text-base font-bold text-[var(--s-ink)]">Tùy chọn cookie phân tích</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--s-muted)]">
+            Trà Tâm Giao chỉ tải Google Analytics 4 sau khi bạn đồng ý để đo lường trải nghiệm mua sắm (không thu thập tên, SĐT, email hay địa chỉ). Bạn có thể thay đổi hoặc rút lại bất cứ lúc nào tại mục{" "}
+            <strong className="font-semibold text-[var(--s-ink)]">Cài đặt cookie</strong> ở chân trang hoặc xem{" "}
+            <Link href="/trang/chinh-sach-bao-mat" className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">Chính sách bảo mật</Link>.
           </p>
           <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => setDecision("denied")}
-              data-testid="cookie-banner-reject"
-              className="flex-1 rounded-lg border-2 border-[#7C2D12] bg-white px-4 py-2.5 text-sm font-semibold text-[#7C2D12] transition-colors hover:bg-[#FAF7F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C2D12]"
-            >
-              Từ chối
-            </button>
-            <button
-              type="button"
-              onClick={() => setDecision("granted")}
-              data-testid="cookie-banner-accept"
-              className="flex-1 rounded-lg border-2 border-[#7C2D12] bg-[#7C2D12] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#62220D] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C2D12]"
-            >
-              Đồng ý
-            </button>
+            <button type="button" onClick={() => setDecision("denied")} data-testid="cookie-banner-reject" className="th-cookie-btn th-cookie-btn-reject">Từ chối</button>
+            <button type="button" onClick={() => setDecision("granted")} data-testid="cookie-banner-accept" className="th-cookie-btn th-cookie-btn-accept">Đồng ý</button>
           </div>
         </aside>
       ) : null}
-
-      {preferencesOpen ? (
+      {prefsOpen ? (
         <Suspense fallback={null}>
-          <CookiePreferencesDialog
-            consentState={consentState}
-            onClose={closePreferences}
-            onSelectDecision={setDecision}
-          />
+          <CookiePreferencesDialog consentState={consentState} onClose={closePreferences} onSelectDecision={setDecision} />
         </Suspense>
       ) : null}
-    </AnalyticsConsentContext.Provider>
+    </Ctx.Provider>
   );
 }
 
-export function useAnalyticsConsent(): AnalyticsConsentContextValue {
-  return useContext(AnalyticsConsentContext);
-}
+export const useAnalyticsConsent = () => useContext(Ctx);
