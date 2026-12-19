@@ -66,6 +66,8 @@ import {
   type SummarySegment
 } from "../ui/index";
 import { useAdmin } from "../providers";
+import { StatusPage } from "../shell/status-page";
+import { ProductImportPanel } from "./product-import-panel";
 import {
   ReferenceSelect,
   useProductStockMap,
@@ -88,7 +90,7 @@ import {
   resolveProductStatusBadge
 } from "./product-list-helpers";
 
-export type ProductsPage = "list" | "new" | { id: string };
+export type ProductsPage = "list" | "new" | "import" | { id: string };
 export type ProductUser = Auth["user"];
 type SummarySegmentId = "active-in" | "active-out" | "draft" | "archived";
 
@@ -106,6 +108,14 @@ export function ProductsScreen({ page, user }: { page: ProductsPage; user: Produ
     return (
       <div className="min-w-0">
         <ProductList canWrite={canWrite} canReadInventory={canReadInventory} />
+      </div>
+    );
+  }
+
+  if (page === "import") {
+    return (
+      <div className="min-w-0">
+        {canWrite ? <ProductImportPanel user={user} /> : <StatusPage status={403} embedded />}
       </div>
     );
   }
@@ -163,15 +173,13 @@ const ProductPageHeader = memo(function ProductPageHeader({
 
       <div className="flex flex-wrap items-center gap-2">
         {canWrite && (
-          <Button
-            variant="outline"
-            size="md"
-            disabled
-            title="API Import sản phẩm đã sẵn sàng ở backend; hộp thoại tải file Excel sẽ mở ở đợt kế tiếp."
+          <Link
+            href={`${productRoute}/import`}
+            className={buttonClassName({ variant: "outline", size: "md" })}
           >
             <Upload size={15} aria-hidden="true" />
             <span>Import Excel</span>
-          </Button>
+          </Link>
         )}
         <Button
           variant="outline"

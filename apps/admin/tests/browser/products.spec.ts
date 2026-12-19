@@ -2,7 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { Auth } from "../../src/lib/api";
 import type { AttributeRow, TypeRow } from "../../src/lib/catalog-api";
-import type { Product, ProductImage, Variant } from "../../src/lib/products-api";
+import type {
+  Product,
+  ProductImage,
+  ProductImportResult,
+  Variant
+} from "../../src/lib/products-api";
 import {
   clickSectionAnchor,
   closeModal,
@@ -750,6 +755,507 @@ test("P1-12 keyboard tab activation and 390 px layout", async ({ page }) => {
   await expect(attrAnchor).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(attrAnchor).toHaveAttribute("aria-current", "location");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const scan = await new AxeBuilder({ page }).include("main").analyze();
+  expect(scan.violations).toEqual([]);
+});
+
+test("Product Import: navigates from product list via Import Excel link to /catalog/products/import", async ({ page }) => {
+  await fixture(page);
+  await page.goto(route);
+  const importLink = page.getByRole("link", { name: "Import Excel" });
+  await expect(importLink).toBeVisible();
+  await expect(importLink).toHaveAttribute("href", `${route}/import`);
+  await importLink.click();
+  await expect(page).toHaveURL(new RegExp(`${route}/import$`));
+  await expect(page.getByRole("heading", { name: "Import sản phẩm", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tải tệp mẫu CSV" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nhập chính thức" })).toBeDisabled();
+});
+
+test("Product Import: dry-run preview with warning and row errors then confirm apply sends multipart CSRF request", async ({ page }) => {
+  await fixture(page);
+  const importedProductId = uid(501);
+  const importedVariantId = uid(502);
+  const importRequests: Array<{
+    dryRun: string | null;
+    csrfToken: string | undefined;
+    contentType: string | undefined;
+    bodyText: string;
+  }> = [];
+
+  await page.route("**/api/v1/admin/products/import*", async (routeHandler) => {
+    const req = routeHandler.request();
+    const url = new URL(req.url());
+    const dryRun = url.searchParams.get("dryRun");
+    const headers = req.headers();
+    const bodyText = req.postDataBuffer()?.toString("utf-8") ?? "";
+    importRequests.push({
+      dryRun,
+      csrfToken: headers["x-csrf-token"],
+      contentType: headers["content-type"],
+      bodyText
+    });
+
+    if (dryRun === "true") {
+      const preview: ProductImportResult = {
+        summary: {
+          groups: 2,
+          rows: 2,
+          ready: 1,
+          committed: 0,
+          failed: 1,
+          unknown: 0,
+          notProcessed: 0
+        },
+        groups: [
+          {
+            operation: "createDraft",
+            status: "ready",
+            slug: "am-tay-thi-nhap",
+            productId: null,
+            name: "Ấm Tây Thi Nhập",
+            warnings: ["reimport_can_create_duplicate"],
+            rows: [
+              {
+                row: 2,
+                variantName: "180 ml",
+                priceVnd: 1_850_000,
+                sku: null,
+                generateOnApply: true,
+                variantId: null,
+                weightG: 280,
+                packageDimensions: null,
+                attributes: [],
+                errors: []
+              }
+            ]
+          },
+          {
+            operation: "skipGroup",
+            status: "failed",
+            slug: "am-loi-sku",
+            productId: null,
+            name: "Ấm lỗi SKU",
+            warnings: [],
+            rows: [
+              {
+                row: 3,
+                variantName: "200 ml",
+                priceVnd: null,
+                sku: "AM-DUP-01",
+                generateOnApply: false,
+                variantId: null,
+                weightG: null,
+                packageDimensions: null,
+                attributes: [],
+                errors: [
+                  {
+                    row: 3,
+                    column: "sku",
+                    code: "sku_exists",
+                    message: "SKU đã tồn tại."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        rows: []
+      };
+      return routeHandler.fulfill({ status: 200, json: preview });
+    }
+
+    const applied: ProductImportResult = {
+      summary: {
+        groups: 2,
+        rows: 2,
+        ready: 0,
+        committed: 1,
+        failed: 1,
+        unknown: 0,
+        notProcessed: 0
+      },
+      groups: [
+        {
+          operation: "createDraft",
+          status: "committed",
+          slug: "am-tay-thi-nhap",
+          productId: importedProductId,
+          name: "Ấm Tây Thi Nhập",
+          warnings: ["reimport_can_create_duplicate"],
+          rows: [
+            {
+              row: 2,
+              variantName: "180 ml",
+              priceVnd: 1_850_000,
+              sku: "AM-TS-0001",
+              generateOnApply: false,
+              variantId: importedVariantId,
+              weightG: 280,
+              packageDimensions: null,
+              attributes: [],
+              errors: []
+            }
+          ]
+        },
+        {
+          operation: "skipGroup",
+          status: "failed",
+          slug: "am-loi-sku",
+          productId: null,
+          name: "Ấm lỗi SKU",
+          warnings: [],
+          rows: [
+            {
+              row: 3,
+              variantName: "200 ml",
+              priceVnd: null,
+              sku: "AM-DUP-01",
+              generateOnApply: false,
+              variantId: null,
+              weightG: null,
+              packageDimensions: null,
+              attributes: [],
+              errors: [
+                {
+                  row: 3,
+                  column: "sku",
+                  code: "sku_exists",
+                  message: "SKU đã tồn tại."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      rows: []
+    };
+    return routeHandler.fulfill({ status: 200, json: applied });
+  });
+
+  await page.goto(`${route}/import`);
+  await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
+    name: "san-pham-dot-1.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("name,product_type_code\nẤm Tây Thi Nhập,am_tra\n", "utf-8")
+  });
+
+  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+
+  await expect(page.getByText("Cảnh báo nguy cơ tạo trùng sản phẩm khi chạy lại tệp")).toBeVisible();
+  await expect(page.getByText("reimport_can_create_duplicate").first()).toBeVisible();
+  await expect(page.getByText("Tự sinh khi lưu").first()).toBeVisible();
+  await expect(page.getByText("[sku]").first()).toBeVisible();
+  await expect(page.getByText("SKU đã tồn tại trên hệ thống.").first()).toBeVisible();
+
+  const applyButton = page.getByRole("button", { name: "Nhập chính thức" });
+  await expect(applyButton).toBeEnabled();
+  await applyButton.click();
+
+  const dialog = getModal(page, "Xác nhận nhập sản phẩm chính thức?");
+  await expect(dialog).toContainText("1 nhóm lỗi sẽ bị bỏ qua");
+  await dialog.getByRole("button", { name: "Nhập chính thức", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  expect(importRequests).toHaveLength(2);
+  expect(importRequests[0].dryRun).toBe("true");
+  expect(importRequests[1].dryRun).toBe("false");
+  expect(importRequests[1].csrfToken).toMatch(/^mock-csrf-\d+$/);
+  expect(importRequests[1].contentType).toMatch(/multipart\/form-data/i);
+  expect(importRequests[1].bodyText).toContain('name="file"');
+  expect(importRequests[1].bodyText).toContain('filename="san-pham-dot-1.csv"');
+
+  const productLink = page.getByRole("link", { name: "Ấm Tây Thi Nhập" }).first();
+  await expect(productLink).toBeVisible();
+  await expect(productLink).toHaveAttribute("href", `${route}/${importedProductId}`);
+  await expect(page.getByText("AM-TS-0001").first()).toBeVisible();
+  await expect(applyButton).toBeDisabled();
+});
+
+test("Product Import: 0 ready groups disables Apply and unknown/notProcessed apply shows reconciliation alert", async ({ page }) => {
+  await fixture(page);
+  let mode: "all_failed" | "reconcile" = "all_failed";
+
+  await page.route("**/api/v1/admin/products/import*", async (routeHandler) => {
+    const url = new URL(routeHandler.request().url());
+    const dryRun = url.searchParams.get("dryRun");
+
+    if (mode === "all_failed") {
+      const failedOnly: ProductImportResult = {
+        summary: {
+          groups: 1,
+          rows: 1,
+          ready: 0,
+          committed: 0,
+          failed: 1,
+          unknown: 0,
+          notProcessed: 0
+        },
+        groups: [
+          {
+            operation: "skipGroup",
+            status: "failed",
+            slug: "am-khong-hop-le",
+            productId: null,
+            name: "Ấm không hợp lệ",
+            warnings: [],
+            rows: [
+              {
+                row: 2,
+                variantName: null,
+                priceVnd: null,
+                sku: null,
+                generateOnApply: true,
+                variantId: null,
+                weightG: null,
+                packageDimensions: null,
+                attributes: [],
+                errors: [
+                  {
+                    row: 2,
+                    column: "product_type_code",
+                    code: "unknown_product_type",
+                    message: "Mã loại sản phẩm không tồn tại."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        rows: []
+      };
+      return routeHandler.fulfill({ status: 200, json: failedOnly });
+    }
+
+    if (dryRun === "true") {
+      const readyTwo: ProductImportResult = {
+        summary: {
+          groups: 2,
+          rows: 2,
+          ready: 2,
+          committed: 0,
+          failed: 0,
+          unknown: 0,
+          notProcessed: 0
+        },
+        groups: [
+          {
+            operation: "createDraft",
+            status: "ready",
+            slug: "am-mot",
+            productId: null,
+            name: "Ấm Một",
+            warnings: [],
+            rows: [
+              {
+                row: 2,
+                variantName: null,
+                priceVnd: 500_000,
+                sku: null,
+                generateOnApply: true,
+                variantId: null,
+                weightG: null,
+                packageDimensions: null,
+                attributes: [],
+                errors: []
+              }
+            ]
+          },
+          {
+            operation: "createDraft",
+            status: "ready",
+            slug: "am-hai",
+            productId: null,
+            name: "Ấm Hai",
+            warnings: [],
+            rows: [
+              {
+                row: 3,
+                variantName: null,
+                priceVnd: 600_000,
+                sku: null,
+                generateOnApply: true,
+                variantId: null,
+                weightG: null,
+                packageDimensions: null,
+                attributes: [],
+                errors: []
+              }
+            ]
+          }
+        ],
+        rows: []
+      };
+      return routeHandler.fulfill({ status: 200, json: readyTwo });
+    }
+
+    const stopped: ProductImportResult = {
+      summary: {
+        groups: 2,
+        rows: 2,
+        ready: 0,
+        committed: 0,
+        failed: 0,
+        unknown: 1,
+        notProcessed: 1
+      },
+      groups: [
+        {
+          operation: "skipGroup",
+          status: "unknown",
+          slug: "am-mot",
+          productId: null,
+          name: "Ấm Một",
+          warnings: [],
+          rows: [
+            {
+              row: 2,
+              variantName: null,
+              priceVnd: null,
+              sku: null,
+              generateOnApply: false,
+              variantId: null,
+              weightG: null,
+              packageDimensions: null,
+              attributes: [],
+              errors: [
+                {
+                  row: 2,
+                  column: "product_slug",
+                  code: "commit_outcome_unknown",
+                  message: "Cần đối chiếu sản phẩm đã lưu trước khi chạy lại."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          operation: "skipGroup",
+          status: "notProcessed",
+          slug: "am-hai",
+          productId: null,
+          name: "Ấm Hai",
+          warnings: [],
+          rows: [
+            {
+              row: 3,
+              variantName: null,
+              priceVnd: null,
+              sku: null,
+              generateOnApply: false,
+              variantId: null,
+              weightG: null,
+              packageDimensions: null,
+              attributes: [],
+              errors: [
+                {
+                  row: 3,
+                  column: "product_slug",
+                  code: "import_stopped",
+                  message: "Chưa xử lý vì cần xác minh nhóm trước."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      rows: []
+    };
+    return routeHandler.fulfill({ status: 200, json: stopped });
+  });
+
+  await page.goto(`${route}/import`);
+  const fileInput = page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)");
+  await fileInput.setInputFiles({
+    name: "loi.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("name,product_type_code\nẤm lỗi,bad_type\n", "utf-8")
+  });
+  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+
+  await expect(page.getByText("Không có nhóm sản phẩm hợp lệ để nhập")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nhập chính thức" })).toBeDisabled();
+
+  mode = "reconcile";
+  await fileInput.setInputFiles({
+    name: "hai-nhom.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("name,product_type_code\nẤm Một,am_tra\nẤm Hai,am_tra\n", "utf-8")
+  });
+  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Nhập chính thức" }).click();
+  await confirmDialog(page, "Nhập chính thức", "Xác nhận nhập sản phẩm chính thức?", { exact: true });
+
+  const alert = page.getByRole("alert").filter({ hasText: "Cần đối chiếu sản phẩm trước khi chạy lại import" });
+  await expect(alert).toBeVisible();
+  await expect(alert.getByRole("link", { name: "Mở danh sách sản phẩm" })).toHaveAttribute("href", route);
+});
+
+test("Product Import: read-only catalog user hides Import Excel and sees 403 on /catalog/products/import", async ({ page }) => {
+  const api = await fixture(page, { user: { permissions: ["catalog.read"], roles: ["sales"] } });
+  await page.goto(route);
+  await expect(page.getByRole("link", { name: "Import Excel" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Import Excel" })).toHaveCount(0);
+
+  await page.goto(`${route}/import`);
+  await expect(page.getByRole("heading", { name: "Bạn chưa có quyền truy cập" })).toBeVisible();
+  await expect(page.getByText("403", { exact: true })).toBeVisible();
+  expect(api.writes()).toHaveLength(0);
+});
+
+test("Product Import: passes WCAG 2.1 AA axe-core scan and has zero horizontal overflow on 390px mobile", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/v1/admin/products/import*", async (routeHandler) => {
+    const preview: ProductImportResult = {
+      summary: {
+        groups: 1,
+        rows: 1,
+        ready: 1,
+        committed: 0,
+        failed: 0,
+        unknown: 0,
+        notProcessed: 0
+      },
+      groups: [
+        {
+          operation: "createDraft",
+          status: "ready",
+          slug: "am-mobile",
+          productId: null,
+          name: "Ấm tử sa kiểm thử di động",
+          warnings: ["reimport_can_create_duplicate"],
+          rows: [
+            {
+              row: 2,
+              variantName: "180 ml",
+              priceVnd: 1_250_000,
+              sku: null,
+              generateOnApply: true,
+              variantId: null,
+              weightG: 260,
+              packageDimensions: null,
+              attributes: [],
+              errors: []
+            }
+          ]
+        }
+      ],
+      rows: []
+    };
+    return routeHandler.fulfill({ status: 200, json: preview });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${route}/import`);
+  await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
+    name: "mobile.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("name,product_type_code\nẤm tử sa,am_tra\n", "utf-8")
+  });
+  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await expect(page.getByText("Ấm tử sa kiểm thử di động").first()).toBeVisible();
+
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const scan = await new AxeBuilder({ page }).include("main").analyze();
   expect(scan.violations).toEqual([]);

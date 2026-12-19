@@ -108,7 +108,7 @@ export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
             href: "/catalog/products",
             permission: "catalog.read",
             activePrefixes: ["/catalog/products"],
-            keywords: ["sản phẩm", "danh sách sản phẩm", "biến thể"]
+            keywords: ["sản phẩm", "danh sách sản phẩm", "biến thể", "import sản phẩm"]
           },
           {
             id: "catalog-hub",
@@ -777,6 +777,8 @@ export function resolveBreadcrumbs(
           ];
           if (effectivePath === "/catalog/products/new") {
             crumbs.push({ label: "Thêm sản phẩm" });
+          } else if (effectivePath === "/catalog/products/import") {
+            crumbs.push({ label: "Import sản phẩm" });
           } else if (
             effectivePath.startsWith("/catalog/products/") &&
             effectivePath !== "/catalog/products"
