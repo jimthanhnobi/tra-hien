@@ -659,11 +659,11 @@ INSERT INTO marketing.referral_codes(customer_id,code,is_active) VALUES
         var recPhone = page.Items.Single(x => x.CustomerId == cPhone.Id);
         var recZaloOnly = page.Items.Single(x => x.CustomerId == cZaloOnly.Id);
 
-        Assert.Equal($"https://shop.trahien.vn/r/{recPhone.TrackingLinkCode}", recPhone.TrackingUrl);
+        Assert.Equal($"https://tratamgiao.vn/r/{recPhone.TrackingLinkCode}", recPhone.TrackingUrl);
         Assert.Equal("https://zalo.me/0905222333", recPhone.ZaloUrl);
         Assert.Equal("BaoMatZalo", recPhone.ZaloName);
         Assert.Equal(
-            $"Chào Anh {{link}} Bảo Mật, Trà Hiên vừa về {productName}. Xem tại https://shop.trahien.vn/r/{recPhone.TrackingLinkCode}",
+            $"Chào Anh {{link}} Bảo Mật, Trà Hiên vừa về {productName}. Xem tại https://tratamgiao.vn/r/{recPhone.TrackingLinkCode}",
             recPhone.RenderedMessage);
 
         Assert.Null(recZaloOnly.ZaloUrl);

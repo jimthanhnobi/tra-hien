@@ -152,3 +152,13 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 
 - **`G24` (`EXTERNAL_VERIFICATION` — `OPEN` / `NOT_RUN`):** Giữ nguyên trạng thái chưa xác minh đối với pháp lý bảo vệ dữ liệu cá nhân tại Việt Nam (Nghị định 13/2023/NĐ-CP, Luật BVDLCN 2025), quy định thuế/kế toán, vị trí lưu trữ/chuyển dữ liệu qua biên giới và nhà cung cấp hạ tầng; là gate bắt buộc trước dữ liệu thật / go-live (`P3-10`, `P3-12`), không tự kết luận tuân thủ từ spec hay từ code local.
 - **`Q1–Q8` (`OPEN` theo mốc `00-README.md:72–79`):** Giữ nguyên trạng thái mở trước go-live P3. Các giá trị tạm trong `platform.settings` và import khách cũ (`Q3` 10%, `Q4` gọi xác nhận COD, `Q5` mặc định `had_purchase = true`) đang dùng cho phát triển/kiểm thử Phase 2 theo thiết kế cấu hình động; quyết định vận hành/kế toán/pháp lý cuối cùng (`Q1`–`Q8`) vẫn giữ mở cho tới mốc trước go-live tương ứng.
+
+## Deploy production `tratamgiao.vn` (`22/12/2026`)
+
+> Phát hiện khi làm chore deploy tự động. Chưa sửa `docs/spec/`. Các dòng dưới chờ Owner cho phép cập nhật spec.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-DEPLOY-01` | `CONFIRMED_CONFLICT` | Spec đặt cửa hàng ở `shop.<domain>`: `02-architecture.md:11,24,195`, `04-business-rules.md:268`, `06-infrastructure.md:25,238`, `09-seo.md:65`. Owner chọn tên miền gốc `tratamgiao.vn`. | A (đang dùng): cửa hàng ở `tratamgiao.vn`, quản trị ở `admin.tratamgiao.vn`, `www` chuyển 301 về tên miền gốc. B: giữ `shop.`. | `OWNER_APPROVED` về tên miền (`22/12/2026`). Sửa câu chữ spec: `PROPOSED`. |
+| `GAP-DEPLOY-02` | `MISSING_CONTRACT` | `06-infrastructure.md:232` ghi `deploy.yml` chạy tay. Owner muốn merge xong tự chuẩn bị bản mới và bấm duyệt để lên VPS. | A (đang dùng): tự chuẩn bị sau merge, dừng chờ Owner duyệt trên Environment `production`, vẫn chạy tay được. B: chỉ chạy tay. | `OWNER_APPROVED` về luồng duyệt (`22/12/2026`). Sửa câu chữ spec: `PROPOSED`. |
+| `GAP-DEPLOY-03` | `DESIGN_RISK` | `06-infrastructure.md` §7 bước 7 dựa vào migration additive nhưng không có kiểm tra tự động cho tính chất này. | A (đang dùng): chặn sửa migration cũ, liệt kê migration mới trong tóm tắt trước khi duyệt, người review PR kiểm additive. B: thêm bộ kiểm SQL phá hủy vào CI ở chore riêng. | `PROPOSED` |

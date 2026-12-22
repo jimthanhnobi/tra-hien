@@ -192,10 +192,10 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     const pagesRes = await request.get("/sitemap-pages.xml");
     expect(pagesRes.status()).toBe(200);
     const pagesXml = await pagesRes.text();
-    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/</loc></url>");
-    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/chat-lieu</loc></url>");
-    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/nghe-nhan</loc></url>");
-    expect(pagesXml).toContain("<loc>https://shop.trahien.vn/kien-thuc</loc></url>");
+    expect(pagesXml).toContain("<loc>https://tratamgiao.vn/</loc></url>");
+    expect(pagesXml).toContain("<loc>https://tratamgiao.vn/chat-lieu</loc></url>");
+    expect(pagesXml).toContain("<loc>https://tratamgiao.vn/nghe-nhan</loc></url>");
+    expect(pagesXml).toContain("<loc>https://tratamgiao.vn/kien-thuc</loc></url>");
     expect(pagesXml).toContain("/trang/chinh-sach-doi-tra");
 
     // 5. Static brand site icons (>= 48x48) return HTTP 200 with valid binary headers & exact dimensions

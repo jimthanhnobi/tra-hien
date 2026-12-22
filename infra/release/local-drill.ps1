@@ -170,20 +170,20 @@ try {
         $ref
     }
 
-    function Write-Release([string]$apiTag, [string]$schemaOverride = '') {
-        $plan = Docker run --rm --network none "${ImagePrefix}-migrate:$Version" plan
+    function Write-Release([string]$apiTag, [string]$schemaOverride = '', [string]$migrateTag = $Version) {
+        $plan = Docker run --rm --network none "${ImagePrefix}-migrate:$migrateTag" plan
         if ($schemaOverride) { $plan = $schemaOverride }
         $commitId = [Guid]::NewGuid().ToString('N') + $run.Substring(0, 8)
         $lines = @('format=1',"commit=$commitId",'verification=local',"schema=$plan")
         foreach ($service in 'api','store','admin','migrate','backup') {
-            $tag = if ($service -eq 'api') { $apiTag } else { $Version }
+            $tag = if ($service -eq 'api') { $apiTag } elseif ($service -eq 'migrate') { $migrateTag } else { $Version }
             $lines += "$service=$(Release-Image $service $tag)"
         }
         [IO.File]::WriteAllText($candidateRecord, ($lines -join "`n") + "`n", $encoding)
     }
 
-    function Invoke-Deployment([int]$expected) {
-        & $bash "$root/infra/release/deploy.sh"
+    function Invoke-Deployment([int]$expected, [string]$mode = 'deploy') {
+        if ($mode -eq 'deploy') { & $bash "$root/infra/release/deploy.sh" } else { & $bash "$root/infra/release/deploy.sh" $mode }
         if ($LASTEXITCODE -ne $expected) { throw "Unexpected deployment exit: $LASTEXITCODE instead of $expected." }
     }
 
@@ -271,6 +271,7 @@ try {
     Compose --profile tools run --rm --no-deps migrate
     & $bash "$root/infra/release/smoke.sh"
     if ($LASTEXITCODE) { throw 'Smoke tests failed.' }
+    Compose --profile tools run --rm --no-deps caddy-check
     $headers = & curl.exe --silent --noproxy '*' --ssl-revoke-best-effort --cacert $ca --head "$shopUrl/"
     if ($LASTEXITCODE -or !($headers -match '^X-Robots-Tag: noindex, nofollow')) { throw 'Shop noindex header missing.' }
     $spoofBody = Join-Path $artifacts 'not-found-spoof.json'
@@ -376,7 +377,7 @@ try {
     $brokenDockerfile | docker.exe build -q -t "${ImagePrefix}-api:$brokenVersion" -
     if ($LASTEXITCODE) { throw 'Failed to build the deliberately broken release image.' }
     Write-Release $brokenVersion (('0' * 64) + ':' + ('1' * 64))
-    Invoke-Deployment 1 # Migration plan is incompatible with the recorded roll back target.
+    Invoke-Deployment 1 # Claimed migration plan differs from the actual bundle.
     Write-Release $brokenVersion
     $env:TP_PREVIOUS_VERSION = 'arbitrary'
     Invoke-Deployment 2
@@ -412,6 +413,37 @@ try {
     Invoke-Deployment 0
     $ledger = Get-Content -LiteralPath $stateFile
     if ($ledger.Count -ne 20 -or $ledger[11] -eq $ledger[1]) { throw 'Release promotion did not retain previous metadata.' }
+
+    # A release that appends one migration, on the real database and roles.
+    $nextVersion = "next-$run"
+    $nextDockerfile = @'
+FROM __BASE__
+USER root
+RUN set -eu; \
+    printf '999912310000_DrillNext %064d\n' 7 >> migration-list; \
+    printf '%s:%s\n' "$(sha256sum migration-list | cut -d ' ' -f 1)" "$(printf '%s' "$(cut -d ' ' -f 1 migration-list)" | sha256sum | cut -d ' ' -f 1)" > schema-plan; \
+    mv efbundle efbundle.real; \
+    printf '%s\n' '#!/bin/sh' 'set -e' '/app/efbundle.real' 'exec psql -X -v ON_ERROR_STOP=1 -1 -f /app/next.sql' > efbundle; \
+    printf '%s\n' 'CREATE TABLE IF NOT EXISTS platform.p310_next (id integer PRIMARY KEY);' "INSERT INTO public.\"__EFMigrationsHistory\" VALUES ('999912310000_DrillNext', '10.0.0') ON CONFLICT DO NOTHING;" > next.sql; \
+    chmod 0755 efbundle; chmod 0644 next.sql migration-list schema-plan
+USER 1654
+'@
+    $nextDockerfile.Replace('__BASE__', "${ImagePrefix}-migrate:$Version").Replace("`r", '') | docker.exe build -q -t "${ImagePrefix}-migrate:$nextVersion" -
+    if ($LASTEXITCODE) { throw 'Failed to build the synthetic next migration image.' }
+    $nextQuery = "SELECT count(*) FROM pg_tables WHERE schemaname = 'platform' AND tablename = 'p310_next'"
+    $beforeNext = (Get-FileHash -LiteralPath $stateFile -Algorithm SHA256).Hash
+    Write-Release $brokenVersion '' $nextVersion
+    Invoke-Deployment 1 # The migration is applied, the unhealthy application rolls back.
+    if ((Get-FileHash -LiteralPath $stateFile -Algorithm SHA256).Hash -ne $beforeNext) { throw 'Failed migration release changed known-good state.' }
+    $nextTables = Compose exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U tp_owner -d $name -c $nextQuery
+    if ($nextTables -ne '1') { throw 'The additive migration was not applied.' }
+    Probe '/health/ready' 200
+    Invoke-Deployment 0 'reapply'
+    Write-Release $Version '' $nextVersion
+    Invoke-Deployment 0 # The next healthy release continues from the migrated database.
+    Write-Release $Version
+    Invoke-Deployment 1 # A release without the applied migration must be refused.
+    Write-Output 'Additive migration release: rollback, retry and older-release refusal PASS.'
 
     $originalCount = Compose exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U tp_app -d $name -c $query
     if ($originalCount -ne '1') { throw 'Source database changed during rollback.' }

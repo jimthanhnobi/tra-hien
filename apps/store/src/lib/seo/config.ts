@@ -1,6 +1,6 @@
 import type { PublicSettings } from "@/lib/server-api";
 
-export const DEFAULT_SITE_URL = "https://shop.trahien.vn";
+export const DEFAULT_SITE_URL = "https://tratamgiao.vn";
 export const DEFAULT_BRAND_NAME = "Trà Tâm Giao";
 
 const CANONICAL_SEGMENT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

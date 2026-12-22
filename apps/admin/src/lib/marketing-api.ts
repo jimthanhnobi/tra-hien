@@ -644,7 +644,12 @@ export function resolveStorePublicBaseUrl(): string {
       // Fall back to canonical default below.
     }
   }
-  return "https://shop.trahien.vn";
+  return "https://tratamgiao.vn";
+}
+
+/** Public storefront address without its scheme, for search and social previews. */
+export function storePublicHostLabel(): string {
+  return resolveStorePublicBaseUrl().replace(/^https?:\/\//, "");
 }
 
 export function buildTrackingLinkUrl(code: string, storeBaseUrl?: string): string {

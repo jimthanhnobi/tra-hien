@@ -1,0 +1,210 @@
+#!/bin/sh
+# Installed on the VPS as /usr/local/bin/teapremium-release by setup-host.sh. The copy in the
+# checkout is never executed there, so a push cannot change this gate.
+#
+# CI reaches it only as an SSH forced command: no arguments, release.txt on stdin.
+# Operator commands, as the deploy user (sudo -u deploy):
+#   teapremium-release --allow-older < release.txt   redeploy an older release without newer migrations
+#   teapremium-release reapply                       restart Caddy and the recorded release after a config change
+#   teapremium-release accept-database               record the finished part of an interrupted migration
+# Operator and timer command, as root because the archives belong to the database user:
+#   teapremium-release backup                        back up now, then expire old local archives
+# Used by the backup service when it fails: teapremium-release backup-alert
+set -eu
+umask 077
+self=$0
+config=${TP_RELEASE_CONFIG:-/etc/teapremium/release.env}
+[ -r "$config" ] || { echo 'release: Host configuration is missing.' >&2; exit 2; }
+set -a
+# shellcheck source=/dev/null
+. "$config"
+set +a
+: "${TP_APP_DIR:?}" "${TP_LOG_DIR:?}" "${TP_RELEASE_STATE_DIR:?}" "${TP_RELEASE_REPOSITORY:?}"
+: "${COMPOSE_PROJECT_NAME:?}" "${TP_COMPOSE_ENV:?}" "${TP_SHOP_URL:?}" "${TP_ADMIN_URL:?}"
+state="$TP_RELEASE_STATE_DIR/known-good"
+
+say() { echo "release: $1"; }
+fail() { echo "release: $1" >&2; exit 1; }
+compose() {
+    docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f "$TP_APP_DIR/infra/compose.prod.yml" "$@"
+}
+deploy_script() { sh "$TP_APP_DIR/infra/release/deploy.sh" "$@"; }
+
+check_host() {
+    if grep -lq 'CHANGE_ME' "$(dirname -- "$TP_COMPOSE_ENV")"/.env.* 2> /dev/null; then
+        fail 'Host configuration still contains CHANGE_ME values.'
+    fi
+    free=$(df -Pk "$TP_RELEASE_STATE_DIR" | awk 'NR == 2 { print $4 }')
+    [ "$free" -ge "${TP_MIN_FREE_KB:-6291456}" ] || fail 'Not enough free disk space for a release.'
+}
+
+# Git runs as the owner of the checkout, also when root runs the nightly backup.
+app_git() {
+    owner=$(stat -c %U "$TP_APP_DIR")
+    if [ "$(id -u)" -eq 0 ] && [ "$owner" != root ]; then
+        runuser -u "$owner" -- git -C "$TP_APP_DIR" "$@"
+    else
+        git -C "$TP_APP_DIR" "$@"
+    fi
+}
+# The checkout is world-readable on purpose: containers read its bind mounts as their own users.
+checkout() { ( umask 022; app_git checkout --quiet --detach "$1" ); }
+
+# Call with the host lock held. Every deploy.sh child inherits that lock, so a deployment lock
+# found now belongs to a run that was killed, and the checkout may still be at its release.
+recover_interrupted() {
+    rm -rf -- "$TP_RELEASE_STATE_DIR/.deploy-lock"
+    current=''
+    if [ -f "$state" ]; then current=$(sed -n '2s/^commit=//p' "$state"); fi
+    [ -n "$current" ] && [ "$(app_git rev-parse HEAD)" != "$current" ] || return 0
+    [ -z "$(app_git status --porcelain)" ] || fail 'The server checkout has local changes.'
+    checkout "$current"
+}
+
+# Caddy bind-mounts single files, so a changed configuration needs a new container.
+edge_hash() { cat "$TP_APP_DIR"/infra/caddy/* "$TP_COMPOSE_ENV" | sha256sum | cut -d ' ' -f 1; }
+apply_edge() {
+    wanted=$(edge_hash)
+    if [ "${1:-}" != force ] && [ "$wanted" = "$(cat "$TP_RELEASE_STATE_DIR/edge" 2> /dev/null)" ] &&
+        [ -n "$(compose ps --status running --quiet caddy)" ]
+    then
+        return 0
+    fi
+    say 'Updating the edge proxy.'
+    compose --profile tools run --rm --no-deps caddy-check || return 1
+    compose up -d --no-deps --force-recreate --wait caddy || return 1
+    printf '%s\n' "$wanted" > "$TP_RELEASE_STATE_DIR/edge"
+}
+
+# Keep only the images of the current and previous releases; the disk is small.
+prune_images() {
+    docker image ls --digests --format '{{.Repository}}@{{.Digest}}' | sort -u | while read -r ref; do
+        case "$ref" in
+            "$TP_RELEASE_REPOSITORY"-*@sha256:*)
+                grep -Fq "=$ref" "$state" || docker image rm "$ref" > /dev/null 2>&1 || :
+                ;;
+        esac
+    done
+}
+
+fetch_main() {
+    for attempt in 1 2 3; do
+        app_git fetch --quiet --no-tags origin '+refs/heads/main:refs/remotes/origin/main' && return 0
+        sleep "$((attempt * ${TP_RETRY_SECONDS:-5}))"
+    done
+    return 1
+}
+
+worker() {
+    commit=$1
+    TP_RELEASE_FILE=$2
+    export TP_RELEASE_FILE
+    trap 'rm -f -- "$TP_RELEASE_FILE"' EXIT
+    recover_interrupted
+    if [ "$commit" = "$current" ]; then
+        say 'This release is already running. Nothing to do.'
+        return 0
+    fi
+    check_host
+    fetch_main || fail 'Could not fetch the main branch.'
+    app_git merge-base --is-ancestor "$commit" origin/main || fail 'The release commit is not on main.'
+    if [ -n "$current" ] && [ "$3" != older ]; then
+        app_git merge-base --is-ancestor "$current" "$commit" ||
+            fail 'The running release is newer than this one.'
+    fi
+    [ -z "$(app_git status --porcelain)" ] || fail 'The server checkout has local changes.'
+    before=${current:-$(app_git rev-parse HEAD)}
+    if [ -z "$current" ]; then
+        [ -f "$TP_RELEASE_STATE_DIR/allow-bootstrap" ] ||
+            fail 'First release: an operator must create the allow-bootstrap file first.'
+        export TP_BOOTSTRAP=1
+    fi
+
+    say "Preparing release $commit."
+    checkout "$commit"
+    [ -n "$current" ] || compose up -d --wait postgres
+    if apply_edge && deploy_script; then
+        rm -f -- "$TP_RELEASE_STATE_DIR/allow-bootstrap"
+        prune_images
+        say "Release $commit is live."
+        return 0
+    fi
+
+    checkout "$before"
+    if [ -n "$current" ]; then
+        if apply_edge && deploy_script reapply; then
+            say "Release failed. The site is still running $current."
+        else
+            say 'Release failed and the previous release did not pass verification. Follow the recovery runbook now.'
+        fi
+    else
+        say 'First release failed. Follow the recovery runbook.'
+    fi
+    return 1
+}
+
+case "$#:${1:-}" in
+    0:) older=no ;;
+    1:--allow-older) older=older ;;
+    1:reapply|1:backup|1:accept-database) older='' ;;
+    1:backup-alert)
+        # The backup container reports its own failures; this covers a backup that never started.
+        secrets="$(dirname -- "$TP_COMPOSE_ENV")/.env.backup"
+        chat=$(sed -n 's/^TELEGRAM_CHAT_ID=//p' "$secrets")
+        token=$(sed -n 's/^TELEGRAM_BOT_TOKEN=//p' "$secrets")
+        [ -n "$chat" ] && [ -n "$token" ] || fail 'Telegram is not configured.'
+        printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
+            curl --config - --max-time 20 --retry 3 --fail --silent --output /dev/null \
+                --data-urlencode "chat_id=$chat" \
+                --data-urlencode 'text=TeaPremium nightly backup did not finish. Check journalctl -u teapremium-backup.'
+        exit 0
+        ;;
+    4:worker) shift; worker "$@"; exit ;;
+    *) fail 'Unknown command.' ;;
+esac
+
+# The worker inherits descriptor 9, so the lock outlives a dropped SSH connection.
+exec 9> "$TP_RELEASE_STATE_DIR/.host-lock"
+if [ "${1:-}" = backup ]; then
+    flock -w 3600 9 || fail 'Another release operation is still running.'
+    recover_interrupted
+    deploy_script backup
+    : "${TP_BACKUP_DIR:?}"
+    find "$TP_BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '20[0-9][0-9][01][0-9][0-3][0-9]T*Z-*' \
+        -mtime "+${TP_BACKUP_KEEP_DAYS:-14}" -exec rm -rf -- {} +
+    exit 0
+fi
+flock -n 9 || fail 'Another release operation is running.'
+if [ "${1:-}" = accept-database ]; then
+    recover_interrupted
+    deploy_script accept-database
+    exit 0
+fi
+if [ "${1:-}" = reapply ]; then
+    check_host
+    recover_interrupted
+    apply_edge force || fail 'The edge proxy configuration was rejected.'
+    deploy_script reapply
+    exit 0
+fi
+
+incoming=$(mktemp "$TP_RELEASE_STATE_DIR/.incoming.XXXXXXXX")
+trap 'rm -f -- "$incoming"' EXIT
+head -c 4096 > "$incoming"
+[ "$(wc -l < "$incoming")" -eq 9 ] || fail 'Invalid release record size.'
+if LC_ALL=C grep -Eqv '^[a-z]+=[a-z0-9./:@_-]+$' "$incoming"; then fail 'Invalid release record.'; fi
+commit=$(sed -n '2s/^commit=//p' "$incoming")
+printf '%s\n' "$commit" | grep -Eq '^[a-f0-9]{40}$' || fail 'Invalid release commit.'
+
+# Run detached: losing the connection must not interrupt a migration or a rollback. Only static
+# "release:" lines go back to the public CI log; everything else stays in the host log.
+log="$TP_LOG_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$commit.log"
+: > "$log"
+trap - EXIT
+setsid sh "$self" worker "$commit" "$incoming" "$older" > "$log" 2>&1 < /dev/null &
+worker_pid=$!
+tail -n +1 -f --pid="$worker_pid" "$log" | grep --line-buffered '^release: ' || :
+code=0
+wait "$worker_pid" || code=$?
+[ "$code" -eq 0 ] || echo "release: Failed with exit $code. Full log on the server: $log"
+exit "$code"

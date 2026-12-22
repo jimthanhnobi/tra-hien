@@ -92,3 +92,19 @@ jobs:
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$TP_BUILT_IMAGE"
+
+  # Off until the VPS exists: set the repository variable DEPLOY_ENABLED to "true".
+  deploy:
+    needs: images
+    if: github.event_name == 'workflow_run' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # start "Deploy production" as its own run
+    steps:
+      # A separate run, not a reusable workflow: secrets of the "production" environment are not
+      # passed through workflow_call. The Owner's approval waits in that run.
+      - env:
+          CANDIDATE: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f candidate="$CANDIDATE"

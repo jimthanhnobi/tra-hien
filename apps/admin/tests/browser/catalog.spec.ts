@@ -798,6 +798,7 @@ test("FR-CAT-08 keyboard selection/reorder, mobile dialog and axe", async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.screenshot({ path: "../../artifacts/p1-11-integration/product-dialog-mobile.png" });
   await dialog.getByRole("button", { name: "Thêm 1 sản phẩm đã chọn" }).click();
+  await expect(region.getByRole("button", { name: "Thêm sản phẩm", exact: true })).toBeFocused();
   const move = region.getByRole("button", { name: `Đưa sản phẩm ${productB} lên` }); await move.focus(); await page.keyboard.press("Enter");
   await expect(region.getByRole("listitem").first()).toContainText("Chén men ngọc");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

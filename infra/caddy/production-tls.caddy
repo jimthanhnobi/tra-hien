@@ -1,0 +1,3 @@
+# Cloudflare Origin CA certificate for the shop and admin hosts, used with SSL mode Full (strict).
+# The operator places both files in ${TP_CADDY_STATE_DIR}/origin, readable by the Caddy user only.
+tls /state/origin/cert.pem /state/origin/key.pem

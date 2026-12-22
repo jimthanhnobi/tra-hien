@@ -24,7 +24,12 @@ RUN dotnet tool restore --tool-manifest .config/dotnet-tools.json \
     && history="$(grep -E '^[0-9]+_[A-Za-z0-9_]+$' /tmp/migrations | sort)" \
     && test -n "$history" \
     && sources="$(find src/TeaPremium.Infrastructure/Persistence/Migrations -type f | sort | xargs sha256sum | sha256sum | cut -d ' ' -f 1)" \
-    && printf '%s:%s\n' "$sources" "$(printf '%s' "$history" | sha256sum | cut -d ' ' -f 1)" > /out/schema-plan
+    && printf '%s:%s\n' "$sources" "$(printf '%s' "$history" | sha256sum | cut -d ' ' -f 1)" > /out/schema-plan \
+    && cd src/TeaPremium.Infrastructure/Persistence/Migrations \
+    && for id in $history; do \
+        test -f "$id.cs" && test -f "$id.Designer.cs" || exit 1; \
+        printf '%s %s\n' "$id" "$(cat "$id.cs" "$id.Designer.cs" | sha256sum | cut -d ' ' -f 1)"; \
+    done > /out/migration-list
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS api
 RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/lists/*
@@ -38,7 +43,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS migrate
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=migration-build /out/migrate ./efbundle
-COPY --from=migration-build /out/schema-plan ./schema-plan
+COPY --from=migration-build /out/schema-plan /out/migration-list ./
 COPY infra/postgres/preflight.sql infra/release/migrate.sh ./
 USER $APP_UID
 ENTRYPOINT ["sh", "/app/migrate.sh"]

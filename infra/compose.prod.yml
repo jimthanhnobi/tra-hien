@@ -22,12 +22,12 @@ services:
     ports:
       - "${TP_BIND_ADDRESS:-127.0.0.1}:${TP_HTTP_PORT:-80}:80"
       - "${TP_BIND_ADDRESS:-127.0.0.1}:${TP_HTTPS_PORT:-443}:443"
-    environment:
+    environment: &caddy_environment
       TP_SHOP_HOST: ${TP_SHOP_HOST:?Shop hostname required}
       TP_ADMIN_HOST: ${TP_ADMIN_HOST:?Admin hostname required}
       XDG_DATA_HOME: /state/data
       XDG_CONFIG_HOME: /state/config
-    volumes:
+    volumes: &caddy_volumes
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${TP_CADDY_TLS_FILE:?TLS fragment required}:/etc/caddy/tls.caddy:ro
       - ${TP_CADDY_SERVERS_FILE:?Servers fragment required}:/etc/caddy/servers.caddy:ro
@@ -36,6 +36,19 @@ services:
     networks:
       edge:
         ipv4_address: ${TP_CADDY_IP:-172.30.0.10}
+
+  # Validates the exact mounted configuration before the running proxy is replaced.
+  caddy-check:
+    profiles: [tools]
+    image: ${TP_CADDY_IMAGE:-caddy:2-alpine}
+    user: "${TP_CADDY_UID:-10001}:${TP_CADDY_GID:-10001}"
+    environment: *caddy_environment
+    volumes: *caddy_volumes
+    network_mode: none
+    command: [caddy, validate, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
 
   api:
     <<: *runtime
@@ -50,6 +63,8 @@ services:
       Iam__KeyCertificatePasswordFile: /run/teapremium/iam/active.password
       SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}
       STORE_REVALIDATE_URL: http://store:3000/api/revalidate
+      Notifications__StoreBaseUrl: https://${TP_SHOP_HOST:?Shop hostname required}
+      Notifications__AdminBaseUrl: https://${TP_ADMIN_HOST:?Admin hostname required}
     volumes:
       - ${TP_IAM_CERT_DIR:?Data Protection secret directory required}:/run/teapremium/iam:ro
     depends_on:

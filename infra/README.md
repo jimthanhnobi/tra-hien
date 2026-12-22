@@ -93,4 +93,4 @@ Trên `infra/compose.prod.yml` và `infra/caddy/Caddyfile`, hệ thống khóa m
 - Caddy tự động strip header `X-Store-Internal-Secret` từ internet trước khi chuyển tiếp tới `api` và `store`.
 - Service `store` nạp tệp `${TP_CONFIG_DIR}/.env.store` (chỉ đặt ngoài checkout, mode `0600`, không commit secret thật) gồm các biến runtime: `REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, và `MEDIA_PUBLIC_BASE_URL` (tham chiếu mẫu placeholder tại `infra/.env.example`).
 
-Chi tiết triển khai và quy trình cutover `noindex -> indexable` xem tại [p3-10-infrastructure.md](../docs/operations/p3-10-infrastructure.md) và [p3-12-golive-checklist.md](../docs/operations/p3-12-golive-checklist.md).
+Dựng VPS và deploy hằng ngày xem tại [production-deploy.md](../docs/operations/production-deploy.md). Chi tiết triển khai và quy trình cutover `noindex -> indexable` xem tại [p3-10-infrastructure.md](../docs/operations/p3-10-infrastructure.md) và [p3-12-golive-checklist.md](../docs/operations/p3-12-golive-checklist.md).

@@ -9,6 +9,7 @@ import {
   buildCreateVoucherPayload,
   buildPatchVoucherPayload,
   buildTrackingLinkUrl,
+  storePublicHostLabel,
   computeManualSendProgress,
   exclusionReasonLabel,
   formatAttributionWindow,
@@ -83,6 +84,8 @@ test("P5-01: validateTrackingLinkForm enforces code, targetPath, channel, label 
 
 test("P5-01: helpers format tracking URL, channel labels, codes, and keep query keys isolated from auth", () => {
   assert.equal(buildTrackingLinkUrl("AbCd1234", "https://shop.trahien.vn/"), "https://shop.trahien.vn/r/AbCd1234");
+  assert.equal(buildTrackingLinkUrl("AbCd1234"), "https://tratamgiao.vn/r/AbCd1234");
+  assert.equal(storePublicHostLabel(), "tratamgiao.vn");
   assert.equal(trackingChannelLabel("zalo_personal"), "Zalo cá nhân");
   assert.equal(trackingChannelLabel(null), "Chưa gắn kênh");
   assert.equal(isValidTrackingCodeFormat("AbCd1234"), true);

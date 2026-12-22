@@ -20,6 +20,10 @@ history=''
 if [ "$exists" = t ]; then
     history=$(psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY "MigrationId" COLLATE "C"')
 fi
+if [ "${1:-}" = history ]; then
+    [ -z "$history" ] || printf '%s\n' "$history"
+    exit 0
+fi
 history_hash=$(printf '%s' "$history" | sha256sum | cut -d ' ' -f 1)
 dump=$(pg_dump --schema-only --no-owner --no-privileges --no-comments --no-password)
 schema_hash=$(printf '%s\n' "$dump" | sed '/^\\restrict /d; /^\\unrestrict /d; /^--/d' | sha256sum | cut -d ' ' -f 1)

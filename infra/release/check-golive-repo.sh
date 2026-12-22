@@ -179,6 +179,10 @@ for rel_file in \
     infra/release/smoke.sh \
     infra/release/schema-status.sh \
     infra/release/test-deploy.sh \
+    infra/release/remote-release.sh \
+    infra/release/test-remote-release.sh \
+    infra/release/setup-host.sh \
+    infra/release/edge-firewall.sh \
     infra/release/check-golive-repo.sh \
     infra/release/local-drill.ps1 \
     infra/release/build-local.ps1 \
@@ -203,12 +207,14 @@ for doc_or_suite in \
     docs/operations/p3-10-infrastructure.md \
     docs/operations/p3-18-analytics-search-console-merchant.md \
     docs/operations/p3-12-golive-checklist.md \
+    docs/operations/production-deploy.md \
     docs/plans/p0-closure-acceptance.md \
     tests/e2e/run-e2e.mjs \
     apps/store/tests/lighthouse/run-lighthouse.mjs \
     infra/Dockerfile.release-web \
     .github/workflows/ci.yml \
-    .github/workflows/release-images.yml
+    .github/workflows/release-images.yml \
+    .github/workflows/deploy.yml
 do
     require_file "$doc_or_suite"
 done
@@ -276,6 +282,7 @@ spec.loader.exec_module(mod)
 targets = [
     "docs/operations/p3-12-golive-checklist.md",
     "docs/operations/p3-10-infrastructure.md",
+    "docs/operations/production-deploy.md",
     "docs/plans/p3-12-implementation.md",
     "infra/README.md",
 ]
