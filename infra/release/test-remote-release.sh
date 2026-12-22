@@ -24,8 +24,13 @@ TP_SHOP_URL=https://shop.test
 TP_ADMIN_URL=https://admin.test
 TP_MIN_FREE_KB=1
 TP_RETRY_SECONDS=0
+TP_EDGE_FIREWALL=$work/bin/firewall
 CONFIG
-echo 'TP_DATABASE=test' > "$work/etc/.env.compose"
+cat > "$work/etc/.env.compose" <<'CONFIG'
+TP_DATABASE=test
+TP_CADDY_TLS_FILE=./caddy/production-tls.caddy
+TP_CADDY_SERVERS_FILE=./caddy/production-servers.caddy
+CONFIG
 
 cat > "$work/bin/docker" <<'DOCKER'
 #!/bin/sh
@@ -41,7 +46,11 @@ cat > "$work/bin/curl" <<'CURL'
 printf 'curl %s\n' "$*" >> "$CALLS"
 cat > "$STUB/curl-config"
 CURL
-chmod +x "$work/bin/docker" "$work/bin/curl"
+cat > "$work/bin/firewall" <<'FIREWALL'
+#!/bin/sh
+printf 'firewall %s\n' "$(sed -n 's/^TP_CADDY_TLS_FILE=//p' "$TP_COMPOSE_ENV")" >> "$CALLS"
+FIREWALL
+chmod +x "$work/bin/docker" "$work/bin/curl" "$work/bin/firewall"
 
 git init --quiet --initial-branch=main "$work/origin"
 mkdir -p "$work/origin/infra/release" "$work/origin/infra/caddy"
@@ -57,6 +66,7 @@ if [ -e "$STUB/slow" ]; then : > "$STUB/started"; sleep 2; fi
 if [ -e "$STUB/fail" ]; then echo 'release: Candidate unhealthy.' >&2; exit 1; fi
 cp "$TP_RELEASE_FILE" "$TP_RELEASE_STATE_DIR/known-good"
 DEPLOY
+printf '#!/bin/sh\n[ ! -e "$STUB/bad-site" ]\n' > "$work/origin/infra/release/smoke.sh"
 commit() {
     echo "$1" > "$work/origin/infra/version"
     git -C "$work/origin" add -A
@@ -249,5 +259,38 @@ code=0
 sh "$here/remote-release.sh" reapply > "$work/out" 2>&1 || code=$?
 ok 'operator reapply'
 grep -q 'force-recreate' "$CALLS" || die 'Reapply did not reload Caddy.'
+
+edge() {
+    : > "$CALLS"
+    code=0
+    sh "$here/remote-release.sh" edge "$@" > "$work/out" 2>&1 || code=$?
+}
+cp "$work/etc/.env.compose" "$work/cloudflare.env"
+edge
+ok 'operator can read the traffic mode'
+grep -q 'Traffic mode: cloudflare' "$work/out" || die 'Wrong default traffic mode.'
+edge anything
+refused 'an unknown traffic mode' 'Use edge cloudflare'
+: > "$STUB/bad-caddy"
+edge direct
+refused 'a traffic mode that Caddy rejects' 'Traffic mode: cloudflare'
+cmp -s "$work/cloudflare.env" "$work/etc/.env.compose" || die 'Rejected mode changed the configuration.'
+[ "$(grep '^firewall' "$CALLS" | tail -n 1)" = 'firewall ./caddy/production-tls.caddy' ] || die 'Rejected mode left the firewall open.'
+rm "$STUB/bad-caddy"
+edge direct
+ok 'switch to direct traffic'
+[ "$(cat "$work/etc/.env.compose")" = 'TP_DATABASE=test
+TP_CADDY_TLS_FILE=./caddy/direct.caddy
+TP_CADDY_SERVERS_FILE=./caddy/direct.caddy' ] || die 'Direct mode wrote the wrong configuration.'
+[ "$(grep -n -m 1 '^firewall ./caddy/direct.caddy' "$CALLS" | cut -d : -f 1)" -lt "$(grep -n -m 1 'force-recreate' "$CALLS" | cut -d : -f 1)" ] ||
+    die 'Caddy asked for certificates before the ports were open.'
+: > "$STUB/bad-site"
+edge cloudflare
+[ "$code" -ne 0 ] && grep -q 'The mode is cloudflare, but the site check has not passed' "$work/out" || die 'A failing site was not reported.'
+rm "$STUB/bad-site"
+cmp -s "$work/cloudflare.env" "$work/etc/.env.compose" || die 'Return to Cloudflare wrote the wrong configuration.'
+[ "$(grep '^firewall' "$CALLS")" = 'firewall ./caddy/production-tls.caddy' ] || die 'Return to Cloudflare left the firewall open.'
+echo 'PASS: return to Cloudflare and report a site that does not answer'
+
 [ -z "$(find "$work/state" -name '.incoming.*')" ] || die 'Temporary release records were left behind.'
 echo 'REMOTE_RELEASE_TESTS=PASS'

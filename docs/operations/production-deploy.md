@@ -155,6 +155,9 @@ Các lệnh chạy trên VPS bằng tài khoản `tpadmin`.
 | Xem log lần deploy gần nhất | `sudo sh -c 'tail -n 80 "$(ls -t /var/log/teapremium/*.log \| head -n 1)"'` |
 | Áp dụng sau khi sửa `/etc/teapremium` | `sudo -u deploy teapremium-release reapply` |
 | Backup ngay | `sudo teapremium-release backup` |
+| Xem đang chạy qua Cloudflare hay chạy thẳng | `sudo teapremium-release edge` |
+| Chạy thẳng, không qua Cloudflare | `sudo teapremium-release edge direct` |
+| Quay lại chạy qua Cloudflare | `sudo teapremium-release edge cloudflare` |
 | Ghi nhận phần migration đã chạy xong | `sudo -u deploy teapremium-release accept-database` |
 | Xem lịch và kết quả backup | `systemctl list-timers teapremium-backup.timer; journalctl -u teapremium-backup` |
 
@@ -168,6 +171,27 @@ Các lệnh chạy trên VPS bằng tài khoản `tpadmin`.
 - **Cloudflare đổi dải IP.** Sửa `infra/caddy/production-servers.caddy` qua PR, deploy, rồi chạy lại `setup-host.sh config` và `sudo teapremium-edge-firewall`.
 - **Docker không khởi động.** Tường lửa chạy trước Docker. Nếu không đặt được luật thì Docker không chạy và website đóng, thay vì mở cho mọi địa chỉ. Chạy `sudo teapremium-edge-firewall` để xem lỗi, sửa rồi `sudo systemctl restart docker`.
 - **Sửa cổng nhận bản phát hành.** `remote-release.sh`, `edge-firewall.sh` và `setup-host.sh` không tự cập nhật theo deploy. Người quản trị xem lại thay đổi rồi chạy lại `setup-host.sh install`. Cấu hình PostgreSQL trong `compose.prod.yml` cũng cần áp dụng bằng tay trong giờ bảo trì.
+
+### Chạy không qua Cloudflare
+
+Dùng khi Cloudflare gặp sự cố kéo dài. Chế độ `direct` mở cổng 80/443 cho mọi địa chỉ, Caddy tự xin và gia hạn chứng chỉ công khai. Chế độ này giữ nguyên sau khi VPS khởi động lại và sau các lần deploy.
+
+Đổi sang chạy thẳng, làm đúng thứ tự:
+
+1. Trỏ DNS thẳng về VPS cho ba tên `tratamgiao.vn`, `www`, `admin`. Nếu trang quản lý Cloudflare còn vào được: tắt proxy ở ba bản ghi này (đám mây xám). Nếu không vào được: đổi name server tại P.A Việt Nam về nhà cung cấp DNS khác rồi tạo ba bản ghi `A`. Đổi name server có thể mất tới một ngày.
+2. Chờ `nslookup tratamgiao.vn 1.1.1.1` trả về IP của VPS.
+3. Chạy `sudo teapremium-release edge direct`.
+
+Đổi DNS trước vì tổ chức cấp chứng chỉ phải gọi được vào VPS qua tên miền. Lệnh tự trả về chế độ cũ khi cấu hình bị từ chối. Khi lệnh báo `the site check has not passed`, chế độ mới đã bật nhưng website chưa trả lời: kiểm DNS, chờ vài phút rồi chạy lại đúng lệnh đó.
+
+Quay lại Cloudflare: bật lại proxy (đám mây cam), chờ DNS trả về IP của Cloudflare, rồi chạy `sudo teapremium-release edge cloudflare`. Chế độ này cần Origin Certificate ở mục 3.
+
+Khi chạy thẳng:
+
+- IP của VPS bị lộ và không còn lớp chặn tấn công của Cloudflare. Sau khi quay lại, IP cũ vẫn có thể bị gọi, nhưng tường lửa chỉ nhận Cloudflare.
+- Ảnh sản phẩm ở `media.tratamgiao.vn` vẫn nằm trên Cloudflare R2. Nếu R2 cũng lỗi, hoặc DNS đã rời Cloudflare, website bán hàng vẫn chạy nhưng thiếu ảnh. Chưa có phương án dự phòng cho ảnh.
+
+Nên thử đổi đi và đổi về một lần trước khi mở bán.
 
 ## 7. Giới hạn đã biết
 

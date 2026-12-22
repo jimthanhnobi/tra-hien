@@ -50,6 +50,7 @@ indexable_frag="$root/infra/caddy/shop-robots.indexable.caddy"
 require_file 'infra/caddy/Caddyfile'
 require_file 'infra/caddy/shop-robots.noindex.caddy'
 require_file 'infra/caddy/shop-robots.indexable.caddy'
+require_file 'infra/caddy/direct.caddy'
 
 awk '
 function count_braces(line,    t, opens, closes) {

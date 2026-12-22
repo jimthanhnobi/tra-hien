@@ -25,6 +25,24 @@ const TARGET_PATHS = [
   "/kien-thuc/cach-khai-am-tu-sa"
 ];
 
+// BR-SEO-85 / AC-P3-08 require 0.85 on every page. GAP-DEPLOY-04: the Owner accepted 0.75 for the
+// product page until the storefront UI changes are finished; restore 0.85 with that speed work.
+const MIN_PERFORMANCE = 0.85;
+const MIN_PERFORMANCE_PRODUCT = 0.75;
+
+function lighthouseAssertions(url, minPerformance) {
+  return {
+    matchingUrlPattern: url,
+    aggregationMethod: "median",
+    assertions: {
+      "categories:performance": ["error", { minScore: minPerformance }],
+      "categories:seo": ["error", { minScore: 1.0 }],
+      "categories:accessibility": ["error", { minScore: 0.9 }],
+      "categories:best-practices": ["error", { minScore: 0.9 }]
+    }
+  };
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -305,13 +323,11 @@ async function main() {
           }
         },
         assert: {
-          aggregationMethod: "median",
-          assertions: {
-            "categories:performance": ["error", { minScore: 0.85 }],
-            "categories:seo": ["error", { minScore: 1.0 }],
-            "categories:accessibility": ["error", { minScore: 0.9 }],
-            "categories:best-practices": ["error", { minScore: 0.9 }]
-          }
+          // The two patterns are complements, so every measured page is checked by exactly one.
+          assertMatrix: [
+            lighthouseAssertions("/san-pham/", MIN_PERFORMANCE_PRODUCT),
+            lighthouseAssertions("^(?!.*/san-pham/)", MIN_PERFORMANCE)
+          ]
         }
       }
     };
@@ -330,7 +346,9 @@ async function main() {
     });
 
     verifyJsBudgetAndZeroExternalFonts(lhciDir);
-    console.log("[lhci] ALL AC-P3-08 & BR-SEO-85..87 LIGHTHOUSE CHECKS PASSED.");
+    console.log(
+      `[lhci] LIGHTHOUSE CHECKS PASSED (AC-P3-08, BR-SEO-85..87). Product page performance limit is temporarily ${MIN_PERFORMANCE_PRODUCT} instead of ${MIN_PERFORMANCE} (GAP-DEPLOY-04).`
+    );
   } finally {
     stopChild(storeProc);
     stopChild(mockProc);

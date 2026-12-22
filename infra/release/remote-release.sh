@@ -9,6 +9,10 @@
 #   teapremium-release accept-database               record the finished part of an interrupted migration
 # Operator and timer command, as root because the archives belong to the database user:
 #   teapremium-release backup                        back up now, then expire old local archives
+# Operator commands for the traffic mode; changing it needs root for the firewall:
+#   teapremium-release edge                          show the current mode
+#   teapremium-release edge direct                   work without Cloudflare: open 80/443, own certificates
+#   teapremium-release edge cloudflare               return to Cloudflare only
 # Used by the backup service when it fails: teapremium-release backup-alert
 set -eu
 umask 077
@@ -74,6 +78,43 @@ apply_edge() {
     compose --profile tools run --rm --no-deps caddy-check || return 1
     compose up -d --no-deps --force-recreate --wait caddy || return 1
     printf '%s\n' "$wanted" > "$TP_RELEASE_STATE_DIR/edge"
+}
+
+# The mode is stored only in the Compose environment. The firewall reads it there on every boot.
+edge_mode() {
+    if grep -qx 'TP_CADDY_TLS_FILE=./caddy/direct.caddy' "$TP_COMPOSE_ENV"; then echo direct; else echo cloudflare; fi
+}
+edge_firewall() { "${TP_EDGE_FIREWALL:-/usr/local/sbin/teapremium-edge-firewall}"; }
+set_edge_mode() {
+    case "$1" in
+        cloudflare) tls=production-tls servers=production-servers ;;
+        direct) tls=direct servers=direct ;;
+        *) return 1 ;;
+    esac
+    sed -i -e "s|^TP_CADDY_TLS_FILE=.*|TP_CADDY_TLS_FILE=./caddy/$tls.caddy|" \
+        -e "s|^TP_CADDY_SERVERS_FILE=.*|TP_CADDY_SERVERS_FILE=./caddy/$servers.caddy|" "$TP_COMPOSE_ENV" &&
+        grep -qx "TP_CADDY_TLS_FILE=./caddy/$tls.caddy" "$TP_COMPOSE_ENV" &&
+        grep -qx "TP_CADDY_SERVERS_FILE=./caddy/$servers.caddy" "$TP_COMPOSE_ENV" &&
+        edge_firewall
+}
+switch_edge() {
+    saved=$(cat "$TP_COMPOSE_ENV")
+    if set_edge_mode "$1" && { [ ! -f "$state" ] || apply_edge force; }; then
+        say "Traffic mode: $1."
+    else
+        printf '%s\n' "$saved" > "$TP_COMPOSE_ENV"
+        edge_firewall || :
+        [ ! -f "$state" ] || apply_edge force || :
+        fail "The change was rejected. Traffic mode: $(edge_mode)."
+    fi
+    [ -f "$state" ] || return 0
+    tries=1
+    until sh "$TP_APP_DIR/infra/release/smoke.sh"; do
+        [ "$tries" -lt 6 ] || fail "The mode is $1, but the site check has not passed. Check the DNS records, then try again."
+        tries=$((tries + 1))
+        sleep "$((2 * ${TP_RETRY_SECONDS:-5}))"
+    done
+    say 'The site check passed.'
 }
 
 # Keep only the images of the current and previous releases; the disk is small.
@@ -146,7 +187,8 @@ worker() {
 case "$#:${1:-}" in
     0:) older=no ;;
     1:--allow-older) older=older ;;
-    1:reapply|1:backup|1:accept-database) older='' ;;
+    1:reapply|1:backup|1:accept-database|2:edge) older='' ;;
+    1:edge) say "Traffic mode: $(edge_mode)."; exit 0 ;;
     1:backup-alert)
         # The backup container reports its own failures; this covers a backup that never started.
         secrets="$(dirname -- "$TP_COMPOSE_ENV")/.env.backup"
@@ -163,6 +205,11 @@ case "$#:${1:-}" in
     *) fail 'Unknown command.' ;;
 esac
 
+if [ "${1:-}" = edge ]; then
+    case "$2" in cloudflare|direct) ;; *) fail 'Use edge cloudflare or edge direct.' ;; esac
+    [ -w "$TP_COMPOSE_ENV" ] || fail 'Run this command with sudo.'
+fi
+
 # The worker inherits descriptor 9, so the lock outlives a dropped SSH connection.
 exec 9> "$TP_RELEASE_STATE_DIR/.host-lock"
 if [ "${1:-}" = backup ]; then
@@ -178,6 +225,11 @@ flock -n 9 || fail 'Another release operation is running.'
 if [ "${1:-}" = accept-database ]; then
     recover_interrupted
     deploy_script accept-database
+    exit 0
+fi
+if [ "${1:-}" = edge ]; then
+    recover_interrupted
+    switch_edge "$2"
     exit 0
 fi
 if [ "${1:-}" = reapply ]; then
