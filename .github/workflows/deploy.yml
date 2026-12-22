@@ -1,38 +1,142 @@
-name: Prepare production deployment
+name: Deploy production
 
+# Started by "Release images" after every published main build, or by hand for one main commit.
+# prepare: full CI evidence, immutable image digests, release notes. Nothing reaches the server.
+# deploy:  waits for the Owner's approval on the "production" environment, then sends release.txt
+#          to the release gate on the VPS (infra/release/remote-release.sh).
 on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: Release commit SHA
+        description: Release commit SHA on main
         required: true
         type: string
 
 permissions:
   contents: read
-  packages: read
-  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CANDIDATE: ${{ inputs.candidate }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    name: Prepare verified release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: read
+      actions: write # start the full CI run that production requires
+    outputs:
+      deploy: ${{ steps.changes.outputs.deploy }}
     steps:
-      - name: Verify release images and full CI
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          GH_TOKEN: ${{ github.token }}
+      - name: Require the approval gate
         run: |
           set -euo pipefail
           [[ "$CANDIDATE" =~ ^[a-f0-9]{40}$ ]]
-          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$CANDIDATE&branch=main&event=workflow_dispatch&status=success" \
-            --jq '.workflow_runs[] | select(.conclusion == "success") | .id')
-          run=$(printf '%s\n' "$runs" | sed -n '1p')
-          [[ "$run" =~ ^[1-9][0-9]*$ ]]
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length') || reviewers=0
+          if [[ ! "$reviewers" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Environment production chưa có người duyệt (Required reviewers). Dừng để không deploy khi chưa được duyệt."
+            exit 1
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.candidate }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Describe what changed since the last deployment
+        id: changes
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$CANDIDATE" origin/main
+          # Only artifacts from this repository's own main branch count; forks can upload the same name.
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=deployed-release&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          base=''
+          if [[ "$run" =~ ^[1-9][0-9]*$ ]] && gh run download "$run" --repo "$GITHUB_REPOSITORY" --name deployed-release --dir "$RUNNER_TEMP/deployed"; then
+            base=$(sed -n '2s/^commit=//p' "$RUNNER_TEMP/deployed/release.txt")
+          fi
+          if [[ ! "$base" =~ ^[a-f0-9]{40}$ ]] || ! git merge-base --is-ancestor "$base" "$CANDIDATE"; then base=''; fi
+
+          deploy=true
+          {
+            echo "## Bản \`${CANDIDATE:0:12}\`"
+            if [[ -z "$base" ]]; then
+              echo "Không xác định được bản đang chạy, nên không có danh sách thay đổi."
+            else
+              echo "Thay đổi so với bản đang chạy \`${base:0:12}\`:"
+              echo '```text'
+              git log --first-parent --max-count=50 --format='%h %s' "$base..$CANDIDATE"
+              echo '```'
+              migrations=$(git diff --name-only --diff-filter=A "$base" "$CANDIDATE" -- backend/src/TeaPremium.Infrastructure/Persistence/Migrations |
+                sed -n 's|.*/\([0-9][0-9]*_[A-Za-z0-9_]*\)\.cs$|\1|p')
+              if [[ -n "$migrations" ]]; then
+                echo "**Bản này đổi cấu trúc cơ sở dữ liệu.** Hệ thống sao lưu trước. Nếu lỗi, ứng dụng quay về bản cũ còn cấu trúc mới được giữ lại."
+                echo '```text'
+                echo "$migrations"
+                echo '```'
+              fi
+              if git diff --quiet "$base" "$CANDIDATE" -- . ':(exclude)docs' ':(exclude,glob)**/*.md'; then
+                echo "Chỉ có tài liệu thay đổi, không cần deploy."
+                deploy=false
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+      - name: Require a successful full CI run on this commit
+        id: ci
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          runs() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$CANDIDATE&branch=main&event=workflow_dispatch&per_page=50" \
+              --jq ".workflow_runs[] | select($1) | .id" | sed -n '1p'
+          }
+          run=$(runs '.conclusion == "success"')
+          if [[ -z "$run" ]]; then
+            run=$(runs '.status != "completed"')
+            if [[ -z "$run" ]]; then
+              head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+              if [[ "$head" != "$CANDIDATE" ]]; then
+                echo "::error::main đã có commit mới hơn. Bản mới hơn sẽ tự được chuẩn bị."
+                exit 1
+              fi
+              gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
+              for _ in $(seq 1 24); do
+                sleep 5
+                run=$(runs '.status != "completed"')
+                [[ -z "$run" ]] || break
+              done
+            fi
+            [[ "$run" =~ ^[1-9][0-9]*$ ]]
+            gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 30 --exit-status > /dev/null
+          fi
+          # Read the result again instead of trusting the watcher, and never accept another commit.
+          evidence=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha, .event, .conclusion] | join(" ")')
+          [[ "$evidence" == "$CANDIDATE workflow_dispatch success" ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Verify release images
+        if: steps.changes.outputs.deploy == 'true'
+        env:
+          RUN: ${{ steps.ci.outputs.run }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/teapremium"
           for service in api store admin migrate backup; do
             image="$prefix-$service:$CANDIDATE"
-            docker pull "$image"
+            if ! docker pull --quiet "$image"; then
+              echo "::error::Chưa có image $service cho commit này. Với store, kiểm tra biến MEDIA_PUBLIC_BASE_URL."
+              exit 1
+            fi
             revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
             [[ "$revision" == "$CANDIDATE" ]]
             ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | awk -v prefix="$prefix-$service@" 'index($0,prefix)==1')
@@ -43,10 +147,69 @@ jobs:
             fi
           done
           [[ "$schema" =~ ^[a-f0-9]{64}:[a-f0-9]{64}$ ]]
-          { printf 'format=1\ncommit=%s\nverification=%s\nschema=%s\n' "$CANDIDATE" "$run" "$schema"; cat image-refs; } > release.txt
-          echo "Release metadata prepared from successful full CI run $run." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v6
+          { printf 'format=1\ncommit=%s\nverification=%s\nschema=%s\n' "$CANDIDATE" "$RUN" "$schema"; cat image-refs; } > release.txt
+          echo "CI đầy đủ: [lượt $RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN). Năm image đã kiểm." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.changes.outputs.deploy == 'true'
         with:
           name: verified-release
-          path: release.txt
+          path: ${{ runner.temp }}/release.txt
           if-no-files-found: error
+          overwrite: true
+
+  deploy:
+    name: Deploy after approval
+    needs: prepare
+    if: needs.prepare.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://tratamgiao.vn
+    permissions:
+      contents: read
+      id-token: write # short-lived Tailscale identity, no stored Tailscale secret
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release
+          path: release
+      - name: Join the private network
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:teapremium-ci
+          ping: ${{ vars.DEPLOY_HOST }}
+      - name: Send the release to the server
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$DEPLOY_HOST" =~ ^[a-z0-9][a-z0-9.-]*$ && -n "$DEPLOY_KNOWN_HOSTS" && -n "$DEPLOY_SSH_KEY" ]]
+          [[ "$(sed -n '2s/^commit=//p' release/release.txt)" == "$CANDIDATE" ]]
+          keys=$(mktemp -d)
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$keys/id"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$keys/known_hosts"
+          code=0
+          ssh -T -i "$keys/id" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$keys/known_hosts" -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            "deploy@$DEPLOY_HOST" < release/release.txt | tee result.txt || code=$?
+          {
+            if [[ "$code" -eq 0 ]]; then echo "### Đã lên bản \`${CANDIDATE:0:12}\`"; else echo "### Deploy không thành công"; fi
+            echo '```text'
+            cat result.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: deployed-release
+          path: release/release.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90

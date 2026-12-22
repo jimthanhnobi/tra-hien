@@ -1,0 +1,3 @@
+# Used for both the TLS and the servers fragment when traffic reaches this server without Cloudflare
+# (teapremium-release edge direct). Deliberately empty: Caddy then obtains and renews public
+# certificates itself, and the connecting address is the client, so forwarded headers are ignored.

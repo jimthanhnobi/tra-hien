@@ -267,6 +267,11 @@ jobs:
         run: echo "Documentation validated by the CI scope job; heavy steps skipped."
       - if: ${{ needs.scope.outputs.mode != 'docs' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Test the release scripts
+        if: ${{ needs.scope.outputs.mode == 'full' }}
+        run: |
+          sh infra/release/test-deploy.sh
+          sh infra/release/test-remote-release.sh
       - if: ${{ needs.scope.outputs.mode != 'docs' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build API with the real dockerignore context

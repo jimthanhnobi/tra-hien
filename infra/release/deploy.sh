@@ -1,11 +1,19 @@
 #!/bin/sh
+# deploy.sh           promote the verified candidate in TP_RELEASE_FILE
+# deploy.sh reapply   start the recorded known-good release again (no database work)
+# deploy.sh backup    run one backup with the recorded known-good backup image
+# deploy.sh accept-database
+#                     after a migration stopped part-way: record the finished migrations as applied
+# Lines starting with "release:" are static progress messages, safe for a public CI log.
 set -eu
 umask 077
+mode=${1:-deploy}
+case "$#:$mode" in 0:deploy|1:reapply|1:backup|1:accept-database) ;; *) echo 'Unknown release mode.' >&2; exit 2 ;; esac
 
 : "${COMPOSE_PROJECT_NAME:?Compose project required}"
 : "${TP_COMPOSE_ENV:?Compose environment file required}"
 : "${TP_RELEASE_REPOSITORY:?Expected image repository prefix required}"
-: "${TP_RELEASE_FILE:?Verified candidate release metadata required}"
+[ "$mode" != deploy ] || : "${TP_RELEASE_FILE:?Verified candidate release metadata required}"
 state_dir=${TP_RELEASE_STATE_DIR:?Release state directory required}
 [ -z "${TP_PREVIOUS_VERSION:-}" ] || { echo 'Arbitrary rollback tags are forbidden.' >&2; exit 2; }
 
@@ -23,14 +31,20 @@ esac
 
 mkdir -p -- "$state_dir"
 lock="$state_dir/.deploy-lock"
-mkdir -- "$lock" || { echo 'Release state is locked.' >&2; exit 1; }
-trap 'rm -f -- "$lock/candidate" "$lock/current" "$lock/previous" "$lock/next"; rmdir -- "$lock"' EXIT
+mkdir -- "$lock" || { echo 'release: Release state is locked.' >&2; exit 1; }
+trap 'rm -f -- "$lock/candidate" "$lock/current" "$lock/previous" "$lock/next" "$lock/database" "$lock/migrating"; rmdir -- "$lock"' EXIT
 trap 'exit 1' HUP INT TERM
-cp -- "$TP_RELEASE_FILE" "$lock/candidate"
 state="$state_dir/known-good"
+# Line 1: <history hash>:<schema hash> after the last verified migration. Then the applied
+# migrations with their source hashes. It can be ahead of known-good when a release migrated the
+# database and then rolled back only its application images.
+database="$state_dir/database"
+# The migration list being applied. Left behind only when a migration did not finish.
+migrating="$state_dir/migrating"
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
-fail() { echo "$1" >&2; exit 1; }
+say() { echo "release: $1"; }
+fail() { echo "release: $1" >&2; exit 1; }
 field() { sed -n "${1}s/^${2}=//p" "$3"; }
 hex() { printf '%s\n' "$1" | grep -Eq "^[a-f0-9]{$2}$"; }
 
@@ -81,10 +95,31 @@ verify_images() {
 
 migrate() { compose --profile tools run --rm --no-deps migrate "$@"; }
 status() { compose --profile tools run --rm --no-deps backup status "$@"; }
+pull() { [ "${TP_LOCAL_RELEASE:-0}" = 1 ] || compose --profile tools pull api store admin migrate backup; }
+start() { compose up -d --no-deps --wait --wait-timeout "${TP_RELEASE_WAIT_SECONDS:-120}" api store admin; }
 
-load "$lock/candidate"
-candidate_commit=$commit
-candidate_schema=$schema
+# extends <old lines> <new lines>: the old list must be an exact prefix of the new one.
+extends() {
+    [ -n "$1" ] || return 0
+    case "$2
+" in "$1
+"*) return 0 ;; *) return 1 ;; esac
+}
+
+ids() { printf '%s\n' "$1" | cut -d ' ' -f 1; }
+digest() { printf '%s' "$1" | sha256sum | cut -d ' ' -f 1; }
+record_database() {
+    printf '%s\n%s\n' "$1" "$2" > "$lock/database"
+    mv -f -- "$lock/database" "$database"
+    rm -f -- "$migrating"
+}
+
+applied_list=''
+if [ "$mode" = deploy ]; then
+    cp -- "$TP_RELEASE_FILE" "$lock/candidate"
+    load "$lock/candidate"
+    candidate_commit=$commit
+fi
 if [ -f "$state" ]; then
     case "$(wc -l < "$state")" in
         10) ;;
@@ -99,66 +134,112 @@ if [ -f "$state" ]; then
     known_live=$(field 10 live "$state")
     hex "$known_live" 64 || fail 'Missing known-good live schema fingerprint.'
     load "$lock/current"
-    [ "$commit" != "$candidate_commit" ] || fail 'Candidate already recorded.'
-    [ "$schema" = "$candidate_schema" ] || fail 'Rollback schema compatibility cannot be established.'
+    known_database="${schema#*:}:$known_live"
+    if [ -f "$database" ]; then
+        known_database=$(sed -n 1p "$database")
+        applied_list=$(sed 1d "$database")
+        hex "${known_database%%:*}" 64 && hex "${known_database#*:}" 64 && [ -n "$applied_list" ] ||
+            fail 'Malformed recorded database state.'
+    fi
+    [ "$mode" != deploy ] || [ "$commit" != "$candidate_commit" ] || fail 'Candidate already recorded.'
 else
-    [ "${TP_BOOTSTRAP:-0}" = 1 ] || fail 'Missing known-good release.'
+    [ "$mode:${TP_BOOTSTRAP:-0}" = deploy:1 ] || fail 'Missing known-good release.'
 fi
 
-if [ "${TP_LOCAL_RELEASE:-0}" != 1 ]; then
-    compose --profile tools pull api store admin migrate backup
-fi
+# The recorded images are kept on the host, so a nightly backup does not depend on the registry.
+if [ "$mode" = deploy ] || ! ( verify_images ) > /dev/null 2>&1; then pull; fi
 verify_images
+if [ "$mode" = backup ]; then
+    compose --profile tools run --rm --no-deps backup
+    exit 0
+fi
+if [ "$mode" = reapply ]; then
+    start && sh "$here/smoke.sh" || fail 'The recorded release did not pass smoke verification.'
+    say 'Recorded release is running and passed smoke verification.'
+    exit 0
+fi
 if [ -f "$lock/current" ]; then
     # Verify the rollback bundle independently of the recorded schema claim.
     [ "$(migrate plan)" = "$schema" ] || fail 'Known-good bundle schema mismatch.'
+    [ -n "$applied_list" ] || applied_list=$(migrate list)
     live=$(status)
-    [ "$live" = "${schema#*:}:$known_live" ] || fail 'Database drift from the recorded known-good schema.'
+fi
+if [ "$mode" = accept-database ]; then
+    # Only whole migrations of the interrupted list may be accepted, and at least one new one.
+    [ -f "$migrating" ] || fail 'No unfinished migration is recorded.'
+    history=$(status history)
+    finished=$(head -n "$(printf '%s\n' "$history" | wc -l)" "$migrating")
+    [ "$(digest "$history")" = "${live%%:*}" ] && [ "$(ids "$finished")" = "$history" ] &&
+        extends "$applied_list" "$finished" && [ "$finished" != "$applied_list" ] ||
+        fail 'The database does not match the finished part of the interrupted migration.'
+    record_database "$live" "$finished"
+    say 'Recorded the finished migrations. Deploy a corrected release next.'
+    exit 0
+fi
+if [ -f "$lock/current" ]; then
+    if [ "$live" != "$known_database" ]; then
+        [ ! -f "$migrating" ] || fail 'An earlier migration did not finish. Follow the recovery runbook.'
+        fail 'Database drift from the recorded known-good schema.'
+    fi
+    say 'Backing up the database.'
     compose --profile tools run --rm --no-deps backup
 fi
 
 load "$lock/candidate"
-if [ "${TP_LOCAL_RELEASE:-0}" != 1 ]; then
-    compose --profile tools pull api store admin migrate backup
-fi
+pull
 verify_images
 [ "$(migrate plan)" = "$schema" ] || fail 'Candidate bundle schema mismatch.'
+candidate_list=$(migrate list)
+planned=$(ids "$candidate_list")
+[ "$(digest "$planned")" = "${schema#*:}" ] ||
+    fail 'Candidate migration list differs from its verified plan.'
+if [ -f "$lock/current" ]; then
+    # New migrations may only be appended. An edited, removed or inserted one cannot be proven
+    # compatible with the images that a rollback would start again.
+    # The list holds source hashes, including migrations applied by a release that rolled back.
+    [ "$(ids "$applied_list")" = "$(status history)" ] || fail 'Recorded migrations differ from the database history.'
+    extends "$applied_list" "$candidate_list" ||
+        fail 'Candidate migrations are not an extension of the applied migrations.'
+fi
 if [ ! -f "$lock/current" ]; then
     live=$(status bootstrap)
     empty=$(printf '' | sha256sum | cut -d ' ' -f1)
     [ "${live%%:*}" = "$empty" ] || fail 'Bootstrap requires a new database with no applied migrations.'
+    say 'Backing up the new database.'
     compose --profile tools run --rm --no-deps backup
 fi
 
+say 'Applying migrations.'
+printf '%s\n' "$candidate_list" > "$lock/migrating"
+mv -f -- "$lock/migrating" "$migrating"
 migrate
-live=$(status)
-[ "${live%%:*}" = "${schema#*:}" ] || fail 'Post-migration history differs from verified bundle.'
-if [ -f "$lock/current" ]; then
-    [ "${live#*:}" = "$known_live" ] || fail 'Post-migration schema differs from the known-good fingerprint.'
+migrated=$(status)
+[ "${migrated%%:*}" = "${schema#*:}" ] || fail 'Post-migration history differs from verified bundle.'
+if [ -f "$lock/current" ] && [ "${migrated%%:*}" = "${live%%:*}" ]; then
+    [ "$migrated" = "$live" ] || fail 'Schema changed without a new migration.'
 fi
+live=$migrated
+record_database "$live" "$candidate_list"
 
-if compose up -d --no-deps --wait --wait-timeout "${TP_RELEASE_WAIT_SECONDS:-120}" api store admin &&
-    sh "$here/smoke.sh"
-then
+say 'Starting the new release.'
+if start && sh "$here/smoke.sh"; then
     { cat "$lock/candidate"; printf 'live=%s\n' "${live#*:}"; if [ -f "$lock/current" ]; then sed -n '1,10p' "$state"; fi; } > "$lock/next"
     mv -f -- "$lock/next" "$state"
-    echo 'Release promoted after smoke verification.'
+    say 'Release promoted after smoke verification.'
     exit 0
 fi
 
 if [ -f "$lock/current" ]; then
     load "$lock/current"
     verify_images
-    echo 'Candidate unhealthy. Restoring recorded application image digests.' >&2
-    if compose up -d --no-deps --wait --wait-timeout "${TP_RELEASE_WAIT_SECONDS:-120}" api store admin &&
-        sh "$here/smoke.sh"
-    then
-        echo 'Previous application images restored and smoke tests passed.' >&2
+    say 'Candidate unhealthy. Restoring recorded application image digests.' >&2
+    if start && sh "$here/smoke.sh"; then
+        say 'Previous application images restored and smoke tests passed.' >&2
     else
-        echo 'Rollback failed. Keep traffic closed and follow the recovery runbook.' >&2
+        say 'Rollback failed. Keep traffic closed and follow the recovery runbook.' >&2
     fi
 else
     compose stop api store admin
-    echo 'Bootstrap failed. Keep traffic closed and follow the recovery runbook.' >&2
+    say 'Bootstrap failed. Keep traffic closed and follow the recovery runbook.' >&2
 fi
 exit 1

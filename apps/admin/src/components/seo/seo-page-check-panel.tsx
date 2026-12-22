@@ -13,6 +13,7 @@ import {
   Share2
 } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { resolveStorePublicBaseUrl, storePublicHostLabel } from "../../lib/marketing-api";
 import { useAdmin } from "../providers";
 import {
   Badge,
@@ -202,7 +203,7 @@ export function SeoPageCheckPanel({
               className="space-y-1 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/70 p-3"
             >
               <p className="truncate text-[11px] leading-4 text-[var(--muted)]">
-                shop.trahien.vn{serpPath}
+                {storePublicHostLabel()}{serpPath}
               </p>
               <p className="line-clamp-2 break-words text-[14px] font-medium leading-snug text-[#1a0dab]">
                 {serpTitle}
@@ -244,7 +245,7 @@ export function SeoPageCheckPanel({
               </div>
               <div className="space-y-0.5 border-t border-[var(--border-soft)] p-2.5">
                 <p className="truncate text-[11px] uppercase tracking-wide text-[var(--faint)]">
-                  shop.trahien.vn · {ogType}
+                  {storePublicHostLabel()} · {ogType}
                 </p>
                 <p className="line-clamp-2 break-words text-[13px] font-semibold leading-snug text-[var(--fg)]">
                   {ogTitle}
@@ -474,7 +475,7 @@ export function SeoPageCheckPanel({
               <span>Xem trước Google (SERP)</span>
             </span>
             <p className="truncate text-xs leading-4 text-[var(--muted)]">
-              https://shop.trahien.vn{serpPath}
+              {resolveStorePublicBaseUrl()}{serpPath}
             </p>
             <p className="line-clamp-2 break-words text-[15px] font-medium leading-snug text-[#1a0dab]">
               {serpTitle}
@@ -517,7 +518,7 @@ export function SeoPageCheckPanel({
               </div>
               <div className="min-w-0 space-y-1 border-t border-[var(--border-soft)] p-3">
                 <p className="truncate text-[11px] uppercase tracking-wide text-[var(--faint)]">
-                  shop.trahien.vn{serpPath}
+                  {storePublicHostLabel()}{serpPath}
                 </p>
                 <p className="line-clamp-2 break-words text-[13.5px] font-semibold leading-snug text-[var(--fg)]">
                   {ogTitle}

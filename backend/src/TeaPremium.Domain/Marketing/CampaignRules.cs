@@ -20,7 +20,7 @@ public static partial class CampaignRules
     public const int MaxFilterItems = 100;
     public const int MaxProductsPerCampaign = 200;
     public const string MinDaysBetweenMessagesSettingKey = "marketing.min_days_between_messages";
-    public const string DefaultStoreBaseUrl = "https://shop.trahien.vn";
+    public const string DefaultStoreBaseUrl = "https://tratamgiao.vn";
 
     public static readonly IReadOnlyList<string> Kinds =
     [

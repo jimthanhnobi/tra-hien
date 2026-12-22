@@ -313,6 +313,6 @@ test("BR-SEO-61: SeoPageCheckPanel displays SEO Score, checklist, SERP & OG prev
 
   await expect(seoPanel.getByLabel("Xem trước kết quả Google")).toContainText("Ấm Văn Lộ Chu Nê Thủ Công");
   await seoPanel.getByRole("tab", { name: "MXH (OG)" }).click();
-  await expect(seoPanel.getByLabel("Xem trước chia sẻ mạng xã hội (OG)")).toContainText("shop.trahien.vn · product");
+  await expect(seoPanel.getByLabel("Xem trước chia sẻ mạng xã hội (OG)")).toContainText("tratamgiao.vn · product");
   await expect(seoPanel.getByLabel("Xem trước chia sẻ mạng xã hội (OG)")).toContainText("Ấm Văn Lộ Chu Nê Thủ Công");
 });

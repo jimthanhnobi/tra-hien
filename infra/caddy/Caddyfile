@@ -44,6 +44,13 @@ https://{$TP_SHOP_HOST} {
 	}
 }
 
+# Cloudflare normally redirects www itself; this also covers the direct traffic mode.
+https://www.{$TP_SHOP_HOST} {
+	import /etc/caddy/tls.caddy
+	import security
+	redir https://{$TP_SHOP_HOST}{uri} permanent
+}
+
 https://{$TP_ADMIN_HOST} {
 	import /etc/caddy/tls.caddy
 	import security

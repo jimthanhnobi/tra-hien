@@ -1,10 +1,10 @@
 #!/bin/sh
 set -eu
 
-if [ "${1:-}" = plan ]; then
-    cat /app/schema-plan
-    exit 0
-fi
+case "${1:-}" in
+    plan) cat /app/schema-plan; exit 0 ;;
+    list) cat /app/migration-list; exit 0 ;;
+esac
 
 : "${PGDATABASE:?}"
 : "${PGPASSWORD:?}"

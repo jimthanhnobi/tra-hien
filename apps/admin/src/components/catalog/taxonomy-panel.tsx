@@ -19,6 +19,7 @@ import {
   type Values
 } from "../../lib/catalog-forms";
 import { ApiError, isConcurrencyConflict } from "../../lib/api";
+import { resolveStorePublicBaseUrl } from "../../lib/marketing-api";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -1398,7 +1399,7 @@ function TaxonomySeoBlock({
 
       <div className="space-y-1 rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--bg)] p-3">
         <p className="truncate text-[12px] text-[var(--ok-fg)]">
-          https://shop.trahien.vn{livePath}
+          {resolveStorePublicBaseUrl()}{livePath}
         </p>
         <p className="line-clamp-2 text-[15.5px] font-medium leading-snug text-[var(--info-fg)]">
           {liveTitle || "Tiêu đề trang sẽ hiển thị tại đây"}

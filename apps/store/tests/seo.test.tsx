@@ -38,7 +38,7 @@ import {
 import { renderGoogleMerchantFeedXml } from "../src/lib/seo/merchant-feed-xml";
 import type { PublicSettings, StoreArticle, StoreMerchantFeed, StoreProductDetail } from "../src/lib/server-api";
 
-const SITE_URL = "https://shop.trahien.vn";
+const SITE_URL = "https://tratamgiao.vn";
 
 const SAMPLE_SETTINGS: PublicSettings = {
   site: {
@@ -196,7 +196,7 @@ test("BR-SEO-01 & BR-SEO-03 URL normalization and safe redirect path helpers", (
   assert.equal(isValidSlug("kinh-nghiem-dung-am"), true);
   assert.equal(isValidSlug("Bad--Slug"), false);
   assert.equal(isValidSlug("a".repeat(81)), false);
-  assert.equal(resolveSiteHost(), "shop.trahien.vn");
+  assert.equal(resolveSiteHost(), "tratamgiao.vn");
   assert.equal(isSafeInternalRedirectPath("/san-pham/am-moi"), true);
   assert.equal(isSafeInternalRedirectPath("//evil.example/x"), false);
   assert.equal(isSafeInternalRedirectPath("https://evil.example/x"), false);
