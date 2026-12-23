@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -228,6 +229,24 @@ class CiScopeTests(unittest.TestCase):
             ([("M", "docs/spec/schema.sql")], "full"),
             ([("M", ".github/workflows/ci.yml")], "full"),
             ([("M", "scripts/ci-fastpath.py")], "full"),
+            ([("M", "AGENTS.md")], "tooling"),
+            ([("A", ".agents/skills/x/SKILL.md"), ("M", ".codex/config.toml"), ("D", ".claude/agents/reviewer.md")], "tooling"),
+            ([("M", "scripts/verify-evidence-audit.ps1"), ("M", "scripts/test-agent-tooling.ps1"), ("M", "docs/TOOLING.md")], "tooling"),
+            ([("M", "scripts/candidate-manifest.ps1"), ("M", "scripts/new-task-worktree.ps1"), ("M", "scripts/prepare-g4-handoff.ps1"),
+              ("M", "scripts/task-integrate.ps1"), ("M", "scripts/test-ci-fastpath.py")], "tooling"),
+            # Scripts that run or decide builds, CI and migrations stay full, as do unknown scripts.
+            ([("M", "scripts/verify-linux.ps1")], "full"),
+            ([("M", "scripts/verify-linux.sh")], "full"),
+            ([("M", "scripts/check-test-results.ps1")], "full"),
+            ([("M", "scripts/migrations.ps1")], "full"),
+            ([("M", "scripts/dev-migrate.ps1")], "full"),
+            ([("A", "scripts/unknown.ps1")], "full"),
+            ([("M", "scripts/Task-Integrate.ps1")], "full"),
+            ([("M", "apps/AGENTS.md")], "full"),
+            ([("M", ".claude/.env")], "full"),
+            ([("T", ".claude/agents/reviewer.md")], "full"),
+            ([("M", "AGENTS.md"), ("M", "backend/src/App.cs")], "full"),
+            ([("M", ".claude/agents/reviewer.md"), ("M", "apps/admin/src/app/page.tsx")], "full"),
             ([("T", "apps/admin/src/app/page.tsx")], "full"),
             ([("M", "apps/admin/src/line\nbreak.ts")], "full"),
             ([("M", "apps/admin/src/back\\slash.ts")], "full"),
@@ -238,6 +257,29 @@ class CiScopeTests(unittest.TestCase):
         for changes, expected in cases:
             with self.subTest(changes=changes):
                 self.assertEqual(module.classify_scope(changes), expected)
+
+    def test_ci_workflow_accepts_every_scope(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("in docs|tooling|frontend|backend|full) ;;"), 3)
+        self.assertEqual(workflow.count("needs.scope.outputs.mode != 'docs'"),
+                         workflow.count("needs.scope.outputs.mode != 'docs' && needs.scope.outputs.mode != 'tooling'"))
+        self.assertEqual(workflow.count("needs.scope.outputs.mode == 'tooling'"), 1)
+
+    def test_required_statuses_gate_their_parallel_suites(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for gate, name, suite in (("backend", "Backend and API contract", "backend-suite"),
+                                  ("frontend", "Frontend verification", "frontend-suite")):
+            with self.subTest(gate=gate):
+                job = workflow.split(f"\n  {gate}:\n", 1)[1].split("\n\n", 1)[0]
+                self.assertIn(f"name: {name}\n    needs: [scope, {suite}]\n    if: ${{{{ always() }}}}\n", job)
+                self.assertIn(f"SUITE_RESULT: ${{{{ needs.{suite}.result }}}}", job)
+                self.assertIn('test "$SUITE_RESULT" = "$expected"', job)
+
+    def test_backend_parts_are_exact_complements(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        part1, part2 = (re.search(rf"TESTS_PART_{n}: (.+)", workflow).group(1).strip() for n in (1, 2))
+        negated = "&".join(term.replace("!~", "\0").replace("~", "!~").replace("\0", "~") for term in part1.split("|"))
+        self.assertEqual(part2, negated)
 
     def test_frontend_scope_both_events(self):
         def mutate():
@@ -745,6 +787,7 @@ class FrontendTargetClassificationTests(unittest.TestCase):
             ([('M', 'packages/api-client/src/index.ts')], 'full', (True, True)),
             ([('M', 'backend/src/TeaPremium.Api/Program.cs')], 'backend', (False, False)),
             ([('M', 'docs/guide.md')], 'docs', (False, False)),
+            ([('M', 'AGENTS.md')], 'tooling', (False, False)),
             ([], 'full', (True, True)),
             ([('M', 'docs/guide.md')], 'frontend', (True, True)),
         ]

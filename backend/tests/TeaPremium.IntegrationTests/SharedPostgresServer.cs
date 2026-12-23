@@ -64,9 +64,16 @@ internal sealed partial class SharedPostgresServer
     private SharedPostgresServer(PostgreSqlContainer container, string certificatePath, X509Certificate2 certificate)
     {
         _container = container;
-        AdminConnection = new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = "postgres" }.ConnectionString;
+        AdminConnection = new NpgsqlConnectionStringBuilder(DatabaseProvisioning.LongLivedConnectionString(container)) { Database = "postgres" }.ConnectionString;
         CertificatePath = certificatePath;
         Certificate = certificate;
+    }
+
+    // Same login and database through the published port, for code that only accepts allowlisted local host names.
+    public string Published(string connection)
+    {
+        var published = new NpgsqlConnectionStringBuilder(_container.GetConnectionString());
+        return new NpgsqlConnectionStringBuilder(connection) { Host = published.Host, Port = published.Port }.ConnectionString;
     }
 
     public static async Task<SharedPostgresServer> GetAsync()

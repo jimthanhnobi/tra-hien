@@ -119,6 +119,9 @@ backend() {
   local results="$WORK/artifacts/test-results" rc=0
   local args=(backend/TeaPremium.sln --no-build --no-restore --logger trx --results-directory "$results")
   if [ -n "$TEST_FILTER" ]; then args+=(--filter "$TEST_FILTER"); fi
+  # Same parallelism as the 4-core GitHub runner. One thread per host core made the Docker VM swap, and
+  # unrelated tests then hit their timeouts.
+  args+=(-- xUnit.MaxParallelThreads=4)
   dotnet test "${args[@]}" || rc=$?
   summarize_trx "$results" || true
   mkdir -p "$OUT/test-results"

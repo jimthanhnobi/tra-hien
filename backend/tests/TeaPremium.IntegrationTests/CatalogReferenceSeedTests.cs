@@ -15,7 +15,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [Fact]
     public async Task FR_CAT_01_EmptySeedExactInventoryAndSecondRunNoOp()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         await using (var empty = h.OwnerContext()) Assert.Empty(await empty.Set<ProductType>().ToArrayAsync()); // API startup never seeds.
         var first = await Seed(h); Assert.True(first.IsSuccess); Assert.Equal(new(9, 23, 14, 13), first.Value);
         var second = await Seed(h); Assert.True(second.IsSuccess); Assert.Equal(new(0, 0, 0, 0), second.Value);
@@ -38,7 +38,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [Fact]
     public async Task FR_CAT_01_SeedPreservesOwnerChangesIncludingRenamedCodes()
     {
-        await using var h = await P009Harness.CreateAsync(fixture); Assert.True((await Seed(h)).IsSuccess);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture); Assert.True((await Seed(h)).IsSuccess);
         await h.ExecuteAsync("""
             UPDATE catalog.product_types SET code='owner_teapot',name='Owner type',sku_prefix='OWN',sort_order=42,is_active=false WHERE code='teapot';
             UPDATE catalog.attribute_definitions SET code='owner_filter',name='Owner attr',is_filterable=false,is_visible=false WHERE id='019ead30-0000-7000-8000-000000000102';
@@ -56,7 +56,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [Fact]
     public async Task FR_CAT_01_PartialManifestSeedAddsOnlyMissingReferences()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         await using (var db = h.OwnerContext())
         {
             var existing = CatalogReferenceDefaults.Types()[0]; existing.CreatedAt = existing.UpdatedAt = DateTime.UtcNow; existing.Name = "Owner partial";
@@ -73,7 +73,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [InlineData("wrong_parent")]
     public async Task FR_CAT_01_ConflictingIdentityReturnsStableErrorWithoutPartialCommit(string conflict)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         if (conflict == "type") await h.ExecuteAsync("INSERT INTO catalog.product_types(id,code,name) VALUES ('00000000-0000-0000-0000-000000000011','teapot','External')");
         if (conflict is "attribute" or "option" or "wrong_parent")
         {
@@ -95,10 +95,10 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [Fact]
     public async Task FR_CAT_01_ConcurrentSeedTransactionsConvergeAndDbFailureRollsBackEverything()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var results = await Task.WhenAll(Seed(h), Seed(h)); Assert.All(results, x => Assert.True(x.IsSuccess));
         Assert.Equal(9, results.Sum(x => x.Value.ProductTypesAdded)); Assert.Equal(23, results.Sum(x => x.Value.AttributesAdded));
-        await using var fresh = await P009Harness.CreateAsync(fixture);
+        await using var fresh = await P009Harness.CreateForLocalCommandsAsync(fixture);
         await fresh.ExecuteAsync("""
             CREATE FUNCTION catalog.reject_seed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test_failure'; END; $$;
             CREATE TRIGGER reject_seed BEFORE INSERT ON catalog.materials FOR EACH ROW EXECUTE FUNCTION catalog.reject_seed();
@@ -110,7 +110,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [Fact]
     public async Task FR_CAT_01_CliExecutesSeedAndIdempotentRetryWithMeaningfulExitCodes()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var first = await Cli(h, "Test"); Assert.Equal(0, first.Code); Assert.Contains("types=9 attributes=23 options=14 materials=13", first.Output, StringComparison.Ordinal);
         var second = await Cli(h, "Test"); Assert.Equal(0, second.Code); Assert.Contains("types=0 attributes=0 options=0 materials=0", second.Output, StringComparison.Ordinal);
         await h.ExecuteAsync("UPDATE catalog.materials SET sku_code='TNX' WHERE sku_code='TN'; INSERT INTO catalog.materials(id,sku_code,slug,name,kind) VALUES ('00000000-0000-0000-0000-000000000031','TN','conflict','Conflict','clay')");
@@ -119,7 +119,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
     [Fact]
     public async Task FR_CAT_01_CliRefusesProductionAndConfigurationOverrideBeforeConnecting()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var production = await Cli(h, "Production"); Assert.Equal(2, production.Code); Assert.Contains("catalog_seed_production_hold", production.Output, StringComparison.Ordinal);
         var overridden = await Cli(h, "Production", "--environment=Test"); Assert.Equal(2, overridden.Code); Assert.Contains("catalog_seed_usage", overridden.Output, StringComparison.Ordinal);
         Assert.Equal("catalog_seed_unsafe_target", SeedCatalogReferenceConsole.Preflight(["seed-catalog-reference"], "Test", "Host=remote.invalid;Database=real_catalog;Username=tp_app"));

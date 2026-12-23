@@ -43,18 +43,25 @@ public sealed class P009Harness : IAsyncDisposable
     public static Task<P009Harness> CreateAsync(PlatformDatabaseFixture fixture, Action<IServiceCollection>? configureServices = null) =>
         CreateCoreAsync(fixture, scopeOptions: null, configureServices: configureServices);
 
+    // For tests that start the import or seed command as a process: it refuses any database host outside their local allowlist.
+    public static Task<P009Harness> CreateForLocalCommandsAsync(PlatformDatabaseFixture fixture) =>
+        CreateCoreAsync(fixture, scopeOptions: null, configureServices: null, publishedRuntime: true);
+
     private static async Task<P009Harness> CreateCoreAsync(
         PlatformDatabaseFixture fixture,
         TestAppScopeOptions? scopeOptions,
-        Action<IServiceCollection>? configureServices)
+        Action<IServiceCollection>? configureServices,
+        bool publishedRuntime = false)
     {
         var database = "teapremium_test_" + Guid.NewGuid().ToString("N");
         var seeded = await fixture.CreateP009DatabaseAsync(database);
         var owner = seeded.OwnerConnection;
         var runtime = new NpgsqlConnectionStringBuilder(owner) { Username = "tp_app", Password = "Disposable-Test-Only!" }.ConnectionString;
+        var publishedConnection = (await SharedPostgresServer.GetAsync()).Published(runtime);
+        if (publishedRuntime) runtime = publishedConnection;
         var certPath = seeded.CertificatePath;
         var certificate = seeded.Certificate;
-        var descriptor = new NpgsqlConnectionStringBuilder(runtime);
+        var descriptor = new NpgsqlConnectionStringBuilder(publishedConnection);
         var target = SettingsJson.Serialize(new object[] { descriptor.Host!, descriptor.Port, database, "Test" });
         var initialConfig = new Dictionary<string, string?>
         {
@@ -127,6 +134,7 @@ public sealed class P009Harness : IAsyncDisposable
     {
         Trust(bundle);
         await using var scope = Factory.Services.CreateAsyncScope();
+        await UsePublishedAddressAsync(scope.ServiceProvider);
         var result = await scope.ServiceProvider.GetRequiredService<IQueryHandler<PlanAdministrativeImport, ImportPlan>>().Handle(new(bundle), default);
         Assert.True(result.IsSuccess, result.IsSuccess ? "" : result.Error.Code);
         return result.Value;
@@ -145,7 +153,16 @@ public sealed class P009Harness : IAsyncDisposable
     public async Task<TeaPremium.Application.Results.Result<ImportOutcome>> ApplyAsync(ImportBundle bundle, ImportExecution execution)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
+        await UsePublishedAddressAsync(scope.ServiceProvider);
         return await scope.ServiceProvider.GetRequiredService<ICommandHandler<ApplyAdministrativeImport, ImportOutcome>>().Handle(new(bundle, execution), default);
+    }
+    // The import accepts only allowlisted local host names, so it always goes through the published port.
+    private static async Task UsePublishedAddressAsync(IServiceProvider services)
+    {
+        var database = services.GetRequiredService<AppDbContext>().Database;
+        var current = database.GetConnectionString()!;
+        var published = (await SharedPostgresServer.GetAsync()).Published(current);
+        if (published != current) database.SetConnectionString(published);
     }
     public AppDbContext OwnerContext() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(OwnerConnection).Options);
     public async Task ExecuteAsync(string sql)

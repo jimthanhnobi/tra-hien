@@ -83,8 +83,9 @@ jobs:
                 echo "$migrations"
                 echo '```'
               fi
-              if git diff --quiet "$base" "$CANDIDATE" -- . ':(exclude)docs' ':(exclude,glob)**/*.md'; then
-                echo "Chỉ có tài liệu thay đổi, không cần deploy."
+              if git diff --quiet "$base" "$CANDIDATE" -- . ':(exclude)docs' ':(exclude,glob)**/*.md' \
+                ':(exclude).github/workflows/ci.yml' ':(exclude).github/workflows/deploy.yml' ':(exclude).agents' ':(exclude).codex' ':(exclude).claude' ':(exclude)scripts' ':(exclude)tests'; then
+                echo "Chỉ có tài liệu, công cụ nội bộ hoặc CI thay đổi, không cần deploy."
                 deploy=false
               fi
             fi
@@ -96,12 +97,23 @@ jobs:
         run: |
           set -euo pipefail
           runs() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$CANDIDATE&branch=main&event=workflow_dispatch&per_page=50" \
-              --jq ".workflow_runs[] | select($1) | .id" | sed -n '1p'
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$CANDIDATE&branch=main&per_page=50" \
+              --jq ".workflow_runs[] | select($1) | .id"
           }
-          run=$(runs '.conclusion == "success"')
+          # Any successful main run on this exact commit counts if it ran everything. The E2E job runs only
+          # in full mode, so a push run with a narrower scope never qualifies.
+          full_run() {
+            local id e2e
+            for id in $(runs '(.event == "push" or .event == "workflow_dispatch") and .conclusion == "success"'); do
+              e2e=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "Full-stack E2E verification" and .conclusion == "success")] | length')
+              if [[ "$e2e" == 1 ]]; then echo "$id"; return 0; fi
+            done
+          }
+          manual_run() { runs '.event == "workflow_dispatch" and .status != "completed"' | sed -n '1p'; }
+          run=$(full_run)
           if [[ -z "$run" ]]; then
-            run=$(runs '.status != "completed"')
+            run=$(manual_run)
             if [[ -z "$run" ]]; then
               head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
               if [[ "$head" != "$CANDIDATE" ]]; then
@@ -111,16 +123,18 @@ jobs:
               gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
               for _ in $(seq 1 24); do
                 sleep 5
-                run=$(runs '.status != "completed"')
+                run=$(manual_run)
                 [[ -z "$run" ]] || break
               done
             fi
             [[ "$run" =~ ^[1-9][0-9]*$ ]]
             gh run watch "$run" --repo "$GITHUB_REPOSITORY" --interval 30 --exit-status > /dev/null
+            run=$(full_run)
           fi
+          [[ "$run" =~ ^[1-9][0-9]*$ ]]
           # Read the result again instead of trusting the watcher, and never accept another commit.
           evidence=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha, .event, .conclusion] | join(" ")')
-          [[ "$evidence" == "$CANDIDATE workflow_dispatch success" ]]
+          [[ "$evidence" == "$CANDIDATE push success" || "$evidence" == "$CANDIDATE workflow_dispatch success" ]]
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Verify release images
         if: steps.changes.outputs.deploy == 'true'

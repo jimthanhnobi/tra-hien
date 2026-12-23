@@ -48,6 +48,10 @@
   ./scripts/verify-linux.ps1 -Mode docs -Manifest artifacts/my-doc-task/candidate.manifest
   Fail-closed docs-only candidate validation bound to the verified manifest (no Docker socket, no PG).
 .EXAMPLE
+  ./scripts/verify-linux.ps1 -Mode tooling -Manifest artifacts/my-chore/candidate.manifest
+  Agent instructions and helper scripts only: runs test-ci-fastpath.py and test-agent-tooling.ps1 from the
+  verified snapshot on the Windows host (no Docker, no PG, no lock).
+.EXAMPLE
   ./scripts/verify-linux.ps1 -Manifest artifacts/p1-10/candidate.manifest
   Final G3 run bound to the candidate: fails if the worktree differs from the manifest, then builds the
   snapshot from git objects whose IDs equal the manifest (base tree + reviewed entries), so the container
@@ -55,7 +59,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('backend', 'api', 'frontend', 'full', 'docs', 'e2e')][string]$Mode = 'backend',
+    [ValidateSet('backend', 'api', 'frontend', 'full', 'docs', 'tooling', 'e2e')][string]$Mode = 'backend',
     [AllowEmptyString()][AllowNull()][string]$Filter = '',
     [switch]$WriteBack,
     [switch]$Rebuild,
@@ -122,6 +126,7 @@ $plannedCoverage = switch ($Mode) {
     'api'      { 'API' }
     'frontend' { 'FRONTEND' }
     'docs'     { 'DOCS' }
+    'tooling'  { 'TOOLING' }
     'e2e'      { 'E2E' }
 }
 $requiresPgLock = ($Mode -in 'backend', 'full', 'e2e')
@@ -896,6 +901,33 @@ try {
         Acquire-HeavyPgLock -BranchName $branch
     }
 
+    # Tooling self-tests are Windows PowerShell scripts, so they run on the host from the verified snapshot.
+    if ($Mode -eq 'tooling') {
+        Write-Log "verify-linux mode=tooling manifest_sha256=$($script:manifestField) worktree=$root branch=$branch head=$head uncommitted+untracked=$dirty snapshot-files=$copied source=$snapshotSource docker=not-used pg-lock=not-required"
+        $python = @('py', 'python', 'python3' | Where-Object { Get-Command $_ -CommandType Application -ErrorAction SilentlyContinue }) | Select-Object -First 1
+        if (-not $python) { Stop-Run 'Python is required for -Mode tooling' 1 }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $classifierOut = Join-Path $out 'classifier.out.log'
+        $classifierErr = Join-Path $out 'classifier.err.log'
+        $classifier = Start-Process -FilePath $python -ArgumentList "`"$(Join-Path $snapshot 'scripts/test-ci-fastpath.py')`"" -NoNewWindow -PassThru -RedirectStandardOutput $classifierOut -RedirectStandardError $classifierErr
+        $null = $classifier.Handle   # keep the handle so ExitCode stays readable
+        $toolingLines = @()
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $snapshot 'scripts/test-agent-tooling.ps1') 2>&1 |
+            ForEach-Object { "$_" } | Tee-Object -Variable toolingLines | Tee-Object -FilePath $log -Append
+        $toolingRc = $LASTEXITCODE
+        $classifier.WaitForExit()
+        $classifierRc = $classifier.ExitCode
+        Get-Content -LiteralPath $classifierOut, $classifierErr | Tee-Object -FilePath $log -Append
+        $elapsed = [int]$watch.Elapsed.TotalSeconds
+        if ($classifierRc -ne 0) { Stop-Run "test-ci-fastpath.py failed (exit $classifierRc)" 1 }
+        if ($toolingRc -ne 0 -or -not ($toolingLines -match '^test-agent-tooling: [1-9]\d* passed, 0 failed$')) {
+            Stop-Run "test-agent-tooling.ps1 failed or reported no passing tests (exit $toolingRc)" 1
+        }
+        Cleanup-Snapshot
+        Write-Log "verify-linux RESULT=PASS mode=tooling coverage=TOOLING manifest_sha256=$($script:manifestField) exit_code=0 elapsed=${elapsed}s log=$log"
+        exit 0
+    }
+
     # 3. Resolve the tools image from the snapshot recipe, including on cache hits.
     $dockerfile = Join-Path $snapshot 'infra/Dockerfile.tools'
     try {
@@ -956,7 +988,8 @@ try {
             '--label', "org.tra-hien.verify-run-id=$($script:runId)",
             '--add-host=host.docker.internal:host-gateway',
             '-v', '//var/run/docker.sock:/var/run/docker.sock',
-            '-e', 'TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal'
+            '-e', 'TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal',
+            '-e', 'TP_TEST_PG_DIRECT=1'
         )
     }
     $dockerArgs += @(

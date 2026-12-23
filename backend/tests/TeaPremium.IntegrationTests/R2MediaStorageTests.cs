@@ -31,13 +31,19 @@ public sealed class R2MediaStorageTests
         var put = new Uri(await storage.PresignPutAsync("pending/fixture/catalog/pot/pot-abc123.png", "image/png", expiry, default));
         Assert.Equal("00000000000000000000000000000000.r2.cloudflarestorage.com", put.Host);
         Assert.StartsWith("/fixture-dev-private/pending/", put.AbsolutePath, StringComparison.Ordinal);
-        Assert.Contains("X-Amz-Expires=600", put.Query, StringComparison.Ordinal);
+        AssertTenMinuteExpiry(put);
         Assert.Contains("content-type", Uri.UnescapeDataString(put.Query), StringComparison.Ordinal);
         Assert.DoesNotContain("private-fixture-secret", put.Query, StringComparison.Ordinal);
         var get = new Uri(await storage.AssetUrlAsync("evidence/evidence/evidence-abc123.png", "evidence", expiry, default));
         Assert.StartsWith("/fixture-dev-private/evidence/", get.AbsolutePath, StringComparison.Ordinal);
-        Assert.Contains("X-Amz-Expires=600", get.Query, StringComparison.Ordinal);
+        AssertTenMinuteExpiry(get);
         Assert.Equal("https://media.example.test/catalog/pot/pot-abc123.png", await storage.AssetUrlAsync("catalog/pot/pot-abc123.png", "catalog", expiry, default));
+    }
+    // The signer counts from its own clock, so a slow machine signs a few seconds less. Never more than 600.
+    private static void AssertTenMinuteExpiry(Uri url)
+    {
+        var parameter = Assert.Single(url.Query.TrimStart('?').Split('&'), x => x.StartsWith("X-Amz-Expires=", StringComparison.Ordinal));
+        Assert.InRange(int.Parse(parameter["X-Amz-Expires=".Length..], System.Globalization.CultureInfo.InvariantCulture), 590, 600);
     }
     [Theory]
     [InlineData("missing")]

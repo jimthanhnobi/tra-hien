@@ -22,7 +22,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [InlineData("nonowner")]
     public async Task ApplyRevalidatesAuthenticatedOwnerSessionBeforeAnyMutation(string scenario)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = Bundle(1, Header + "01,Tỉnh,,\n");
         var execution = h.Approve(bundle, await h.PlanAsync(bundle));
         if (scenario == "missing") execution = execution with { OperatorStamp = null };
@@ -40,7 +40,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task WardSqlFailureRollsBackProvincesAlreadySavedInTheSameCommand()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = Bundle(1, Header + "01,Tỉnh,,\n01,Tỉnh,00001,Xã\n");
         var execution = h.Approve(bundle, await h.PlanAsync(bundle));
         await h.ExecuteAsync("CREATE FUNCTION platform.p009_fail_ward() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected ward SQL failure'; END $$; CREATE TRIGGER p009_fail_ward BEFORE INSERT ON platform.wards FOR EACH ROW EXECUTE FUNCTION platform.p009_fail_ward()");
@@ -54,7 +54,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task ReferenceImpactChangedAfterDryRunRejectsThePlanWithoutRewritingHistory()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var first = await Apply(h, Bundle(1, Header + "01,Tỉnh,,\n01,Tỉnh,00001,Xã cũ\n"));
         await h.ExecuteAsync("INSERT INTO crm.customers(id,code,full_name,phone_e164,origin) VALUES ('11111111-1111-1111-1111-111111111110','KH009001','P009 Fixture','+84900009001','admin')");
         var bundle = Bundle(2, Header + "01,Tỉnh,,\n01,Tỉnh,00001,Xã mới\n", first);
@@ -72,7 +72,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task CancellationAfterProvinceSaveRollsBackAndReleasesImportLock()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = Bundle(1, Header + "01,Tỉnh,,\n01,Tỉnh,00001,Xã\n");
         var execution = h.Approve(bundle, await h.PlanAsync(bundle));
         await h.ExecuteAsync("CREATE FUNCTION platform.p009_wait_ward() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(10); RETURN NEW; END $$; CREATE TRIGGER p009_wait_ward BEFORE INSERT ON platform.wards FOR EACH ROW EXECUTE FUNCTION platform.p009_wait_ward()");
@@ -112,7 +112,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [InlineData("duplicate-genesis", "23505")]
     public async Task LedgerConstraintsAreEnforcedByPostgres(string scenario, string state)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         await using var connection = new NpgsqlConnection(h.RuntimeConnection); await connection.OpenAsync();
         var id = Guid.NewGuid();
         if (scenario == "duplicate-genesis")
@@ -133,7 +133,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [InlineData("re_advance")]
     public async Task FailedRecoveryAndReadvanceRollBackCatalogAndHistory(string operation)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var a = Bundle(1, Header + "01,Tỉnh A,,\n"); var e1 = await Apply(h, a);
         var b = Bundle(2, Header + "01,Tỉnh B,,\n", e1); var e2 = await Apply(h, b);
         var recovery = With(a, a.Manifest() with
@@ -165,7 +165,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task ActualProductionEnvironmentCannotSelectLocalTestProfile()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var production = new TestEnvironment { EnvironmentName = "Production" };
         var guard = new TeaPremium.Infrastructure.AdministrativeData.ImportEnvironment(h.Configuration, production);
         Assert.Equal("Production", guard.Profile);
@@ -190,7 +190,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task RestrictedRuntimeRoleOwnsTransactionLockButCannotRewriteLedger()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         await using var a = new NpgsqlConnection(h.RuntimeConnection); await a.OpenAsync();
         await using var b = new NpgsqlConnection(h.RuntimeConnection); await b.OpenAsync();
         await using (var identity = new NpgsqlCommand("SELECT current_user,session_user,rolsuper,pg_has_role(current_user,'tp_owner','MEMBER') FROM pg_roles WHERE rolname=current_user", a))
@@ -221,7 +221,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task DryRunZeroWritesApplyAndCurrentTailNoopAreRealPostgres()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = Bundle(1, Header + "01,Thành phố Hà Nội,,\n01,Thành phố Hà Nội,00004,Phường Ba Đình\n02,Tỉnh khác,,\n");
         var plan = await h.PlanAsync(bundle);
         await using var db = h.OwnerContext();
@@ -246,7 +246,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task RecoveryThenReadvanceAppendsAndHighWaterNeverFalls()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var a = Bundle(1, Header + "01,Tỉnh A,,\n01,Tỉnh A,00001,Xã cũ\n");
         var e1 = await Apply(h, a);
         var b = Bundle(2, Header + "01,Tỉnh B,,\n01,Tỉnh B,00001,Phường mới\n", e1);
@@ -302,7 +302,7 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task BusyStaleConcurrentAndSqlRollbackDoNotAppendPartially()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = Bundle(1, Header + "01,Tỉnh,,\n01,Tỉnh,00001,Xã\n");
         var plan = await h.PlanAsync(bundle); var execution = h.Approve(bundle, plan);
         await using (var connection = new NpgsqlConnection(h.RuntimeConnection))
@@ -346,14 +346,14 @@ public sealed class P009ImportTests(PlatformDatabaseFixture fixture) : IClassFix
         var bundle = new ImportBundle(csv, ImportJson.Write(m), sources);
         var parsed = ImportValidation.Validate(bundle, new(2026, 11, 18), false);
         Assert.Equal(34, parsed.Catalog.Provinces.Length); Assert.Equal(3321, parsed.Catalog.Wards.Length); Assert.Equal(3355, parsed.DataRows);
-        await using var h = await P009Harness.CreateAsync(fixture); await Apply(h, bundle);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture); await Apply(h, bundle);
         await using var db = h.OwnerContext(); Assert.Equal(34, await db.Provinces.CountAsync()); Assert.Equal(3321, await db.Wards.CountAsync());
     }
 
     [Fact]
     public async Task DeltaAbsentRowsPersistFullMissingDeactivateAndReferencesAreNeverRewritten()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var e1 = await Apply(h, Bundle(1, Header + "01,Tỉnh A,,\n01,Tỉnh A,00001,Xã\n02,Tỉnh B,,\n"));
         // Real P2-01 CRM/Sales reference fixtures (no CRM/checkout workflow implementation).
         await h.ExecuteAsync("""
@@ -383,7 +383,7 @@ INSERT INTO sales.orders(id,code,origin,sales_channel,customer_id,status,payment
     [InlineData("production")]
     public async Task InvalidOrUntrustedInputsNeverMutate(string scenario)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var b = Bundle(1, Header + "01,Tỉnh,,\n"); var plan = await h.PlanAsync(b); var execution = h.Approve(b, plan);
         if (scenario == "checksum") b = b with { CsvBytes = Encoding.UTF8.GetBytes(Header + "01,Khác,,\n") };
         if (scenario == "unknown-manifest") h.Configuration["AdministrativeImport:TrustedManifestSha256:" + SettingsJson.Hash(b.ManifestBytes)] = null;
