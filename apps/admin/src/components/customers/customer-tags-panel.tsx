@@ -243,7 +243,7 @@ export function CustomerTagsPanel() {
   return (
     <section className="min-w-0 space-y-3" aria-label="Quản lý nhãn khách hàng">
       <DataTable<CustomerTag>
-        caption="Danh sách nhãn khách hàng Trà Hiên"
+        caption="Danh sách nhãn khách hàng Trà Tâm Giao"
         data={pagedTags}
         columns={columns}
         totalItems={filteredTags.length}

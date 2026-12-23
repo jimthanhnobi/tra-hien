@@ -863,7 +863,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
                     name="code"
                     type="text"
                     maxLength={12}
-                    placeholder="Ví dụ: TraHien12"
+                    placeholder="Ví dụ: TamGiao12"
                     value={formValues.code}
                     invalid={Boolean(fieldErrors.code)}
                     disabled={isSaving}

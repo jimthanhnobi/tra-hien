@@ -21,9 +21,9 @@ const cormorantGaramond = Cormorant_Garamond({
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Trà Hiên Admin",
-  description: "Không gian quản trị nội bộ Trà Hiên",
-  appleWebApp: { title: "Trà Hiên Admin", statusBarStyle: "default" },
+  title: "Trà Tâm Giao Admin",
+  description: "Không gian quản trị nội bộ Trà Tâm Giao",
+  appleWebApp: { title: "Trà Tâm Giao Admin", statusBarStyle: "default" },
   robots: { index: false, follow: false }
 };
 

@@ -109,7 +109,7 @@ function emptyCampaignForm(): CampaignFormValues {
     kind: "new_arrival",
     channel: "zalo_personal",
     landingPath: "/",
-    messageTemplate: "Chào {ten}, Trà Hiên vừa về {san_pham}. Mời bạn xem chi tiết tại {link}",
+    messageTemplate: "Chào {ten}, Trà Tâm Giao vừa về {san_pham}. Mời bạn xem chi tiết tại {link}",
     startsAt: "",
     endsAt: "",
     budgetVnd: ""

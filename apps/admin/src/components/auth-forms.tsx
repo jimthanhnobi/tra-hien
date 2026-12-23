@@ -26,6 +26,7 @@ import {
   Sprout
 } from "lucide-react";
 import { ApiError, type Provisioning } from "../lib/api";
+import { BrandMark } from "./shell/brand-mark";
 import { useAdmin } from "./providers";
 import {
   Alert,
@@ -160,19 +161,14 @@ export function AuthFrame({
       className="grid min-h-dvh min-w-0 grid-cols-1 bg-[var(--canvas)] lg:grid-cols-[minmax(360px,0.92fr)_minmax(0,1.08fr)]"
     >
       <aside
-        aria-label="Trà Hiên"
+        aria-label="Trà Tâm Giao"
         className="relative hidden min-w-0 flex-col justify-between overflow-hidden border-r border-[var(--primary-border)] bg-[var(--primary-soft)] px-12 py-12 text-[var(--primary-ink)] lg:flex xl:px-16"
       >
         <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius)] bg-[var(--primary)] text-white shadow-[var(--shadow-xs)]"
-          >
-            <Sprout size={24} strokeWidth={1.8} />
-          </span>
+          <BrandMark size={44} />
           <div className="min-w-0">
             <span className="block font-serif text-[23px] font-semibold leading-none tracking-[0.12em] text-[var(--primary-ink)]">
-              TRÀ HIÊN
+              TÂM GIAO
             </span>
             <small className="mt-1.5 block text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--ok-fg)]">
               KHÔNG GIAN QUẢN TRỊ
@@ -212,14 +208,9 @@ export function AuthFrame({
       <section className="flex min-w-0 flex-col items-center justify-center px-4 py-8 sm:px-8 lg:px-12">
         <div className="w-full max-w-[432px] min-w-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg)] p-6 shadow-[var(--shadow-sm)] sm:p-8">
           <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--primary)] text-white"
-            >
-              <Sprout size={19} strokeWidth={1.8} />
-            </span>
+            <BrandMark size={36} />
             <span className="font-serif text-[23px] font-semibold tracking-[0.04em] text-[var(--primary-ink)]">
-              Trà Hiên
+              TÂM GIAO
             </span>
           </div>
 
@@ -264,7 +255,7 @@ export function LoginForm() {
   return (
     <AuthFrame
       title="Chào bạn trở lại"
-      description="Đăng nhập để bắt đầu phiên làm việc tại Trà Hiên."
+      description="Đăng nhập để bắt đầu phiên làm việc tại Trà Tâm Giao."
     >
       {runtime.notice && (
         <Alert tone="ok" role="status">

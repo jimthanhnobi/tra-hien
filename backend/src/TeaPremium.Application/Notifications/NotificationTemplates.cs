@@ -137,9 +137,9 @@ public static class NotificationTemplates
         var (title, content) = template switch
         {
             NotificationTemplateNames.OrderPlacedCustomer =>
-                ("Đã đặt đơn", "Trà Hiên đã tiếp nhận đơn hàng của bạn."),
+                ("Đã đặt đơn", "Trà Tâm Giao đã tiếp nhận đơn hàng của bạn."),
             NotificationTemplateNames.PaymentReceivedCustomer =>
-                ("Đã nhận thanh toán", "Trà Hiên đã nhận đủ tiền thanh toán cho đơn hàng của bạn."),
+                ("Đã nhận thanh toán", "Trà Tâm Giao đã nhận đủ tiền thanh toán cho đơn hàng của bạn."),
             NotificationTemplateNames.OrderShippedCustomer =>
                 ("Đơn hàng đang giao", "Đơn hàng của bạn đang được giao."),
             NotificationTemplateNames.OrderCancelledCustomer when paymentExpired =>
@@ -176,14 +176,14 @@ public static class NotificationTemplates
         var (subjectRaw, intro, actionLabel, expiryNote, relativePath) = template switch
         {
             NotificationTemplateNames.AccountPasswordReset => (
-                "Trà Hiên — Đặt lại mật khẩu tài khoản",
-                "Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản Trà Hiên của bạn.",
+                "Trà Tâm Giao — Đặt lại mật khẩu tài khoản",
+                "Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản Trà Tâm Giao của bạn.",
                 "Đặt lại mật khẩu",
                 "Liên kết này có hiệu lực trong 30 phút và chỉ sử dụng được một lần. Nếu bạn không yêu cầu, hãy bỏ qua email này.",
                 $"/tai-khoan/dat-lai-mat-khau?token={encodedToken}"),
             NotificationTemplateNames.AccountEmailVerification => (
-                "Trà Hiên — Xác minh địa chỉ email tài khoản",
-                "Vui lòng xác minh địa chỉ email cho tài khoản Trà Hiên của bạn để bật tính năng khôi phục mật khẩu và liên kết đăng nhập an toàn.",
+                "Trà Tâm Giao — Xác minh địa chỉ email tài khoản",
+                "Vui lòng xác minh địa chỉ email cho tài khoản Trà Tâm Giao của bạn để bật tính năng khôi phục mật khẩu và liên kết đăng nhập an toàn.",
                 "Xác minh email",
                 "Liên kết này có hiệu lực trong 24 giờ. Nếu bạn không yêu cầu, hãy bỏ qua email này.",
                 $"/tai-khoan/xac-minh-email?token={encodedToken}"),
@@ -242,12 +242,12 @@ public static class NotificationTemplates
         var vietnamExpiry = TeaPremium.Application.Time.BusinessCalendar.ToVietnamDate(endsAtUtc)
             .ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-        var subject = EmailSecurity.ValidateHeaderValue($"Trà Hiên — Quà cảm ơn giới thiệu bạn bè ({safeCode})");
+        var subject = EmailSecurity.ValidateHeaderValue($"Trà Tâm Giao — Quà cảm ơn giới thiệu bạn bè ({safeCode})");
         var accountLink = BuildSafeStoreLink(storeBaseUrl, "/tai-khoan?tab=referral");
 
         var lines = new List<string>
         {
-            "Cảm ơn bạn đã giới thiệu bạn bè đến với Trà Hiên. Đơn hàng của bạn bè bạn đã hoàn tất và bạn vừa nhận được một mã quà tặng tri ân:",
+            "Cảm ơn bạn đã giới thiệu bạn bè đến với Trà Tâm Giao. Đơn hàng của bạn bè bạn đã hoàn tất và bạn vừa nhận được một mã quà tặng tri ân:",
             $"Mã giảm giá của bạn: {safeCode}",
             $"Mức ưu đãi: {discountSummary}",
             $"Áp dụng cho đơn hàng từ: {FormatVnd(minOrderVnd)}",
@@ -271,7 +271,7 @@ public static class NotificationTemplates
         html.Append("</ul>");
         if (accountLink is not null)
         {
-            html.Append("<p><a href=\"").Append(encoder.Encode(accountLink)).Append("\">Xem ưu đãi tại Tài khoản Trà Hiên</a></p>");
+            html.Append("<p><a href=\"").Append(encoder.Encode(accountLink)).Append("\">Xem ưu đãi tại Tài khoản Trà Tâm Giao</a></p>");
         }
         html.Append("</body></html>");
 
@@ -297,11 +297,11 @@ public static class NotificationTemplates
 
         var encodedToken = Uri.EscapeDataString(protectedToken);
         var reviewLink = BuildSafeStoreLink(storeBaseUrl, $"/danh-gia/{encodedToken}");
-        var subject = EmailSecurity.ValidateHeaderValue($"Trà Hiên — Mời bạn đánh giá sản phẩm trong đơn #{safeCode}");
+        var subject = EmailSecurity.ValidateHeaderValue($"Trà Tâm Giao — Mời bạn đánh giá sản phẩm trong đơn #{safeCode}");
 
         var lines = new List<string>
         {
-            $"Cảm ơn bạn đã tin chọn {safeProduct} tại Trà Hiên (đơn hàng #{safeCode}).",
+            $"Cảm ơn bạn đã tin chọn {safeProduct} tại Trà Tâm Giao (đơn hàng #{safeCode}).",
             "Chia sẻ trải nghiệm thực tế của bạn sẽ giúp cộng đồng yêu trà chọn được trà cụ phù hợp hơn."
         };
         if (reviewLink is not null)
@@ -367,7 +367,7 @@ public static class NotificationTemplates
         if (adminLink is not null)
             tg.Append("\n• <a href=\"").Append(TelegramHtml.Escape(adminLink)).Append("\">Mở đơn trong Admin</a>");
 
-        var subject = EmailSecurity.ValidateHeaderValue($"Trà Hiên — Đơn hàng mới #{safeCode}");
+        var subject = EmailSecurity.ValidateHeaderValue($"Trà Tâm Giao — Đơn hàng mới #{safeCode}");
 
         var plain = new StringBuilder(256);
         plain.Append("Đơn hàng mới #").AppendLine(safeCode);

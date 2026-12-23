@@ -200,7 +200,7 @@ export function Topbar({
             >
               <DropdownMenu.Label className="flex items-center gap-1.5 px-1 pb-1.5 text-xs font-semibold text-[var(--fg)]">
                 <ShieldCheck size={14} className="text-[var(--primary)]" aria-hidden="true" />
-                <span>Không gian nội bộ Trà Hiên</span>
+                <span>Không gian nội bộ Trà Tâm Giao</span>
               </DropdownMenu.Label>
               <DropdownMenu.Separator className="my-1 h-px bg-[var(--border-soft)]" />
               <div className="space-y-1.5 px-1 py-1 text-xs text-[var(--muted)]">

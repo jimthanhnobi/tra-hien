@@ -61,6 +61,9 @@ export function isSiteIndexable(settings?: PublicSettings | null): boolean {
   return settings?.seo?.siteIndexable === true;
 }
 
+/** Lettering set beside the logo mark; every other place uses the full brand name. */
+export const LOGO_WORDMARK = "TÂM GIAO";
+
 export function resolveBrandName(settings?: PublicSettings | null): string {
   const seoBrand = settings?.seo?.brandName?.trim();
   if (seoBrand) return seoBrand;

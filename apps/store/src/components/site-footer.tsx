@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { PublicSettings, StoreNavigation } from "@/lib/server-api";
-import { DEFAULT_BRAND_NAME } from "@/lib/seo/config";
+import { DEFAULT_BRAND_NAME, LOGO_WORDMARK } from "@/lib/seo/config";
 import { CookieSettingsTrigger } from "@/components/cookie-settings-trigger";
 import { toSafeHttpsUrl, toSafeTelHref } from "@/components/floating-contact-dock";
 import { StoreImage } from "@/components/store-image";
@@ -36,7 +36,7 @@ export function SiteFooter({
             >
               <span className="relative h-[52px] w-[52px] shrink-0">
                 <StoreImage
-                  src="/images/logo-tra-hien-mark.png"
+                  src="/images/logo-tam-giao-mark.png"
                   alt={brandName}
                   width={52}
                   height={52}
@@ -45,7 +45,7 @@ export function SiteFooter({
                   className="th-ftr-logo-light h-full w-full object-contain"
                 />
                 <StoreImage
-                  src="/images/logo-tra-hien-mark-light.png"
+                  src="/images/logo-tam-giao-mark-light.png"
                   alt={brandName}
                   width={52}
                   height={52}
@@ -56,7 +56,7 @@ export function SiteFooter({
               </span>
               <div>
                 <p className="font-serif-store text-[20px] font-normal leading-snug text-[var(--th-ftr-ink)] transition-colors group-hover:text-[var(--th-ftr-accent)]">
-                  {brandName}
+                  {LOGO_WORDMARK}
                 </p>
                 <p className="mt-0.5 text-[13.5px] text-[var(--th-ftr-muted)]">
                   Thưởng trà, thưởng an nhiên.

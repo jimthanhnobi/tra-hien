@@ -550,7 +550,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
         const feedItem = parsed.items.find((i) => i.id === sku)!;
         expect(feedItem).toBeTruthy();
         expect(feedItem.itemGroupId).toBeTruthy();
-        expect(feedItem.brand).toBe("Trà Hiên");
+        expect(feedItem.brand).toBe("Trà Tâm Giao");
         expect(feedItem.identifierExists).toBe("no");
         expect(feedItem.condition).toBe("new");
 

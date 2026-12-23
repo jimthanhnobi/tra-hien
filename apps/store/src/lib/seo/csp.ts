@@ -1,5 +1,5 @@
 /**
- * Builds an ISR-cache-safe Content-Security-Policy for the Trà Hiên storefront.
+ * Builds an ISR-cache-safe Content-Security-Policy for the Trà Tâm Giao storefront.
  * Intentionally avoids per-request nonces so Next.js ISR/tag cache stays valid
  * while strictly restricting script/connect/frame/object origins to self + GA4.
  */
