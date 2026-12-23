@@ -32,3 +32,19 @@ Trước khi phát hành production với dữ liệu khách hàng thật, bắt
 2. Thu gọn hệ font về đúng `BR-SEO-87` (tối đa 2 họ font tự host tải qua `next/font/local`, xóa các file `.woff2` không dùng trong `apps/store/public/fonts/`).
 3. Gỡ bỏ video demo cục bộ (`product-videos.ts`, `public/videos/*`) và `SUPPLEMENTAL_GUIDE_CARDS` khi catalog/CMS đã có media và bài viết thật từ backend.
 4. Nếu Owner chốt đổi tên thương hiệu lâu dài sang `Trà Tâm Giao`, mở PR amendment cập nhật đồng bộ `docs/spec/` theo quy trình governance.
+
+## Ghi nhận thực hiện dọn sạch (2026-12-24)
+
+Phần này chỉ ghi lại việc đã làm trong mã nguồn; không thay đổi quyết định Owner ở trên và không phải xác nhận go-live.
+
+| Mục | Trạng thái | Chi tiết |
+|---|---|---|
+| 1. Preview Studio | Đã gỡ | Đã xóa thanh Preview Studio, ba tệp cấu hình `preview-*`, `site-header-shell.tsx` và mục `Tùy chỉnh giao diện`. Giao diện Setup 1 nay là CSS cố định; lựa chọn cũ còn lưu trong trình duyệt của khách không còn tác dụng. `apps/store/tests/browser/store-locked-look.spec.ts` kiểm màu, font, chiều cao header và kích thước hero bằng giá trị cố định. |
+| 2. Hệ font | Đã thu gọn | Còn 2 họ font tự host là Merriweather (nội dung) và Noto Serif (tiêu đề), tải qua `next/font/local` trong `apps/store/src/app/fonts.ts`. Các tệp nằm ở `apps/store/src/app/fonts/`; thư mục `apps/store/public/fonts/` không còn. |
+| 3. Video và thẻ hướng dẫn minh họa | Đã gỡ | Đã xóa `product-videos.ts`, `public/videos/*` và `SUPPLEMENTAL_GUIDE_CARDS`. Trang chủ chỉ hiện bài viết thật, trang sản phẩm chỉ hiện ảnh sản phẩm. Việc gỡ không chờ media và bài viết thật như mục 3 nêu; nội dung thật vẫn phải được nhập trước go-live. |
+| 4. Tên thương hiệu trong `docs/spec/` | Chưa làm | Chưa có PR amendment. Cần Owner chốt tên lâu dài trước. |
+
+Còn mở:
+
+- Dòng bản quyền trong tệp font Merriweather giữ riêng tên "Merriweather" (Reserved Font Name). Cần người có chuyên môn đối chiếu với giấy phép SIL OFL 1.1, vì các tệp đang dùng có vẻ là bản rút gọn vẫn mang tên này.
+- Chưa đo lại Lighthouse (`BR-SEO-85`) sau khi đổi cách tải font.

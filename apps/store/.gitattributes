@@ -1,11 +1,8 @@
-# Override repo-root "/apps/** text eol=lf" so binary assets in public/ are never CRLF-normalized by Git.
+# Override repo-root "/apps/** text eol=lf" so binary assets are never CRLF-normalized by Git.
 public/**/*.png binary -eol
 public/**/*.jpg binary -eol
 public/**/*.jpeg binary -eol
 public/**/*.webp binary -eol
 public/**/*.avif binary -eol
 public/**/*.ico binary -eol
-public/**/*.woff2 binary -eol
-public/**/*.mp4 binary -eol
-public/**/*.webm binary -eol
-public/**/*.mov binary -eol
+src/app/fonts/*.woff2 binary -eol

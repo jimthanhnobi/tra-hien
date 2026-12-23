@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import type { PublicSettings, StoreNavigation } from "@/lib/server-api";
@@ -9,7 +9,7 @@ function NavIcon({
   name,
   className = "h-4 w-4"
 }: {
-  name: "chevron" | "message" | "phone" | "search" | "sliders" | "close";
+  name: "chevron" | "message" | "phone" | "search" | "close";
   className?: string;
 }) {
   return (
@@ -31,11 +31,6 @@ function NavIcon({
         </>
       ) : null}
       {name === "close" ? <path d="M18 6 6 18M6 6l12 12" /> : null}
-      {name === "sliders" ? (
-        <>
-          <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" />
-        </>
-      ) : null}
       {name === "phone" ? (
         <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
       ) : null}
@@ -43,12 +38,6 @@ function NavIcon({
     </svg>
   );
 }
-import {
-  getServerStudioVisibleSnapshot,
-  readStudioVisibleSnapshot,
-  subscribeStudioVisible,
-  toggleStudioVisible
-} from "@/lib/preview-runtime";
 
 function toSafeHttpsUrl(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim();
@@ -82,11 +71,6 @@ export default function MobileNavPanel({
 }) {
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
-  const studioVisible = useSyncExternalStore(
-    subscribeStudioVisible,
-    readStudioVisibleSnapshot,
-    getServerStudioVisibleSnapshot
-  );
   const topCategories = navigation?.categories ?? [];
   const collections = navigation?.collections ?? [];
   const site = settings?.site;
@@ -296,33 +280,6 @@ export default function MobileNavPanel({
           >
             Tài khoản
           </Link>
-          <div className="border-b border-[#EFECE5] bg-[#FAF8F4] px-4 py-3">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={studioVisible}
-              data-testid="mobile-account-studio-toggle"
-              onClick={() => toggleStudioVisible()}
-              className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
-            >
-              <span className="flex min-w-0 items-center gap-2 font-medium text-[#232220]">
-                <NavIcon name="sliders" className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                <span className="truncate">Tùy chỉnh giao diện</span>
-              </span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
-                  studioVisible ? "bg-[#1B5E3F]" : "bg-[#D4CFC5]"
-                }`}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                    studioVisible ? "translate-x-[18px]" : "translate-x-[3px]"
-                  }`}
-                />
-              </span>
-            </button>
-          </div>
         </nav>
 
         {(safeTelHref && hotline) || safeZaloUrl ? (

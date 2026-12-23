@@ -61,6 +61,15 @@ printf 'deploy.sh %s at %s\n' "${1:-deploy}" "$(cat "$(dirname "$0")/../version"
 echo 'PRIVATE detail that must stay on the host'
 case "${1:-deploy}" in
     reapply|backup) exit 0 ;;
+    restore)
+        printf '<%s>' "$@" > "$STUB/restore-arguments"
+        # Real output comes before and after the moment at which a reader goes away.
+        if [ -e "$STUB/slow" ]; then : > "$STUB/started"; sleep 2; fi
+        echo 'release: Restore result.' >&2
+        : > "$STUB/restored"
+        [ ! -e "$STUB/fail" ] || exit 7
+        exit 0
+        ;;
 esac
 if [ -e "$STUB/slow" ]; then : > "$STUB/started"; sleep 2; fi
 if [ -e "$STUB/fail" ]; then echo 'release: Candidate unhealthy.' >&2; exit 1; fi
@@ -107,6 +116,13 @@ refused() {
 running() { sed -n '2s/^commit=//p' "$state"; }
 head_of() { git -C "$work/app" rev-parse HEAD; }
 
+backup=20260102T030405Z-AbCd1234
+code=0
+: > "$CALLS"
+sh "$here/remote-release.sh" restore "$backup" "$work/my key" > "$work/out" 2>&1 || code=$?
+refused 'a restore before the first release' 'Deploy a release first'
+[ ! -s "$CALLS" ] || die 'A refused restore changed the system.'
+
 send "$one"
 refused 'a first release without operator consent' 'allow-bootstrap'
 : > "$work/state/allow-bootstrap"
@@ -125,8 +141,12 @@ if grep -q '^deploy.sh' "$CALLS"; then die 'The no-op ran a deployment.'; fi
 old_digest=$(printf '%064d' 8)
 printf 'ghcr.io/synthetic/teapremium-api@sha256:%s\nghcr.io/synthetic/teapremium-api@sha256:%s\npostgres@sha256:%s\n' \
     "$digest" "$old_digest" "$old_digest" > "$STUB/images"
+printf 'SMTP_HOST=smtp.private.test\n# Notifications__CustomerEmailEnabledFromUtc=2030-01-31T00:00:00Z\n' > "$work/etc/.env.api"
 send "$two"
 ok 'a newer release deploys'
+grep -q '^release: WARNING: SMTP_HOST is set, but Notifications__CustomerEmailEnabledFromUtc is not' "$work/out" ||
+    die 'Disabled customer emails were not reported.'
+if grep -q 'smtp.private.test' "$work/out"; then die 'A setting value reached the CI log.'; fi
 [ "$(running):$(head_of)" = "$two:$two" ] || die 'Checkout and release differ.'
 if grep -q 'force-recreate' "$CALLS"; then die 'Caddy restarted without a configuration change.'; fi
 [ "$(grep -c 'docker image rm' "$CALLS")" -eq 1 ] && grep -q "image rm .*-api@sha256:$old_digest" "$CALLS" ||
@@ -259,6 +279,88 @@ code=0
 sh "$here/remote-release.sh" reapply > "$work/out" 2>&1 || code=$?
 ok 'operator reapply'
 grep -q 'force-recreate' "$CALLS" || die 'Reapply did not reload Caddy.'
+
+# expect_warning <yes or no> <settings>
+expect_warning() {
+    printf '%s\n' "$2" > "$work/etc/.env.api"
+    code=0
+    sh "$here/remote-release.sh" reapply > "$work/out" 2>&1 || code=$?
+    [ "$code" -eq 0 ] || die 'The email check stopped a reapply.'
+    if grep -q WARNING "$work/out"; then found=yes; else found=no; fi
+    [ "$found" = "$1" ] || die "Wrong email warning for: $2"
+}
+expect_warning no '# SMTP_HOST='
+expect_warning no 'SMTP_HOST='
+expect_warning yes 'SMTP_HOST=smtp.private.test'
+expect_warning yes 'SMTP_HOST=smtp.private.test
+Notifications__CustomerEmailEnabledFromUtc='
+expect_warning yes 'SMTP_HOST=smtp.private.test
+Notifications__CustomerEmailEnabledFromUtc=2030-01-31T07:00:00+07:00'
+expect_warning no 'SMTP_HOST=smtp.private.test
+Notifications__CustomerEmailEnabledFromUtc=2030-01-31T00:00:00Z'
+echo 'PASS: a mail server without a customer email start time is reported'
+
+: > "$CALLS"
+code=0
+sh "$here/remote-release.sh" restore "$backup" "$work/my key" > "$work/out" 2>&1 || code=$?
+ok 'operator restore'
+[ "$(cat "$STUB/restore-arguments")" = "<restore><$backup><$work/my key>" ] || die 'Restore changed its arguments.'
+[ "$(cat "$CALLS")" = 'deploy.sh restore at two' ] || die 'Restore ran something else.'
+[ "$(tail -n 1 "$work/out")" = 'release: Restore result.' ] || die 'The result of the restore was not shown.'
+log=$(ls "$work"/logs/*-restore.log)
+[ "$(stat -c %a "$log")" = 600 ] && grep -q "Log on the server: $log" "$work/out" || die 'Wrong restore log.'
+: > "$STUB/fail"
+code=0
+sh "$here/remote-release.sh" restore "$backup" "$work/my key" > "$work/out" 2>&1 || code=$?
+rm "${STUB:?}/fail"
+[ "$code" -eq 7 ] && [ "$(tail -n 1 "$work/out")" = 'release: Restore result.' ] || die "A failed restore was hidden (exit $code)."
+echo 'PASS: a failed restore keeps its result and exit code'
+code=0
+sh "$here/remote-release.sh" restore "$backup" > "$work/out" 2>&1 || code=$?
+refused 'a restore without a key file' 'Unknown command'
+
+# Root can write everywhere, so a directory that does not exist stands for one that is not writable.
+sed "s|^TP_BACKUP_DIR=.*|TP_BACKUP_DIR=$work/absent|" "$work/release.env" > "$work/other.env"
+: > "$CALLS"
+code=0
+TP_RELEASE_CONFIG="$work/other.env" sh "$here/remote-release.sh" restore "$backup" "$work/my key" > "$work/out" 2>&1 || code=$?
+refused 'a restore without sudo' 'Run this command with sudo'
+[ ! -s "$CALLS" ] || die 'A restore without sudo changed the system.'
+
+# wait_for <file> <message>
+wait_for() {
+    tries=0
+    until [ -e "$1" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 100 ] || die "$2"
+        sleep 0.1
+    done
+}
+: > "$STUB/slow"
+rm -f "${STUB:?}/started" "${STUB:?}/restored"
+sh "$here/remote-release.sh" restore "$backup" "$work/my key" 2>&1 | head -n 1 > "$work/out"
+wait_for "$STUB/restored" 'A lost output pipe stopped the restore.'
+flock -w 10 "$work/state/.host-lock" true || die 'Host lock was not released.'
+echo 'PASS: a lost output pipe does not interrupt a restore'
+for signal in HUP INT; do
+    rm -f "${STUB:?}/started" "${STUB:?}/restored"
+    # The new session stands for a terminal: the signal reaches everything that belongs to it.
+    # "env" gives back the signals that a shell ignores in its background jobs.
+    setsid env --default-signal=INT,QUIT sh "$here/remote-release.sh" restore "$backup" "$work/my key" > "$work/out" 2>&1 &
+    client=$!
+    wait_for "$STUB/started" 'Slow restore did not start.'
+    code=0
+    sh "$here/remote-release.sh" reapply > "$work/second" 2>&1 || code=$?
+    [ "$code" -ne 0 ] && grep -q 'Another release operation' "$work/second" || die 'A second operation ran during a restore.'
+    kill "-$signal" "-$client"
+    code=0
+    wait "$client" || code=$?
+    [ "$code" -ge 128 ] && [ ! -e "$STUB/restored" ] || die "The terminal did not close before the restore (exit $code)."
+    wait_for "$STUB/restored" "A restore stopped with $signal."
+    flock -w 10 "$work/state/.host-lock" true || die 'Host lock was not released.'
+    echo "PASS: $signal in the terminal does not interrupt a restore"
+done
+rm "${STUB:?}/slow"
 
 edge() {
     : > "$CALLS"

@@ -52,43 +52,18 @@ export default function ProductUnavailablePanel({
   safeZaloUrl = null,
   safeTelHref = null,
   hotline,
-  feedback,
-  video,
-  loopVideo = false,
-  onVideoEnded
+  feedback
 }: {
-  mode?: "panel" | "overlay" | "contact" | "feedback" | "video";
+  mode?: "panel" | "overlay" | "contact" | "feedback";
   isSold?: boolean;
   brandName?: string;
   safeZaloUrl?: string | null;
   safeTelHref?: string | null;
   hotline?: string | null;
   feedback?: { type: "success" | "error"; message: string } | null;
-  video?: { id: string; videoSrc: string; posterSrc: string } | null;
-  loopVideo?: boolean;
-  onVideoEnded?: () => void;
 }) {
   if (mode === "overlay") return <OosCrestOverlay isSold={isSold} testId="pdp-out-of-stock-overlay" />;
   if (mode === "contact") return <PdpContactBadge isSold={isSold} safeZaloUrl={safeZaloUrl} safeTelHref={safeTelHref} />;
-  if (mode === "video" && video) {
-    return (
-      <div className="relative aspect-square w-full overflow-hidden bg-[#18110D]">
-        <video
-          key={video.id}
-          src={video.videoSrc}
-          poster={video.posterSrc}
-          autoPlay
-          muted
-          controls
-          playsInline
-          loop={loopVideo}
-          onEnded={onVideoEnded}
-          className="h-full w-full object-cover"
-          data-testid="pdp-gallery-video-video"
-        />
-      </div>
-    );
-  }
   if (mode === "feedback" && feedback) {
     return (
       <div

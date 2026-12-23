@@ -74,13 +74,15 @@ export function AssetField({
   value,
   onChange,
   canReadCatalog,
-  disabled = false
+  disabled = false,
+  removable = true
 }: {
   title: string;
   value: string;
   onChange: (id: string, alt?: string) => void;
   canReadCatalog: boolean;
   disabled?: boolean;
+  removable?: boolean;
 }) {
   const inputId = useId();
   const upload = useUpload((asset) => onChange(asset.id, asset.defaultAlt ?? undefined));
@@ -92,6 +94,7 @@ export function AssetField({
           label={title}
           value={value}
           disabled={disabled || upload.isPending}
+          removable={removable}
           onChange={(id) => {
             if (!id) onChange("");
           }}
@@ -105,7 +108,7 @@ export function AssetField({
               {value ? `Đã chọn ảnh (${value.slice(0, 8)}…)` : "Chưa chọn ảnh"}
             </p>
           </div>
-          {value && (
+          {value && removable && (
             <Button
               variant="ghost"
               size="sm"

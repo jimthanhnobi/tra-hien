@@ -1343,7 +1343,9 @@ const server = http.createServer(async (req, res) => {
       collections: [],
       attributes: [],
       images: [
-        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } }
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } },
+        { isCover: false, variantId: null, image: { url: `${imgBase}/teapot-2.webp`, alt: "Ấm Kiểm Chứng Cache nhìn nghiêng", width: 800, height: 600 } },
+        { isCover: false, variantId: null, image: { url: `${imgBase}/teapot-3.webp`, alt: "Ấm Kiểm Chứng Cache nhìn từ trên", width: 800, height: 600 } }
       ],
       variants: [
         {
