@@ -144,6 +144,9 @@ test("T08 background auth/me focus recheck keeps active workspace visible withou
 test("T09/T10 backend permissions filter menus despite owner role, forbidden direct route, unknown route", async ({ page }, testInfo) => {
   await iam(page, { ...ready, user: { ...ready.user, roles: ["owner", "content"], permissions: ["catalog.read", "content.write"] } });
   await page.goto("/"); const nav = page.getByRole("navigation", { name: "Điều hướng chính" });
+  const brandLink = page.getByRole("link").filter({ hasText: "TÂM GIAO" }).first();
+  await expect(brandLink).toBeVisible();
+  await expect(brandLink.locator("img")).toHaveAttribute("src", "/icon.png");
   const contentGroup = nav.getByRole("button", { name: "Nội dung & SEO", exact: true });
   await expect(contentGroup).toBeVisible();
   await contentGroup.click();

@@ -481,7 +481,7 @@ public sealed class EfAdminOrderQueries(
         }
 
         var siteSettings = await settingsStore.ReadAsync("site", forUpdate: false, ct);
-        var shopName = ReadOptionalJsonString(siteSettings, "site.name") ?? "Trà Hiên";
+        var shopName = ReadOptionalJsonString(siteSettings, "site.name") ?? "Trà Tâm Giao";
         var shopHotline = ReadOptionalJsonString(siteSettings, "site.hotline");
         var shopAddress = ReadOptionalJsonString(siteSettings, "site.address");
 

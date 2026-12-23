@@ -692,7 +692,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/api/v1/store/settings") {
     sendJson(res, 200, {
       site: {
-        name: "Trà Hiên",
+        name: "Trà Tâm Giao",
         hotline: "0909 123 456",
         address: "18 Yên Phụ, Tây Hồ, Hà Nội",
         openingHours: "09:00 – 21:00 hằng ngày",
@@ -708,7 +708,7 @@ const server = http.createServer(async (req, res) => {
       shippingFlatFeeVnd: 35000,
       shippingFreeThresholdVnd: 2000000,
       seo: {
-        brandName: "Trà Hiên",
+        brandName: "Trà Tâm Giao",
         ga4MeasurementId: "G-TRAHIEN001",
         handlingDays: { min: 0, max: 1 },
         transitDays: { min: 1, max: 5 },
@@ -808,7 +808,7 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, 200, {
       siteIndexable: seoState.siteIndexable,
-      brandName: "Trà Hiên",
+      brandName: "Trà Tâm Giao",
       shippingFlatFeeVnd: flatFee,
       shippingFreeThresholdVnd: freeThreshold,
       generatedAt: "2026-12-06T10:00:00Z",
@@ -829,7 +829,7 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: "2026-12-01T00:00:00Z",
               salePriceEndsAt: "2026-12-31T16:59:59Z",
               condition: "new",
-              brand: "Trà Hiên",
+              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -853,7 +853,7 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Hiên",
+              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -877,7 +877,7 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Hiên",
+              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -901,7 +901,7 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Hiên",
+              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: null,
               productType: "Chén trà",
@@ -925,7 +925,7 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: cacheHasSale ? "2026-12-01T00:00:00Z" : null,
               salePriceEndsAt: cacheHasSale ? "2026-12-31T16:59:59Z" : null,
               condition: "new",
-              brand: "Trà Hiên",
+              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Ấm tử sa",
@@ -1513,7 +1513,7 @@ const server = http.createServer(async (req, res) => {
       slug: "am-tu-sa",
       name: "Ấm tử sa",
       summary: "Tuyển chọn ấm tử sa Nghi Hưng nguyên khoáng.",
-      descriptionHtml: "<p>Khám phá các dòng ấm tử sa chu nê, tử nê và đoạn nê tuyển chọn tại Trà Hiên.</p>",
+      descriptionHtml: "<p>Khám phá các dòng ấm tử sa chu nê, tử nê và đoạn nê tuyển chọn tại Trà Tâm Giao.</p>",
       bodyHtml: "<h2>Hướng dẫn chọn ấm tử sa</h2><p>Chọn dung tích theo số người thưởng trà và chất đất theo dòng trà yêu thích.</p>",
       image: null,
       kind: null,
@@ -1667,7 +1667,7 @@ const server = http.createServer(async (req, res) => {
       slug: "am-tu-sa-it-sp",
       title: "Ấm tử sa sưu tầm",
       h1: "Ấm tử sa sưu tầm giới hạn",
-      introHtml: "<p>Tuyển tập các mẫu ấm tử sa sưu tầm hiếm có tại Trà Hiên.</p>",
+      introHtml: "<p>Tuyển tập các mẫu ấm tử sa sưu tầm hiếm có tại Trà Tâm Giao.</p>",
       bodyHtml: null,
       cover: null,
       indexable: seoState.siteIndexable && fourReady,
@@ -1782,7 +1782,7 @@ const server = http.createServer(async (req, res) => {
       slug: "minh-tra",
       name: "Minh Trà",
       jobTitle: "Biên tập viên trà cụ",
-      bioHtml: "<p>Người nghiên cứu chất đất tử sa và trà cổ thụ Việt Nam tại Trà Hiên.</p>",
+      bioHtml: "<p>Người nghiên cứu chất đất tử sa và trà cổ thụ Việt Nam tại Trà Tâm Giao.</p>",
       avatar: { url: `${imgBase}/teapot-3.webp`, alt: "Minh Trà", width: 120, height: 120 },
       updatedAt: "2026-12-01T00:00:00Z",
       articles: {
@@ -1809,9 +1809,9 @@ const server = http.createServer(async (req, res) => {
       slug: "chinh-sach-doi-tra",
       title: "Chính sách đổi trả & bảo hành vận chuyển",
       kind: "policy",
-      contentHtml: "<p>Trà Hiên hỗ trợ đổi mới hoặc hoàn tiền trong 7 ngày nếu trà cụ bị vỡ, nứt hoặc lỗi do vận chuyển có video mở hộp.</p>",
+      contentHtml: "<p>Trà Tâm Giao hỗ trợ đổi mới hoặc hoàn tiền trong 7 ngày nếu trà cụ bị vỡ, nứt hoặc lỗi do vận chuyển có video mở hộp.</p>",
       seoTitle: "Chính sách đổi trả",
-      seoDescription: "Chính sách đổi trả tại Trà Hiên",
+      seoDescription: "Chính sách đổi trả tại Trà Tâm Giao",
       updatedAt: "2026-12-01T00:00:00Z"
     });
     return;

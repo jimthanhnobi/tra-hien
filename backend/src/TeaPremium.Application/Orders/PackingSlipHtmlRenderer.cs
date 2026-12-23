@@ -70,7 +70,7 @@ public static class PackingSlipHtmlRenderer
         sb.Append("</style></head><body><main class=\"sheet\">");
 
         sb.Append("<header class=\"head\"><div>");
-        sb.Append("<h1 class=\"shop-name\">").Append(H(string.IsNullOrWhiteSpace(doc.ShopName) ? "Trà Hiên" : doc.ShopName)).Append("</h1>");
+        sb.Append("<h1 class=\"shop-name\">").Append(H(string.IsNullOrWhiteSpace(doc.ShopName) ? "Trà Tâm Giao" : doc.ShopName)).Append("</h1>");
         if (!string.IsNullOrWhiteSpace(doc.ShopHotline))
             sb.Append("<p class=\"muted\">Hotline: ").Append(H(doc.ShopHotline)).Append("</p>");
         if (!string.IsNullOrWhiteSpace(doc.ShopAddress))

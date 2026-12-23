@@ -75,8 +75,9 @@ public sealed class StaffIdentity(AppDbContext db, UserManager<StaffUser> users,
         Ensure(await users.SetAuthenticationTokenAsync(user, StaffTotp.Provider, PendingKey, _pending.Protect(key)));
         Ensure(await users.SetAuthenticationTokenAsync(user, StaffTotp.Provider, PendingAt,
             clock.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
-        var label = Uri.EscapeDataString("TeaPremium:" + user.Email);
-        return Result.Success(new TotpSetup(key, $"otpauth://totp/{label}?secret={key}&issuer=TeaPremium&digits=6&period=30"));
+        var issuer = Uri.EscapeDataString("Trà Tâm Giao");
+        var label = Uri.EscapeDataString("Trà Tâm Giao:" + user.Email);
+        return Result.Success(new TotpSetup(key, $"otpauth://totp/{label}?secret={key}&issuer={issuer}&digits=6&period=30"));
     }
 
     public async Task<Result<bool>> VerifyTotpAsync(VerifyStaffTotp command, CancellationToken ct)

@@ -602,10 +602,10 @@ export function resolveBreadcrumbs(
     raw.length > 1 && raw.endsWith("/") ? raw.slice(0, -1) : raw;
 
   if (effectivePath === "/403") {
-    return [{ label: "Trà Hiên", href: "/" }, { label: "Không có quyền truy cập" }];
+    return [{ label: "Trà Tâm Giao", href: "/" }, { label: "Không có quyền truy cập" }];
   }
   if (effectivePath === "/") {
-    return [{ label: "Trà Hiên", href: "/" }, { label: "Tổng quan" }];
+    return [{ label: "Trà Tâm Giao", href: "/" }, { label: "Tổng quan" }];
   }
   if (effectivePath === "/orders") {
     return [
@@ -685,13 +685,13 @@ export function resolveBreadcrumbs(
   }
   if (effectivePath === "/marketing" || effectivePath.startsWith("/marketing/")) {
     return [
-      { label: "Trà Hiên", href: "/" },
+      { label: "Trà Tâm Giao", href: "/" },
       { label: "Marketing", href: "/marketing" }
     ];
   }
   if (effectivePath === "/finance" || effectivePath.startsWith("/finance/")) {
     return [
-      { label: "Trà Hiên", href: "/" },
+      { label: "Trà Tâm Giao", href: "/" },
       { label: "Báo cáo tài chính", href: "/finance" }
     ];
   }
@@ -798,12 +798,12 @@ export function resolveBreadcrumbs(
           return crumbs;
         }
       } else if (isNavItemActive(item, effectivePath)) {
-        return [{ label: "Trà Hiên", href: "/" }, { label: item.label }];
+        return [{ label: "Trà Tâm Giao", href: "/" }, { label: item.label }];
       }
     }
   }
 
-  return [{ label: "Trà Hiên", href: "/" }, { label: "Trang không khả dụng" }];
+  return [{ label: "Trà Tâm Giao", href: "/" }, { label: "Trang không khả dụng" }];
 }
 
 export function formatUserInitials(displayName: string): string {
@@ -827,6 +827,6 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function formatUserRoleLabel(roles: readonly string[]): string {
   const primary = roles[0];
-  if (!primary) return "Nhân viên Trà Hiên";
+  if (!primary) return "Nhân viên Trà Tâm Giao";
   return ROLE_LABELS[primary] ?? primary;
 }

@@ -21,7 +21,7 @@ public sealed class NotificationOptions
     public string SmtpUsername { get; set; } = "";
     public string SmtpPassword { get; set; } = "";
     public string SmtpFromEmail { get; set; } = "";
-    public string SmtpFromName { get; set; } = "Trà Hiên";
+    public string SmtpFromName { get; set; } = "Trà Tâm Giao";
     public bool SmtpUseTls { get; set; } = true;
     public int SmtpConnectTimeoutSeconds { get; set; } = 5;
     public int SmtpSendTimeoutSeconds { get; set; } = 15;
@@ -92,7 +92,7 @@ public sealed class NotificationOptions
             configuration["Notifications:Smtp:FromName"],
             configuration["SMTP_FROM_NAME"],
             options.SmtpFromName,
-            "Trà Hiên");
+            "Trà Tâm Giao");
         options.SmtpUseTls = ParseBoolOrDefault(
             FirstNonEmpty(configuration["Notifications:Smtp:UseTls"], configuration["SMTP_USE_TLS"]),
             options.SmtpUseTls);

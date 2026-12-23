@@ -29,6 +29,7 @@ import type { Auth } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { useAdmin } from "../providers";
 import { ConfirmDialog, FormErrorBanner } from "../ui/index";
+import { BrandMark } from "./brand-mark";
 import {
   filterNavGroups,
   formatUserInitials,
@@ -52,46 +53,6 @@ const SHELL_ICONS: Record<ShellIconName, typeof LayoutDashboard> = {
   globe: Globe,
   store: Store
 };
-
-export function BrandMark({ size = 32 }: { size?: number }) {
-  return (
-    <span
-      aria-hidden="true"
-      style={{ width: size, height: size }}
-      className="inline-flex shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow-xs)]"
-    >
-      <svg
-        width={Math.round(size * 0.68)}
-        height={Math.round(size * 0.68)}
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path
-          d="M12 20V9"
-          stroke="#1F4437"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-        />
-        <path
-          d="M12 13C12 8.8 15.2 5.2 19.5 4.5C19.2 9 16.4 13 12 13Z"
-          fill="#E6F7ED"
-          stroke="#208368"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12 15.5C12 11.8 9.2 8.8 5 8C5.3 12 7.8 15.5 12 15.5Z"
-          fill="#E6F7ED"
-          stroke="#1F4437"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <circle cx="12" cy="5.5" r="1.35" fill="#A35829" />
-      </svg>
-    </span>
-  );
-}
 
 export interface SidebarProps {
   auth: Auth;
@@ -151,8 +112,8 @@ export function Sidebar({
             <Link
               href="/"
               onClick={onNavigate}
-              title="Trà Hiên · Tổng quan"
-              aria-label="Trà Hiên — Tổng quan"
+              title="Trà Tâm Giao · Tổng quan"
+              aria-label="Trà Tâm Giao — Tổng quan"
               className="rounded-[var(--radius-md)] p-1 transition-colors hover:bg-[var(--accent)]"
             >
               <BrandMark size={32} />
@@ -170,7 +131,7 @@ export function Sidebar({
             <BrandMark size={32} />
             <span className="min-w-0 flex-1">
               <span className="block font-serif text-[22px] font-bold leading-none text-[var(--fg)]">
-                Trà Hiên
+                TÂM GIAO
               </span>
               <span className="mt-0.5 block truncate text-[11px] leading-tight text-[var(--muted)]">
                 Trà cụ thủ công · Quản trị

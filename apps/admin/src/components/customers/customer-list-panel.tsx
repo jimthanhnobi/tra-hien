@@ -728,7 +728,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
       )}
 
       <DataTable<CustomerSummary>
-        caption="Danh sách khách hàng Trà Hiên"
+        caption="Danh sách khách hàng Trà Tâm Giao"
         data={customersQuery.data?.items ?? []}
         columns={columns}
         totalItems={Number(customersQuery.data?.totalItems ?? 0)}

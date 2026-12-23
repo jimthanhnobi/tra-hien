@@ -107,7 +107,7 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
             }}
             className="fixed inset-y-0 left-0 z-50 flex w-[min(272px,calc(100vw-40px))] flex-col bg-[var(--sidebar)] shadow-[var(--shadow-dialog)] focus:outline-none md:hidden"
           >
-            <Dialog.Title className="sr-only">Điều hướng quản trị Trà Hiên</Dialog.Title>
+            <Dialog.Title className="sr-only">Điều hướng quản trị Trà Tâm Giao</Dialog.Title>
             <Dialog.Description className="sr-only">
               Điều hướng các khu vực quản trị được cấp quyền.
             </Dialog.Description>
@@ -159,7 +159,7 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
         </main>
 
         <footer className="mx-auto w-full max-w-[var(--page-max-width)] px-4 pb-4 text-xs text-[var(--muted)] md:px-6">
-          Trà Hiên Admin · Không gian quản trị nội bộ · Chăm chút từ những điều tỉ mỉ.
+          Trà Tâm Giao Admin · Không gian quản trị nội bộ · Chăm chút từ những điều tỉ mỉ.
         </footer>
       </div>
 

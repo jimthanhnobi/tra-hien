@@ -400,7 +400,7 @@ function CreateStaffModalInner({
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="nhanvien@trahien.vn"
+              placeholder="nhanvien@tratamgiao.vn"
               value={email}
               invalid={Boolean(fieldErrors.email)}
               onChange={(event) => {

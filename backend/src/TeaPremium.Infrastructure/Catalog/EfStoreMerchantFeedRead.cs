@@ -25,7 +25,7 @@ public sealed class EfStoreMerchantFeedRead(
     ICatalogContent content,
     MediaStorageOptions media) : IStoreMerchantFeedRead
 {
-    private const string DefaultBrandName = "Trà Hiên";
+    private const string DefaultBrandName = "Trà Tâm Giao";
     private const int SoldUniqueFeedWindowDays = 30;
     private const int MaxAdditionalImages = 10;
     private const int MaxDescriptionChars = 5000;

@@ -95,7 +95,7 @@ function printLabel(png: string, name: string): boolean {
   popup.opener = null;
   const { document } = popup;
   document.documentElement.lang = "vi";
-  document.title = "Tem QR Trà Hiên";
+  document.title = "Tem QR Trà Tâm Giao";
   const image = document.createElement("img");
   image.alt = "Tem QR điều chỉnh tồn kho";
   image.width = 192;

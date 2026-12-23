@@ -11,6 +11,7 @@ import {
 } from "@/components/site-header-client";
 import { DropdownFrameOverlay } from "@/components/ui/dropdown-frame-overlay";
 import { HeaderFrameOverlay } from "@/components/ui/header-frame-overlay";
+import { LOGO_WORDMARK } from "@/lib/seo/config";
 
 const DESKTOP_LINK_CLASS =
   "inline-flex h-full items-center whitespace-nowrap text-[13.5px] font-medium text-[var(--th-hdr-ink)] transition-colors hover:text-[var(--th-hdr-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]";
@@ -143,7 +144,7 @@ export function SiteHeader({
   const collections = navigation?.collections ?? [];
 
   const logoLightProps = getImageProps({
-    src: "/images/logo-tra-hien-mark.png",
+    src: "/images/logo-tam-giao-mark.png",
     alt: brandName,
     width: 50,
     height: 50,
@@ -151,7 +152,7 @@ export function SiteHeader({
     priority: true
   }).props;
   const logoDarkProps = getImageProps({
-    src: "/images/logo-tra-hien-mark-light.png",
+    src: "/images/logo-tam-giao-mark-light.png",
     alt: brandName,
     width: 50,
     height: 50,
@@ -195,7 +196,7 @@ export function SiteHeader({
                 />
               </span>
               <span className="font-serif-store whitespace-nowrap text-[20px] font-semibold leading-none text-[var(--th-top-ink)] transition-colors group-hover:text-[var(--th-top-accent)] lg:text-[23px]">
-                {brandName}
+                {LOGO_WORDMARK}
               </span>
             </Link>
           </div>

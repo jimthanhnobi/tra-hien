@@ -32,7 +32,7 @@ function makeAuth(user: StaffView): Auth {
 const ownerUser = makeStaff({
   id: ownerId,
   email: "owner@example.invalid",
-  displayName: "Chủ Shop Trà Hiên",
+  displayName: "Chủ Shop Trà Tâm Giao",
   totpEnabled: true,
   roles: ["owner"],
   permissions: ["staff.manage", "settings.write", "catalog.read"],
@@ -241,7 +241,7 @@ test("Owner manages staff: list pagination, create with CSRF, edit roles, reset 
   const main = page.getByRole("main");
   await expect(page.getByRole("heading", { name: "Nhân viên & Phân quyền" })).toBeVisible();
   await expect(page.getByText("Lưu ý bảo mật tài khoản (BR-IAM-07)")).toBeVisible();
-  await expect(main.getByText("Chủ Shop Trà Hiên", { exact: true })).toBeVisible();
+  await expect(main.getByText("Chủ Shop Trà Tâm Giao", { exact: true })).toBeVisible();
   await expect(main.getByText("Bạn", { exact: true })).toBeVisible();
   await expect(main.getByText("Chờ đổi mật khẩu")).toBeVisible();
   await expect(main.getByText("Đã bật 2FA").first()).toBeVisible();
@@ -257,7 +257,7 @@ test("Owner manages staff: list pagination, create with CSRF, edit roles, reset 
   await expect(main.getByText("Nhân Viên Trang Hai", { exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "21", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Trang trước" }).click();
-  await expect(main.getByText("Chủ Shop Trà Hiên", { exact: true })).toBeVisible();
+  await expect(main.getByText("Chủ Shop Trà Tâm Giao", { exact: true })).toBeVisible();
 
   // 1. Create Staff Modal: validates BR-IAM-01 client-side & sends X-CSRF-TOKEN
   await page.getByRole("button", { name: "Thêm nhân viên" }).click();
@@ -389,8 +389,8 @@ test("Owner manages staff: list pagination, create with CSRF, edit roles, reset 
   expect(mock.writes.at(-1)?.body.locked).toBe(false);
 
   // 5. 409 last_active_owner handling on last active owner deactivation
-  const ownerRow = page.getByRole("row", { name: /Chủ Shop Trà Hiên/ });
-  await ownerRow.getByRole("button", { name: "Mở thao tác cho Chủ Shop Trà Hiên" }).click();
+  const ownerRow = page.getByRole("row", { name: /Chủ Shop Trà Tâm Giao/ });
+  await ownerRow.getByRole("button", { name: "Mở thao tác cho Chủ Shop Trà Tâm Giao" }).click();
   await page.getByRole("menuitem", { name: "Ngừng hoạt động", exact: true }).click();
   const lastOwnerConfirm = getModal(page, "Ngừng hoạt động tài khoản?");
   await lastOwnerConfirm.getByRole("button", { name: "Ngừng hoạt động", exact: true }).click();
@@ -470,7 +470,7 @@ test("Staff screen passes WCAG 2.1 AA Axe-core on desktop and mobile (390x844) w
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('[data-mobile-row-number="1"]')).toBeVisible();
   await expect(
-    page.getByRole("main").getByText("Chủ Shop Trà Hiên", { exact: true })
+    page.getByRole("main").getByText("Chủ Shop Trà Tâm Giao", { exact: true })
   ).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)

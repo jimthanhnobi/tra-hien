@@ -196,6 +196,10 @@ jobs:
           restore-keys: |
             nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-
             nextjs-cache-${{ runner.os }}-
+      # Builds may reuse compiled output, but cached API responses would leak data from earlier runs into tests.
+      - name: Drop cached API responses
+        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        run: rm -rf apps/admin/.next/cache/fetch-cache apps/store/.next/cache/fetch-cache
       - name: Frozen install, lint, types, builds and frontend tests
         if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
         env:
@@ -351,6 +355,9 @@ jobs:
           restore-keys: |
             nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-
             nextjs-cache-${{ runner.os }}-
+      # Builds may reuse compiled output, but cached API responses would leak data from earlier runs into tests.
+      - name: Drop cached API responses
+        run: rm -rf apps/admin/.next/cache/fetch-cache apps/store/.next/cache/fetch-cache
       - name: Restore and build API for E2E
         run: |
           dotnet restore backend/TeaPremium.sln --locked-mode

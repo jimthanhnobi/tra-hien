@@ -42,7 +42,7 @@ const SITE_URL = "https://tratamgiao.vn";
 
 const SAMPLE_SETTINGS: PublicSettings = {
   site: {
-    name: "Trà Hiên",
+    name: "Trà Tâm Giao",
     hotline: "0909 123 456",
     zaloUrl: "https://zalo.me/0909123456",
     facebookUrl: "https://facebook.com/trahien",
@@ -58,7 +58,7 @@ const SAMPLE_SETTINGS: PublicSettings = {
   shippingFlatFeeVnd: 35000,
   shippingFreeThresholdVnd: 2000000,
   seo: {
-    brandName: "Trà Hiên",
+    brandName: "Trà Tâm Giao",
     ga4MeasurementId: null,
     handlingDays: { min: 0, max: 1 },
     transitDays: { min: 1, max: 5 },
@@ -225,7 +225,7 @@ test("AC-P3-09 isSiteIndexable is fail-closed under SITE_INDEXABLE=false and uns
 });
 
 test("AC-P3-10, AC-P3-14, BR-SEO-31 metadata index matrix, pagination canonical, filters noindex, and OG tags", () => {
-  assert.equal(buildProductTitle(MULTI_VARIANT_PRODUCT, "Trà Hiên"), "Ấm Văn Lộ Chu Nê – Chu Nê 180ml | Trà Hiên");
+  assert.equal(buildProductTitle(MULTI_VARIANT_PRODUCT, "Trà Tâm Giao"), "Ấm Văn Lộ Chu Nê – Chu Nê 180ml | Trà Tâm Giao");
 
   // Capacity guard: 0 or empty string must NOT emit "0ml"; whitespace unit defaults to "ml"
   const zeroCapProduct: StoreProductDetail = {
@@ -237,7 +237,7 @@ test("AC-P3-10, AC-P3-14, BR-SEO-31 metadata index matrix, pagination canonical,
       }
     ]
   };
-  assert.equal(buildProductTitle(zeroCapProduct, "Trà Hiên"), "Ấm Văn Lộ Chu Nê – Chu Nê | Trà Hiên");
+  assert.equal(buildProductTitle(zeroCapProduct, "Trà Tâm Giao"), "Ấm Văn Lộ Chu Nê – Chu Nê | Trà Tâm Giao");
   const blankUnitProduct: StoreProductDetail = {
     ...MULTI_VARIANT_PRODUCT,
     variants: [
@@ -247,22 +247,22 @@ test("AC-P3-10, AC-P3-14, BR-SEO-31 metadata index matrix, pagination canonical,
       }
     ]
   };
-  assert.equal(buildProductTitle(blankUnitProduct, "Trà Hiên"), "Ấm Văn Lộ Chu Nê – Chu Nê 150ml | Trà Hiên");
+  assert.equal(buildProductTitle(blankUnitProduct, "Trà Tâm Giao"), "Ấm Văn Lộ Chu Nê – Chu Nê 150ml | Trà Tâm Giao");
 
   // Paginated category -> self canonical with ?trang=2, index,follow, title with – Trang 2
   const catPage2 = buildStoreMetadata({
-    title: "Ấm tử sa | Trà Hiên",
+    title: "Ấm tử sa | Trà Tâm Giao",
     canonicalPath: "/danh-muc/am-tu-sa",
     page: 2,
     settings: SAMPLE_SETTINGS
   });
   assert.deepEqual(catPage2.robots, { index: true, follow: true });
   assert.equal(catPage2.alternates?.canonical, `${SITE_URL}/danh-muc/am-tu-sa?trang=2`);
-  assert.deepEqual(catPage2.title, { absolute: "Ấm tử sa | Trà Hiên – Trang 2" });
+  assert.deepEqual(catPage2.title, { absolute: "Ấm tử sa | Trà Tâm Giao – Trang 2" });
 
   // Filtered category -> noindex,follow and NO canonical
   const catFiltered = buildStoreMetadata({
-    title: "Ấm tử sa | Trà Hiên",
+    title: "Ấm tử sa | Trà Tâm Giao",
     canonicalPath: "/danh-muc/am-tu-sa",
     hasActiveFilters: true,
     settings: SAMPLE_SETTINGS
@@ -298,7 +298,7 @@ test("AC-P3-10, AC-P3-14, BR-SEO-31 metadata index matrix, pagination canonical,
   const qFilterState = parseCatalogSearchParams({ q: "chu-ne" });
   assert.equal(hasActiveCatalogFilters(qFilterState), true);
   const catWithQ = buildStoreMetadata({
-    title: "Ấm tử sa | Trà Hiên",
+    title: "Ấm tử sa | Trà Tâm Giao",
     canonicalPath: "/danh-muc/am-tu-sa",
     hasActiveFilters: hasActiveCatalogFilters(qFilterState),
     settings: SAMPLE_SETTINGS
@@ -318,7 +318,7 @@ test("Finding 2 & Finding 4 (BR-SEO-33): og:type product avoids conflicting meta
 
   // 1. ogType="product": openGraph omits `type` (no conflicting website) and metadata.other is NOT set (no name="og:type")
   const pdpMeta = buildStoreMetadata({
-    title: "Ấm Văn Lộ Chu Nê | Trà Hiên",
+    title: "Ấm Văn Lộ Chu Nê | Trà Tâm Giao",
     canonicalPath: "/san-pham/am-van-lo-chu-ne",
     ogType: "product",
     ogBadge: "Chu Nê",
@@ -368,7 +368,7 @@ test("Finding 2 & Finding 4 (BR-SEO-33): og:type product avoids conflicting meta
 
   // 5. Site-level page (ogCard=false, no entity image): prefers settings.site.defaultOgUrl WITHOUT fabricated 1200x630
   const homeWithDefault = buildStoreMetadata({
-    title: "Trà Hiên",
+    title: "Trà Tâm Giao",
     canonicalPath: "/",
     ogType: "website",
     ogCard: false,
@@ -382,7 +382,7 @@ test("Finding 2 & Finding 4 (BR-SEO-33): og:type product avoids conflicting meta
 
   // 6. Site-level page (ogCard=false) with null defaultOgUrl falls back to dynamic /og?... with 1200x630
   const homeFallback = buildStoreMetadata({
-    title: "Trà Hiên",
+    title: "Trà Tâm Giao",
     canonicalPath: "/",
     ogType: "website",
     ogCard: false,
@@ -704,7 +704,7 @@ test("BR-SEO-77 & AC-P3-09 XML sitemap index and child product image sitemap ren
 test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed rendering, escaping, optional tags, SITE_INDEXABLE=false, and JSON-LD parity", () => {
   const sampleFeed: StoreMerchantFeed = {
     siteIndexable: true,
-    brandName: "Trà Hiên & Art",
+    brandName: "Trà Tâm Giao & Art",
     shippingFlatFeeVnd: 35000,
     shippingFreeThresholdVnd: 2000000,
     generatedAt: "2026-12-06T10:00:00Z",
@@ -724,7 +724,7 @@ test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed r
         salePriceStartsAt: "2026-12-01T00:00:00Z",
         salePriceEndsAt: "2026-12-31T16:59:59Z",
         condition: "new",
-        brand: "Trà Hiên & Art",
+        brand: "Trà Tâm Giao & Art",
         identifierExists: false,
         googleProductCategory: "Home & Garden > Kitchen & Dining > Teapots",
         productType: "Trà cụ > Ấm tử sa",
@@ -748,7 +748,7 @@ test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed r
         salePriceStartsAt: null,
         salePriceEndsAt: null,
         condition: "new",
-        brand: "Trà Hiên & Art",
+        brand: "Trà Tâm Giao & Art",
         identifierExists: false,
         googleProductCategory: null,
         productType: "Trà cụ > Ấm tử sa",
@@ -769,7 +769,7 @@ test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed r
   assert.match(xml, /<g:price>3800000 VND<\/g:price>/);
   assert.match(xml, /<g:sale_price>3500000 VND<\/g:sale_price>/);
   assert.match(xml, /<g:sale_price_effective_date>2026-12-01T00:00:00Z\/2026-12-31T16:59:59Z<\/g:sale_price_effective_date>/);
-  assert.match(xml, /<g:brand>Trà Hiên &amp; Art<\/g:brand>/);
+  assert.match(xml, /<g:brand>Trà Tâm Giao &amp; Art<\/g:brand>/);
   assert.match(xml, /<g:identifier_exists>no<\/g:identifier_exists>/);
   assert.match(xml, /<g:condition>new<\/g:condition>/);
   assert.match(xml, /<g:google_product_category>Home &amp; Garden &gt; Kitchen &amp; Dining &gt; Teapots<\/g:google_product_category>/);

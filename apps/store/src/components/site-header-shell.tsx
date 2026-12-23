@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ImgHTMLAttributes
 } from "react";
+import { LOGO_WORDMARK } from "@/lib/seo/config";
 import type { PublicSettings, StoreNavigation } from "@/lib/server-api";
 
 function ShellIcon({
@@ -109,7 +110,7 @@ function BrandLockup({
         <span
           className={`font-serif-store whitespace-nowrap font-semibold leading-none transition-colors ${textSizeClass} ${inkClass}`}
         >
-          {brandName}
+          {LOGO_WORDMARK}
         </span>
       </Link>
     );
@@ -146,7 +147,7 @@ function BrandLockup({
           isTwoTier ? "text-[20px] lg:text-[23px]" : "text-[var(--th-hdr-brand-size)]"
         } ${inkClass}`}
       >
-        {brandName}
+        {LOGO_WORDMARK}
       </span>
     </Link>
   );

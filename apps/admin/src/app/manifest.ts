@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Trà Hiên Admin",
-    short_name: "Trà Hiên Admin",
+    name: "Trà Tâm Giao Admin",
+    short_name: "Trà Tâm Giao Admin",
     lang: "vi",
     start_url: "/",
     scope: "/",
