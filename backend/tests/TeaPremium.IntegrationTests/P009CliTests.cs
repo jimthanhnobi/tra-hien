@@ -18,7 +18,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [InlineData("profile")]
     public async Task ImportFileArgumentsCannotConfigureTheHost(string scenario)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n");
         using var files = new BundleFiles(bundle);
         string csvArgument;
@@ -52,7 +52,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [LinuxCliFact]
     public async Task AuthorizedLocalTestApplyAndExactRetryStillUseTheRealPrivateTerminal()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         using var files = new BundleFiles(P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n"));
         var dryRun = await RunAsync(h, files, "--dry-run", files.Plan);
         Assert.Equal(0, dryRun.ExitCode);
@@ -75,7 +75,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [InlineData("file")]
     public async Task SourceLinksOutsideTheBundleAreRejected(string component)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n");
         if (component == "intermediate")
         {
@@ -124,7 +124,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [InlineData("")]
     public async Task TraversalAndNoncanonicalSourcePathsAreRejected(string path)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n");
         var manifest = bundle.Manifest();
         bundle = bundle with { ManifestBytes = ImportJson.Write(manifest with { CommunitySource = manifest.CommunitySource with { Files = [manifest.CommunitySource.Files[0] with { Path = path }] } }) };
@@ -138,7 +138,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [Fact]
     public async Task RegularNestedSourceFilesRemainValid()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n");
         var m = bundle.Manifest();
         var extra = m.CommunitySource.Files[0] with { Path = "nested/LICENSE", Url = m.CommunitySource.Files[0].Url.Replace("/LICENSE", "/nested/LICENSE", StringComparison.Ordinal) };
@@ -156,7 +156,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [Fact]
     public async Task RealCliDryRunWritesCanonicalPlanAndRedirectedApplyCannotMutate()
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         using var files = new BundleFiles(P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n"));
         var dryRun = await RunAsync(h, files, "--dry-run", files.Plan);
         Assert.Equal(0, dryRun.ExitCode);
@@ -182,7 +182,7 @@ public sealed class P009CliTests(PlatformDatabaseFixture fixture) : IClassFixtur
     [InlineData("orphan")]
     public async Task RealCliRejectsInvalidFilesWithoutAnApplyablePlan(string scenario)
     {
-        await using var h = await P009Harness.CreateAsync(fixture);
+        await using var h = await P009Harness.CreateForLocalCommandsAsync(fixture);
         var bundle = P009ImportTests.Bundle(1, "province_code,province_name,ward_code,ward_name\n01,Tỉnh,,\n");
         if (scenario == "null-source") bundle = bundle with { ManifestBytes = ImportJson.Write(bundle.Manifest() with { CommunitySource = bundle.Manifest().CommunitySource with { Files = [null!] } }) };
         if (scenario == "unknown-field") bundle = bundle with { ManifestBytes = Encoding.UTF8.GetBytes("{\"private-input\":true}") };

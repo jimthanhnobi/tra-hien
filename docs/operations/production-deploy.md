@@ -5,12 +5,12 @@ Tài liệu này dành cho Owner và người vận hành. Phần 1 là việc h
 ## 1. Hằng ngày: từ sửa code đến lên website
 
 1. Sửa code ở máy, mở PR, chờ CI xanh rồi merge vào `main`.
-2. GitHub tự build năm image, chạy CI đầy đủ trên đúng commit đó và ghi tóm tắt thay đổi. Nếu có migration, tóm tắt liệt kê từng migration.
+2. GitHub tự build năm image, kiểm rằng CI đầy đủ đã đạt trên đúng commit đó (lượt CI sau merge đã đầy đủ thì dùng luôn, chưa thì chạy) và ghi tóm tắt thay đổi. Nếu có migration, tóm tắt liệt kê từng migration.
 3. GitHub gửi email chờ duyệt. Mở lượt chạy **Deploy production**, đọc tóm tắt, bấm **Review deployments** rồi **Approve and deploy**. Bấm **Reject** nếu chưa muốn lên bản này.
 4. VPS tự làm lần lượt: kiểm bản phát hành, sao lưu cơ sở dữ liệu, chạy migration, thay ứng dụng, kiểm tra website.
 5. Nếu bản mới lỗi, VPS tự chạy lại ứng dụng của bản trước và lượt chạy báo đỏ.
 
-PR chỉ sửa tài liệu không tạo yêu cầu duyệt, khi hệ thống biết bản nào đang chạy.
+PR chỉ sửa tài liệu, công cụ nội bộ hoặc CI không tạo yêu cầu duyệt, khi hệ thống biết bản nào đang chạy.
 
 ### Đọc kết quả
 

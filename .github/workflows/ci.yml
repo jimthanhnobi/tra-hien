@@ -53,99 +53,99 @@ jobs:
         run: |
           python3 scripts/ci-fastpath.py --event "$CI_EVENT_NAME" --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --before "$PUSH_BEFORE_SHA" --github-output "$GITHUB_OUTPUT"
 
-  backend:
-    name: Backend and API contract
+  # The suites run in parallel worker jobs. The required statuses "Backend and API contract" and
+  # "Frontend verification" are gates below that pass only when every worker they need has passed.
+  backend-suite:
+    name: Backend suite (part ${{ matrix.part }})
     needs: scope
-    if: ${{ always() }}
+    if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      # Part 2 is the exact negation of part 1, so every test, including new ones, runs in exactly one part.
+      TESTS_PART_1: FullyQualifiedName!~TeaPremium.IntegrationTests.|FullyQualifiedName~TeaPremium.IntegrationTests.A|FullyQualifiedName~TeaPremium.IntegrationTests.B|FullyQualifiedName~TeaPremium.IntegrationTests.C|FullyQualifiedName~TeaPremium.IntegrationTests.D
+      TESTS_PART_2: FullyQualifiedName~TeaPremium.IntegrationTests.&FullyQualifiedName!~TeaPremium.IntegrationTests.A&FullyQualifiedName!~TeaPremium.IntegrationTests.B&FullyQualifiedName!~TeaPremium.IntegrationTests.C&FullyQualifiedName!~TeaPremium.IntegrationTests.D
     steps:
-      - name: Require valid CI scope
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-          CI_MODE: ${{ needs.scope.outputs.mode }}
-          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
-          RUN_STORE: ${{ needs.scope.outputs.run_store }}
-        run: |
-          test "$SCOPE_RESULT" = "success"
-          case "$CI_MODE" in docs|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
-          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
-          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
-      - name: Backend not applicable
-        if: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'frontend' }}
-        run: echo "Validated scope excludes backend and API contract changes; heavy steps not applicable."
-      - if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
           cache: true
           cache-dependency-path: backend/**/packages.lock.json
-      - if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22.22.2'
-      - name: Enable pinned pnpm
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        run: corepack enable
-      - name: Cache pnpm store
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.PNPM_STORE_DIR }}
-          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-store-linux-
       - name: Locked restore and build
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
         run: |
           dotnet restore backend/TeaPremium.sln --locked-mode
           dotnet build backend/TeaPremium.sln --no-restore -warnaserror
-          dotnet format whitespace backend/TeaPremium.sln --verify-no-changes --no-restore
-      - name: PostgreSQL 17 Testcontainers and all backend tests
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+      - name: Format whitespace
+        if: ${{ matrix.part == 1 }}
+        run: dotnet format whitespace backend/TeaPremium.sln --verify-no-changes --no-restore
+      - name: PostgreSQL 17 Testcontainers and backend tests
+        env:
+          PART: ${{ matrix.part }}
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           dotnet build-server shutdown || true
           docker info
-          dotnet test backend/TeaPremium.sln --no-build --no-restore --logger trx --results-directory "$GITHUB_WORKSPACE/artifacts/test-results"
+          if [ "$PART" = "1" ]; then
+            target=backend/TeaPremium.sln
+            filter="$TESTS_PART_1"
+          else
+            target=backend/tests/TeaPremium.IntegrationTests
+            filter="$TESTS_PART_2"
+          fi
+          dotnet test "$target" --no-build --no-restore --filter "$filter" --logger trx --results-directory "$GITHUB_WORKSPACE/artifacts/test-results"
       - name: Reject skipped or empty test runs
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
         shell: pwsh
-        run: ./scripts/check-test-results.ps1
+        run: ./scripts/check-test-results.ps1 -ExpectedFiles ${{ matrix.part == 1 && 3 || 1 }}
       - name: Generate idempotent migration SQL without a database
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+        if: ${{ matrix.part == 1 }}
         shell: pwsh
         run: ./scripts/migrations.ps1
-      - if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ matrix.part == 1 }}
         with:
           name: migrations.sql
           path: artifacts/migrations.sql
           if-no-files-found: error
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: ${{ matrix.part == 1 }}
+        with:
+          node-version: '22.22.2'
+      - name: Cache pnpm store
+        if: ${{ matrix.part == 1 }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE_DIR }}
+          key: pnpm-store-linux-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-linux-
       - name: Verify actual API contract and committed TypeScript output
-        if: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+        if: ${{ matrix.part == 1 }}
         run: |
+          corepack enable
           corepack pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR" --filter @teapremium/api-client...
           corepack pnpm check:api
           git diff --exit-code -- packages/api-client
       - name: Upload backend test evidence
-        if: ${{ always() && needs.scope.result == 'success' && (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: backend-test-results
+          name: backend-test-results-${{ matrix.part }}
           path: artifacts/test-results/*.trx
           if-no-files-found: error
 
-  frontend:
-    name: Frontend verification
-    needs: scope
+  backend:
+    name: Backend and API contract
+    needs: [scope, backend-suite]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - name: Require valid CI scope
         env:
@@ -155,23 +155,42 @@ jobs:
           RUN_STORE: ${{ needs.scope.outputs.run_store }}
         run: |
           test "$SCOPE_RESULT" = "success"
-          case "$CI_MODE" in docs|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$CI_MODE" in docs|tooling|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
           case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
           case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
-      - name: Frontend not applicable
-        if: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'backend' }}
-        run: echo "Validated scope excludes frontend inputs; backend-only contract consistency is checked by the required backend job."
-      - if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+      - name: Require the backend suite
+        env:
+          NEEDED: ${{ (needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+          SUITE_RESULT: ${{ needs.backend-suite.result }}
+        run: |
+          if [ "$NEEDED" = "true" ]; then expected=success; else expected=skipped; fi
+          echo "Backend suite: $SUITE_RESULT (expected $expected)"
+          test "$SUITE_RESULT" = "$expected"
+
+  # Admin, store and Lighthouse each get their own machine: sharing one made browser tests time out.
+  frontend-suite:
+    name: Frontend suite (${{ matrix.part }})
+    needs: scope
+    if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [admin, store, lighthouse]
+    env:
+      APP: ${{ matrix.part == 'admin' && 'admin' || 'store' }}
+      # A part that the classifier excluded still reports success, without doing any work.
+      RUN_PART: ${{ matrix.part == 'admin' && needs.scope.outputs.run_admin || needs.scope.outputs.run_store }}
+    steps:
+      - if: ${{ env.RUN_PART == 'true' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+      - if: ${{ env.RUN_PART == 'true' }}
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.2'
-      - name: Enable pinned pnpm
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
-        run: corepack enable
       - name: Cache pnpm store
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        if: ${{ env.RUN_PART == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PNPM_STORE_DIR }}
@@ -180,73 +199,84 @@ jobs:
             pnpm-store-linux-
       - name: Cache Playwright Chromium
         id: playwright-cache
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') && (needs.scope.outputs.run_admin == 'true' || needs.scope.outputs.run_store == 'true') }}
+        if: ${{ env.RUN_PART == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-chromium-ubuntu24-${{ hashFiles('apps/admin/package.json', 'apps/store/package.json', 'pnpm-lock.yaml') }}
       - name: Cache Next.js build outputs
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+        if: ${{ env.RUN_PART == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            apps/admin/.next/cache
-            apps/store/.next/cache
-          key: nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-${{ github.sha }}
+          path: apps/${{ env.APP }}/.next/cache
+          key: nextjs-cache-${{ env.APP }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-${{ github.sha }}
           restore-keys: |
-            nextjs-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-
-            nextjs-cache-${{ runner.os }}-
+            nextjs-cache-${{ env.APP }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/**/next.config.*') }}-
+            nextjs-cache-${{ env.APP }}-${{ runner.os }}-
       # Builds may reuse compiled output, but cached API responses would leak data from earlier runs into tests.
-      - name: Drop cached API responses
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
-        run: rm -rf apps/admin/.next/cache/fetch-cache apps/store/.next/cache/fetch-cache
-      - name: Frozen install, lint, types, builds and frontend tests
-        if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+      - name: Frozen install without cached API responses
+        if: ${{ env.RUN_PART == 'true' }}
+        run: |
+          rm -rf "apps/$APP/.next/cache/fetch-cache"
+          corepack enable
+          corepack pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
+      - name: Lint and types
+        if: ${{ env.RUN_PART == 'true' && matrix.part != 'lighthouse' }}
+        run: |
+          corepack pnpm --filter "@teapremium/$APP" run lint
+          corepack pnpm --filter "@teapremium/$APP" run typecheck
+      - name: Shared API client lint, types and build
+        if: ${{ matrix.part == 'admin' && needs.scope.outputs.mode == 'full' }}
+        run: |
+          corepack pnpm --filter @teapremium/api-client run lint
+          corepack pnpm --filter @teapremium/api-client run typecheck
+          corepack pnpm --filter @teapremium/api-client run build
+      - name: Production build
+        if: ${{ env.RUN_PART == 'true' }}
+        run: corepack pnpm --filter "@teapremium/$APP" run build
+      - name: Install Chromium
+        if: ${{ env.RUN_PART == 'true' }}
         env:
-          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
-          RUN_STORE: ${{ needs.scope.outputs.run_store }}
           PW_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
         run: |
-          corepack pnpm install --frozen-lockfile --store-dir "$PNPM_STORE_DIR"
-          if [ "$RUN_ADMIN" = "true" ] && [ "$RUN_STORE" = "true" ]; then
-            corepack pnpm lint
-            corepack pnpm typecheck
-            corepack pnpm build
+          if [ "$PW_CACHE_HIT" = "true" ]; then
+            corepack pnpm --filter "@teapremium/$APP" exec playwright install-deps chromium
           else
-            if [ "$RUN_ADMIN" = "true" ]; then
-              corepack pnpm --filter @teapremium/admin run lint
-              corepack pnpm --filter @teapremium/admin run typecheck
-              corepack pnpm --filter @teapremium/admin run build
-            fi
-            if [ "$RUN_STORE" = "true" ]; then
-              corepack pnpm --filter @teapremium/store run lint
-              corepack pnpm --filter @teapremium/store run typecheck
-              corepack pnpm --filter @teapremium/store run build
-            fi
+            corepack pnpm --filter "@teapremium/$APP" exec playwright install --with-deps chromium
           fi
-          if [ "$RUN_ADMIN" = "true" ] || [ "$RUN_STORE" = "true" ]; then
-            PW_FILTER="@teapremium/admin"
-            if [ "$RUN_ADMIN" != "true" ]; then
-              PW_FILTER="@teapremium/store"
-            fi
-            if [ "$PW_CACHE_HIT" = "true" ]; then
-              corepack pnpm --filter "$PW_FILTER" exec playwright install-deps chromium
-            else
-              corepack pnpm --filter "$PW_FILTER" exec playwright install --with-deps chromium
-            fi
-          fi
-          if [ "$RUN_ADMIN" = "true" ] && [ "$RUN_STORE" = "true" ]; then
-            PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm test
-            corepack pnpm --filter @teapremium/store run test:lighthouse
-          else
-            if [ "$RUN_STORE" = "true" ]; then
-              PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/store run test
-              corepack pnpm --filter @teapremium/store run test:lighthouse
-            fi
-            if [ "$RUN_ADMIN" = "true" ]; then
-              PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter @teapremium/admin run test
-            fi
-          fi
+      - name: Unit and browser tests
+        if: ${{ env.RUN_PART == 'true' && matrix.part != 'lighthouse' }}
+        run: PW_USE_NEXT_START=1 PW_WORKERS=4 corepack pnpm --filter "@teapremium/$APP" run test
+      - name: Lighthouse and JS budget
+        if: ${{ env.RUN_PART == 'true' && matrix.part == 'lighthouse' }}
+        run: corepack pnpm --filter @teapremium/store run test:lighthouse
+
+  frontend:
+    name: Frontend verification
+    needs: [scope, frontend-suite]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require valid CI scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          CI_MODE: ${{ needs.scope.outputs.mode }}
+          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
+          RUN_STORE: ${{ needs.scope.outputs.run_store }}
+        run: |
+          test "$SCOPE_RESULT" = "success"
+          case "$CI_MODE" in docs|tooling|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
+          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
+      - name: Require the frontend suite
+        env:
+          NEEDED: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'full') }}
+          SUITE_RESULT: ${{ needs.frontend-suite.result }}
+        run: |
+          if [ "$NEEDED" = "true" ]; then expected=success; else expected=skipped; fi
+          echo "Frontend suite: $SUITE_RESULT (expected $expected)"
+          test "$SUITE_RESULT" = "$expected"
 
   docker:
     name: Docker regression builds
@@ -263,20 +293,20 @@ jobs:
           RUN_STORE: ${{ needs.scope.outputs.run_store }}
         run: |
           test "$SCOPE_RESULT" = "success"
-          case "$CI_MODE" in docs|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$CI_MODE" in docs|tooling|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
           case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
           case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
-      - name: Documentation-only status
-        if: ${{ needs.scope.outputs.mode == 'docs' }}
-        run: echo "Documentation validated by the CI scope job; heavy steps skipped."
-      - if: ${{ needs.scope.outputs.mode != 'docs' }}
+      - name: Documentation-only or tooling-only status
+        if: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'tooling' }}
+        run: echo "Scope validated by the CI scope job; no image inputs changed, heavy steps skipped."
+      - if: ${{ needs.scope.outputs.mode != 'docs' && needs.scope.outputs.mode != 'tooling' }}
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Test the release scripts
         if: ${{ needs.scope.outputs.mode == 'full' }}
         run: |
           sh infra/release/test-deploy.sh
           sh infra/release/test-remote-release.sh
-      - if: ${{ needs.scope.outputs.mode != 'docs' }}
+      - if: ${{ needs.scope.outputs.mode != 'docs' && needs.scope.outputs.mode != 'tooling' }}
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build API with the real dockerignore context
         if: ${{ needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full' }}

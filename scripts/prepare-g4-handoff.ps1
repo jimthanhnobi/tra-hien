@@ -60,8 +60,9 @@ $manifestFirstLine = ([IO.File]::ReadLines($manifestFull) | Select-Object -First
 $baseSha = $manifestFirstLine.Substring('# candidate-manifest v2 base='.Length).Trim()
 
 $bt = [char]96
+$rerunArgs = if ($scope -eq 'tooling') { "-Mode tooling -Manifest $manifestFull" } else { "-Mode full -Manifest $manifestFull -LockWaitSeconds 300" }
 $verifyDirective = if ($auditStatus -eq 'ESCALATE') {
-    "Do candidate sửa verifier/harness/CI ($reasons), BẮT BUỘC leo thang chạy lại full local ${bt}.\scripts\verify-linux.ps1 -Mode full -Manifest $manifestFull -LockWaitSeconds 300${bt}."
+    "Do candidate sửa verifier/harness/CI ($reasons), BẮT BUỘC leo thang chạy lại local ${bt}.\scripts\verify-linux.ps1 $rerunArgs${bt}."
 } else {
     "Chạy ${bt}.\scripts\verify-evidence-audit.ps1 -Manifest $manifestFull -VerifyLog $logFull${bt} (ghi nhãn ${bt}AUDITED_G3_LOG${bt}) cộng thêm tối thiểu 1 Targeted Probe độc lập cho phạm vi rủi ro nhất."
 }

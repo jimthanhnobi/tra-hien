@@ -9,7 +9,7 @@ Tài liệu này là nguồn chính cho chữ ký lệnh thực tế, token mứ
 | [Project skills](../.agents/skills) | 6 skill dùng chung (`spec-audit`, `architecture-plan`, `implementation-slice`, `review-gate`, `base-integration`, `publish-pr`) cho Codex và Antigravity | **Committed** |
 | [verify-linux.ps1](../scripts/verify-linux.ps1) + [verify-linux.sh](../scripts/verify-linux.sh) + [Dockerfile.tools](../infra/Dockerfile.tools) | Kiểm chứng tương đương CI trong Docker Linux (Windows Application Control chặn bộ sinh OpenAPI với lỗi `0x800711C7`) | **Committed** · nguồn bằng chứng G3/G4 |
 | [candidate-manifest.ps1](../scripts/candidate-manifest.ps1) | Đóng dấu nội dung candidate (`candidate-manifest v2`: Git mode + blob ID / `DELETED`), kiểm `RequireBase`, `-Both`, `-PublishMode` | **Committed** · bắt buộc cả Tầng A & B |
-| [ci-fastpath.py](../scripts/ci-fastpath.py) | Phân loại phạm vi CI fail-closed (`docs`/`frontend`/`backend`/`full`) và kiểm chứng Markdown/link/UTF-8 cho ứng viên docs-only | **Committed** · dùng bởi CI và `-Mode docs` |
+| [ci-fastpath.py](../scripts/ci-fastpath.py) | Phân loại phạm vi CI fail-closed (`docs`/`tooling`/`frontend`/`backend`/`full`) và kiểm chứng Markdown/link/UTF-8 cho ứng viên docs-only | **Committed** · dùng bởi CI và `-Mode docs` |
 | [new-task-worktree.ps1](../scripts/new-task-worktree.ps1) | Tạo worktree cô lập cho từng task/chore từ `origin/main` hoặc `-Base` chỉ định | **Committed** |
 | [task-integrate.ps1](../scripts/task-integrate.ps1) | Tích hợp base mới cho nhánh chưa publish bằng ref riêng `refs/task-integration/<task>` (không dùng `refs/stash`) | **Committed** · dùng bởi `base-integration` |
 | [check-test-results.ps1](../scripts/check-test-results.ps1) + [migrations.ps1](../scripts/migrations.ps1) | Kiểm 3 tệp TRX backend không rỗng/0 skip; sinh `artifacts/migrations.sql` idempotent không cần DB | **Committed** |
@@ -24,7 +24,7 @@ Tài liệu này là nguồn chính cho chữ ký lệnh thực tế, token mứ
 
 ```powershell
 ./scripts/verify-linux.ps1
-  [-Mode backend|api|frontend|full|docs|e2e] # mặc định: backend (case-insensitive trên PS1, chuẩn hóa chữ thường cho .sh)
+  [-Mode backend|api|frontend|full|docs|tooling|e2e] # mặc định: backend (case-insensitive trên PS1, chuẩn hóa chữ thường cho .sh)
   [-Filter <dotnet-test-filter>]             # chỉ dùng với backend|full; CẤM đi kèm -Manifest; cấm chuỗi toàn khoảng trắng
   [-WriteBack]                               # chỉ dùng với -Mode api; ghi đè và kiểm SHA-256 cả openapi.json + schema.ts
   [-Rebuild]                                 # ép build lại image tra-hien-tools:<12-hex>
@@ -46,7 +46,7 @@ Các tổ hợp bị từ chối với `exit_code=2` và `coverage=NONE`:
 
 Mọi lần chạy đều ghi dòng tóm tắt vào stdout và `artifacts/verify-linux/<timestamp>-<mode>/verify.log`:
 
-- Thành công không lọc: `verify-linux RESULT=PASS mode=<Mode> coverage=<FULL_BACKEND|FULL_ALL|API|FRONTEND|DOCS|E2E> manifest_sha256=<digest|NONE> exit_code=0 elapsed=<N>s log=<path>`
+- Thành công không lọc: `verify-linux RESULT=PASS mode=<Mode> coverage=<FULL_BACKEND|FULL_ALL|API|FRONTEND|DOCS|TOOLING|E2E> manifest_sha256=<digest|NONE> exit_code=0 elapsed=<N>s log=<path>`
 - Thành công có `-Filter`: `verify-linux RESULT=FOCUSED_PASS mode=<backend|full> coverage=<FOCUSED_BACKEND|FOCUSED_ALL> manifest_sha256=NONE exit_code=0 elapsed=<N>s log=<path>`
 - Thất bại: `verify-linux RESULT=FAIL mode=<Mode> coverage=NONE manifest_sha256=<digest|NONE> exit_code=<rc> ...`
 
@@ -54,13 +54,14 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 
 | `coverage` | Nguồn phát sinh | Lưu ý bắt buộc |
 |---|---|---|
-| `FULL_BACKEND` | `-Mode backend` (không `-Filter`) | Chạy `test-ci-fastpath.py`, `dotnet restore --locked-mode`, `dotnet build -warnaserror`, `dotnet format whitespace`, toàn bộ backend tests trên PG17 Testcontainers, kiểm 0 skip (`check-test-results.ps1`), `migrations.ps1`, `pnpm check:api` |
+| `FULL_BACKEND` | `-Mode backend` (không `-Filter`) | Chạy `test-ci-fastpath.py`, `dotnet restore --locked-mode`, `dotnet build -warnaserror`, `dotnet format whitespace`, toàn bộ backend tests trên PG17 Testcontainers (tối đa 4 luồng như runner GitHub, để máy ảo Docker không quá tải; nối thẳng vào container PG qua `TP_TEST_PG_DIRECT=1`, không vòng qua cổng chuyển tiếp của Windows), kiểm 0 skip (`check-test-results.ps1`), `migrations.ps1`, `pnpm check:api` |
 | `FULL_ALL` | `-Mode full` (không `-Filter`) | Chạy `backend` + `frontend` (chỉ 1 lần `pnpm install --frozen-lockfile`, `lint` & `typecheck` song song, `build` trước rồi `PW_USE_NEXT_START=1 PW_WORKERS=4 pnpm test` với Chromium deps đã bake sẵn trong `Dockerfile.tools`). **Không** chứng minh GitHub Actions hay `Docker regression builds` đã chạy |
 | `FOCUSED_BACKEND` | `-Mode backend -Filter ...` | Trả `RESULT=FOCUSED_PASS`; vòng lặp gọn bỏ qua `test-ci-fastpath.py`, `dotnet format`, zero-skip, `migrations.ps1` và `check:api`; **không** thay thế full candidate verification |
 | `FOCUSED_ALL` | `-Mode full -Filter ...` | Trả `RESULT=FOCUSED_PASS`; bỏ qua kiểm tra 0 skip và các bước hậu kỳ backend của bản slim `-Filter`; **không** thay thế full candidate verification |
 | `API` | `-Mode api` (`[-WriteBack]`) | Sinh `openapi.json` và `schema.ts` từ API thật; không mount Docker socket, không dùng khóa PG |
 | `FRONTEND` | `-Mode frontend` | Chỉ chạy phần frontend; không mount Docker socket, không dùng khóa PG |
 | `DOCS` | `-Mode docs` | Kiểm chứng fail-closed candidate docs-only trong container (không mount Docker socket, không dùng khóa PG). Chạy không có `-Manifest` sẽ ghi `manifest_sha256=NONE` và không phải bằng chứng manifest-bound |
+| `TOOLING` | `-Mode tooling` | Chạy `test-ci-fastpath.py` và `test-agent-tooling.ps1` trên host Windows, từ snapshot đã khớp manifest; không dùng Docker, không dùng khóa PG. Chỉ đủ cho candidate thuộc phạm vi `tooling` (mục 3). `FULL_ALL` không chạy `test-agent-tooling.ps1` nên không thay được `TOOLING` |
 | `E2E` | `-Mode e2e` | Chạy bộ Playwright E2E toàn trình tại `tests/e2e/` trên ephemeral PG17 (`tp_app`) + API + Store + Admin qua Node HTTPS reverse proxy + fake loopback SMTP (dùng khóa PG và mount Docker socket; kiểm chứng bổ trợ, không thay thế `FULL_ALL` trong `verify-evidence-audit.ps1`) |
 | `NONE` | Mọi lần chạy `RESULT=FAIL` | Không bao giờ coi là đạt |
 
@@ -88,14 +89,17 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 ## 3. Phân loại phạm vi CI (`scripts/ci-fastpath.py`) và kiểm chứng Docs-Only
 
 - **Allowlist docs-only duy nhất:** `README.md` và `docs/**/*.md` (đường dẫn POSIX an toàn, không phải secret, trạng thái `A`/`M`/`D`, không symlink `120000` hay gitlink `160000`).
-- **Ngoài docs-only (kích hoạt `full` nếu không thuần `.cs` backend hay `apps/{admin,store}/{src,tests,public}`):** `AGENTS.md`, `.agents/**`, `.codex/**`, `scripts/**`, `.github/**`, `docs/spec/schema.sql`, `infra/**`, `packages/**`, lockfiles.
+- **Allowlist `tooling` (chỉ chạy `-Mode tooling`, không cần `full`):** `AGENTS.md`, `.agents/**`, `.codex/**`, `.claude/**`, `scripts/{candidate-manifest,new-task-worktree,prepare-g4-handoff,task-integrate,test-agent-tooling,verify-evidence-audit}.ps1`, `scripts/test-ci-fastpath.py`. File Markdown trong allowlist docs được đi kèm. Trộn với backend, frontend hay file khác thì thành `full`.
+- **Vẫn là `full` (nếu không thuần `.cs` backend hay `apps/{admin,store}/{src,tests,public}`):** các script thực sự chạy hoặc quyết định build/CI/migration (`verify-linux.ps1`, `verify-linux.sh`, `ci-fastpath.py`, `check-test-results.ps1`, `migrations.ps1`, `dev-migrate.ps1`), script mới chưa có trong allowlist, `.github/**`, `docs/spec/schema.sql`, `infra/**`, `packages/**`, lockfiles.
 - **Dùng `-Mode docs` đúng cách:** chỉ chạy `./scripts/verify-linux.ps1 -Mode docs -Manifest <manifest>` khi toàn bộ candidate nằm trong allowlist `README.md` / `docs/**/*.md`. Không sửa classifier để ép docs fast-path cho thay đổi governance/scripts/workflows.
 - **Lệnh kiểm chứng docs cục bộ trực tiếp (bổ trợ):**
   - `py scripts/ci-fastpath.py --local-base <ref|sha> --root .` (chỉ PASS khi candidate là docs-only).
   - Kiểm tra tĩnh Markdown (UTF-8, trailing whitespace, cân bằng fence, local links, cấm reference definition nhiều dòng/blockquote) cho mọi tệp `.md` đã sửa bằng hàm `validate_docs(paths, root)` của `scripts/ci-fastpath.py`.
 - **Phân biệt Local vs GitHub Actions CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)):**
   - CI gồm **4 required jobs**: (1) `Classify changes and validate docs`, (2) `Backend and API contract`, (3) `Frontend verification`, (4) `Docker regression builds`, cộng **1 job có điều kiện** `Full-stack E2E verification` (`e2e`, chạy khi `mode == 'full'` hoặc `workflow_dispatch` để không chặn PR fastpath). Classifier xuất thêm `run_admin` và `run_store` (mặc định fail-closed `true` khi `mode=full` hoặc chạm `packages/` / cấu hình chung) để PR chỉ sửa `store` không chạy Playwright `admin` và ngược lại.
-  - Khi CI trả `mode=docs` / `backend` / `frontend`, các job không liên quan vẫn kết thúc `success` ở trạng thái fast-path / `not applicable`. Do đó khi xác minh CI phải phân biệt rõ: job `success`, suite thực sự chạy và fast-path/`not applicable`.
+  - Khi CI trả `mode=docs` / `tooling` / `backend` / `frontend`, các job không liên quan vẫn kết thúc `success` ở trạng thái fast-path / `not applicable`. Do đó khi xác minh CI phải phân biệt rõ: job `success`, suite thực sự chạy và fast-path/`not applicable`.
+  - `Backend and API contract` và `Frontend verification` là job chốt: chúng chỉ PASS khi các job chạy song song phía sau đều PASS (`Backend suite` phần 1 và 2; `Frontend suite` admin, store, lighthouse). Phần 2 của backend là phủ định chính xác của phần 1, nên test mới luôn chạy đúng một lần.
+  - Với `mode=tooling`, CI chỉ chạy `test-ci-fastpath.py`; `test-agent-tooling.ps1` cần Windows nên bằng chứng là log `TOOLING` cục bộ của G3 và lượt chạy lại của G4.
   - Local `FULL_ALL` chạy backend + frontend trong `Dockerfile.tools`, **không** chạy GitHub Actions và **không** chạy `Docker regression builds` (`Dockerfile.api`, `Dockerfile.web` cho `store` và `admin`).
 
 ## 4. Hợp đồng Manifest, Publish Guards và Tích hợp Base
@@ -147,15 +151,15 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 ```
 
 - **Exit codes của `verify-evidence-audit.ps1`:**
-  - `0` (`EVIDENCE_AUDIT=PASS`): live worktree khớp manifest, `verify.log` khớp `manifest_sha256` + `tree` + `dockerfile-sha256`, không có `lock-override=TEST_ONLY`, cặp `(mode, coverage)` hợp lệ và đủ cho phạm vi candidate suy xuất theo luật fail-closed của `scripts/ci-fastpath.py` (`full -> FULL_ALL`, `backend -> FULL_BACKEND|FULL_ALL`, `frontend -> FRONTEND|FULL_ALL`, `docs -> DOCS|FULL_BACKEND|FULL_ALL`), 3 tệp TRX đạt 0 skip/0 fail khi `coverage` là `FULL_ALL`/`FULL_BACKEND` (`FRONTEND`/`DOCS` không yêu cầu TRX backend), và không chạm nhóm file leo thang.
+  - `0` (`EVIDENCE_AUDIT=PASS`): live worktree khớp manifest, `verify.log` khớp `manifest_sha256` + `tree` + `dockerfile-sha256` (`TOOLING` không dùng image nên bỏ qua `dockerfile-sha256`), không có `lock-override=TEST_ONLY`, cặp `(mode, coverage)` hợp lệ và đủ cho phạm vi candidate suy xuất theo luật fail-closed của `scripts/ci-fastpath.py` (`full -> FULL_ALL`, `backend -> FULL_BACKEND|FULL_ALL`, `frontend -> FRONTEND|FULL_ALL`, `docs -> DOCS|FULL_BACKEND|FULL_ALL`, `tooling -> TOOLING`), 3 tệp TRX đạt 0 skip/0 fail khi `coverage` là `FULL_ALL`/`FULL_BACKEND` (`FRONTEND`/`DOCS`/`TOOLING` không yêu cầu TRX backend), và không chạm nhóm file leo thang.
   - `1` (`EVIDENCE_AUDIT=FAIL`): bất kỳ sai lệch manifest/tree/Dockerfile/TRX, `coverage` không đủ cho scope candidate (ví dụ sửa `apps/admin/...` nhưng chỉ chạy `-Mode backend`), log `FOCUSED_PASS`, hoặc có `lock-override=TEST_ONLY`.
   - `2`: thiếu/sai đối số.
-  - `3` (`EVIDENCE_AUDIT=ESCALATE`): bằng chứng G3 hợp lệ nhưng candidate có sửa file thuộc nhóm leo thang (`AGENTS.md`, `.agents/**`, `.codex/**`, `.github/workflows/**`, `scripts/**`, `infra/Dockerfile*`, `.dockerignore`, `apps/*/playwright.config.*`, `package.json`, `pnpm-lock.yaml`, `apps/*/package.json`, `packages/api-client/package.json`, `packages/api-client/generate.mjs`, `backend/TeaPremium.sln`, `backend/Directory.*.props`, `backend/tests/**/*.csproj`, và các harness/fixture dùng chung `SharedTestAppHost.cs`, `SharedPostgresServer.cs`, `P009Harness.cs`, `PlatformDatabaseTests.cs`, `ExpectedMigrationHistory.cs`, `OpenApiContractFixture.cs`) -> G4 bắt buộc leo thang chạy lại full local `-Mode full -Manifest`.
-- `prepare-g4-handoff.ps1` chỉ tạo `g4-launch.md` khi `verify-evidence-audit.ps1` trả `0` hoặc `3` (hỗ trợ đủ `FULL_ALL`, `FULL_BACKEND`, `FRONTEND`, `DOCS`); không bao giờ ghi tên model hay vendor.
+  - `3` (`EVIDENCE_AUDIT=ESCALATE`): bằng chứng G3 hợp lệ nhưng candidate có sửa file thuộc nhóm leo thang (`AGENTS.md`, `.agents/**`, `.codex/**`, `.claude/**`, `.github/workflows/**`, `scripts/**`, `infra/Dockerfile*`, `.dockerignore`, `apps/*/playwright.config.*`, `package.json`, `pnpm-lock.yaml`, `apps/*/package.json`, `packages/api-client/package.json`, `packages/api-client/generate.mjs`, `backend/TeaPremium.sln`, `backend/Directory.*.props`, `backend/tests/**/*.csproj`, và các harness/fixture dùng chung `SharedTestAppHost.cs`, `SharedPostgresServer.cs`, `P009Harness.cs`, `PlatformDatabaseTests.cs`, `ExpectedMigrationHistory.cs`, `OpenApiContractFixture.cs`) -> G4 bắt buộc tự chạy lại local: `-Mode tooling -Manifest` khi `scope=tooling`, còn lại `-Mode full -Manifest`.
+- `prepare-g4-handoff.ps1` chỉ tạo `g4-launch.md` khi `verify-evidence-audit.ps1` trả `0` hoặc `3` (hỗ trợ đủ `FULL_ALL`, `FULL_BACKEND`, `FRONTEND`, `DOCS`, `TOOLING`); không bao giờ ghi tên model hay vendor.
 
 ## 5. Khóa PostgreSQL cấp máy chủ (Host PG Lock) và giới hạn vận hành
 
-- **Phạm vi khóa:** áp dụng cho `-Mode backend`, `-Mode full` và `-Mode e2e`. Đường dẫn mặc định: `<TempPath>\tra-hien-locks\heavy-pg-verify.lock`. Các chế độ `api`, `frontend`, `docs` không lấy khóa PG và không mount Docker socket.
+- **Phạm vi khóa:** áp dụng cho `-Mode backend`, `-Mode full` và `-Mode e2e`. Đường dẫn mặc định: `<TempPath>\tra-hien-locks\heavy-pg-verify.lock`. Các chế độ `api`, `frontend`, `docs`, `tooling` không lấy khóa PG và không mount Docker socket.
 - **Cơ chế chờ:** mặc định fail-fast (`-LockWaitSeconds 0`); có thể đặt `-LockWaitSeconds <1..3600>` khi cần chờ có giới hạn. Khi hết thời gian chờ → `exit_code=5` kèm metadata chủ khóa đang giữ (`pid`, `mode`, `run_id`, `container`, `branch`, `worktree`, `started_utc`).
 - **Kiểm tra workload sót lại:** sau khi giữ khóa, script chạy `docker ps --filter label=org.tra-hien.verify-lock=<scopeHash>`. Nếu còn container heavy verification cũ → `exit_code=6` và từ chối chạy chồng. Lỗi tạo/mở tệp khóa → `exit_code=7`.
 - **Giới hạn vận hành đã biết:**

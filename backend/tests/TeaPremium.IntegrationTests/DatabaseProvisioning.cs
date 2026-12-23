@@ -25,6 +25,15 @@ internal static class DatabaseProvisioning
             "-c", "synchronous_commit=off",
             "-c", "full_page_writes=off");
 
+    // Locally the tests run in a container, and Docker Desktop relays every published port through Windows. That relay
+    // sometimes drops connections under load, so verify-linux.ps1 asks for the direct container address instead.
+    // Only for a container that lives for the whole run: Docker reuses addresses, and Npgsql would then hand out pooled
+    // connections that belong to a container that no longer exists.
+    internal static string LongLivedConnectionString(PostgreSqlContainer container) =>
+        Environment.GetEnvironmentVariable("TP_TEST_PG_DIRECT") == "1"
+            ? new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Host = container.IpAddress, Port = 5432 }.ConnectionString
+            : container.GetConnectionString();
+
     internal static async Task ProvisionAsync(PostgreSqlContainer container, string database)
     {
         var result = await container.ExecAsync(["env", "TP_DATABASE=" + database, "sh", "/opt/teapremium/init-roles.sh"]);

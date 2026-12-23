@@ -30,6 +30,15 @@ _REF_DEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(<[^>]+>|\S+)")
 # Broad detection is deliberately conservative (unsupported syntax => failed CI).
 _REF_HEAD = re.compile(r"^[ \t]*(?P<quote>(?:>[ \t]*)*)\[[^\]\r\n]+\]:(?P<tail>.*)$")
 _FENCE = re.compile(r"^\s{0,3}([\x60]{3,}|~{3,})")
+# Agent instructions and host-only helper scripts: covered by the tooling self-tests, never by the app suites.
+# Scripts that run or decide builds, CI or migrations (verify-linux.*, ci-fastpath.py, check-test-results.ps1,
+# migrations.ps1, dev-migrate.ps1) and unknown scripts stay full. Keep in sync with verify-evidence-audit.ps1.
+_TOOLING_PATH = re.compile(
+    r"AGENTS\.md|\.(?:agents|codex|claude)/.+"
+    r"|scripts/(?:candidate-manifest|new-task-worktree|prepare-g4-handoff|task-integrate"
+    r"|test-agent-tooling|verify-evidence-audit)\.ps1"
+    r"|scripts/test-ci-fastpath\.py"
+)
 _LOCAL_INVENTORY_SCHEMA = "local-candidate-v1"
 _SECRET_EXTENSIONS = (".pfx", ".p12", ".pem", ".key", ".secret")
 
@@ -197,8 +206,8 @@ def changed_paths(event: str, base: str, head: str, before: str = "") -> list[st
 
 
 def is_docs_only(paths: list[str]) -> bool:
-    # Explicit conservative allowlist. schema.sql, CI config, AGENTS.md,
-    # .agents, source code and all unknown paths run the full suite.
+    # Explicit conservative allowlist. schema.sql, CI config, source code and
+    # all unknown paths run the full suite; see _TOOLING_PATH for agent tooling.
     return bool(paths) and all(
         is_safe_repo_relpath(p)
         and not is_secret_path(p)
@@ -224,6 +233,8 @@ def classify_scope(changes: list[tuple[str, str]]) -> str:
         return "frontend"
     if all(re.fullmatch(r"backend/(src|tests)/.+\.cs", path) for path in code):
         return "backend"
+    if all(_TOOLING_PATH.fullmatch(path) for path in code):
+        return "tooling"
     return "full"
 
 
@@ -231,7 +242,7 @@ def classify_frontend_targets(changes: list[tuple[str, str]], mode: str) -> tupl
     """Return (run_admin, run_store) fail-closed from classified scope and changes."""
     if mode == "full":
         return (True, True)
-    if mode in {"docs", "backend"}:
+    if mode in {"docs", "tooling", "backend"}:
         return (False, False)
     if mode != "frontend":
         return (True, True)

@@ -14,7 +14,7 @@
    ```
    *(Phiên bản slim `-Filter` bỏ qua `test-ci-fastpath.py`, `dotnet format`, `migrations.ps1`, `check:api`; kết quả là `FOCUSED_PASS`, KHÔNG thay thế cho full verify.)*
 3. **Hoàn thiện Immutable Implementation Record** (không ghi tự tham chiếu manifest SHA-256, commit SHA chưa publish, kết quả G4 hay CI).
-4. **Đóng băng manifest & chạy đúng 1 lượt `FULL_ALL` gắn cứng manifest** (tuyệt đối không đặt `TRA_HIEN_TEST_LOCK_PATH`):
+4. **Đóng băng manifest & chạy đúng 1 lượt gắn cứng manifest** (`-Mode full` như dưới; candidate chỉ gồm chỉ dẫn agent/script công cụ thì dùng `-Mode tooling`, bỏ `-LockWaitSeconds`; tuyệt đối không đặt `TRA_HIEN_TEST_LOCK_PATH`):
    ```powershell
    ./scripts/candidate-manifest.ps1 -Write -Base <base-sha> -Out artifacts/<slug>/candidate.manifest
    ./scripts/verify-linux.ps1 -Mode full -Manifest artifacts/<slug>/candidate.manifest -LockWaitSeconds 300

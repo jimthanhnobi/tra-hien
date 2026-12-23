@@ -79,12 +79,13 @@ export async function startEphemeralPostgres(repoRoot) {
     }
     const pgPort = Number(portMatch[1]);
 
-    // Wait for PostgreSQL to accept connections.
+    // Wait over TCP: while the image initializes, a temporary server answers on the Unix socket only and is
+    // then shut down, so a socket check can report "ready" just before the server disappears.
     const readyDeadline = Date.now() + 30_000;
     let ready = false;
     while (Date.now() < readyDeadline) {
       try {
-        execCmd("docker", ["exec", containerName, "pg_isready", "-U", "postgres", "-q"]);
+        execCmd("docker", ["exec", containerName, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-q"]);
         ready = true;
         break;
       } catch {

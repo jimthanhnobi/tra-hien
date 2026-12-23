@@ -24,6 +24,7 @@ $originalDockerfile = $env:FAKE_DOCKERFILE
 $originalTestLock = $env:TRA_HIEN_TEST_LOCK_PATH
 $script:failures = 0
 $script:passes = 0
+$script:completed = $false
 
 function Assert([bool]$Condition, [string]$Name) {
     if ($Condition) { $script:passes++; Write-Output "PASS  $Name"; return }
@@ -1079,6 +1080,9 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     Write-Text (Join-Path $auditRepo '.gitignore') ".env`nartifacts/`n"
     Write-Text (Join-Path $auditRepo 'README.md') "# Audit Repo`n"
     Write-Text (Join-Path $auditRepo 'backend/App.cs') "class A {}`n"
+    # Stubs: -Mode tooling runs these two suites on the host, so the real ones would recurse.
+    Write-Text (Join-Path $auditRepo 'scripts/test-ci-fastpath.py') "print('stub classifier OK')`n"
+    Write-Text (Join-Path $auditRepo 'scripts/test-agent-tooling.ps1') "Write-Output 'test-agent-tooling: 3 passed, 0 failed'`nexit 0`n"
     Invoke-GitAt $auditRepo init -q
     Invoke-GitAt $auditRepo add -A
     Invoke-GitAt $auditRepo commit -q -m base
@@ -1107,7 +1111,7 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     Write-Text $cleanLogPath ($rawAuditLog -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
 
     $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $auditLogPath) -Root $auditRepo
-    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL' -and $r.Output -match 'lock-override=TEST_ONLY') 'audit: rejects verify.log containing lock-override=TEST_ONLY'
+    Assert ($r.Rc -eq 1 -and $r.Output -match 'EVIDENCE_AUDIT=FAIL' -and $r.Output -match 'lock-override=TEST_ONLY') 'audit: rejects verify.log containing a TEST_ONLY lock override'
 
     $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $auditManifest, '-VerifyLog', $cleanLogPath) -Root $auditRepo
     Assert ($r.Rc -eq 0 -and $r.Output -match "EVIDENCE_AUDIT=PASS manifest_sha256=$auditManifestSha" -and $r.Output -match 'trx_passed=30') 'audit: PASS on valid manifest + FULL_ALL log + 3 passing TRX'
@@ -1220,12 +1224,14 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     Remove-Item -LiteralPath (Join-Path $auditRepo 'apps') -Recurse -Force
     Remove-Item -LiteralPath (Join-Path $auditRepo 'backend/src') -Recurse -Force
 
-    # (b) Expanded Escalation triggers: P009Harness.cs, SharedPostgresServer.cs, AGENTS.md, .agents/...
+    # (b) Expanded Escalation triggers: P009Harness.cs, SharedPostgresServer.cs, AGENTS.md, .agents/..., .claude/...
     foreach ($escCase in @(
         @{ Name = 'P009Harness.cs'; Path = 'backend/tests/TeaPremium.IntegrationTests/P009Harness.cs'; Mode = 'backend' },
         @{ Name = 'SharedPostgresServer.cs'; Path = 'backend/tests/TeaPremium.IntegrationTests/SharedPostgresServer.cs'; Mode = 'backend' },
-        @{ Name = 'AGENTS.md'; Path = 'AGENTS.md'; Mode = 'full' },
-        @{ Name = '.agents plugin'; Path = '.agents/plugins/tra-hien-gates/README.md'; Mode = 'full' }
+        @{ Name = 'verify-linux.sh'; Path = 'scripts/verify-linux.sh'; Mode = 'full' },
+        @{ Name = 'AGENTS.md'; Path = 'AGENTS.md'; Mode = 'tooling' },
+        @{ Name = '.agents plugin'; Path = '.agents/plugins/tra-hien-gates/README.md'; Mode = 'tooling' },
+        @{ Name = '.claude agent'; Path = '.claude/agents/reviewer.md'; Mode = 'tooling' }
     )) {
         Invoke-GitAt $auditRepo checkout -q -- .
         Invoke-GitAt $auditRepo clean -q -fd -e artifacts
@@ -1234,11 +1240,52 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
         $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', $mRel) -Root $auditRepo
         $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', $escCase.Mode, '-Manifest', $mRel) @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
         $eLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
-        foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path (Split-Path -Parent $eLog) "test-results/$n") $passTrx }
+        if ($escCase.Mode -eq 'tooling') {
+            Assert ($r.Rc -eq 0 -and $r.Output -match 'RESULT=PASS mode=tooling coverage=TOOLING' -and -not $r.Calls) "tooling mode: passes without Docker for $($escCase.Name)"
+        } else {
+            foreach ($n in 'unit.trx', 'arch.trx', 'integration.trx') { Write-Text (Join-Path (Split-Path -Parent $eLog) "test-results/$n") $passTrx }
+        }
         $eClean = Join-Path (Split-Path -Parent $eLog) 'verify-clean.log'
         Write-Text $eClean (([IO.File]::ReadAllText($eLog)) -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
         $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', $mRel, '-VerifyLog', $eClean) -Root $auditRepo
         Assert ($r.Rc -eq 3 -and $r.Output -match 'EVIDENCE_AUDIT=ESCALATE' -and $r.Output -match [regex]::Escape($escCase.Path)) "audit escalate: exits 3 ESCALATE when $($escCase.Name) is modified"
+        $r = Invoke-Tool 'prepare-g4-handoff.ps1' @('-Task', 'esc', '-Tier', 'A', '-Manifest', $mRel, '-VerifyLog', $eClean) -Root $auditRepo
+        $escCard = [IO.File]::ReadAllText((Join-Path $auditRepo 'artifacts/esc/g4-launch.md'))
+        $rerunMode = if ($escCase.Mode -eq 'tooling') { 'tooling' } else { 'full' }
+        Assert ($r.Rc -eq 0 -and $escCard -match "verify-linux\.ps1 -Mode $rerunMode -Manifest") "handoff escalate: G4 reruns -Mode $rerunMode for $($escCase.Name)"
+    }
+
+    # (b2) Tooling evidence is never enough for build/CI scripts, and FULL_ALL (which skips the tooling suite) is not enough for tooling.
+    foreach ($covCase in @(
+        @{ Name = 'TOOLING log on verify-linux.sh'; Path = 'scripts/verify-linux.sh'; Mode = 'tooling' },
+        @{ Name = 'TOOLING log on mixed .claude + backend'; Path = '.claude/agents/reviewer.md'; Extra = 'backend/src/App.cs'; Mode = 'tooling' },
+        @{ Name = 'FULL_ALL log on .claude'; Path = '.claude/agents/reviewer.md'; Mode = 'full' }
+    )) {
+        Invoke-GitAt $auditRepo checkout -q -- .
+        Invoke-GitAt $auditRepo clean -q -fd -e artifacts
+        Write-Text (Join-Path $auditRepo $covCase.Path) "# coverage case`n"
+        if ($covCase.Extra) { Write-Text (Join-Path $auditRepo $covCase.Extra) "class S {}`n" }
+        $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', 'artifacts/cov/candidate.manifest') -Root $auditRepo
+        $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', $covCase.Mode, '-Manifest', 'artifacts/cov/candidate.manifest') @{ FAKE_DOCKERFILE = (Join-Path $auditRepo 'infra/Dockerfile.tools') } -Root $auditRepo
+        $cLog = ([regex]::Match($r.Output, 'log=([^\r\n]+)')).Groups[1].Value.Trim()
+        $cClean = Join-Path (Split-Path -Parent $cLog) 'verify-clean.log'
+        Write-Text $cClean (([IO.File]::ReadAllText($cLog)) -replace '(?m)^host-lock: lock-override=TEST_ONLY[^\r\n]*\r?\n?', '')
+        $r = Invoke-Tool 'verify-evidence-audit.ps1' @('-Manifest', 'artifacts/cov/candidate.manifest', '-VerifyLog', $cClean) -Root $auditRepo
+        Assert ($r.Rc -eq 1 -and $r.Output -match 'insufficient coverage') "audit scope(tooling): rejects $($covCase.Name)"
+    }
+
+    # (b3) -Mode tooling fails closed when a suite fails or reports no passing tests.
+    foreach ($stub in @(
+        @{ Name = 'tooling suite fails'; File = 'scripts/test-agent-tooling.ps1'; Text = "Write-Output 'test-agent-tooling: 2 passed, 1 failed'`nexit 1`n" },
+        @{ Name = 'tooling suite reports nothing'; File = 'scripts/test-agent-tooling.ps1'; Text = "exit 0`n" },
+        @{ Name = 'classifier suite fails'; File = 'scripts/test-ci-fastpath.py'; Text = "raise SystemExit(1)`n" }
+    )) {
+        Invoke-GitAt $auditRepo checkout -q -- .
+        Invoke-GitAt $auditRepo clean -q -fd -e artifacts
+        Write-Text (Join-Path $auditRepo $stub.File) $stub.Text
+        $r = Invoke-Tool 'candidate-manifest.ps1' @('-Write', '-Base', $auditBase, '-Out', 'artifacts/stub/candidate.manifest') -Root $auditRepo
+        $r = Invoke-Tool 'verify-linux.ps1' @('-Mode', 'tooling', '-Manifest', 'artifacts/stub/candidate.manifest') -Root $auditRepo
+        Assert ($r.Rc -ne 0 -and $r.Output -match 'RESULT=FAIL mode=tooling coverage=NONE') "tooling mode: fails closed when $($stub.Name)"
     }
 
     # (c) Static contract check on real .agents/plugins/tra-hien-gates/commands/publish-checkpoints.md
@@ -1250,6 +1297,7 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
 
     foreach ($w in $wtA, $wtB, $wtN) { & git -C $tmp worktree remove --force $w 2>&1 | Out-Null }
     foreach ($w in $lockWt1, $lockWt2) { & git -C $lockRepo worktree remove --force $w 2>&1 | Out-Null }
+    $script:completed = $true
 } finally {
     foreach ($bg in $bgProcs) {
         try { if (-not $bg.Process.HasExited) { Stop-Process -Id $bg.Process.Id -Force -ErrorAction SilentlyContinue } } catch {}
@@ -1269,5 +1317,7 @@ Write-Output "F03_SUMMARY cp=$cp rcW=`$rcW rcV=`$rcV rcM=`$rcM rcU=`$rcU enc=`$e
     Remove-Item -LiteralPath $bin -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# An exception inside try still reaches this line; never let an aborted run look like a pass.
+if (-not $script:completed) { $script:failures++; Write-Output 'FAIL  suite aborted before the last test' }
 Write-Output "test-agent-tooling: $script:passes passed, $script:failures failed"
 exit $script:failures

@@ -5,15 +5,16 @@
   Read-only verification of a frozen candidate manifest and its G3 verify-linux log + TRX artifacts:
   1) Runs scripts/candidate-manifest.ps1 -Verify against the live worktree.
   2) Independently computes manifest SHA-256, candidate Git tree hash via a throwaway temp index,
-     and required scope (full|backend|frontend|docs) matching scripts/ci-fastpath.py fail-closed rules.
+     and required scope (full|backend|frontend|docs|tooling) matching scripts/ci-fastpath.py fail-closed rules.
   3) Verifies verify.log contains exact CANDIDATE MATCH (manifest sha256 + tree), matching
      infra/Dockerfile.tools sha256, zero lock-override=TEST_ONLY lines, valid unfiltered (mode, coverage)
      pair, and coverage sufficient for the candidate scope:
        full -> FULL_ALL | backend -> FULL_BACKEND|FULL_ALL | frontend -> FRONTEND|FULL_ALL | docs -> DOCS|FULL_BACKEND|FULL_ALL
+       tooling -> TOOLING (the app suites do not run the tooling self-tests)
   4) For FULL_ALL / FULL_BACKEND, validates all 3 sibling test-results/*.trx files (total>0,
-     executed==total, passed==total, failed==0). FRONTEND and DOCS do not require backend TRX files.
+     executed==total, passed==total, failed==0). FRONTEND, DOCS and TOOLING do not require backend TRX files.
   5) Checks manifest paths against fail-closed escalation triggers (governance/verifier/harness/CI/tools).
-  Exit codes: 0=PASS, 1=FAIL, 2=invalid args, 3=ESCALATE (mandatory local full rerun required).
+  Exit codes: 0=PASS, 1=FAIL, 2=invalid args, 3=ESCALATE (mandatory local rerun: -Mode tooling for scope=tooling, otherwise -Mode full).
 #>
 [CmdletBinding()]
 param(
@@ -61,6 +62,9 @@ function Get-RequiredCandidateScope([object[]]$Entries) {
     if ($code.Count -eq 0) { return 'docs' }
     if (@($code | Where-Object { $_ -cnotmatch '^apps/(admin|store)/(src|tests|public)/.+$' }).Count -eq 0) { return 'frontend' }
     if (@($code | Where-Object { $_ -cnotmatch '^backend/(src|tests)/.+\.cs$' }).Count -eq 0) { return 'backend' }
+    # Keep in sync with _TOOLING_PATH in scripts/ci-fastpath.py.
+    $toolingPattern = '^(AGENTS\.md|\.(agents|codex|claude)/.+|scripts/(candidate-manifest|new-task-worktree|prepare-g4-handoff|task-integrate|test-agent-tooling|verify-evidence-audit)\.ps1|scripts/test-ci-fastpath\.py)$'
+    if (@($code | Where-Object { $_ -cnotmatch $toolingPattern }).Count -eq 0) { return 'tooling' }
     return 'full'
 }
 
@@ -153,17 +157,13 @@ try {
     $ms.Dispose()
     $gitProc.Dispose()
 }
-if ($logText -notmatch "dockerfile-sha256=$([regex]::Escape($dockerfileSha))\b") {
-    Fail-Audit "verify.log dockerfile-sha256 does not match candidate tree infra/Dockerfile.tools ($dockerfileSha)" 1
-}
-
-$passMatch = [regex]::Match($logText, "(?m)^verify-linux RESULT=PASS mode=(full|backend|frontend|docs) coverage=(FULL_ALL|FULL_BACKEND|FRONTEND|DOCS) manifest_sha256=$([regex]::Escape($manifestSha)) exit_code=0\b")
+$passMatch = [regex]::Match($logText, "(?m)^verify-linux RESULT=PASS mode=(full|backend|frontend|docs|tooling) coverage=(FULL_ALL|FULL_BACKEND|FRONTEND|DOCS|TOOLING) manifest_sha256=$([regex]::Escape($manifestSha)) exit_code=0\b")
 if (-not $passMatch.Success) {
-    Fail-Audit 'verify.log missing unfiltered RESULT=PASS (FULL_ALL|FULL_BACKEND|FRONTEND|DOCS) for exact manifest_sha256' 1
+    Fail-Audit 'verify.log missing unfiltered RESULT=PASS (FULL_ALL|FULL_BACKEND|FRONTEND|DOCS|TOOLING) for exact manifest_sha256' 1
 }
 $mode = $passMatch.Groups[1].Value
 $coverage = $passMatch.Groups[2].Value
-$expectedCovByMode = @{ full = 'FULL_ALL'; backend = 'FULL_BACKEND'; frontend = 'FRONTEND'; docs = 'DOCS' }
+$expectedCovByMode = @{ full = 'FULL_ALL'; backend = 'FULL_BACKEND'; frontend = 'FRONTEND'; docs = 'DOCS'; tooling = 'TOOLING' }
 if ($expectedCovByMode[$mode] -cne $coverage) {
     Fail-Audit "mismatched mode/coverage pair in verify.log (mode=$mode coverage=$coverage)" 1
 }
@@ -172,10 +172,15 @@ $allowedCoverages = switch ($requiredScope) {
     'backend'  { @('FULL_BACKEND', 'FULL_ALL') }
     'frontend' { @('FRONTEND', 'FULL_ALL') }
     'docs'     { @('DOCS', 'FULL_BACKEND', 'FULL_ALL') }
+    'tooling'  { @('TOOLING') }
     default    { @('FULL_ALL') }
 }
 if ($coverage -notin $allowedCoverages) {
     Fail-Audit "insufficient coverage '$coverage' (mode=$mode) for candidate scope '$requiredScope' (required: $($allowedCoverages -join '|'))" 1
+}
+# TOOLING runs on the host without the tools image, so there is no image recipe to bind.
+if ($coverage -cne 'TOOLING' -and $logText -notmatch "dockerfile-sha256=$([regex]::Escape($dockerfileSha))\b") {
+    Fail-Audit "verify.log dockerfile-sha256 does not match candidate tree infra/Dockerfile.tools ($dockerfileSha)" 1
 }
 
 # 4. Validate sibling TRX files strictly when backend tests are part of coverage
@@ -203,6 +208,7 @@ $escalationPatterns = @(
     '^AGENTS\.md$',
     '^\.agents/',
     '^\.codex/',
+    '^\.claude/',
     '^\.github/workflows/',
     '^scripts/',
     '^infra/Dockerfile',

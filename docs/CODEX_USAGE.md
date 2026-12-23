@@ -134,6 +134,7 @@ Windows Application Control chặn `dotnet test`, `dotnet ef` và bộ sinh Open
 ./scripts/verify-linux.ps1 -Mode full -Manifest artifacts/<slug>/candidate.manifest   # coverage=FULL_ALL (backend + frontend)
 ./scripts/verify-linux.ps1 -Mode frontend -Manifest artifacts/<slug>/candidate.manifest # coverage=FRONTEND
 ./scripts/verify-linux.ps1 -Mode docs -Manifest artifacts/<slug>/candidate.manifest   # CHỈ dùng khi toàn bộ file thuộc README.md / docs/**/*.md
+./scripts/verify-linux.ps1 -Mode tooling -Manifest artifacts/<slug>/candidate.manifest # CHỈ dùng cho chỉ dẫn agent và script công cụ (TOOLING.md mục 3)
 
 # Nếu bị host PG lock contention (exit 5), chờ có giới hạn (cấm dùng TRA_HIEN_TEST_LOCK_PATH)
 ./scripts/verify-linux.ps1 -Mode full -Manifest artifacts/<slug>/candidate.manifest -LockWaitSeconds 300
@@ -153,7 +154,7 @@ Các lệnh manifest và base-integration thường dùng:
 # Sinh thẻ phát động Blind-First G4 5 dòng (độc lập mô hình, tự chạy verify-evidence-audit.ps1)
 ./scripts/prepare-g4-handoff.ps1 -Task <slug> -Tier A -Manifest artifacts/<slug>/candidate.manifest -VerifyLog artifacts/verify-linux/<stamp>-full/verify.log
 
-# G4 chạy kiểm toán bằng chứng G3 fail-closed (exit 0=PASS, 3=ESCALATE -> chạy lại full local)
+# G4 chạy kiểm toán bằng chứng G3 fail-closed (exit 0=PASS, 3=ESCALATE -> chạy lại local: tooling nếu scope=tooling, còn lại full)
 ./scripts/verify-evidence-audit.ps1 -Manifest artifacts/<slug>/candidate.manifest -VerifyLog artifacts/verify-linux/<stamp>-full/verify.log
 
 # Base integration không dùng git stash (nhánh chưa publish)
