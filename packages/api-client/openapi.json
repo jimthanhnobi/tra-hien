@@ -876,7 +876,10 @@
             "type": "string"
           },
           "customerCode": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "customerId": {
             "format": "uuid",
@@ -896,7 +899,10 @@
             ]
           },
           "fullName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "hasPassword": {
             "type": "boolean"
@@ -934,6 +940,9 @@
               "null",
               "string"
             ]
+          },
+          "profileLocked": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -946,6 +955,7 @@
           "emailVerifiedAt",
           "phoneVerifiedAt",
           "historyUnlockedAt",
+          "profileLocked",
           "hasPassword",
           "linkedProviders",
           "createdAt",
@@ -22476,6 +22486,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -23010,6 +23030,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
           },
           "404": {
             "content": {

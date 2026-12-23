@@ -147,6 +147,27 @@ test("new customer preserves draft on a definite rejection and uses a new key on
   expect(second.body.customerId).toBeUndefined();
 });
 
+test("editing an order shows agreed prices and resends an approved special price unchanged", async ({ page }) => {
+  const line = { id: uuid(301), variantId, productId: uuid(4), sku: "TRA-01", productName: "Trà sen", variantName: "100 g", quantity: 1,
+    listPriceVnd: 150000, unitPriceVnd: 120000, priceSource: "sale" as const, priceOverrideReason: null, lineTotalVnd: 120000, returnedQuantity: 0 };
+  const special = { ...line, id: uuid(302), variantId: uuid(303), sku: "TRA-02", productName: "Trà nhài", unitPriceVnd: 90000,
+    priceSource: "override" as const, priceOverrideReason: "Chủ shop duyệt", lineTotalVnd: 90000 };
+  const fixture = await setup(page, { order: { lines: [line, special] }, editConflicts: [] });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "Sửa đơn", exact: true }).click();
+  await expect(page.getByText(/Giá đã chốt trong đơn: 120\.000/)).toBeVisible();
+  await expect(page.getByText(/Giá đã chốt trong đơn: 90\.000/)).toBeVisible();
+  await expect(page.getByText("Giá niêm yết:")).toHaveCount(0);
+
+  await page.getByLabel("Số lượng · TRA-01").fill("2");
+  await page.getByRole("button", { name: "Lưu thay đổi đơn" }).click();
+  await expect.poll(() => fixture.attempts(root + "/orders/" + orderId, "PATCH").length).toBe(1);
+  expect(fixture.attempts(root + "/orders/" + orderId, "PATCH")[0].body.lines).toEqual([
+    { variantId, quantity: 2 },
+    { variantId: special.variantId, quantity: 1, unitPriceVnd: 90000, priceOverrideReason: "Chủ shop duyệt" }
+  ]);
+});
+
 test("rowVersion conflict keeps the draft, then confirms, cancels, and reorders", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto("/orders/" + orderId);

@@ -278,9 +278,10 @@ const sessions = new Map<
     profile: {
       accountId: string;
       customerId: string;
-      customerCode: string;
+      customerCode: string | null;
       phoneE164: string;
-      fullName: string;
+      fullName: string | null;
+      profileLocked: boolean;
       email: string | null;
       emailVerifiedAt: string | null;
       phoneVerifiedAt: string | null;
@@ -2073,7 +2074,9 @@ const server = http.createServer(async (req, res) => {
     const body = await readJsonBody(req);
     const phone = String(body.phone ?? "");
     const password = String(body.password ?? "");
-    if (!phone.includes("912345678") || password !== "Secret1234") {
+    // 0912345678: tự tạo hồ sơ, chưa xác minh · 0912345679: đã xác minh · 0912345670: số đã có hồ sơ, chưa xác minh.
+    const suffix = /91234567([890])$/.exec(phone)?.[1];
+    if (!suffix || password !== "Secret1234") {
       sendJson(res, 401, { code: "invalid_credentials", status: 401 });
       return;
     }
@@ -2082,13 +2085,14 @@ const server = http.createServer(async (req, res) => {
       profile: {
         accountId: "22222222-2222-4222-8222-222222222201",
         customerId: "33333333-3333-4333-8333-333333333301",
-        customerCode: "KH-0001",
-        phoneE164: "+84912345678",
-        fullName: "Nguyễn Minh Trà",
+        customerCode: suffix === "0" ? null : "KH-0001",
+        phoneE164: `+8491234567${suffix}`,
+        fullName: suffix === "0" ? null : "Nguyễn Minh Trà",
+        profileLocked: suffix === "0",
         email: "minhtra@example.com",
         emailVerifiedAt: null,
-        phoneVerifiedAt: null,
-        historyUnlockedAt: null,
+        phoneVerifiedAt: suffix === "9" ? "2026-12-02T00:00:00Z" : null,
+        historyUnlockedAt: suffix === "9" ? "2026-12-02T00:00:00Z" : null,
         hasPassword: true,
         linkedProviders: [],
         createdAt: "2026-12-01T00:00:00Z",
@@ -2137,7 +2141,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === "/api/v1/account/profile" && method === "PATCH") {
       const body = await readJsonBody(req);
-      session.profile.fullName = String(body.fullName ?? session.profile.fullName);
+      if (session.profile.profileLocked && "fullName" in body) {
+        sendJson(res, 403, { code: "phone_verification_required", status: 403 });
+        return;
+      }
+      if (typeof body.fullName === "string") session.profile.fullName = body.fullName;
       session.profile.email = typeof body.email === "string" ? body.email : null;
       sendJson(res, 200, session.profile);
       return;
@@ -2189,6 +2197,13 @@ const server = http.createServer(async (req, res) => {
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
       sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return;
+    }
+    if (
+      (pathname === "/api/v1/account/referral" && !session.profile.historyUnlockedAt) ||
+      (pathname === "/api/v1/account/consents" && session.profile.profileLocked)
+    ) {
+      sendJson(res, 403, { code: "phone_verification_required", status: 403 });
       return;
     }
     if (pathname === "/api/v1/account/referral" && method === "GET") {

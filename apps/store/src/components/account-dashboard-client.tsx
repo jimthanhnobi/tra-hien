@@ -100,6 +100,22 @@ function AccountStudioToggleCard() {
   );
 }
 
+function PhoneVerificationNotice({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div
+      role="status"
+      data-testid="phone-verification-notice"
+      className="flex items-start gap-3 rounded-[2px] border border-[var(--warn-fg)]/30 bg-[var(--warn-bg)] p-4 text-sm text-[var(--warn-fg)]"
+    >
+      <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="font-semibold">{title}</p>
+        <p className="mt-1">{children}</p>
+      </div>
+    </div>
+  );
+}
+
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
 export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
@@ -150,24 +166,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         const p = await storeApi.getAccountProfile();
         if (!active) return;
         setProfile(p);
-        setFullName(p.fullName);
+        setFullName(p.fullName ?? "");
         setEmail(p.email ?? "");
-        setAddrReceiver(p.fullName);
+        setAddrReceiver(p.fullName ?? "");
         setAddrPhone(p.phoneE164);
 
         const [addrList, orderPage, provList, consentView, referralView] = await Promise.all([
           storeApi.getAccountAddresses(),
           storeApi.getAccountOrders(1, 20),
           storeApi.getProvinces(),
-          storeApi.getAccountConsents(),
-          storeApi.getAccountReferral()
+          p.profileLocked ? null : storeApi.getAccountConsents(),
+          p.historyUnlockedAt ? storeApi.getAccountReferral() : null
         ]);
         if (!active) return;
         setAddresses(addrList);
         setOrders(orderPage.items);
         setProvinces(provList.items);
         setConsents(consentView);
-        setConsentDraft(buildConsentDraft(consentView.items));
+        setConsentDraft(buildConsentDraft(consentView?.items ?? []));
         setReferral(referralView);
         const firstProv = provList.items[0]?.code ?? "";
         if (firstProv) {
@@ -199,7 +215,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     setStatusMessage(null);
     setErrorMessage(null);
     try {
-      const updated = await storeApi.patchAccountProfile(fullName.trim(), email.trim() || null);
+      const updated = await storeApi.patchAccountProfile(
+        profile?.profileLocked ? null : fullName.trim(),
+        email.trim() || null
+      );
       setProfile(updated);
       setStatusMessage("Đã cập nhật thông tin hồ sơ.");
     } catch (err) {
@@ -486,20 +505,27 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           className="max-w-2xl space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
         >
           <h2 className="border-b border-[#EAEAEA] pb-3 text-xl font-bold text-[#0A0A0A]">Thông tin cá nhân</h2>
+          {profile.profileLocked ? (
+            <PhoneVerificationNotice title="Số điện thoại này đã có hồ sơ khách hàng tại Trà Tâm Giao">
+              Để bảo vệ thông tin của chủ số, họ tên và tùy chọn nhận tin chỉ hiển thị sau khi nhân viên xác minh số điện thoại. Bạn vẫn đặt hàng và lưu địa chỉ mới bình thường.
+            </PhoneVerificationNotice>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="profile-fullname" className="block text-sm font-medium text-[#0A0A0A]">
-                Họ và tên
-              </label>
-              <input
-                id="profile-fullname"
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
-              />
-            </div>
+            {profile.profileLocked ? null : (
+              <div>
+                <label htmlFor="profile-fullname" className="block text-sm font-medium text-[#0A0A0A]">
+                  Họ và tên
+                </label>
+                <input
+                  id="profile-fullname"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                />
+              </div>
+            )}
             <div>
               <p className="text-sm font-medium text-[#0A0A0A]">Số điện thoại</p>
               <p className="mt-1 rounded-[2px] border border-[#EAEAEA] bg-[#F7F7F7] px-3 py-2 font-mono text-sm text-[#474747]">
@@ -787,7 +813,21 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         </div>
       ) : null}
 
-      {tab === "privacy" ? (
+      {tab === "privacy" && profile.profileLocked ? (
+        <section
+          id="account-panel-privacy"
+          role="tabpanel"
+          aria-labelledby="account-tab-privacy"
+          className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6"
+        >
+          <h2 className="text-xl font-bold text-[#0A0A0A]">Quyền riêng tư &amp; Nhận tin</h2>
+          <PhoneVerificationNotice title="Cần xác minh số điện thoại">
+            Vui lòng nhắn nhân viên Trà Tâm Giao xác minh số điện thoại để xem và thay đổi tùy chọn nhận tin của hồ sơ này.
+          </PhoneVerificationNotice>
+        </section>
+      ) : null}
+
+      {tab === "privacy" && !profile.profileLocked ? (
         <section
           id="account-panel-privacy"
           role="tabpanel"
@@ -922,7 +962,25 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         </section>
       ) : null}
 
-      {tab === "referral" ? (
+      {tab === "referral" && !profile.historyUnlockedAt ? (
+        <section
+          id="account-panel-referral"
+          role="tabpanel"
+          aria-labelledby="account-tab-referral"
+          data-testid="account-referral-panel"
+          className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6"
+        >
+          <h2 className="flex items-center gap-2 text-xl font-bold text-[#0A0A0A]">
+            <Gift className="h-5 w-5 text-[#8A4B16]" aria-hidden="true" />
+            <span>Giới thiệu bạn bè</span>
+          </h2>
+          <PhoneVerificationNotice title="Cần xác minh số điện thoại">
+            Mã giới thiệu và mã giảm giá riêng dùng được như tiền, nên chỉ hiển thị sau khi nhân viên Trà Tâm Giao xác minh số điện thoại của bạn.
+          </PhoneVerificationNotice>
+        </section>
+      ) : null}
+
+      {tab === "referral" && profile.historyUnlockedAt ? (
         <section
           id="account-panel-referral"
           role="tabpanel"

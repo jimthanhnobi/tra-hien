@@ -188,7 +188,10 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
         using (var repeatRes = await guestClient.SendAsync(repeatReq))
             await AssertProblemAsync(repeatRes, HttpStatusCode.UnprocessableEntity, "referral_not_eligible");
 
-        // 7. GET /api/v1/account/referral returns code + summary + zero referee PII.
+        // 7. GET /api/v1/account/referral returns code + summary + zero referee PII, once staff verified the phone (BR-IAM-04).
+        await AssertProblemAsync(await referrerClient.GetAsync("/api/v1/account/referral"), HttpStatusCode.Forbidden, "phone_verification_required");
+        using (var verified = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/customers/{referrerCustomerId:D}/verify-account-phone", new { note = "Đã gọi xác minh" }))
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
         using (var acctRefRes = await referrerClient.GetAsync("/api/v1/account/referral"))
         {
             Assert.Equal(HttpStatusCode.OK, acctRefRes.StatusCode);
@@ -377,6 +380,41 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
         }
         var rewardMail = Assert.Single(smtp.Sent, m => m.ToEmail == "hoa.ref@example.invalid");
         Assert.Contains("Quà cảm ơn giới thiệu bạn bè", rewardMail.Subject, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BR_MKT_05_SalesCanEditReferredOrderKeepingItsDiscountUntilItFallsBelowTheMinimum()
+    {
+        var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero));
+        await using var app = await CreateHarnessAsync(clock);
+        await app.LoginAsync();
+        var seeded = await SeedStoreCatalogAndLocationAsync(app, clock, priceVnd: 600_000L, onHand: 50, suffix: "refedit");
+        var cheaper = await AdminOrdersPricingSecurityAndBackfillTests.SeedVariantOnlyAsync(app, isUniquePiece: false, onHand: 10, priceVnd: 200_000L, avgCostVnd: 100_000L, suffix: "refedit2");
+        var referrerId = await SeedAdditionalCustomerAsync(app, "KH505E1", "Chị Hoa Giới Thiệu", "+84908111199", clock.UtcNow.UtcDateTime);
+        await DeliverOrderAsync(app, (await PlaceWebOrderDirectAsync(app, referrerId, seeded.VariantId, "+84908111199", null, clock.UtcNow)).Id, clock.UtcNow);
+        string code;
+        await using (var db = app.OwnerContext())
+            code = await db.Set<ReferralCode>().Where(x => x.CustomerId == referrerId).Select(x => x.Code).SingleAsync();
+        var (orderId, referralId) = await PlaceReferredGuestOrderAsync(app, seeded.VariantId, "0908222099", code, 530_000L);
+        await app.LoginAsync(await CreateStaffAsync(app, "sales"), StaffNewPassword);
+
+        // A stray note must not turn the referral discount into a manual one.
+        await AdminOrderEditPricingTests.PatchAsync(app, orderId, new { discountNote = "Khách quen" });
+
+        // 100k on 600k is above the 10% staff cap and has no note, yet nobody is granting a manual discount here.
+        var more = await AdminOrderEditPricingTests.PatchAsync(app, orderId, new
+        {
+            lines = new[] { new { variantId = seeded.VariantId, quantity = 1 }, new { variantId = cheaper, quantity = 1 } }
+        });
+        Assert.Equal((800_000L, 100_000L), (more.SubtotalVnd, more.DiscountVnd));
+        Assert.Empty(more.Warnings);
+
+        var less = await AdminOrderEditPricingTests.PatchAsync(app, orderId, new { lines = new[] { new { variantId = cheaper, quantity = 2 } } });
+        Assert.Equal((400_000L, 0L), (less.SubtotalVnd, less.DiscountVnd));
+        Assert.Equal("referral_removed_min_order", Assert.Single(less.Warnings).Code);
+
+        await using (var db = app.OwnerContext())
+            Assert.Equal(ReferralRules.StatusPending, (await db.Set<Referral>().SingleAsync(x => x.Id == referralId)).Status);
     }
 
     [Fact]

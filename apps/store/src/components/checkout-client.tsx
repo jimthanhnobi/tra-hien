@@ -232,7 +232,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           if (active) {
             setAccount(profile);
             setSavedAddresses(addresses);
-            setContactName(profile.fullName);
+            setContactName(profile.fullName ?? "");
             setContactPhone(profile.phoneE164);
             if (profile.email) setContactEmail(profile.email);
             const defaultAddr = addresses.find((a) => a.isDefault) ?? addresses[0];

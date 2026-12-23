@@ -6,7 +6,8 @@ namespace TeaPremium.Infrastructure.Media;
 
 public sealed class EfPublicImageAssets(AppDbContext db, MediaStorageOptions options) : IPublicImageAssets
 {
-    internal static IQueryable<MediaAsset> Query(AppDbContext db) => db.Set<MediaAsset>().AsNoTracking().Where(x => x.Purpose != "evidence"
+    // Customer review photos belong to the reviewer: shop content may not reuse them, or erasing them would be impossible.
+    internal static IQueryable<MediaAsset> Query(AppDbContext db) => db.Set<MediaAsset>().AsNoTracking().Where(x => x.Purpose != "evidence" && x.Purpose != "review"
         && (x.MimeType == "image/png" || x.MimeType == "image/jpeg" || x.MimeType == "image/webp" || x.MimeType == "image/avif"));
     public Task<bool> ExistsAsync(Guid assetId, CancellationToken ct) => Query(db).AnyAsync(x => x.Id == assetId, ct);
     public async Task<string?> UrlAsync(Guid assetId, CancellationToken ct)

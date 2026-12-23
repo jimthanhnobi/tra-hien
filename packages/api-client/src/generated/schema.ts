@@ -1005,6 +1005,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Not Found */
                 404: {
                     headers: {
@@ -1544,6 +1553,15 @@ export interface paths {
                 };
                 /** @description Unauthorized */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -21283,13 +21301,13 @@ export interface components {
             accountId: string;
             /** Format: date-time */
             createdAt: string;
-            customerCode: string;
+            customerCode: null | string;
             /** Format: uuid */
             customerId: string;
             email: null | string;
             /** Format: date-time */
             emailVerifiedAt: null | string;
-            fullName: string;
+            fullName: null | string;
             hasPassword: boolean;
             /** Format: date-time */
             historyUnlockedAt: null | string;
@@ -21299,6 +21317,7 @@ export interface components {
             phoneE164: string;
             /** Format: date-time */
             phoneVerifiedAt: null | string;
+            profileLocked: boolean;
         };
         AccountPutConsentsRequest: {
             items: {

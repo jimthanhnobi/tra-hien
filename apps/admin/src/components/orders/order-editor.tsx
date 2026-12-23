@@ -41,6 +41,8 @@ export type DraftLine = {
   override: string;
   reason: string;
   unique?: boolean;
+  /** Nguồn giá đã chốt trên đơn; bỏ trống khi dòng vừa được thêm từ danh mục. */
+  agreed?: "price" | "override";
 };
 
 export function useDebouncedTerm(value: string) {
@@ -69,8 +71,17 @@ export function orderLineDrafts(order: Order): DraftLine[] {
       line.priceSource === "override" || line.priceOverrideReason
         ? String(line.unitPriceVnd)
         : "",
-    reason: line.priceOverrideReason ?? ""
+    reason: line.priceOverrideReason ?? "",
+    agreed: line.priceSource === "override" ? "override" : "price"
   }));
+}
+
+/** BR-PRC-03: dòng đã có trong đơn giữ giá đã chốt; chỉ dòng mới mới lấy giá hiện tại. */
+export function linePriceLabel(line: DraftLine) {
+  if (line.agreed === "override" && line.override === "") {
+    return "Bỏ giá tay: lấy giá bán hiện tại khi lưu";
+  }
+  return (line.agreed ? "Giá đã chốt trong đơn: " : "Giá bán: ") + vnd(line.price);
 }
 
 export function linePayload(
@@ -264,7 +275,7 @@ export function LinesEditor({
                       label="SKU"
                     />
                     <span className="tabular-nums font-medium text-[var(--fg-2)]">
-                      Giá niêm yết: {vnd(line.price)}
+                      {linePriceLabel(line)}
                     </span>
                   </div>
                 </div>

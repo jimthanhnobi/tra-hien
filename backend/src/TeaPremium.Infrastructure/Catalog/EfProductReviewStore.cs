@@ -317,13 +317,15 @@ public sealed class EfProductReviewStore(
             return Result.Failure<AssetView>(Error.BusinessRule("upload_content_mismatch", "Tệp tải lên không khớp với khai báo."));
         }
 
-        var dimensions = await mediaValidator.ValidateAsync(content, ct);
-        if (dimensions is null)
+        // Phone photos carry GPS position, device and time. Clean first, then validate exactly what will be published.
+        var published = ImageMetadataSanitizer.Sanitize(content);
+        var dimensions = published is null ? null : await mediaValidator.ValidateAsync(published, ct);
+        if (published is null || dimensions is null)
         {
             return Result.Failure<AssetView>(Error.BusinessRule("upload_content_invalid", "Nội dung tệp không phải ảnh hợp lệ."));
         }
 
-        await Storage.WriteAssetAsync(session.StorageKey, session.Purpose, content, ct);
+        await Storage.WriteAssetAsync(session.StorageKey, session.Purpose, published, ct);
 
         var nowUtc = clock.UtcNow.UtcDateTime;
         var asset = new MediaAsset
@@ -331,10 +333,10 @@ public sealed class EfProductReviewStore(
             Id = session.Id,
             StorageKey = session.StorageKey,
             MimeType = session.MimeType,
-            ByteSize = session.ExpectedBytes,
+            ByteSize = published.Bytes.LongLength,
             Width = dimensions.Width,
             Height = dimensions.Height,
-            ChecksumSha256 = Convert.ToHexStringLower(SHA256.HashData(content.Bytes)),
+            ChecksumSha256 = Convert.ToHexStringLower(SHA256.HashData(published.Bytes)),
             Purpose = session.Purpose,
             CreatedBy = session.CreatedBy,
             CreatedAt = nowUtc
@@ -745,6 +747,7 @@ public sealed class EfProductReviewStore(
             from ol in db.Set<OrderLine>().AsNoTracking()
             join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
             join p in db.Set<Product>().AsNoTracking() on ol.ProductId equals p.Id
+            join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
             where ol.Id == payload.OrderLineId && o.Id == payload.OrderId && p.Id == payload.ProductId
             select new
             {
@@ -753,6 +756,7 @@ public sealed class EfProductReviewStore(
                 ol.ReturnedQuantity,
                 o.Status,
                 o.IsBackfilled,
+                CustomerErased = c.ContactStatus == "erased",
                 ProductSlug = p.Slug
             })
             .SingleOrDefaultAsync(ct);
@@ -760,6 +764,7 @@ public sealed class EfProductReviewStore(
         if (row is null
             || row.Status != OrderStatus.Delivered
             || row.IsBackfilled
+            || row.CustomerErased
             || row.ReturnedQuantity >= row.Quantity)
         {
             return Result.Failure<(Guid, string)>(NotEligibleError());

@@ -267,9 +267,10 @@ export class StoreBrowserApi {
     return data!;
   }
 
-  async patchAccountProfile(fullName: string, email?: string | null): Promise<AccountProfileView> {
+  /** `fullName` null = giữ nguyên tên, dùng khi hồ sơ còn khóa chờ xác minh số điện thoại. */
+  async patchAccountProfile(fullName: string | null, email?: string | null): Promise<AccountProfileView> {
     const { data } = await this.client.PATCH("/api/v1/account/profile", {
-      body: { fullName, email: email?.trim() || null }
+      body: { ...(fullName === null ? {} : { fullName }), email: email?.trim() || null }
     });
     return data!;
   }

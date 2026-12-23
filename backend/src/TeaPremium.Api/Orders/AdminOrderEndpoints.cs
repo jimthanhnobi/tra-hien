@@ -284,10 +284,7 @@ public static class AdminOrderEndpoints
             var (command, parseError) = await ReadPatchAdminOrderAsync(id, actor, http, ct);
             if (parseError is not null) return parseError;
 
-            if (command!.HasLines && command.Lines!.Any(l => l.UnitPriceVnd is not null) && !actor.HasOverridePrice)
-                return new Error("forbidden", "Bạn không có quyền sửa đơn giá dòng hàng.", ErrorType.Forbidden).ToProblem(http);
-
-            var result = await handler.Handle(command, ct);
+            var result = await handler.Handle(command!, ct);
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
         })
         .WithTags("Admin orders")

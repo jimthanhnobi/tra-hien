@@ -725,6 +725,7 @@ public static class AccountEndpoints
         })
         .Produces<AccountConsentsView>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
 
         // 23. PUT /api/v1/account/consents (P5-06 / GAP-P5-05, BR-CRM-09)
@@ -765,6 +766,7 @@ public static class AccountEndpoints
         })
         .Produces<AccountReferralView>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
     }
 

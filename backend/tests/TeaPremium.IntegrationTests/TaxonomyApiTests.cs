@@ -68,9 +68,11 @@ public sealed class TaxonomyApiTests(PlatformDatabaseFixture fixture) : IClassFi
 CREATE FUNCTION catalog.pause_reparent_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$;
 CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EACH ROW EXECUTE FUNCTION catalog.pause_reparent_fixture();
 """);
+        // Opening the first observing connection can take longer than the trigger sleeps, so it is opened beforehand.
+        Assert.False(await fixture.ObserveSleepingAsync(h.App.Database));
         var first = h.PatchResponseAsync("categories", x, new { parentId = y.Id });
         var sleeping = false;
-        for (var i = 0; i < 100 && !(sleeping = await fixture.ObserveSleepingAsync(h.App.Database)); i++) await Task.Delay(10);
+        while (!first.IsCompleted && !(sleeping = await fixture.ObserveSleepingAsync(h.App.Database))) await Task.Delay(10);
         Assert.True(sleeping, "First transaction must hold the hierarchy lock while the competing reparent starts.");
         var concurrent = await Task.WhenAll(first, h.PatchResponseAsync("categories", y, new { parentId = x.Id }));
         Assert.Single(concurrent, r => r.StatusCode == HttpStatusCode.OK); Assert.Single(concurrent, r => r.StatusCode == HttpStatusCode.BadRequest);

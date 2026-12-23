@@ -80,7 +80,16 @@ public sealed class R2MediaStorage : IMediaStorage, IDisposable
             IfNoneMatch = "*",
             DisablePayloadSigning = true,
             UseChunkEncoding = false,
-            Headers = { CacheControl = purpose == "evidence" ? "private, no-store" : "public, max-age=31536000, immutable" }
+            Headers =
+            {
+                CacheControl = purpose switch
+                {
+                    "evidence" => "private, no-store",
+                    // Customer photos can be erased on request, so no cache may keep them for a year.
+                    "review" => "public, max-age=86400",
+                    _ => "public, max-age=31536000, immutable"
+                }
+            }
         };
         put.Metadata["sha256"] = checksum;
         try { await client.PutObjectAsync(put, ct); }

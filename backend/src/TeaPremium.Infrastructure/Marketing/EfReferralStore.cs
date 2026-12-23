@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using TeaPremium.Application.Crm;
 using TeaPremium.Application.Crm.Contracts;
 using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Marketing.Contracts;
@@ -356,20 +357,29 @@ public sealed partial class EfReferralStore(
         DateTimeOffset nowUtc,
         CancellationToken ct)
     {
-        var customerId = await (
+        var scope = await (
             from account in db.Set<CustomerAccount>().AsNoTracking()
             join customer in db.Set<Customer>().AsNoTracking() on account.CustomerId equals customer.Id
             where account.Id == customerAccountId
                 && account.Status == "active"
                 && customer.ContactStatus != "erased"
                 && customer.MergedIntoCustomerId == null
-            select (Guid?)customer.Id)
+            select new { customer.Id, account.HistoryUnlockedAt })
             .SingleOrDefaultAsync(ct);
 
-        if (customerId is not { } cid)
+        if (scope is null)
         {
             return Result.Failure<AccountReferralView>(new Error("not_found", "Không tìm thấy hồ sơ khách hàng.", ErrorType.NotFound));
         }
+
+        // BR-IAM-04: codes and vouchers are spendable, so they need a proven phone even on a self-created profile
+        // (staff may later merge an older customer, with its vouchers, into it).
+        if (scope.HistoryUnlockedAt is null)
+        {
+            return Result.Failure<AccountReferralView>(CustomerAccountErrors.PhoneVerificationRequired());
+        }
+
+        var cid = scope.Id;
 
         var settings = await GetReferralSettingsAsync(ct);
         var codeRow = await db.Set<ReferralCode>().AsNoTracking()

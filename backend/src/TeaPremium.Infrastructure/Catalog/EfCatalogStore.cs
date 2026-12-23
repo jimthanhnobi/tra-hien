@@ -81,7 +81,7 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
     public Task<bool> SkuExistsAsync(string code, Guid id, CancellationToken ct) => db.Set<Material>().AnyAsync(x => x.SkuCode == code && x.Id != id, ct);
-    public Task<bool> PublicImageAsync(Guid id, CancellationToken ct) => db.Set<MediaAsset>().AnyAsync(x => x.Id == id && x.Purpose != "evidence"
+    public Task<bool> PublicImageAsync(Guid id, CancellationToken ct) => db.Set<MediaAsset>().AnyAsync(x => x.Id == id && x.Purpose != "evidence" && x.Purpose != "review"
         && (x.MimeType == "image/jpeg" || x.MimeType == "image/png" || x.MimeType == "image/webp" || x.MimeType == "image/avif"), ct);
     public async Task<string?> BrandAsync(CancellationToken ct)
     {

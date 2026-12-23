@@ -633,10 +633,10 @@ test("F2 identical product names have distinct checkbox names and keyboard selec
   await expect(name).toHaveValue("Trà cụ mùa thu");
   const save = region.getByRole("button", { name: "Lưu danh sách sản phẩm" });
   await expect(save).toBeEnabled();
-  await expect(async () => {
-    await save.focus();
-    await expect(save).toBeFocused();
-  }).toPass();
+  // The picker hands focus back a frame after closing; moving on earlier would press Enter on the wrong button.
+  await expect(page.getByRole("button", { name: "Thêm sản phẩm", exact: true })).toBeFocused();
+  await save.focus();
+  await expect(save).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(name).toBeEnabled();
   expect(server.calls.filter(x => x.method === "PATCH")).toHaveLength(0);

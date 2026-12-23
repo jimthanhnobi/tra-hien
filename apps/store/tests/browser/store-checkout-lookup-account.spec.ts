@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
 
 test.describe("Storefront cart, checkout, VietQR, order lookup, and customer account", () => {
   test("end-to-end checkout handles 409 price_changed, stores 0-PII snapshot, and renders local VietQR", async ({
@@ -116,6 +117,57 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.getByTestId("save-consents-btn").click();
     await expect(page.getByTestId("consent-status-zalo_personal-marketing_new_products")).toHaveText("Đã rút đồng ý");
     await expect(page.locator("main")).toContainText("rút lại đồng ý");
+
+    // BR-IAM-04: spendable codes stay hidden until staff verify the phone number.
+    await page.getByTestId("account-tab-referral").click();
+    await expect(page.getByTestId("phone-verification-notice")).toBeVisible();
+    await expect(page.getByTestId("account-referral-code")).toHaveCount(0);
+  });
+
+  async function login(page: Page, phone: string) {
+    await page.goto("/tai-khoan/dang-nhap");
+    await page.fill("#auth-phone", phone);
+    await page.fill("#auth-password", "Secret1234");
+    await page.getByTestId("auth-submit-btn").click();
+    await expect(page).toHaveURL(/\/tai-khoan$/);
+  }
+
+  for (const width of [375, 1280]) {
+    test(`account on a phone that already has a customer profile hides that profile at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 812 });
+      const forbidden: string[] = [];
+      page.on("response", (response) => {
+        if (response.status() === 403) forbidden.push(response.url());
+      });
+      await login(page, "0912345670");
+
+      await expect(page.getByTestId("phone-verification-notice")).toBeVisible();
+      await expect(page.locator("#profile-fullname")).toHaveCount(0);
+      await page.fill("#profile-email", "moi@example.com");
+      const patch = page.waitForRequest((request) => request.method() === "PATCH");
+      await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+      expect((await patch).postDataJSON()).toEqual({ email: "moi@example.com" });
+      await expect(page.getByText("Đã cập nhật thông tin hồ sơ.")).toBeVisible();
+
+      for (const tab of ["privacy", "referral"]) {
+        await page.getByTestId(`account-tab-${tab}`).click();
+        await expect(page.getByTestId("phone-verification-notice")).toBeVisible();
+        const results = await new AxeBuilder({ page }).include(`#account-panel-${tab}`).analyze();
+        expect(results.violations).toEqual([]);
+      }
+      await expect(page.getByTestId("account-consents-form")).toHaveCount(0);
+
+      // The rest of the account keeps working, nothing is requested only to be refused, and nothing overflows.
+      await page.getByTestId("account-tab-addresses").click();
+      await expect(page.locator("#addr-receiver")).toHaveValue("");
+      expect(forbidden).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    });
+  }
+
+  test("verified account sees its referral code and vouchers", async ({ page }) => {
+    await login(page, "0912345679");
+    await expect(page.getByTestId("history-locked-banner")).toHaveCount(0);
 
     // P5-05: Referral tab on /tai-khoan displays code, cap stats, bound reward vouchers, and zero-PII history
     await page.getByTestId("account-tab-referral").click();
