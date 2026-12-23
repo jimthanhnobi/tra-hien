@@ -429,19 +429,32 @@ export class StoreBrowserApi {
 export type CheckoutSubmitState =
   | { phase: "idle" }
   | { phase: "submitting"; key: string; replayOnly: boolean }
-  | { phase: "uncertain"; key: string; fingerprint: string; error: unknown }
+  | { phase: "uncertain"; key: string; body: PlaceStoreOrderRequest; error: unknown }
   | { phase: "reconcile"; key: string; error: unknown };
+
+/** A random UUID v4. crypto.randomUUID is missing in older browsers, crypto.getRandomValues is not. */
+export function newOrderKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 /**
  * Idempotent checkout order submitter enforcing Idempotency-Key + replay-only
  * semantics per 05-api.md §1 & 02-architecture.md §5.3:
  * - First dispatch uses a fresh UUID Idempotency-Key without Idempotency-Mode.
- * - On uncertain transport/5xx failure, keeps the same key and forces
- *   `Idempotency-Mode: replay-only` on retry so a duplicate order is never created.
- * - On deterministic rejection (e.g. 409 price_changed / 400 / 422), resets key
+ * - On uncertain transport/5xx failure, keeps the same key AND the same body and forces
+ *   `Idempotency-Mode: replay-only` on retry so a duplicate order is never created, even
+ *   when the form was edited in between: the first question is whether that order exists.
+ * - On a definite refusal of that replay (e.g. 403 after the session ended), nothing more can be
+ *   learned by asking again, so it also moves to `reconcile`. 408 and 429 stay retryable.
+ * - On deterministic rejection of a first dispatch (e.g. 409 price_changed / 400 / 422), resets key
  *   so the user can submit an updated request safely.
  * - On `idempotency_reconciliation_required`, moves to `reconcile` state so the
- *   user is instructed to check order lookup before placing a new order.
+ *   user is instructed to check order lookup before placing a new order. Only
+ *   `confirmNoOrder()` (the user's own answer) leaves that state.
  */
 export class CheckoutOrderSubmitter {
   private state: CheckoutSubmitState = { phase: "idle" };
@@ -449,7 +462,7 @@ export class CheckoutOrderSubmitter {
 
   constructor(
     private readonly api: Pick<StoreBrowserApi, "placeOrder">,
-    newKey: () => string = () => crypto.randomUUID()
+    newKey: () => string = newOrderKey
   ) {
     this.newKey = newKey;
   }
@@ -458,17 +471,19 @@ export class CheckoutOrderSubmitter {
     return this.state;
   }
 
-  reset(): void {
-    this.state = { phase: "idle" };
+  /** The customer checked and there is no order: the next submit is a new one. */
+  confirmNoOrder(): void {
+    if (this.state.phase === "reconcile") this.state = { phase: "idle" };
   }
 
   async submit(body: PlaceStoreOrderRequest): Promise<StoreOrderCreatedView> {
-    const fingerprint = JSON.stringify(body);
     let key: string;
     let mode: "replay-only" | undefined;
+    let sent = body;
 
-    if (this.state.phase === "uncertain" && this.state.fingerprint === fingerprint) {
+    if (this.state.phase === "uncertain") {
       key = this.state.key;
+      sent = this.state.body;
       mode = "replay-only";
     } else if (this.state.phase === "reconcile") {
       throw new StoreApiError(409, { code: "idempotency_reconciliation_required" });
@@ -480,14 +495,24 @@ export class CheckoutOrderSubmitter {
     this.state = { phase: "submitting", key, replayOnly: mode === "replay-only" };
 
     try {
-      const created = await this.api.placeOrder(body, key, mode);
+      const created = await this.api.placeOrder(sent, key, mode);
       this.state = { phase: "idle" };
       return created;
     } catch (error) {
-      if (error instanceof StoreApiError && error.code === "idempotency_reconciliation_required") {
+      const refusedReplay =
+        mode === "replay-only" &&
+        error instanceof StoreApiError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408 &&
+        error.status !== 429;
+      if (
+        refusedReplay ||
+        (error instanceof StoreApiError && error.code === "idempotency_reconciliation_required")
+      ) {
         this.state = { phase: "reconcile", key, error };
       } else if (mode === "replay-only" || isUncertainNetworkError(error)) {
-        this.state = { phase: "uncertain", key, fingerprint, error };
+        this.state = { phase: "uncertain", key, body: sent, error };
       } else {
         this.state = { phase: "idle" };
       }

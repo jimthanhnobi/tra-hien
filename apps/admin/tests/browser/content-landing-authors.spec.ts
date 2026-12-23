@@ -198,7 +198,9 @@ test("Owner with staff.manage sees staff selector, gets 409 author_staff_already
   await authorModal.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(authorModal.getByText(/Nhân viên đã được liên kết với tác giả khác/)).toBeVisible();
   await selectCustomOption(authorModal, "Tài khoản nhân viên liên kết", { value: "" });
+  await expect(authorModal.getByText("Chưa lưu", { exact: true })).toBeVisible();
   await authorModal.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.getByRole("dialog", { name: "Đóng và bỏ thay đổi chưa lưu?" }).getByRole("button", { name: "Bỏ thay đổi" }).click();
   await expect(authorModal).toBeHidden();
   await page.getByRole("button", { name: "Nghệ nhân X", exact: true }).click();
   await expect(authorModal).toBeVisible();

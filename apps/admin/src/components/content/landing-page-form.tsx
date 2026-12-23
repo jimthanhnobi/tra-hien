@@ -46,6 +46,7 @@ import {
   EditorialSession,
   EditorialWarning,
   useEditorialReload,
+  useUnsavedChanges,
   versionConflict
 } from "./editorial-session";
 
@@ -355,6 +356,7 @@ function LandingPageForm({
 
   const reload = useEditorialReload(loadLatest, changed);
   const busy = save.isPending || publish.isPending || archive.isPending || reload.pending;
+  const unsaved = useUnsavedChanges(changed, busy, onClose);
   const stale =
     newer ||
     versionConflict(save.error) ||
@@ -369,6 +371,7 @@ function LandingPageForm({
 
   return (
     <div className="min-w-0 space-y-5">
+      {unsaved.dialog}
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
@@ -378,7 +381,7 @@ function LandingPageForm({
               size="icon"
               aria-label="Quay lại danh sách"
               title="Quay lại danh sách"
-              onClick={onClose}
+              onClick={unsaved.close}
             >
               <ArrowLeft size={16} aria-hidden="true" />
             </Button>
@@ -399,7 +402,7 @@ function LandingPageForm({
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {onClose && (
-            <Button variant="outline" size="md" onClick={onClose}>
+            <Button variant="outline" size="md" onClick={unsaved.close}>
               Đóng
             </Button>
           )}

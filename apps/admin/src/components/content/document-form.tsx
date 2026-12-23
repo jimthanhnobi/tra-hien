@@ -38,7 +38,7 @@ import { ProductRichText } from "../products/product-rich-text";
 import { SeoPageCheckPanel } from "../seo/seo-page-check-panel";
 import { AssetField, ReferenceFields, RichTools } from "./editor-tools";
 import { PAGE_KIND_LABELS, resolveContentStatusBadge, required, states } from "./content-utils";
-import { EditorialWarning, useEditorialReload, versionConflict } from "./editorial-session";
+import { EditorialWarning, useEditorialReload, useUnsavedChanges, versionConflict } from "./editorial-session";
 
 type Schema = components["schemas"];
 type Article = Schema["AdminArticle"];
@@ -260,12 +260,14 @@ export function DocumentForm({
   const busy = action.isPending || save.isPending || reload.pending;
   const previewChanged =
     article && !!previewQuery.data && previewQuery.data.article.rowVersion !== summary?.rowVersion;
+  const unsaved = useUnsavedChanges(changed, busy, onClose);
   const stale =
     newer || previewChanged || versionConflict(save.error) || versionConflict(action.error);
   const statusMeta = resolveContentStatusBadge(summary?.status ?? "draft");
 
   return (
     <div className="min-w-0 space-y-5">
+      {unsaved.dialog}
       {/* Workspace header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
@@ -275,7 +277,7 @@ export function DocumentForm({
               size="icon"
               aria-label="Quay lại danh sách"
               title="Quay lại danh sách"
-              onClick={onClose}
+              onClick={unsaved.close}
             >
               <ArrowLeft size={16} aria-hidden="true" />
             </Button>
@@ -298,7 +300,7 @@ export function DocumentForm({
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {onClose && (
-            <Button variant="outline" size="md" onClick={onClose}>
+            <Button variant="outline" size="md" onClick={unsaved.close}>
               Đóng
             </Button>
           )}

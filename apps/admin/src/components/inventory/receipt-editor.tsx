@@ -14,7 +14,8 @@ import {
   Plus,
   Trash2
 } from "lucide-react";
-import { ApiError, isConcurrencyConflict } from "../../lib/api";
+import { isConcurrencyConflict } from "../../lib/api";
+import { useRefusal } from "../../lib/use-refusal";
 import { cn } from "../../lib/cn";
 import {
   InventoryApi,
@@ -142,13 +143,16 @@ export function ReceiptDetail({
     queryFn: ({ signal }) => api.getReceipt(id, signal),
     refetchOnWindowFocus: false
   });
+  const refusal = useRefusal(query, id);
 
   if (query.isPending) {
     return <InlineLoading label="Đang tải phiếu nhập…" />;
   }
 
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.status === 404) {
+  const missing = refusal?.status === 404;
+  // A failed refetch keeps the open form and what was typed in it.
+  if (!query.data || refusal) {
+    if (missing) {
       return (
         <EmptyState
           icon={<FileX2 size={22} />}
@@ -167,7 +171,7 @@ export function ReceiptDetail({
     }
     return (
       <FormErrorBanner
-        error={query.error}
+        error={refusal ?? query.error}
         onReload={() => void query.refetch()}
         reloadLabel="Thử tải lại"
       />

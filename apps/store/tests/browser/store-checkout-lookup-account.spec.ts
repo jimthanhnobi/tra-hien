@@ -20,6 +20,15 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.fill("#contact-name", "Trần Thị Khách");
     await page.fill("#contact-phone", "0912345678");
     await page.fill("#contact-email", "khach.bi.mat@example.com");
+    // Nobody guesses where the parcel goes: both fields start empty and the order needs them.
+    await expect(page.locator("#shipping-province")).toHaveValue("");
+    await expect(page.locator("#shipping-ward")).toBeDisabled();
+    await expect(page.getByTestId("checkout-submit-btn")).toBeDisabled();
+    await expect(page.getByTestId("checkout-quote-hint")).toContainText("Chọn Tỉnh/Thành phố");
+    await page.selectOption("#shipping-province", "01");
+    await expect(page.getByTestId("checkout-submit-btn")).toBeEnabled();
+    await expect(page.locator("#shipping-ward")).toHaveValue("");
+    await page.locator("#shipping-ward").selectOption({ index: 1 });
     await page.fill("#shipping-address", "88 Phố Huế");
     await page.fill("#customer-note", "SIMULATE_PRICE_CHANGE");
     await page.check("#checkout-accept-terms");
@@ -71,6 +80,13 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
 
     await page.fill("#lookup-cancel-reason", "Đổi mẫu ấm");
     await page.getByTestId("lookup-cancel-btn").click();
+    await expect(page.getByTestId("confirm-dialog")).toContainText("Hủy đơn TH261205-0001?");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
+    await expect(page.getByTestId("lookup-status-label")).toHaveText("Chờ thanh toán");
+    await expect(page.getByTestId("lookup-cancel-btn")).toBeFocused();
+    await page.getByTestId("lookup-cancel-btn").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
     await expect(page.getByTestId("lookup-cancel-success")).toBeVisible();
     await expect(page.getByTestId("lookup-status-label")).toHaveText("Đã hủy");
   });
@@ -92,6 +108,9 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.getByTestId("account-tab-addresses").click();
     await page.fill("#addr-label", "Nhà riêng");
     await page.fill("#addr-line", "45 Phan Đình Phùng");
+    await expect(page.locator("#addr-province")).toHaveValue("");
+    await page.selectOption("#addr-province", "01");
+    await page.locator("#addr-ward").selectOption({ index: 1 });
     await page.getByRole("button", { name: "Lưu địa chỉ" }).click();
     await expect(page.locator("main")).toContainText("45 Phan Đình Phùng");
 
@@ -184,6 +203,10 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.getByTestId("pdp-add-to-cart").click();
     await expect(page.getByTestId("pdp-cart-feedback")).toBeVisible();
     await page.goto("/thanh-toan");
+    await page.fill("#checkout-referral-code", "REF234");
+    await page.getByTestId("checkout-apply-referral-btn").click();
+    await expect(page.locator("main")).toContainText("Vui lòng chọn Tỉnh/Thành phố trước khi áp dụng mã.");
+    await page.selectOption("#shipping-province", "01");
 
     await page.fill("#checkout-referral-code", "REF234");
     await page.getByTestId("checkout-apply-referral-btn").click();

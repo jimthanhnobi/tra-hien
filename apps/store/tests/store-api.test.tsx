@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CheckoutOrderSubmitter,
+  newOrderKey,
   StoreApiError,
   StoreBrowserApi,
   extractPriceChangedQuote,
@@ -79,10 +80,16 @@ test("StoreBrowserApi fetches fresh CSRF for unsafe methods and attaches X-CSRF-
   assert.equal(calls[2].csrf, "csrf-token-1");
 });
 
+test("order keys are distinct version 4 UUIDs", () => {
+  const keys = Array.from({ length: 200 }, newOrderKey);
+  assert.equal(new Set(keys).size, keys.length);
+  for (const key of keys) assert.match(key, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
 test("CheckoutOrderSubmitter enforces Idempotency-Key + replay-only on uncertain errors and resets on price_changed", async () => {
-  const dispatches: Array<{ key: string; mode?: string }> = [];
+  const dispatches: Array<{ key: string; mode?: string; total: number }> = [];
   let seq = 0;
-  let behavior: "network_error" | "price_changed" | "reconcile" | "ok" = "network_error";
+  let behavior: "network_error" | "price_changed" | "reconcile" | "ok" | 403 | 429 = "network_error";
 
   const sampleBody: PlaceStoreOrderRequest = {
     contact: { name: "Nguyễn Văn A", phone: "+84912345678", email: null },
@@ -106,10 +113,13 @@ test("CheckoutOrderSubmitter enforces Idempotency-Key + replay-only on uncertain
 
   const submitter = new CheckoutOrderSubmitter(
     {
-      placeOrder: async (_body, key, mode) => {
-        dispatches.push({ key, mode });
+      placeOrder: async (body, key, mode) => {
+        dispatches.push({ key, mode, total: Number(body.expectedTotalVnd) });
         if (behavior === "network_error") {
           throw new TypeError("Failed to fetch");
+        }
+        if (typeof behavior === "number") {
+          throw new StoreApiError(behavior, {});
         }
         if (behavior === "price_changed") {
           throw new StoreApiError(409, {
@@ -183,6 +193,36 @@ test("CheckoutOrderSubmitter enforces Idempotency-Key + replay-only on uncertain
   await assert.rejects(() => submitter.submit(sampleBody), (err) => {
     return err instanceof StoreApiError && err.code === "idempotency_reconciliation_required";
   });
+  assert.equal(dispatches.length, 5, "nothing is sent while the customer has not checked");
+
+  // 5. The customer confirms there is no order -> the next submit is a new order with a new key
+  submitter.confirmNoOrder();
+  behavior = "network_error";
+  await assert.rejects(() => submitter.submit(sampleBody));
+  assert.equal(dispatches[5].mode, undefined);
+  assert.notEqual(dispatches[5].key, dispatches[4].key);
+
+  // 6. Editing the form after a lost connection still asks about the ORIGINAL order first, and
+  //    confirmNoOrder() cannot skip that question.
+  submitter.confirmNoOrder();
+  behavior = "ok";
+  await submitter.submit({ ...sampleBody, expectedTotalVnd: 1 });
+  assert.deepEqual(dispatches[6], { key: dispatches[5].key, mode: "replay-only", total: 3500000 });
+
+  // 7. A replay that is only slowed down can be asked again; one that is refused has no more answers.
+  behavior = "network_error";
+  await assert.rejects(() => submitter.submit(sampleBody));
+  behavior = 429;
+  await assert.rejects(() => submitter.submit(sampleBody));
+  assert.equal(submitter.getState().phase, "uncertain");
+  behavior = 403;
+  await assert.rejects(() => submitter.submit(sampleBody));
+  assert.equal(submitter.getState().phase, "reconcile");
+
+  // 8. The same refusal of a first dispatch means no order was made.
+  submitter.confirmNoOrder();
+  await assert.rejects(() => submitter.submit(sampleBody));
+  assert.equal(submitter.getState().phase, "idle");
 });
 
 test("StoreBrowserApi getAccountConsents and putAccountConsents enforce CSRF and no-store", async () => {

@@ -158,6 +158,45 @@ test("category background changes preserve local fields", async ({ page }) => {
   expect(mock.writes).toHaveLength(0);
 });
 
+for (const resource of ["articles", "article-categories"] as const) {
+  test(resource + " asks before closing or leaving with unsaved text", async ({ page }) => {
+    const mock = await mockEditorial(page, resource);
+    await openEditor(page, resource);
+    const field = resource === "articles" ? title(page) : page.getByRole("textbox", { name: /^Tên\s*\*?$/ });
+    const close = page.getByRole("button", { name: "Đóng", exact: true });
+
+    await close.click(); // Nothing typed: no question.
+    await expect(field).toHaveCount(0);
+    await page.getByRole("button", { name: "Version 1", exact: true }).click();
+
+    await field.fill("Unsaved text");
+    await close.click();
+    const dialog = page.getByRole("dialog", { name: "Đóng và bỏ thay đổi chưa lưu?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Soạn tiếp" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(field).toHaveValue("Unsaved text");
+
+    if (resource === "articles") {
+      await page.getByRole("navigation").getByRole("link").first().click();
+      const leave = page.getByRole("dialog", { name: "Rời trang và bỏ thay đổi chưa lưu?" });
+      await leave.getByRole("button", { name: "Ở lại", exact: true }).click();
+      await expect(field).toHaveValue("Unsaved text");
+
+      // The tabs are buttons, not links, and unmount the editor too.
+      await clickSegmentedTab(page, "Trang tĩnh", { exact: true });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Soạn tiếp" }).click();
+      await expect(field).toHaveValue("Unsaved text");
+    }
+
+    await close.click();
+    await dialog.getByRole("button", { name: "Bỏ thay đổi" }).click();
+    await expect(field).toHaveCount(0);
+    expect(mock.writes).toHaveLength(0);
+  });
+}
+
 test("a pending save response cannot replace the editor for another entity", async ({ page }) => {
   const mock = await mockEditorial(page);
   await openEditor(page);
@@ -166,6 +205,10 @@ test("a pending save response cannot replace the editor for another entity", asy
   await page.getByRole("button", { name: "Lưu nội dung" }).first().click();
   await expect.poll(() => mock.writes).toEqual([{ id: first, version: "1" }]);
   await page.getByRole("button", { name: "Đóng", exact: true }).click();
+  // The save can still fail, so closing now has to be a deliberate choice.
+  const closing = page.getByRole("dialog", { name: "Đóng và bỏ thay đổi chưa lưu?" });
+  await expect(closing).toContainText("đang lưu");
+  await closing.getByRole("button", { name: "Bỏ thay đổi" }).click();
   await page.getByRole("button", { name: "Second entity", exact: true }).click();
   await expect(title(page)).toHaveValue("Second entity");
   await title(page).fill("Unsaved second entity");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 type IconProps = { className?: string; "aria-hidden"?: boolean | "true" | "false" };
 const mkIcon = (d: string) =>
@@ -41,6 +41,8 @@ import {
   countWithdrawnTransitions
 } from "@/lib/account-consents";
 import { formatDateTimeVn, formatVnd, paymentMethodLabel, paymentStatusLabel } from "@/lib/format";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadErrorPanel } from "@/components/load-error-panel";
 import { useStoreCart } from "@/components/store-cart-context";
 import { VietQrCard } from "@/components/vietqr-card";
 import {
@@ -116,6 +118,8 @@ function PhoneVerificationNotice({ title, children }: { title: string; children:
   );
 }
 
+type AccountSection = "addresses" | "orders" | "provinces" | "privacy" | "referral";
+
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
 export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
@@ -125,6 +129,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [tab, setTab] = useState<AccountTab>(initialTab);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failedSections, setFailedSections] = useState<ReadonlySet<AccountSection>>(new Set());
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Profile form
   const [fullName, setFullName] = useState("");
@@ -132,6 +139,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
   // Addresses
   const [addresses, setAddresses] = useState<AccountAddressView[]>([]);
+  const wardRequestRef = useRef(0);
   const [provinces, setProvinces] = useState<Array<{ code: string; name: string }>>([]);
   const [wards, setWards] = useState<Array<{ code: string; name: string }>>([]);
   const [addrLabel, setAddrLabel] = useState("");
@@ -145,6 +153,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   // Orders
   const [orders, setOrders] = useState<AccountOrderSummaryView[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<AccountOrderDetailView | null>(null);
+  const [cancelCode, setCancelCode] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   // Security
   const [currentPassword, setCurrentPassword] = useState("");
@@ -159,6 +169,43 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [referral, setReferral] = useState<AccountReferralView | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
+  // Each part stands alone: one that fails says so instead of showing "none", the others still work,
+  // and trying it again does not touch what the customer typed in another part.
+  // One request per part at a time: a slower second answer must not undo what was changed after the first.
+  const sectionRequestsRef = useRef(new Map<AccountSection, Promise<void>>());
+  const addressWritesRef = useRef(0);
+  const loadSection = useCallback((section: AccountSection): Promise<void> => {
+    const running = sectionRequestsRef.current.get(section);
+    if (running) return running;
+    const request = (async () => {
+      try {
+        if (section === "addresses") {
+          let list: AccountAddressView[];
+          let writes: number;
+          do {
+            writes = addressWritesRef.current; // An address saved meanwhile is missing from this list.
+            list = await storeApi.getAccountAddresses();
+          } while (writes !== addressWritesRef.current);
+          setAddresses(list);
+        }
+        else if (section === "orders") setOrders((await storeApi.getAccountOrders(1, 20)).items);
+        else if (section === "provinces") setProvinces((await storeApi.getProvinces()).items);
+        else if (section === "referral") setReferral(await storeApi.getAccountReferral());
+        else {
+          const view = await storeApi.getAccountConsents();
+          setConsents(view);
+          setConsentDraft(buildConsentDraft(view.items));
+        }
+        setFailedSections((current) => new Set([...current].filter((item) => item !== section)));
+      } catch (err) {
+        if (err instanceof StoreApiError && err.status === 401) setProfile(null);
+        else setFailedSections((current) => new Set(current).add(section));
+      }
+    })().finally(() => sectionRequestsRef.current.delete(section));
+    sectionRequestsRef.current.set(section, request);
+    return request;
+  }, []);
+
   useEffect(() => {
     let active = true;
     async function init() {
@@ -171,34 +218,18 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         setAddrReceiver(p.fullName ?? "");
         setAddrPhone(p.phoneE164);
 
-        const [addrList, orderPage, provList, consentView, referralView] = await Promise.all([
-          storeApi.getAccountAddresses(),
-          storeApi.getAccountOrders(1, 20),
-          storeApi.getProvinces(),
-          p.profileLocked ? null : storeApi.getAccountConsents(),
-          p.historyUnlockedAt ? storeApi.getAccountReferral() : null
-        ]);
-        if (!active) return;
-        setAddresses(addrList);
-        setOrders(orderPage.items);
-        setProvinces(provList.items);
-        setConsents(consentView);
-        setConsentDraft(buildConsentDraft(consentView?.items ?? []));
-        setReferral(referralView);
-        const firstProv = provList.items[0]?.code ?? "";
-        if (firstProv) {
-          setAddrProvince(firstProv);
-          const wardRes = await storeApi.getWards(firstProv);
-          if (!active) return;
-          setWards(wardRes.items);
-          setAddrWard(wardRes.items[0]?.code ?? "");
-        }
+        const sections: AccountSection[] = ["addresses", "orders", "provinces"];
+        if (!p.profileLocked) sections.push("privacy");
+        if (p.historyUnlockedAt) sections.push("referral");
+        await Promise.all(sections.map(loadSection));
       } catch (err) {
         if (!active) return;
         if (err instanceof StoreApiError && err.status === 401) {
           setProfile(null);
         } else {
-          setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể tải tài khoản.");
+          setLoadError(
+            err instanceof StoreApiError ? err.message : "Không thể tải tài khoản. Vui lòng kiểm tra kết nối mạng."
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -208,7 +239,13 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadKey, loadSection]);
+
+  function reload() {
+    setLoading(true);
+    setLoadError(null);
+    setReloadKey((n) => n + 1);
+  }
 
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -238,14 +275,18 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   }
 
   async function handleProvinceChange(code: string) {
+    const request = ++wardRequestRef.current;
     setAddrProvince(code);
+    setWards([]);
+    setAddrWard("");
+    if (!code) return;
     try {
       const res = await storeApi.getWards(code);
-      setWards(res.items);
-      setAddrWard(res.items[0]?.code ?? "");
+      if (request === wardRequestRef.current) setWards(res.items);
     } catch {
-      setWards([]);
-      setAddrWard("");
+      if (request !== wardRequestRef.current) return;
+      setAddrProvince("");
+      setErrorMessage("Không tải được danh sách phường/xã. Vui lòng chọn lại tỉnh/thành phố.");
     }
   }
 
@@ -263,9 +304,11 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         addressLine: addrLine.trim(),
         isDefault: addrDefault
       });
+      addressWritesRef.current += 1;
       setAddresses((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
       setAddrLabel("");
       setAddrLine("");
+      setAddrWard("");
       setAddrDefault(false);
       setStatusMessage("Đã thêm địa chỉ mới vào sổ địa chỉ.");
     } catch (err) {
@@ -278,6 +321,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     setErrorMessage(null);
     try {
       await storeApi.deleteAccountAddress(id);
+      addressWritesRef.current += 1;
       setAddresses((prev) => prev.filter((a) => a.id !== id));
       setStatusMessage("Đã xóa địa chỉ.");
     } catch (err) {
@@ -298,6 +342,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   async function handleCancelAccountOrder(orderCode: string) {
     setStatusMessage(null);
     setErrorMessage(null);
+    setCancelling(true);
     try {
       const updated = await storeApi.cancelAccountOrder(orderCode, "Khách tự hủy trong tài khoản");
       setSelectedOrder(updated);
@@ -310,7 +355,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       );
       setStatusMessage(`Đã hủy đơn hàng ${orderCode}.`);
     } catch (err) {
-      setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể hủy đơn hàng.");
+      setErrorMessage(err instanceof StoreApiError ? err.message : "Mất kết nối khi hủy đơn, chưa rõ đơn đã hủy hay chưa. Vui lòng tải lại trang để xem trạng thái đơn.");
+    } finally {
+      setCancelling(false);
+      setCancelCode(null);
     }
   }
 
@@ -368,12 +416,19 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   }
 
   async function handleLogout() {
+    setStatusMessage(null);
+    setErrorMessage(null);
     try {
       await storeApi.logoutAccount();
-    } finally {
-      setProfile(null);
-      await refreshCartCount();
+    } catch (err) {
+      // On a shared computer, looking signed out while the session is alive is worse than an error.
+      if (!(err instanceof StoreApiError && err.status === 401)) {
+        setErrorMessage("Chưa đăng xuất được, tài khoản vẫn đang mở trên máy này. Vui lòng thử lại.");
+        return;
+      }
     }
+    setProfile(null);
+    await refreshCartCount();
   }
 
   if (loading) {
@@ -382,6 +437,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         Đang tải thông tin tài khoản...
       </div>
     );
+  }
+
+  if (loadError) {
+    return <LoadErrorPanel message={loadError} onRetry={reload} />;
   }
 
   if (!profile) {
@@ -455,8 +514,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           {(
             [
               ["profile", "Hồ sơ"],
-              ["orders", `Đơn hàng (${orders.length})`],
-              ["addresses", `Sổ địa chỉ (${addresses.length})`],
+              ["orders", failedSections.has("orders") ? "Đơn hàng" : `Đơn hàng (${orders.length})`],
+              ["addresses", failedSections.has("addresses") ? "Sổ địa chỉ" : `Sổ địa chỉ (${addresses.length})`],
               ["referral", "Giới thiệu bạn bè"],
               ["privacy", "Quyền riêng tư & Nhận tin"],
               ["security", "Mật khẩu & bảo mật"]
@@ -580,7 +639,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         >
           <div className="min-w-0 space-y-3">
             <h2 className="text-xl font-bold text-[#0A0A0A]">Sổ địa chỉ đã lưu</h2>
-            {addresses.length === 0 ? (
+            {failedSections.has("addresses") ? (
+              <LoadErrorPanel message="Chưa tải được sổ địa chỉ." onRetry={() => loadSection("addresses")} />
+            ) : addresses.length === 0 ? (
               <p className="rounded-none border border-[#EAEAEA] bg-white p-6 text-sm text-[#474747]">
                 Chưa có địa chỉ nào được lưu.
               </p>
@@ -666,16 +727,26 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <select
                   id="addr-province"
+                  required
                   value={addrProvince}
                   onChange={(e) => handleProvinceChange(e.target.value)}
                   className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
+                  <option value="">-- Chọn Tỉnh/Thành --</option>
                   {provinces.map((p) => (
                     <option key={p.code} value={p.code}>
                       {p.name}
                     </option>
                   ))}
                 </select>
+                {failedSections.has("provinces") ? (
+                  <p role="alert" className="mt-1 text-xs text-[var(--bad-fg)]">
+                    Không tải được danh sách tỉnh/thành.{" "}
+                    <button type="button" onClick={() => void loadSection("provinces")} className="font-semibold underline">
+                      Tải lại
+                    </button>
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label htmlFor="addr-ward" className="block text-xs font-medium text-[#0A0A0A]">
@@ -683,10 +754,13 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <select
                   id="addr-ward"
+                  required
+                  disabled={!addrProvince}
                   value={addrWard}
                   onChange={(e) => setAddrWard(e.target.value)}
                   className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
+                  <option value="">-- Chọn Phường/Xã --</option>
                   {wards.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.name}
@@ -735,7 +809,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           className="space-y-6"
         >
           <h2 className="text-xl font-bold text-[#0A0A0A]">Lịch sử đơn hàng</h2>
-          {orders.length === 0 ? (
+          {failedSections.has("orders") ? (
+            <LoadErrorPanel message="Chưa tải được danh sách đơn hàng." onRetry={() => loadSection("orders")} />
+          ) : orders.length === 0 ? (
             <p className="rounded-none border border-[#EAEAEA] bg-white p-6 text-sm text-[#474747]">
               Chưa có đơn hàng nào trong danh sách hiện tại.
             </p>
@@ -802,11 +878,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               {selectedOrder.canCancel ? (
                 <button
                   type="button"
-                  onClick={() => handleCancelAccountOrder(selectedOrder.orderCode)}
+                  onClick={() => setCancelCode(selectedOrder.orderCode)}
                   className="rounded-[2px] border border-[var(--bad-fg)] bg-white px-4 py-2 text-sm font-semibold text-[var(--bad-fg)] transition-colors hover:bg-[var(--bad-bg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   Hủy đơn hàng này
                 </button>
+              ) : null}
+              {cancelCode ? (
+                <ConfirmDialog
+                  title={`Hủy đơn ${cancelCode}?`}
+                  confirmLabel="Hủy đơn"
+                  busyLabel="Đang hủy đơn..."
+                  cancelLabel="Giữ đơn"
+                  busy={cancelling}
+                  onConfirm={() => void handleCancelAccountOrder(cancelCode)}
+                  onClose={() => setCancelCode(null)}
+                >
+                  Đơn đã hủy không khôi phục được. Muốn mua lại, bạn cần đặt đơn mới.
+                </ConfirmDialog>
               ) : null}
             </section>
           ) : null}
@@ -851,6 +940,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </div>
           ) : null}
 
+          {consents ? (
           <form onSubmit={handleSaveConsents} className="space-y-5" data-testid="account-consents-form">
             <div className="grid gap-4 md:grid-cols-2">
               {ACCOUNT_CONSENT_CHANNELS.map((channel) => {
@@ -959,6 +1049,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               </button>
             </div>
           </form>
+          ) : (
+            <LoadErrorPanel message="Chưa tải được tùy chọn nhận tin của bạn." onRetry={() => loadSection("privacy")} />
+          )}
         </section>
       ) : null}
 
@@ -980,7 +1073,13 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         </section>
       ) : null}
 
-      {tab === "referral" && profile.historyUnlockedAt ? (
+      {tab === "referral" && failedSections.has("referral") ? (
+        <div id="account-panel-referral" role="tabpanel" aria-labelledby="account-tab-referral">
+          <LoadErrorPanel message="Chưa tải được mã giới thiệu và mã giảm giá." onRetry={() => loadSection("referral")} />
+        </div>
+      ) : null}
+
+      {tab === "referral" && profile.historyUnlockedAt && !failedSections.has("referral") ? (
         <section
           id="account-panel-referral"
           role="tabpanel"

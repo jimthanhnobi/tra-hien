@@ -38,6 +38,8 @@ import {
 } from "@/lib/order-confirmation";
 import { formatVnd, normalizeVnPhone, paymentMethodLabel, toNumber } from "@/lib/format";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
+import { LoadErrorPanel } from "@/components/load-error-panel";
+import { clearOrderSent, hasUnansweredOrder, markOrderSent } from "@/lib/unanswered-order";
 import { useStoreCart } from "@/components/store-cart-context";
 
 type ProvinceOption = { code: string; name: string };
@@ -53,6 +55,55 @@ function quoteToGa4Items(quote: StoreCheckoutQuoteView): Ga4ItemInput[] {
       price: toNumber(line.unitPriceVnd),
       quantity: toNumber(line.quantity)
     }));
+}
+
+function cartToGa4Items(cart: StoreCartView | null): Ga4ItemInput[] {
+  if (!cart || cart.items.some((item) => !item.isAvailable)) return [];
+  return cart.items.map((item) => ({
+    itemId: item.sku,
+    itemName: item.productName,
+    itemVariant: item.variantName,
+    price: toNumber(item.unitPriceVnd ?? 0),
+    quantity: toNumber(item.quantity)
+  }));
+}
+
+type OrderAttempt = {
+  payload: PlaceStoreOrderRequest;
+  lines: StoreCheckoutQuoteView["lines"];
+};
+
+/** Where to look for an order whose answer never came, and the way on when there is none. */
+function CheckOrderFirst({ signedIn, onNoOrder }: { signedIn: boolean; onNoOrder: () => void }) {
+  const linkClass = "font-semibold text-[#8A4B16] underline transition-colors hover:text-[#3B1F11]";
+  return (
+    <>
+      <p className="mt-1">
+        {signedIn
+          ? "Hãy xem mục Đơn hàng trong tài khoản (đăng nhập lại nếu được yêu cầu), xem email xác nhận hoặc gọi cửa hàng để hỏi."
+          : "Hãy xem email xác nhận, tra cứu nếu bạn có mã đơn, hoặc gọi cửa hàng để hỏi."}{" "}
+        Nếu đã có đơn thì không cần đặt lại. Nếu chưa có, hoặc muốn mua thêm, bạn có thể đặt đơn mới.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        {signedIn ? (
+          <Link href="/tai-khoan?tab=orders" target="_blank" className={linkClass}>
+            Đơn hàng của tôi (mở trang mới)
+          </Link>
+        ) : null}
+        <Link href="/tra-cuu-don" target="_blank" className={linkClass}>
+          Tra cứu đơn hàng (mở trang mới)
+        </Link>
+        <button
+          type="button"
+          data-testid="checkout-confirm-no-order"
+          onClick={onNoOrder}
+          className="rounded-[2px] border border-[#3B1F11] bg-white px-3 py-1.5 font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+        >
+          Tôi đã kiểm tra, cho tôi đặt đơn mới
+        </button>
+      </div>
+    </>
+  );
 }
 
 export function CheckoutClient({ settings }: { settings: PublicSettings | null }) {
@@ -110,30 +161,44 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [reconcileRequired, setReconcileRequired] = useState(false);
+  // The order whose answer never arrived. Until it is settled the form is locked: the server may have
+  // created it and emptied the cart, so nothing typed or quoted now can describe it.
+  const [unsettled, setUnsettled] = useState<OrderAttempt | null>(null);
+  // An order sent before this page was reloaded, still without an answer.
+  const [earlierOrder, setEarlierOrder] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [wardsError, setWardsError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const wardRequestRef = useRef(0);
+  const quoteRequestRef = useRef(0);
 
   const loadWards = useCallback(async (provCode: string, preselectWard?: string) => {
-    if (!provCode) {
-      setWards([]);
-      setWardCode("");
-      return;
-    }
+    // The customer picks the ward: a guessed one sends the parcel to the wrong place.
+    const request = ++wardRequestRef.current;
+    setWards([]);
+    setWardCode("");
+    setWardsError(false);
+    if (!provCode) return;
     try {
       const res = await storeApi.getWards(provCode);
+      if (request !== wardRequestRef.current) return;
       setWards(res.items);
       if (preselectWard && res.items.some((w) => w.code === preselectWard)) {
         setWardCode(preselectWard);
-      } else {
-        setWardCode(res.items[0]?.code ?? "");
       }
     } catch {
-      setWards([]);
-      setWardCode("");
+      if (request === wardRequestRef.current) setWardsError(true);
     }
   }, []);
 
   const fetchQuote = useCallback(
     async (provCode: string, voucher?: string, referral?: string): Promise<StoreCheckoutQuoteView | null> => {
-      if (!provCode) return null;
+      const request = ++quoteRequestRef.current; // Only the latest province or code may set the total.
+      if (!provCode) {
+        setQuote(null);
+        setQuoteLoading(false);
+        return null;
+      }
       setQuoteLoading(true);
       setQuoteError(null);
       try {
@@ -142,13 +207,15 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           discountCode: voucher?.trim() || null,
           referralCode: referral?.trim() || null
         });
+        if (request !== quoteRequestRef.current) return null;
         setQuote(result);
         return result;
       } catch (err) {
+        if (request !== quoteRequestRef.current) return null;
         setQuoteError(err instanceof StoreApiError ? err.message : "Không thể tính báo giá đơn hàng.");
         return null;
       } finally {
-        setQuoteLoading(false);
+        if (request === quoteRequestRef.current) setQuoteLoading(false);
       }
     },
     []
@@ -192,36 +259,39 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
   useEffect(() => {
     if (!analyticsGranted || loading || beginCheckoutSentRef.current) return;
-    if (!quote || quote.hasUnavailableItems || quote.lines.length === 0) return;
-    const items = quoteToGa4Items(quote);
+    if (quote?.hasUnavailableItems) return;
+    // Checkout begins when the page opens; a guest has no quote until a province is chosen.
+    const items = quote ? quoteToGa4Items(quote) : cartToGa4Items(cart);
     if (items.length === 0) return;
     const sent = trackEvent(
       "begin_checkout",
       buildBeginCheckoutParams({
-        valueVnd: toNumber(quote.totalVnd),
+        valueVnd: toNumber(quote?.totalVnd ?? cart?.merchandiseVnd ?? 0),
         items
       })
     );
     if (sent) {
       beginCheckoutSentRef.current = true;
     }
-  }, [analyticsGranted, loading, quote, trackEvent]);
+  }, [analyticsGranted, cart, loading, quote, trackEvent]);
 
   useEffect(() => {
     let active = true;
     async function init() {
       setLoading(true);
+      setLoadError(null);
       try {
         const [cartData, provinceList] = await Promise.all([
           storeApi.getCart(),
           storeApi.getProvinces()
         ]);
         if (!active) return;
+        setEarlierOrder(hasUnansweredOrder());
         setCart(cartData);
         setTotalQuantity(toNumber(cartData.totalQuantity));
         setProvinces(provinceList.items);
 
-        let initialProvince = provinceList.items[0]?.code ?? "";
+        let initialProvince = "";
         let initialWard: string | undefined;
 
         try {
@@ -263,8 +333,8 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
         }
       } catch (err) {
         if (active) {
-          setSubmitError(
-            err instanceof StoreApiError ? err.message : "Không thể tải dữ liệu thanh toán."
+          setLoadError(
+            err instanceof StoreApiError ? err.message : "Không thể tải dữ liệu thanh toán. Vui lòng kiểm tra kết nối mạng."
           );
         }
       } finally {
@@ -275,12 +345,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     return () => {
       active = false;
     };
-  }, [fetchQuote, loadWards, setTotalQuantity]);
+  }, [fetchQuote, loadWards, setTotalQuantity, reloadKey]);
 
   async function handleProvinceChange(nextCode: string) {
     setProvinceCode(nextCode);
     setPriceChangedNotice(null);
-    await loadWards(nextCode);
+    // Side by side: a slow ward list must not start a quote after a newer province or code did.
+    void loadWards(nextCode);
     const updatedQuote = await fetchQuote(nextCode, discountCode, referralCode);
     if (nextCode && updatedQuote) {
       // Zero-PII shipping tier event only; never sends address, province, ward, name, or phone.
@@ -295,6 +366,10 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
       setQuoteError("Mỗi đơn chỉ áp dụng tối đa 1 mã (mã giảm giá hoặc mã giới thiệu).");
       return;
     }
+    if (!provinceCode) {
+      setQuoteError("Vui lòng chọn Tỉnh/Thành phố trước khi áp dụng mã.");
+      return;
+    }
     await fetchQuote(provinceCode, discountCode, referralCode);
   }
 
@@ -304,7 +379,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     setSameAsContact(false);
     setAddressLine(addr.addressLine);
     setProvinceCode(addr.provinceCode);
-    await loadWards(addr.provinceCode, addr.wardCode ?? undefined);
+    void loadWards(addr.provinceCode, addr.wardCode ?? undefined);
     const updatedQuote = await fetchQuote(addr.provinceCode, discountCode, referralCode);
     if (updatedQuote) {
       lastShippingTierSentRef.current = null;
@@ -319,8 +394,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
   async function handlePlaceOrder(event: React.FormEvent) {
     event.preventDefault();
+    if (submitting || reconcileRequired || earlierOrder) return;
     setSubmitError(null);
-    setReconcileRequired(false);
+
+    if (unsettled) {
+      await sendOrder(unsettled);
+      return;
+    }
 
     if (!quote || quote.hasUnavailableItems || quote.lines.length === 0) {
       setSubmitError("Giỏ hàng hiện không có sản phẩm hợp lệ để đặt đơn.");
@@ -389,13 +469,18 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
       emitPaymentInfo(paymentMethod, quote);
     }
 
-    const previousTotal = quote.totalVnd;
+    await sendOrder({ payload, lines: quote.lines });
+  }
+
+  async function sendOrder(attempt: OrderAttempt) {
     setSubmitting(true);
+    setPriceChangedNotice(null);
+    const mark = markOrderSent();
     try {
-      const created = await submitterRef.current.submit(payload);
+      const created = await submitterRef.current.submit(attempt.payload);
       const snapshot = buildOrderConfirmationSnapshot(
         created,
-        quote.lines
+        attempt.lines
           .filter((l) => l.isAvailable)
           .map((l) => ({
             sku: l.sku,
@@ -406,32 +491,53 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           }))
       );
       saveOrderConfirmationSnapshot(snapshot);
+      clearOrderSent(mark);
       setTotalQuantity(0);
+      // The button stays off until the confirmation page opens: another press would be a new order.
       router.push(`/dat-hang-thanh-cong/${encodeURIComponent(created.orderCode)}`);
     } catch (error) {
-      const freshQuote = extractPriceChangedQuote(error);
+      const phase = submitterRef.current.getState().phase;
+      setUnsettled(phase === "uncertain" || phase === "reconcile" ? attempt : null);
+      if (phase === "idle") clearOrderSent(mark);
+      const freshQuote = phase === "idle" ? extractPriceChangedQuote(error) : null;
       if (freshQuote) {
         setQuote(freshQuote);
         setPriceChangedNotice({
-          previousTotalVnd: previousTotal,
+          previousTotalVnd: attempt.payload.expectedTotalVnd,
           newTotalVnd: freshQuote.totalVnd
         });
         setSubmitError(
           "Giá sản phẩm hoặc phí vận chuyển đã thay đổi. Vui lòng xem lại báo giá mới và bấm đặt hàng lại để xác nhận."
         );
-      } else if (error instanceof StoreApiError && error.code === "idempotency_reconciliation_required") {
+      } else if (phase === "reconcile") {
         setReconcileRequired(true);
-        setSubmitError(error.message);
+        setSubmitError("Chưa xác định được đơn vừa gửi đã được tạo hay chưa.");
+      } else if (phase === "uncertain" && error instanceof StoreApiError && error.status === 429) {
+        setSubmitError(`${error.message} Đơn vừa gửi vẫn đang chờ kiểm tra.`);
+      } else if (phase === "idle" && error instanceof StoreApiError && error.fields.cart?.includes("cart_empty")) {
+        setSubmitError(
+          "Giỏ hàng đã trống, có thể bạn đã đặt đơn này ở một tab khác. Hãy xem email xác nhận hoặc tra cứu đơn trước khi đặt lại."
+        );
       } else {
         setSubmitError(
-          error instanceof StoreApiError
-            ? error.message
-            : "Kết nối bị gián đoạn khi gửi đơn. Bạn có thể bấm Đặt hàng lại để kiểm tra an toàn không tạo đơn trùng."
+          phase === "uncertain"
+            ? "Kết nối bị gián đoạn khi gửi đơn. Đơn có thể đã được tạo. Bấm “Kiểm tra đơn vừa gửi” để xem kết quả; hệ thống không tạo đơn trùng."
+            : error instanceof Error
+              ? error.message
+              : "Không thể đặt đơn. Vui lòng thử lại."
         );
       }
-    } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleNoOrder() {
+    submitterRef.current.confirmNoOrder();
+    clearOrderSent();
+    setEarlierOrder(false);
+    setReconcileRequired(false);
+    setUnsettled(null);
+    setSubmitError(null);
   }
 
   if (loading) {
@@ -442,8 +548,30 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     );
   }
 
-  if (!cart || cart.items.length === 0) {
+  if (loadError || !cart) {
     return (
+      <LoadErrorPanel
+        message={loadError ?? "Không thể tải dữ liệu thanh toán."}
+        onRetry={() => setReloadKey((n) => n + 1)}
+      />
+    );
+  }
+
+  const earlierOrderNotice = earlierOrder ? (
+    <div
+      role="alert"
+      data-testid="checkout-earlier-order"
+      className="rounded-[2px] border border-[var(--warn-fg)]/35 bg-[var(--warn-bg)] p-4 text-sm text-[var(--warn-fg)]"
+    >
+      <p className="font-bold">Lần đặt hàng trước chưa nhận được kết quả, đơn có thể đã được tạo.</p>
+      <CheckOrderFirst signedIn={account !== null} onNoOrder={handleNoOrder} />
+    </div>
+  ) : null;
+
+  if (cart.items.length === 0) {
+    return (
+      <div className="space-y-6">
+      {earlierOrderNotice}
       <div className="rounded-none border border-[#EAEAEA] bg-white p-10 text-center">
         <p className="text-lg font-semibold text-[#0A0A0A]">Giỏ hàng của bạn đang trống</p>
         <p className="mt-2 text-sm text-[#474747]">
@@ -456,11 +584,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           Về trang chủ
         </Link>
       </div>
+      </div>
     );
   }
 
   if (cart.hasUnavailableItems) {
     return (
+      <div className="space-y-6">
+      {earlierOrderNotice}
       <div className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-6 text-sm text-[var(--bad-fg)]">
         <p className="font-semibold">Giỏ hàng có sản phẩm không còn khả dụng.</p>
         <p className="mt-1">Vui lòng quay lại giỏ hàng để xóa các sản phẩm không khả dụng trước khi đặt đơn.</p>
@@ -470,6 +601,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
         >
           Quay lại giỏ hàng
         </Link>
+      </div>
       </div>
     );
   }
@@ -491,6 +623,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
       </div>
 
       <div className="min-w-0 space-y-6">
+        {earlierOrderNotice}
         {priceChangedNotice ? (
           <div
             role="alert"
@@ -520,14 +653,12 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             className="rounded-[2px] border border-[var(--bad-fg)]/30 bg-[var(--bad-bg)] p-4 text-sm text-[var(--bad-fg)]"
           >
             <p>{submitError}</p>
-            {reconcileRequired ? (
-              <Link href="/tra-cuu-don" className="mt-2 inline-block font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
-                Đi tới trang Tra cứu đơn hàng →
-              </Link>
-            ) : null}
+            {reconcileRequired ? <CheckOrderFirst signedIn={account !== null} onNoOrder={handleNoOrder} /> : null}
           </div>
         ) : null}
 
+        <fieldset disabled={unsettled !== null} data-testid="checkout-form-fields" className="min-w-0 space-y-6">
+        <legend className="sr-only">Thông tin đặt hàng</legend>
         <section className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
           <h2 className="border-b border-[#EAEAEA] pb-3 text-lg font-bold text-[#0A0A0A]">1. Thông tin người đặt</h2>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -651,6 +782,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <select
                 id="shipping-province"
+                required
                 value={provinceCode}
                 onChange={(e) => handleProvinceChange(e.target.value)}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
@@ -669,6 +801,9 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <select
                 id="shipping-ward"
+                required
+                disabled={!provinceCode}
+                aria-describedby={wardsError ? "shipping-ward-error" : undefined}
                 value={wardCode}
                 onChange={(e) => setWardCode(e.target.value)}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
@@ -680,6 +815,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   </option>
                 ))}
               </select>
+              {wardsError ? (
+                <p id="shipping-ward-error" role="alert" className="mt-1 text-xs text-[var(--bad-fg)]">
+                  Không tải được danh sách phường/xã.{" "}
+                  <button type="button" onClick={() => void loadWards(provinceCode)} className="font-semibold underline">
+                    Thử lại
+                  </button>
+                </p>
+              ) : null}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="shipping-address" className="block text-sm font-medium text-[#0A0A0A]">
@@ -801,6 +944,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             </span>
           </label>
         </section>
+        </fieldset>
       </div>
 
       <aside className="min-w-0 space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6">
@@ -809,7 +953,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           <button
             type="button"
             onClick={handleApplyCodes}
-            disabled={quoteLoading}
+            disabled={quoteLoading || unsettled !== null}
             className="inline-flex items-center gap-1 text-xs font-medium text-[#8A4B16] transition-colors hover:text-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -817,7 +961,8 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
           </button>
         </div>
 
-        <div className="space-y-3 border-y border-[#EAEAEA] py-4">
+        <fieldset disabled={unsettled !== null} className="min-w-0 space-y-3 border-y border-[#EAEAEA] py-4">
+          <legend className="sr-only">Mã giảm giá hoặc mã giới thiệu</legend>
           <div>
             <label htmlFor="checkout-discount-code" className="block text-xs font-medium text-[#474747]">
               Mã giảm giá (Voucher)
@@ -870,7 +1015,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               {quoteError}
             </p>
           ) : null}
-        </div>
+        </fieldset>
 
         {quote ? (
           <>
@@ -912,20 +1057,35 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             </dl>
           </>
         ) : (
-          <p className="text-sm text-[#474747]">
-            {quoteLoading ? "Đang tính báo giá..." : "Chọn Tỉnh/Thành phố để xem phí giao hàng."}
-          </p>
+          <div className="space-y-3 text-sm text-[#474747]">
+            <ul className="space-y-2">
+              {cart.items.map((item) => (
+                <li key={item.variantId} className="flex justify-between gap-3 text-[#0A0A0A]">
+                  <span className="min-w-0">
+                    {item.productName}
+                    {item.variantName ? ` (${item.variantName})` : ""} × {item.quantity}
+                  </span>
+                  <span className="shrink-0 font-medium">{formatVnd(toNumber(item.lineTotalVnd))}</span>
+                </li>
+              ))}
+            </ul>
+            <p data-testid="checkout-quote-hint">
+              {quoteLoading ? "Đang tính báo giá..." : "Chọn Tỉnh/Thành phố để xem phí giao hàng và đặt đơn."}
+            </p>
+          </div>
         )}
 
         <button
           type="submit"
-          disabled={submitting || quoteLoading || !quote}
+          disabled={submitting || reconcileRequired || earlierOrder || (!unsettled && (quoteLoading || !quote))}
           data-testid="checkout-submit-btn"
           className="w-full rounded-[2px] bg-[#3B1F11] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
         >
           {submitting
             ? "Đang xử lý đơn hàng..."
-            : priceChangedNotice
+            : unsettled
+              ? "Kiểm tra đơn vừa gửi"
+              : priceChangedNotice
               ? "Xác nhận đặt hàng với giá mới"
               : "Đặt hàng"}
         </button>

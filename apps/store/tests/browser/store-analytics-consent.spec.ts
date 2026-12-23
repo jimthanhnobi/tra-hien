@@ -222,7 +222,7 @@ test.describe("P3-18 GA4 Consent Hard-Gate, 9 Ecommerce Events, tp_utm First-Tou
     // 5. Proceed to checkout -> begin_checkout, add_shipping_info, add_payment_info
     await page.getByTestId("cart-proceed-checkout").click();
     await page.waitForURL("**/thanh-toan");
-    await expect(page.getByTestId("checkout-total-vnd")).toBeVisible();
+    await expect(page.getByTestId("checkout-quote-hint")).toBeVisible();
 
     const piiName = "Nguyễn Văn Bí Mật";
     const piiPhone = "0912345678";
@@ -233,6 +233,8 @@ test.describe("P3-18 GA4 Consent Hard-Gate, 9 Ecommerce Events, tp_utm First-Tou
     await page.locator("#contact-phone").fill(piiPhone);
     await page.locator("#contact-email").fill(piiEmail);
     await page.locator("#shipping-province").selectOption("79");
+    await expect(page.getByTestId("checkout-total-vnd")).toBeVisible();
+    await page.locator("#shipping-ward").selectOption("26734");
     await page.locator("#shipping-address").fill(piiAddress);
     await page.locator('input[name="paymentMethod"][value="cod"]').check();
     await page.locator("#checkout-accept-terms").check();
@@ -248,6 +250,8 @@ test.describe("P3-18 GA4 Consent Hard-Gate, 9 Ecommerce Events, tp_utm First-Tou
     const sessionEvents = allSessionEntries
       .filter((e) => e[0] === "event" && typeof e[1] === "string")
       .map((e) => ({ name: e[1] as string, params: e[2] as Record<string, unknown> }));
+
+    expect(sessionEvents.filter((e) => e.name === "begin_checkout")).toHaveLength(1);
 
     const expectedNineEvents = [
       "view_item_list",

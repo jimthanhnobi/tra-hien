@@ -14,7 +14,8 @@ import {
   Send,
   XCircle
 } from "lucide-react";
-import { ApiError, isConcurrencyConflict } from "../../lib/api";
+import { isConcurrencyConflict } from "../../lib/api";
+import { useRefusal } from "../../lib/use-refusal";
 import { cn } from "../../lib/cn";
 import {
   InventoryApi,
@@ -94,13 +95,16 @@ export function StocktakeDetail({
     queryFn: ({ signal }) => api.getStocktake(id, signal),
     refetchOnWindowFocus: false
   });
+  const refusal = useRefusal(query, id);
 
   if (query.isPending) {
     return <InlineLoading label="Đang tải phiên kiểm kê…" />;
   }
 
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.status === 404) {
+  const missing = refusal?.status === 404;
+  // A failed refetch keeps the open form and what was typed in it.
+  if (!query.data || refusal) {
+    if (missing) {
       return (
         <EmptyState
           icon={<ClipboardList size={22} />}
@@ -120,7 +124,7 @@ export function StocktakeDetail({
 
     return (
       <FormErrorBanner
-        error={query.error}
+        error={refusal ?? query.error}
         onReload={() => void query.refetch()}
         reloadLabel="Thử tải lại"
       />
@@ -134,6 +138,7 @@ export function StocktakeDetail({
       perms={perms}
       onReloadLatest={async () => {
         const result = await query.refetch();
+        if (result.error) throw result.error;
         if (result.data) setReloadNonce((n) => n + 1);
       }}
     />

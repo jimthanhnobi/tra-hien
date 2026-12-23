@@ -14,7 +14,7 @@ import { ApiError } from "../../lib/api";
 import { destination, hasNavigationPermission, navigation } from "../../lib/navigation";
 import { LoginForm, PasswordForm, TotpForm } from "../auth-forms";
 import { useSession } from "../providers";
-import { Button, FormErrorBanner } from "../ui/index";
+import { Alert, Button, FormErrorBanner } from "../ui/index";
 import { AdminShell } from "./admin-shell";
 import { SessionPending } from "./route-loading-skeleton";
 import { StatusPage } from "./status-page";
@@ -153,15 +153,26 @@ export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
     }
   }, [needsRedirect, target, router]);
 
+  // A refused account stays closed when a later check only fails to connect; a good answer opens it again.
+  const refusedNow =
+    session.isError && session.error instanceof ApiError && session.error.status === 403;
+  const [forbiddenAccount, setForbiddenAccount] = useState(false);
+  if (refusedNow !== forbiddenAccount && (refusedNow || session.isSuccess)) {
+    setForbiddenAccount(refusedNow);
+  }
+
   // SSR includes only a neutral loading state, never auth data or provisioning secrets.
   if (session.isPending || needsRedirect) {
     return <SessionPending />;
   }
 
-  if (session.isError) {
-    if (session.error instanceof ApiError && session.error.status === 403) {
-      return <StatusPage status={403} />;
-    }
+  if (forbiddenAccount) {
+    return <StatusPage status={403} />;
+  }
+
+  // Only the first load may take the whole page. A failed recheck keeps what staff are typing; an expired
+  // session is not an error here, it arrives as `null` and still hides the workspace at once.
+  if (session.data === undefined) {
     return (
       <main
         id="main-content"
@@ -223,6 +234,12 @@ export function AdminWorkspaceShell({ children }: { children: ReactNode }) {
                 onReset={stopNavigating}
               />
             </Suspense>
+            {session.isError ? (
+              <Alert tone="warn" role="status" className="mb-4" title="Đang mất kết nối tới máy chủ">
+                Nội dung đang nhập vẫn còn trên màn hình. Hệ thống tự thử lại sau ít phút; hãy chờ thông báo này tắt rồi
+                mới lưu.
+              </Alert>
+            ) : null}
             {forbidden ? <StatusPage status={403} embedded /> : children}
           </AdminShell>
         </WorkspaceAuthProvider>

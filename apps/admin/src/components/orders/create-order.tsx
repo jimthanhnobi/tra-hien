@@ -40,6 +40,7 @@ import {
   useToast,
   type SectionAnchorItem
 } from "../ui/index";
+import { useProductNavigationGuard } from "../products/product-navigation";
 import { CustomerLookup } from "./customer-lookup";
 import {
   LinesEditor,
@@ -67,6 +68,9 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: "cod", label: paymentMethods.cod },
   { value: "bank_transfer", label: paymentMethods.bank_transfer }
 ] as const;
+
+// Filled from the start, or only used to look something up: neither is work that leaving would lose.
+const UNTYPED_FIELDS = new Set(["salesChannel", "paymentMethod", "order-customer-search", "order-product-search"]);
 
 export function CreateOrder({
   api,
@@ -100,6 +104,10 @@ export function CreateOrder({
   const [backfill, setBackfill] = useState(false);
   const isOwner = user.roles.includes("owner");
   const estimate = orderEstimate(lines, discount, fee);
+  const [typed, setTyped] = useState(false);
+  const [locked, setLocked] = useState(false);
+  // While a request is being sent or checked, the attempt itself is kept and the check needs other pages.
+  useProductNavigationGuard(!locked && (typed || Boolean(choice) || lines.length > 0), false);
 
   const anchorItems = useMemo<SectionAnchorItem[]>(
     () => [
@@ -150,6 +158,15 @@ export function CreateOrder({
         onReconcile={() => api.list({ page: 1, pageSize: 20 }, "")}
         submit="Tạo đơn"
         silentToast
+        onLock={setLocked}
+        onInputChange={data =>
+          setTyped(
+            [...data].some(
+              ([name, value]) =>
+                typeof value === "string" && value.trim() !== "" && !UNTYPED_FIELDS.has(name)
+            )
+          )
+        }
         submitFullWidth
         onSaved={created => {
           void queries.invalidateQueries({ queryKey: ordersKey });

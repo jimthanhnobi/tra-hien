@@ -17,6 +17,7 @@ import {
   paymentStatusLabel,
   shipmentStatusLabel
 } from "@/lib/format";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { VietQrCard } from "@/components/vietqr-card";
 
 export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }) {
@@ -29,6 +30,7 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [cancelMessage, setCancelMessage] = useState<string | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   async function handleLookup(event: React.FormEvent) {
     event.preventDefault();
@@ -56,8 +58,7 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
     }
   }
 
-  async function handleCancelOrder(event: React.FormEvent) {
-    event.preventDefault();
+  async function handleCancelOrder() {
     if (!order || !order.canCancel) return;
     setCancelling(true);
     setError(null);
@@ -72,9 +73,10 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
       setCancelReason("");
       setCancelMessage("Đơn hàng đã được hủy thành công.");
     } catch (err) {
-      setError(err instanceof StoreApiError ? err.message : "Không thể hủy đơn hàng.");
+      setError(err instanceof StoreApiError ? err.message : "Mất kết nối khi hủy đơn, chưa rõ đơn đã hủy hay chưa. Vui lòng tra cứu lại để xem trạng thái đơn.");
     } finally {
       setCancelling(false);
+      setConfirmingCancel(false);
     }
   }
 
@@ -265,7 +267,10 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
 
             {order.canCancel ? (
               <form
-                onSubmit={handleCancelOrder}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setConfirmingCancel(true);
+                }}
                 className="space-y-3 border-t border-[#EAEAEA] pt-4"
               >
                 <h3 className="text-sm font-bold text-[#0A0A0A]">Hủy đơn hàng đang chờ</h3>
@@ -289,8 +294,21 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
                   data-testid="lookup-cancel-btn"
                   className="rounded-[2px] border border-[var(--bad-fg)] bg-white px-4 py-2 text-sm font-semibold text-[var(--bad-fg)] transition-colors hover:bg-[var(--bad-bg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
                 >
-                  {cancelling ? "Đang hủy đơn..." : "Hủy đơn hàng này"}
+                  Hủy đơn hàng này
                 </button>
+                {confirmingCancel ? (
+                  <ConfirmDialog
+                    title={`Hủy đơn ${order.orderCode}?`}
+                    confirmLabel="Hủy đơn"
+                    busyLabel="Đang hủy đơn..."
+                    cancelLabel="Giữ đơn"
+                    busy={cancelling}
+                    onConfirm={() => void handleCancelOrder()}
+                    onClose={() => setConfirmingCancel(false)}
+                  >
+                    Đơn đã hủy không khôi phục được. Muốn mua lại, bạn cần đặt đơn mới.
+                  </ConfirmDialog>
+                ) : null}
               </form>
             ) : null}
           </section>

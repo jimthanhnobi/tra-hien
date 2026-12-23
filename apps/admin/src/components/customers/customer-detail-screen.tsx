@@ -16,6 +16,7 @@ import {
   UserCheck
 } from "lucide-react";
 import { isConcurrencyConflict } from "../../lib/api";
+import { useRefusal } from "../../lib/use-refusal";
 import {
   CustomersApi,
   customerCampaignsKey,
@@ -161,6 +162,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
+  const refusal = useRefusal(detailQuery, id);
 
   const issueReferralMutation = useMutation({
     mutationFn: () => api.issueReferralCode(id),
@@ -188,7 +190,8 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
     return <RouteLoadingSkeleton variant="detail" />;
   }
 
-  if (detailQuery.isError || !detailQuery.data) {
+  // A failed background refresh keeps the profile and whatever staff are typing in it.
+  if (refusal || !detailQuery.data) {
     return (
       <div className="min-w-0 space-y-4">
         <PageHeader
@@ -198,7 +201,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
         />
         <SectionCard>
           <SectionCardBody className="space-y-3">
-            <FormErrorBanner error={detailQuery.error} />
+            <FormErrorBanner error={refusal ?? detailQuery.error} />
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="md" onClick={() => void detailQuery.refetch()}>
                 Thử tải lại
@@ -344,6 +347,20 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
                 Mở hồ sơ đích
               </Link>
             ) : undefined
+          }
+        />
+      )}
+
+      {detailQuery.isError && (
+        <Alert
+          tone="warn"
+          role="status"
+          title="Chưa cập nhật được hồ sơ"
+          description="Thông tin đang hiện có thể đã cũ. Hãy chép lại nội dung đang nhập trước khi tải lại hồ sơ."
+          action={
+            <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+              Tải lại hồ sơ
+            </Button>
           }
         />
       )}

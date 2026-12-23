@@ -1,9 +1,19 @@
 "use client";
 
-import { Fragment, useState, type ReactNode } from "react";
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+  type RefObject
+} from "react";
 import { useMutation } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { ApiError } from "../../lib/api";
+import { useProductNavigationGuard } from "../products/product-navigation";
 import { Alert, Button, ConfirmDialog, FormErrorBanner } from "../ui/index";
 
 export function EditorialSession<T>({
@@ -60,6 +70,55 @@ export function useEditorialReload(loadLatest: () => Promise<void>, dirty: boole
         setConfirmOpen(false);
       }
     }
+  };
+}
+
+/** Lets the content tabs ask the open editor first; switching a tab unmounts the editor without a link click. */
+export const EditorLeaveContext = createContext<RefObject<((action: () => void) => void) | null> | null>(null);
+
+/** Asks before unsaved changes are lost, whether staff follow a link, go back, reload, or press "Đóng". */
+export function useUnsavedChanges(dirty: boolean, busy: boolean, onClose?: () => void) {
+  const [leave, setLeave] = useState<(() => void) | null>(null);
+  const tabGuardRef = useContext(EditorLeaveContext);
+  useProductNavigationGuard(dirty, busy);
+  // Also asks while a save is on its way: it can still fail, and then the text would be gone.
+  const request = useCallback(
+    (action: () => void) => {
+      if (dirty) setLeave(() => action);
+      else action();
+    },
+    [dirty]
+  );
+  useEffect(() => {
+    if (!tabGuardRef) return;
+    tabGuardRef.current = request;
+    return () => {
+      tabGuardRef.current = null;
+    };
+  }, [request, tabGuardRef]);
+  return {
+    close: () => request(() => onClose?.()),
+    dialog: (
+      <ConfirmDialog
+        open={leave !== null}
+        onOpenChange={(open) => {
+          if (!open) setLeave(null);
+        }}
+        title="Đóng và bỏ thay đổi chưa lưu?"
+        description={
+          busy
+            ? "Hệ thống đang lưu. Nếu lưu không thành công, nội dung này sẽ bị mất khi bạn đóng lúc này."
+            : "Nội dung chưa lưu sẽ bị mất nếu bạn đóng lúc này."
+        }
+        confirmLabel="Bỏ thay đổi"
+        cancelLabel="Soạn tiếp"
+        tone="danger"
+        onConfirm={() => {
+          setLeave(null);
+          leave?.();
+        }}
+      />
+    )
   };
 }
 

@@ -239,6 +239,7 @@ const PRODUCT_CARDS = [
 
 const carts = new Map<string, CartLine[]>();
 const orders = new Map<string, OrderRecord>();
+const orderReceipts = new Map<string, unknown>();
 const CONSENT_CHANNELS = ["zalo_personal", "email", "sms", "zalo_oa"] as const;
 const CONSENT_PURPOSES = ["marketing_new_products", "marketing_promotions"] as const;
 
@@ -1939,6 +1940,16 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { code: "validation_failed", detail: "Missing Idempotency-Key", status: 400 });
       return;
     }
+    // Like the real API: a known key repeats its answer, replay-only never creates an order.
+    const receipt = orderReceipts.get(idemKey);
+    if (receipt) {
+      sendJson(res, 201, receipt);
+      return;
+    }
+    if (req.headers["idempotency-mode"] === "replay-only") {
+      sendJson(res, 409, { code: "idempotency_reconciliation_required", status: 409 });
+      return;
+    }
     const body = await readJsonBody(req);
     const cart = buildCartResponse(cartId);
     const baseShipping = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
@@ -2033,13 +2044,9 @@ const server = http.createServer(async (req, res) => {
     });
     carts.delete(cartId);
 
-    sendJson(res, 201, {
-      orderCode,
-      status: "pending",
-      totalVnd: serverTotal,
-      paymentMethod,
-      paymentInstructions
-    });
+    const created = { orderCode, status: "pending", totalVnd: serverTotal, paymentMethod, paymentInstructions };
+    orderReceipts.set(idemKey, created);
+    sendJson(res, 201, created);
     return;
   }
 
@@ -2197,6 +2204,36 @@ const server = http.createServer(async (req, res) => {
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
       sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return;
+    }
+    const accountOrder = /^\/api\/v1\/account\/orders\/([^/]+)(\/cancel)?$/.exec(pathname);
+    if (accountOrder && method === (accountOrder[2] ? "POST" : "GET")) {
+      const o = orders.get(decodeURIComponent(accountOrder[1]));
+      if (!o) {
+        sendJson(res, 404, { code: "not_found", status: 404 });
+        return;
+      }
+      if (accountOrder[2]) {
+        if (!o.canCancel) {
+          sendJson(res, 409, { code: "invalid_status_transition", status: 409 });
+          return;
+        }
+        o.status = "cancelled";
+        o.statusLabel = "Đã hủy";
+        o.canCancel = false;
+      }
+      sendJson(res, 200, {
+        ...buildLookupView(o),
+        contactName: o.contactName,
+        contactPhone: o.contactPhone,
+        shipping: {
+          receiverName: o.receiverName,
+          receiverPhone: o.receiverPhone,
+          provinceName: o.provinceName,
+          wardName: o.wardName,
+          addressLine: "88 Phố Huế"
+        }
+      });
       return;
     }
     if (

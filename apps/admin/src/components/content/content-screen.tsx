@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import type { components } from "@teapremium/api-client";
@@ -42,6 +42,8 @@ import {
   EditorialSession,
   EditorialWarning,
   useEditorialReload,
+  EditorLeaveContext,
+  useUnsavedChanges,
   versionConflict
 } from "./editorial-session";
 
@@ -105,8 +107,10 @@ function getRowStatus(row: ContentRow): string | null {
 
 export function ContentScreen({ permissions }: { permissions: readonly string[] }) {
   const [section, setSection] = useState<Section>("articles");
+  const leaveEditor = useRef<((action: () => void) => void) | null>(null);
 
   return (
+    <EditorLeaveContext.Provider value={leaveEditor}>
     <div className="min-w-0 space-y-5">
       <PageHeader
         title="Nội dung"
@@ -116,7 +120,11 @@ export function ContentScreen({ permissions }: { permissions: readonly string[] 
       <SegmentedTabs
         items={SECTION_TABS}
         value={section}
-        onChange={(next) => setSection(next as Section)}
+        onChange={(next) => {
+          const change = () => setSection(next as Section);
+          if (leaveEditor.current) leaveEditor.current(change);
+          else change();
+        }}
         ariaLabel="Quản lý nội dung"
       />
 
@@ -132,6 +140,7 @@ export function ContentScreen({ permissions }: { permissions: readonly string[] 
         />
       )}
     </div>
+    </EditorLeaveContext.Provider>
   );
 }
 
@@ -997,13 +1006,14 @@ function CategoryForm({
 
   const reload = useEditorialReload(loadLatest, dirty);
   const busy = save.isPending || reload.pending;
+  const unsaved = useUnsavedChanges(dirty, busy, onClose);
   const stale = newer || versionConflict(save.error);
 
   return (
     <Modal
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open && !busy) unsaved.close();
       }}
       size="lg"
       title={row?.name ?? "Tạo chuyên mục mới"}
@@ -1011,7 +1021,7 @@ function CategoryForm({
       badge={dirty ? <Badge tone="warn">Chưa lưu</Badge> : undefined}
       footer={
         <>
-          <Button variant="outline" size="md" disabled={busy} onClick={onClose}>
+          <Button variant="outline" size="md" disabled={busy} onClick={unsaved.close}>
             Đóng
           </Button>
           <Button
@@ -1032,6 +1042,7 @@ function CategoryForm({
       }
     >
       <div className="min-w-0 space-y-4">
+        {unsaved.dialog}
         {stale && <EditorialWarning reload={reload} busy={busy} />}
         {save.error && <FormErrorBanner error={save.error} />}
 

@@ -340,7 +340,9 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     request
   }) => {
     const testPath = "/san-pham/am-redirect-cache-test";
-    const validPath = "/san-pham/am-van-lo-chu-ne";
+    const targetPath = "/san-pham/am-van-lo-chu-ne";
+    // Counted below, so it must be a page no spec running in parallel visits.
+    const validPath = "/san-pham/am-khong-anh-og-test";
 
     try {
       // Reset upstream lookup counter and clear storefront redirect cache
@@ -372,7 +374,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
 
       // 3. Add redirect upstream WITHOUT revalidating yet -> still served from bounded cache (404, count stays 1)
       await request.post(`${MOCK_API_BASE}/__test/seo-control`, {
-        data: { setDynamicRedirect: { source: testPath, target: validPath } }
+        data: { setDynamicRedirect: { source: testPath, target: targetPath } }
       });
       expect((await request.get(testPath, { maxRedirects: 0 })).status()).toBe(404);
       const statsBeforeRevalidate = (await (await request.get(`${MOCK_API_BASE}/__test/redirect-stats`)).json()) as {
