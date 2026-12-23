@@ -6,6 +6,9 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
   }) => {
     await page.goto("/");
     await expect(page.locator("h1")).toContainText("Trà Tâm Giao");
+    const logoLink = page.getByTestId("site-header-top-band").getByRole("link", { name: "Trang chủ Trà Tâm Giao" });
+    await expect(logoLink).toContainText("TÂM GIAO");
+    await expect(logoLink.locator("img").first()).toHaveAttribute("src", /logo-tam-giao-mark/);
     await expect(page.getByRole("link", { name: "Quà tặng cao cấp" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Ấm Văn Lộ Chu Nê" }).first()).toBeVisible();
     await expect(page.getByTestId("footer-cookie-settings")).toContainText("Cài đặt cookie");

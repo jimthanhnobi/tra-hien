@@ -101,6 +101,16 @@ public sealed class NotificationTemplateAndSecurityTests
     }
 
     [Fact]
+    public void OrderPlacedCustomerEmailUsesTheShopBrand()
+    {
+        var rendered = NotificationTemplates.RenderCustomerOrder(
+            NotificationTemplateNames.OrderPlacedCustomer, "TP261123AB12", paymentExpired: false);
+
+        Assert.Equal("Đã đặt đơn #TP261123AB12", rendered.Subject);
+        Assert.Contains("Trà Tâm Giao đã tiếp nhận đơn hàng của bạn.", rendered.PlainText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TelegramMarkdownV2EscapeCoversAllReservedCharacters()
     {
         const string reserved = "_*[]()~`>#+-=|{}.!\\";

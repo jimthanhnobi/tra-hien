@@ -189,7 +189,9 @@ public sealed class StaffIamTests(StaffIamHostFixture fixture) : IClassFixture<S
         await Problem(await h.Client.GetAsync(Staff), HttpStatusCode.Forbidden, "forbidden");
         var setup = await (await Mutate(h.Client, HttpMethod.Post, Auth + "/totp/setup", new { })).Content.ReadFromJsonAsync<TotpSetup>();
         Assert.NotNull(setup);
-        Assert.Contains("otpauth://totp/", setup.ProvisioningUri, StringComparison.Ordinal);
+        var issuer = Uri.EscapeDataString("Trà Tâm Giao");
+        Assert.StartsWith($"otpauth://totp/{issuer}%3A", setup.ProvisioningUri, StringComparison.Ordinal);
+        Assert.Contains($"&issuer={issuer}&", setup.ProvisioningUri, StringComparison.Ordinal);
         await using (var scope = h.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
