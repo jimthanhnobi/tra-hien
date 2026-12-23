@@ -8,7 +8,7 @@ Checklist này chia thành **2 nhóm độc lập, bắt buộc tách biệt tuy
 
 | Nhóm | Phạm vi | Cơ chế xác minh | Trạng thái hiện tại |
 |---|---|---|---|
-| **Nhóm 1 — Repo-Verifiable Gate** | Mã nguồn 18/18 task Phase 3, cấu hình hạ tầng safe-by-default trên `infra/`, 13 EF Core migrations, bộ script vận hành, test rollback, diễn tập Docker local synthetic, E2E/Lighthouse & CI contract. | Tự động qua `infra/release/check-golive-repo.sh`, `infra/release/test-deploy.sh`, `infra/release/local-drill.ps1`, và kiểm chứng `verify-linux.ps1 -Mode full`. | **`VERIFIED`** (kiểm chứng trên mã nguồn & stack synthetic local) |
+| **Nhóm 1 — Repo-Verifiable Gate** | Mã nguồn 18/18 task Phase 3, cấu hình hạ tầng safe-by-default trên `infra/`, 15 EF Core migrations, bộ script vận hành, test rollback, diễn tập Docker local synthetic, E2E/Lighthouse & CI contract. | Tự động qua `infra/release/check-golive-repo.sh`, `infra/release/test-deploy.sh`, `infra/release/local-drill.ps1`, và kiểm chứng `verify-linux.ps1 -Mode full`. | **`VERIFIED`** (kiểm chứng trên mã nguồn & stack synthetic local) |
 | **Nhóm 2 — External / Ops / Legal Gate** | VPS/domain/TLS/Cloudflare thật, SPF/DKIM/DMARC/SMTP thật, `B01` trên Production thật, `G24` (pháp lý/thuế/dữ liệu), `Q1–Q8`, `O5`, chuyển thử tiền thật `payment.bank`, tồn đầu kỳ, import khách cũ thật, Search Console / Merchant Center / GBP thật, xóa sạch dữ liệu demo trên DB thật, cấu hình Repository Variable `MEDIA_PUBLIC_BASE_URL` cùng kiểm live `/_next/image` HTTP `200` trên ảnh Cloudflare R2 thật. | Xác minh trực tiếp trên hạ tầng thật, với kế toán/tư vấn pháp lý và chữ ký phê duyệt của Owner. | **`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`** (`NOT_RUN` / `OPEN` / `IMPLEMENTED_BUT_NOT_CONFIRMED`) |
 
 > **Cấm tạo PASS giả:** Việc Nhóm 1 đạt `VERIFIED` và 18/18 task Phase 3 hoàn thành trên repository **không đồng nghĩa** hệ thống đã đủ điều kiện mở bán công khai hay bật lập chỉ mục Google. Cấm bật `TP_SITE_INDEXABLE=true` hoặc bỏ `X-Robots-Tag: noindex, nofollow` trước khi toàn bộ các mục bắt buộc của Nhóm 2 được Owner ký duyệt.
@@ -46,7 +46,7 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
    - `api` và `store` dùng `SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}` (mặc định an toàn `false`).
    - `store` nạp runtime `${TP_CONFIG_DIR}/.env.store` (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`).
    - Không mở cổng `postgres` hay `api` ra host; bật `cap_drop: [ALL]` và `security_opt: [no-new-privileges:true]`.
-4. **Cơ sở dữ liệu & phân quyền:** Đủ **13** EF Core migrations (tới `202612061200_P3_17_NotFoundLogs.cs`) cùng `infra/postgres/{init-roles.sql,init-roles.sh,preflight.sql,protect-credentials.sql}`.
+4. **Cơ sở dữ liệu & phân quyền:** Đủ **15** EF Core migrations (tới `202612081000_P5_07_ProductReviews.cs`) cùng `infra/postgres/{init-roles.sql,init-roles.sh,preflight.sql,protect-credentials.sql}`.
 5. **Bộ script vận hành & cú pháp POSIX:** Đủ `infra/release/{deploy,backup,restore,migrate,smoke,schema-status,test-deploy,check-golive-repo,remote-release,test-remote-release,setup-host,edge-firewall}.sh`, `local-drill.ps1`, `build-local.ps1`, `verify-restore.sql`, toàn bộ `*.sh` pass `sh -n`.
 6. **Runbook, E2E, Lighthouse, CI & wiring release `MEDIA_PUBLIC_BASE_URL`:** Đủ `p3-10-infrastructure.md`, `p3-18-analytics-search-console-merchant.md`, `p3-12-golive-checklist.md`, `p0-closure-acceptance.md`, `tests/e2e/run-e2e.mjs`, `apps/store/tests/lighthouse/run-lighthouse.mjs`, `.github/workflows/ci.yml` giữ đủ 4 required jobs + job `e2e` có điều kiện, `infra/Dockerfile.release-web` khai báo `ARG MEDIA_PUBLIC_BASE_URL` (không đặt `ENV MEDIA_PUBLIC_BASE_URL`), và `.github/workflows/release-images.yml` nối `MEDIA_PUBLIC_BASE_URL` cho `store` cùng guard `env.TP_BUILT_IMAGE != ''`.
 7. **An toàn rollback & chất lượng tài liệu:** Pass `infra/release/test-deploy.sh` và `validate_docs` (`scripts/ci-fastpath.py`).
@@ -87,11 +87,11 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 
 | # | Mục trong `06-infrastructure.md` §10 | Phân nhóm | Bằng chứng cần thu thập trên môi trường thật | Trạng thái |
 |---|---|---|---|---|
-| 01 | Domain, Cloudflare (Full strict), Caddy cấp chứng chỉ OK. | Nhóm 2 (Ops) | TLS thật cho `shop.<domain>` & `admin.<domain>`, Cloudflare Full (strict), firewall chặn gọi trực tiếp `https://<IP VPS>` (`DOCKER-USER` / VPS firewall). | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
-| 02 | Email: SPF, DKIM, DMARC; gửi thử email đơn hàng không vào spam. | Nhóm 2 (Ops) | Bản ghi DNS SPF/DKIM/DMARC hợp lệ; test gửi email xác nhận đơn thật qua SMTP Production (lưu ý cổng `587` STARTTLS hoặc kiểm `O5`/`P2-13` nếu provider đòi `465`) vào Inbox. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
+| 01 | Domain, Cloudflare (Full strict), Caddy cấp chứng chỉ OK. | Nhóm 2 (Ops) | TLS thật cho `tratamgiao.vn` & `admin.tratamgiao.vn`, Cloudflare Full (strict), firewall chặn gọi trực tiếp `https://<IP VPS>` (`DOCKER-USER` / VPS firewall). | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
+| 02 | Email: SPF, DKIM, DMARC; gửi thử email đơn hàng không vào spam. | Nhóm 2 (Ops) | Bản ghi DNS SPF/DKIM/DMARC hợp lệ; bật SMTP và mốc `Notifications__CustomerEmailEnabledFromUtc` theo [production-deploy.md](production-deploy.md) mục 5; test gửi email xác nhận đơn thật qua SMTP Production (lưu ý cổng `587` STARTTLS hoặc kiểm `O5`/`P2-13` nếu provider đòi `465`) vào Inbox. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
 | 03 | Có ít nhất một owner Production active đã đổi mật khẩu khởi tạo, verify TOTP và đăng nhập lại thành công qua HTTPS; tài khoản owner thứ hai được khuyến khích nhưng không bắt buộc. Lưu recovery/backup ngoài VPS an toàn, ghi nhận rủi ro mất TOTP khi chưa có tool offline; tạo sales/content tài khoản riêng, đổi mọi mật khẩu mặc định. | Nhóm 2 (`B01` / Ops) | Biên bản `B01` mục 1–4 trên HTTPS Production (che mọi secret/cookie/TOTP), danh sách nhân sự `sales`/`content` có mật khẩu riêng, xác nhận lưu vật liệu recovery ngoài VPS. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
-| 04 | Backup chạy bằng `tp_readonly` có kiểm soát, không dùng làm tài khoản điều tra; quyền điều tra riêng không đọc IAM credentials/Data Protection keys mặc định. Restore drill cô lập thành công, khóa `age` cất ngoài VPS. | Nhóm 1 (drill local `VERIFIED`) + Nhóm 2 (VPS/S3 thật) | Log chạy `backup.sh` thật lên S3 VN, kiểm SHA-256 + `restore.sh` cô lập đo RPO/RTO (`NFR-05`), cất khóa `age` tại 2 nơi độc lập ngoài VPS, đối chiếu `DEC-30`. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN` trên Prod) |
-| 05 | Uptime monitor + Telegram cảnh báo hoạt động. | Nhóm 2 (Ops) | Monitor gọi `https://shop.<domain>/health/ready` mỗi 1–5 phút; diễn tập ngắt thử xác nhận nhận cảnh báo Telegram trong `<= 5` phút. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
+| 04 | Backup chạy bằng `tp_readonly` có kiểm soát, không dùng làm tài khoản điều tra; quyền điều tra riêng không đọc IAM credentials/Data Protection keys mặc định. Restore drill cô lập thành công, khóa `age` cất ngoài VPS. | Nhóm 1 (drill local `VERIFIED`) + Nhóm 2 (VPS/S3 thật) | Log chạy `backup.sh` thật lên S3 VN, kiểm SHA-256 + `restore.sh` cô lập đo RPO/RTO (`NFR-05`), diễn tập `teapremium-release restore` trên VPS theo [production-deploy.md](production-deploy.md) mục 7, cất khóa `age` tại 2 nơi độc lập ngoài VPS, đối chiếu `DEC-30`. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN` trên Prod) |
+| 05 | Uptime monitor + Telegram cảnh báo hoạt động. | Nhóm 2 (Ops) | Monitor gọi `https://tratamgiao.vn/health/ready` mỗi 1–5 phút; diễn tập ngắt thử xác nhận nhận cảnh báo Telegram trong `<= 5` phút. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
 | 06 | Trang chính sách đổi trả, vận chuyển, thanh toán, bảo mật, điều khoản đã publish (`BR-CNT-03`). | Nhóm 2 (Content/Legal) | Đủ 5 trang `published` trên DB Production với nội dung chính thức đã được Owner duyệt (không dùng văn bản giữ chỗ), khớp `DEC-12` & `NFR-12`. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`NOT_RUN`) |
 | 07 | Kiểm tra quy định hiện hành về website TMĐT bán hàng (thông báo với Bộ Công Thương, thông tin bắt buộc trên website) và nghĩa vụ hóa đơn/thuế của hộ kinh doanh với kế toán. | Nhóm 2 (`G24` / `Q6`) | Hồ sơ tư vấn kế toán/pháp lý (`NFR-13`, `DEC-18`), mã số thuế/thông tin chủ sở hữu ở chân trang, bằng chứng nộp thông báo Bộ Công Thương (nếu thuộc diện). | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`OPEN`) |
 | 08 | Rà consent và chính sách bảo mật theo Luật Bảo vệ dữ liệu cá nhân 2025 (`NFR-12`). | Nhóm 2 (`G24` / `Q7`) | Văn bản thẩm định pháp lý cho consent checkout (`G06`), chiến dịch `care` (`Q7`), chính sách lưu giữ `DataRetentionJob` (`BR-CRM-12`), và chuyển dữ liệu phân tích GA4. | `HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` (`OPEN`) |
@@ -110,8 +110,8 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 
 | # | Hạng mục `B01` | Kỳ vọng bắt buộc trước dữ liệu thật / go-live | Trạng thái hiện tại |
 |---|---|---|---|
-| 1 | **HTTPS** | Caddy, chứng chỉ TLS thật, domain `admin.<domain>`, cookie `__Host-*` cùng origin và API qua reverse proxy đúng cấu hình trusted proxy. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
-| 2 | **Owner đầu** | Bootstrap khi DB Production chưa có owner; đổi mật khẩu khởi tạo, setup & verify TOTP, đăng nhập lại qua HTTPS; owner nhận đủ quyền. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
+| 1 | **HTTPS** | Caddy, chứng chỉ TLS thật, domain `admin.tratamgiao.vn`, cookie `__Host-*` cùng origin và API qua reverse proxy đúng cấu hình trusted proxy. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
+| 2 | **Owner đầu** | Bootstrap khi DB Production chưa có owner ([production-deploy.md](production-deploy.md) mục 5); đổi mật khẩu khởi tạo, setup & verify TOTP, đăng nhập lại qua HTTPS; owner nhận đủ quyền. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
 | 3 | **TOTP / CSRF** | Thiếu/sai TOTP không vượt cổng sẵn sàng; `POST`/`PATCH` thiếu hoặc sai `X-CSRF-TOKEN` bị từ chối và không tác động DB. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
 | 4 | **Lockout / logout / password** | Sai mật khẩu 5 lần bị khóa 15 phút; phiên sau logout bị từ chối; đổi mật khẩu thu hồi toàn bộ phiên cũ. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
 | 5 | **Settings / audit** | Owner sửa một setting không nhạy cảm qua API; `platform.audit_logs` ghi đúng actor, thời điểm, trước/sau và không lộ PII/secret. | `NOT_RUN` (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`) |
@@ -157,7 +157,7 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 1. **Bàn giao pre-release build từ `P3-16` (`MEDIA_PUBLIC_BASE_URL` build-arg):**
    - `apps/store` sử dụng `output: "standalone"` nên `next.config.ts` đóng băng `images.remotePatterns` từ biến `MEDIA_PUBLIC_BASE_URL` **tại thời điểm `next build`** (`apps/store/src/lib/seo/image-config.ts`).
    - **Phần wiring build-arg trong repository (`VERIFIED`):** Đã hoàn tất qua chore `seo-release-media-arg` (`OWNER_APPROVED` Option B): `infra/Dockerfile.release-web` khai báo `ARG MEDIA_PUBLIC_BASE_URL` trong stage `build` (không lộ vào `ENV` runtime image), fail-closed trước `next build` và kiểm chứng trực tiếp `nextConfig.images.remotePatterns` trong `/out/apps/store/server.js` khi `APP=store` (`APP=admin` vẫn build không cần biến này); `infra/release/build-local.ps1` mặc định truyền `https://media.localhost` cho drill cục bộ; `.github/workflows/release-images.yml` đọc `inputs.media_public_base_url || vars.MEDIA_PUBLIC_BASE_URL` (fail-closed ở `workflow_dispatch` khi rỗng, skip build/push `store` kèm `::warning::` ở `workflow_run` khi chưa đặt Repository Variable `vars.MEDIA_PUBLIC_BASE_URL`, và từ chối mọi URL không phải `https://` hợp lệ ở cả hai trigger).
-   - **Phần xác minh live ngoài repo (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` / `NOT_RUN`):** Trước khi phát hành tag Production, Operator bắt buộc cấu hình GitHub Actions Repository Variable `MEDIA_PUBLIC_BASE_URL` trỏ đúng domain Cloudflare R2 thật (`https://media.<domain>`), đẩy lại image `store` cho đúng commit SHA phát hành, và kiểm trực tiếp `/_next/image?url=https%3A%2F%2Fmedia.<domain>%2F...` trả HTTP `200` trên ảnh R2 thật. Lưu ý: `workflow_dispatch` trên `Release images` chỉ chạy kiểm build (dry-run, không push GHCR vì bước publish yêu cầu `github.event_name == 'workflow_run' && env.TP_BUILT_IMAGE != ''`); để đẩy image `store` lên GHCR sau khi đặt `vars.MEDIA_PUBLIC_BASE_URL`, Operator cần re-run lượt `workflow_run` của `Release images` cho đúng SHA `main` đó (hoặc push/merge commit mới lên `main`).
+   - **Phần xác minh live ngoài repo (`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF` / `NOT_RUN`):** Trước khi phát hành tag Production, Operator bắt buộc cấu hình GitHub Actions Repository Variable `MEDIA_PUBLIC_BASE_URL` trỏ đúng domain Cloudflare R2 thật (`https://media.tratamgiao.vn`), đẩy lại image `store` cho đúng commit SHA phát hành, và kiểm trực tiếp `/_next/image?url=https%3A%2F%2Fmedia.tratamgiao.vn%2F...` trả HTTP `200` trên ảnh R2 thật. Lưu ý: `workflow_dispatch` trên `Release images` chỉ chạy kiểm build (dry-run, không push GHCR vì bước publish yêu cầu `github.event_name == 'workflow_run' && env.TP_BUILT_IMAGE != ''`); để đẩy image `store` lên GHCR sau khi đặt `vars.MEDIA_PUBLIC_BASE_URL`, Operator cần re-run lượt `workflow_run` của `Release images` cho đúng SHA `main` đó (hoặc push/merge commit mới lên `main`).
 2. **Bảo vệ dữ liệu thật & `DataRetentionJob` (`BR-CRM-12`):**
    - `DataRetentionJob` mặc định ở chế độ dry-run (không tự xóa bản ghi thật). Chỉ kích hoạt chế độ xóa định kỳ sau khi hoàn tất thẩm định `G24` và phê duyệt chính sách lưu giữ dữ liệu.
 3. **Kiểm thử vận hành GA4 & Consent Mode v2 (`P3-18`):**
@@ -175,38 +175,42 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 
 1. Xác nhận trạng thái hiện hành đang khóa an toàn:
    - `TP_SITE_INDEXABLE=false` và `TP_CADDY_SHOP_ROBOTS_FILE=./caddy/shop-robots.noindex.caddy` (hoặc bỏ trống để nhận mặc định).
-   - `curl -sI https://shop.<domain>/` có `X-Robots-Tag: noindex, nofollow`.
+   - `curl -sI https://tratamgiao.vn/` có `X-Robots-Tag: noindex, nofollow`.
 2. Xác nhận 5 trang chính sách (`BR-CNT-03`) đã publish, DB Production sạch 0 dữ liệu demo, và Admin `/seo` có `0` mục mức `error`.
 3. Tạo 1 bản backup mã hóa mới nhất trước cutover:
 
 ```bash
-docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f infra/compose.prod.yml --profile tools run --rm --no-deps backup
+sudo teapremium-release backup
 ```
 
 ### 4.2 Thực thi Cutover
 
-1. Trong tệp `$TP_COMPOSE_ENV` trên VPS Production (ngoài checkout, mode `0600`), cập nhật đúng 2 biến:
+Chạy trên VPS Production bằng tài khoản `tpadmin`. Không gọi thẳng `docker compose` trên VPS: `.env.compose` có `APP_VERSION=managed-by-release` và không chứa tag thật, còn `teapremium-release` dùng đúng image đã ghi nhận.
+
+1. Mở `sudo nano /etc/teapremium/.env.compose` (ngoài checkout, `root:deploy`, mode `0640`), cập nhật đúng 2 biến:
 
 ```dotenv
 TP_SITE_INDEXABLE=true
 TP_CADDY_SHOP_ROBOTS_FILE=./caddy/shop-robots.indexable.caddy
 ```
 
-2. Xác minh cấu hình Compose hợp lệ rồi áp dụng đồng thời cho `api`, `store`, và `caddy`:
+2. Áp dụng cho `caddy`, `api` và `store`:
 
 ```bash
-docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f infra/compose.prod.yml config --quiet
-docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f infra/compose.prod.yml up -d --wait api store caddy
+sudo -u deploy teapremium-release reapply
 ```
 
-3. Chạy smoke test và kiểm tra hậu cutover:
+Lệnh kiểm cấu hình Caddy trước, tạo lại container Caddy, tạo lại `api` và `store` vì biến môi trường đã đổi, rồi tự chạy smoke test. Cấu hình Caddy sai thì lệnh dừng, chưa thay container nào.
+
+3. Kiểm tra hậu cutover:
 
 ```bash
-sh infra/release/smoke.sh
-# 1. Shop không còn X-Robots-Tag noindex:
-curl -sI "https://${TP_SHOP_HOST}/" | grep -i 'x-robots-tag' && exit 1 || echo 'OK: shop indexable'
+TP_SHOP_HOST=tratamgiao.vn
+TP_ADMIN_HOST=admin.tratamgiao.vn
+# 1. Shop trả lời và không còn X-Robots-Tag noindex:
+headers=$(curl -fsSI "https://${TP_SHOP_HOST}/") && ! printf '%s\n' "$headers" | grep -i 'x-robots-tag' && echo 'OK: shop indexable' || echo 'LỖI: shop còn noindex hoặc không trả lời'
 # 2. Admin vẫn BẮT BUỘC giữ X-Robots-Tag noindex, nofollow:
-curl -sI "https://${TP_ADMIN_HOST}/" | grep -iq 'x-robots-tag: noindex, nofollow'
+curl -sI "https://${TP_ADMIN_HOST}/" | grep -iq 'x-robots-tag: noindex, nofollow' && echo 'OK: admin noindex' || echo 'LỖI: admin thiếu noindex'
 # 3. robots.txt công bố Sitemap và không còn Disallow: / toàn bộ:
 curl -fsS "https://${TP_SHOP_HOST}/robots.txt"
 # 4. Sitemap index trả đủ 9 sitemap con và feed Merchant có sản phẩm hợp lệ:
@@ -220,18 +224,18 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
   "https://${TP_SHOP_HOST}/api/v1/store/not-found"
 ```
 
-4. Hoàn tất bước nộp `https://shop.<domain>/sitemap.xml` trên Google Search Console và bật Scheduled Fetch `/feeds/google-merchant.xml` trên Google Merchant Center theo [p3-18-analytics-search-console-merchant.md](p3-18-analytics-search-console-merchant.md).
+4. Hoàn tất bước nộp `https://tratamgiao.vn/sitemap.xml` trên Google Search Console và bật Scheduled Fetch `/feeds/google-merchant.xml` trên Google Merchant Center theo [p3-18-analytics-search-console-merchant.md](p3-18-analytics-search-console-merchant.md).
 
 ### 4.3 Rollback tức thì về `noindex` (khi phát hiện sự cố sau cutover)
 
-Đặt lại 2 biến trong `$TP_COMPOSE_ENV`:
+Đặt lại 2 biến trong `/etc/teapremium/.env.compose`:
 
 ```dotenv
 TP_SITE_INDEXABLE=false
 TP_CADDY_SHOP_ROBOTS_FILE=./caddy/shop-robots.noindex.caddy
 ```
 
-Chạy lại `docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f infra/compose.prod.yml up -d --wait api store caddy` và xác nhận `curl -sI "https://${TP_SHOP_HOST}/"` trả lại `X-Robots-Tag: noindex, nofollow`, `/robots.txt` trả `Disallow: /`, và `/sitemap.xml` rỗng.
+Chạy lại `sudo -u deploy teapremium-release reapply` và xác nhận `curl -sI https://tratamgiao.vn/` trả lại `X-Robots-Tag: noindex, nofollow`, `/robots.txt` trả `Disallow: /`, và `/sitemap.xml` rỗng.
 
 ---
 

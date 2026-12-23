@@ -69,7 +69,8 @@ export function Alert({
       <span aria-hidden="true" className="mt-0.5 shrink-0">
         {icon ?? <DefaultAlertIcon tone={tone} />}
       </span>
-      <div className="min-w-0 flex-1 space-y-1">
+      {/* The minimum lets a wide action drop to its own line instead of squeezing the message. */}
+      <div className="min-w-[min(12rem,calc(100%-1.75rem))] flex-1 space-y-1">
         {title && <p className="font-semibold leading-5">{title}</p>}
         {description && <div>{description}</div>}
         {children}

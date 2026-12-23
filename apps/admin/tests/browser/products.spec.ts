@@ -537,6 +537,22 @@ test("G4-F1 staff with catalog and inventory permissions can classify an existin
   expect(api.writes().at(-1)?.body).toEqual({ isUniquePiece: true, rowVersion: childVersion });
 });
 
+test("a switch inside a dialog is easy to tap on a phone and stays level with its label", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, { user: { permissions: ["catalog.read", "catalog.write", "inventory.read", "inventory.write"], roles: ["content", "sales"] } });
+  await page.goto(editPage);
+  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
+  const unique = getModal(page, "Chỉnh sửa biến thể").getByRole("switch", { name: "Hàng độc bản", exact: true });
+  await unique.scrollIntoViewIfNeeded();
+  const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
+  const track = unique.locator("[data-switch-track]");
+  const label = getModal(page, "Chỉnh sửa biến thể").locator("label", { hasText: /^Hàng độc bản$/ });
+  await expect.poll(async () => (await unique.boundingBox())?.height).toBe(44);
+  expect(await track.boundingBox()).toMatchObject({ width: 36, height: 20 });
+  expect(Math.abs(middle(await track.boundingBox()) - middle(await label.boundingBox()))).toBeLessThanOrEqual(2.5);
+});
+
 test("P1-12 read-only list/editor and direct create or denied routes do not start mutations", async ({ page, context }) => {
   const api = await fixture(page, { user: { permissions: ["catalog.read"], roles: ["sales"] } });
   await page.goto(route);

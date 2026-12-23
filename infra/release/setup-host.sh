@@ -118,6 +118,9 @@ STORE_INTERNAL_SECRET=$internal
 # SMTP_PASSWORD=
 # SMTP_FROM_EMAIL=
 # SMTP_FROM_NAME=Trà Tâm Giao
+# Customers get order emails only for events after this moment. Write the time in UTC, ending in Z,
+# and keep it: moving it later stops the emails of earlier orders.
+# Notifications__CustomerEmailEnabledFromUtc=2030-01-31T00:00:00Z
 # TELEGRAM_BOT_TOKEN=
 # Product media on Cloudflare R2, two buckets with separate credentials:
 # MediaStorage__Provider=R2

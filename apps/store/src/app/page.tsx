@@ -54,7 +54,6 @@ export default async function HomePage() {
 
   const brandName = resolveBrandName(settings);
   const siteUrl = resolveSiteUrl();
-  const categories = navigation?.categories ?? [];
   const rawCollections = (navigation?.collections ?? []).slice(0, 4);
   const newestProducts = newestRes.data?.items ?? [];
   const materials = (materialsRes.data ?? []).slice(0, 4);
@@ -91,14 +90,7 @@ export default async function HomePage() {
       <JsonLdScript id="jsonld-organization" data={buildOrganizationJsonLd(siteUrl, settings)} />
       <JsonLdScript id="jsonld-website" data={buildWebSiteJsonLd(siteUrl, settings)} />
 
-      <HeroSection
-        brandName={brandName}
-        categories={categories}
-        collections={rawCollections}
-        featuredProduct={newestProducts[0] ?? null}
-        materials={materials}
-        settings={settings}
-      />
+      <HeroSection brandName={brandName} />
       <CollectionsAndNewestSection
         collections={collections}
         newestProducts={newestProducts}

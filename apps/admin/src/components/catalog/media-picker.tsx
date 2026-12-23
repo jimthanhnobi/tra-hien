@@ -41,7 +41,8 @@ export function MediaPicker({
   selectedLabel,
   selectedUrl,
   hideIds = [],
-  disabled = false
+  disabled = false,
+  removable = true
 }: {
   value: string;
   onChange: (id: string) => void;
@@ -51,6 +52,7 @@ export function MediaPicker({
   selectedUrl?: string;
   hideIds?: string[];
   disabled?: boolean;
+  removable?: boolean;
 }) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CatalogApi(admin), [admin]);
@@ -162,19 +164,21 @@ export function MediaPicker({
                 <ImagePlus size={13} aria-hidden="true" />
                 <span>Đổi ảnh</span>
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={disabled}
-                aria-label="Bỏ chọn ảnh"
-                onClick={() => {
-                  setPickedAsset(null);
-                  onChange("");
-                }}
-              >
-                <Trash2 size={13} aria-hidden="true" className="text-[var(--bad-fg)]" />
-                <span className="text-[var(--bad-fg)]">Bỏ chọn</span>
-              </Button>
+              {removable && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  aria-label="Bỏ chọn ảnh"
+                  onClick={() => {
+                    setPickedAsset(null);
+                    onChange("");
+                  }}
+                >
+                  <Trash2 size={13} aria-hidden="true" className="text-[var(--bad-fg)]" />
+                  <span className="text-[var(--bad-fg)]">Bỏ chọn</span>
+                </Button>
+              )}
             </div>
           </div>
         ) : (

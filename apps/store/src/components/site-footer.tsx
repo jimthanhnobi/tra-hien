@@ -36,22 +36,13 @@ export function SiteFooter({
             >
               <span className="relative h-[52px] w-[52px] shrink-0">
                 <StoreImage
-                  src="/images/logo-tam-giao-mark.png"
-                  alt={brandName}
-                  width={52}
-                  height={52}
-                  sizes="52px"
-                  loading="eager"
-                  className="th-ftr-logo-light h-full w-full object-contain"
-                />
-                <StoreImage
                   src="/images/logo-tam-giao-mark-light.png"
                   alt={brandName}
                   width={52}
                   height={52}
                   sizes="52px"
                   loading="eager"
-                  className="th-ftr-logo-dark h-full w-full object-contain"
+                  className="h-full w-full object-contain"
                 />
               </span>
               <div>

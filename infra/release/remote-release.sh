@@ -9,6 +9,7 @@
 #   teapremium-release accept-database               record the finished part of an interrupted migration
 # Operator and timer command, as root because the archives belong to the database user:
 #   teapremium-release backup                        back up now, then expire old local archives
+#   teapremium-release restore <backup> <key file>   replace the data with a backup, keep the old database
 # Operator commands for the traffic mode; changing it needs root for the firewall:
 #   teapremium-release edge                          show the current mode
 #   teapremium-release edge direct                   work without Cloudflare: open 80/443, own certificates
@@ -40,6 +41,12 @@ check_host() {
     fi
     free=$(df -Pk "$TP_RELEASE_STATE_DIR" | awk 'NR == 2 { print $4 }')
     [ "$free" -ge "${TP_MIN_FREE_KB:-6291456}" ] || fail 'Not enough free disk space for a release.'
+    settings="$(dirname -- "$TP_COMPOSE_ENV")/.env.api"
+    if grep -q '^SMTP_HOST=.' "$settings" 2> /dev/null &&
+        ! grep -Eq "^Notifications__CustomerEmailEnabledFromUtc=[\"']?20.+Z[\"']?\$" "$settings"
+    then
+        say 'WARNING: SMTP_HOST is set, but Notifications__CustomerEmailEnabledFromUtc is not a UTC time ending in Z. Customers get no order emails.'
+    fi
 }
 
 # Git runs as the owner of the checkout, also when root runs the nightly backup.
@@ -187,7 +194,7 @@ worker() {
 case "$#:${1:-}" in
     0:) older=no ;;
     1:--allow-older) older=older ;;
-    1:reapply|1:backup|1:accept-database|2:edge) older='' ;;
+    1:reapply|1:backup|1:accept-database|2:edge|3:restore) older='' ;;
     1:edge) say "Traffic mode: $(edge_mode)."; exit 0 ;;
     1:backup-alert)
         # The backup container reports its own failures; this covers a backup that never started.
@@ -226,6 +233,22 @@ if [ "${1:-}" = accept-database ]; then
     recover_interrupted
     deploy_script accept-database
     exit 0
+fi
+if [ "${1:-}" = restore ]; then
+    [ -f "$state" ] || fail 'Deploy a release first, then restore the data.'
+    [ -w "${TP_BACKUP_DIR:?}" ] || fail 'Run this command with sudo.'
+    check_host
+    recover_interrupted
+    # Detached like a release: a closed terminal, Ctrl+C or a lost pipe must not leave the shop closed.
+    log="$TP_LOG_DIR/$(date -u +%Y%m%dT%H%M%SZ)-restore.log"
+    : > "$log"
+    say "The restore continues if this connection drops. Log on the server: $log"
+    setsid sh "$TP_APP_DIR/infra/release/deploy.sh" restore "$2" "$3" > "$log" 2>&1 < /dev/null &
+    worker_pid=$!
+    tail -n +1 -f --pid="$worker_pid" "$log" || :
+    code=0
+    wait "$worker_pid" || code=$?
+    exit "$code"
 fi
 if [ "${1:-}" = edge ]; then
     recover_interrupted

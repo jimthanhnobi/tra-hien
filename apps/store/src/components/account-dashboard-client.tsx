@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 type IconProps = { className?: string; "aria-hidden"?: boolean | "true" | "false" };
 const mkIcon = (d: string) =>
@@ -16,7 +16,6 @@ const Copy = mkIcon("M8 8h12v12H8zM4 16V4h12");
 const Gift = mkIcon("M20 12v10H4V12M2 7h20v5H2zM12 22V7m0 0H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7Zm0 0h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7Z");
 const LogOut = mkIcon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9");
 const ShieldAlert = mkIcon("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1ZM12 8v4m0 4h.01");
-const SlidersHorizontal = mkIcon("M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4");
 const Trash2 = mkIcon("M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6h10ZM10 11v6M14 11v6");
 import {
   StoreApiError,
@@ -45,62 +44,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadErrorPanel } from "@/components/load-error-panel";
 import { useStoreCart } from "@/components/store-cart-context";
 import { VietQrCard } from "@/components/vietqr-card";
-import {
-  getServerStudioVisibleSnapshot,
-  readStudioVisibleSnapshot,
-  subscribeStudioVisible,
-  toggleStudioVisible
-} from "@/lib/preview-runtime";
-
-function AccountStudioToggleCard() {
-  const studioVisible = useSyncExternalStore(
-    subscribeStudioVisible,
-    readStudioVisibleSnapshot,
-    getServerStudioVisibleSnapshot
-  );
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#DFDCD4] bg-[#FAF8F4] px-5 py-4 text-left">
-      <div className="flex min-w-0 items-start gap-3">
-        <SlidersHorizontal
-          className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
-          aria-hidden="true"
-        />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-[#232220]">Tùy chỉnh giao diện</p>
-          <p className="mt-0.5 text-xs text-[#63605A]">
-            {studioVisible
-              ? "Đang bật nút «Tùy chỉnh giao diện» ở góc dưới trái màn hình."
-              : "Đang ẩn để hiển thị giao diện chuẩn. Bật lên nếu cần thử các phương án khác."}
-          </p>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        role="switch"
-        aria-checked={studioVisible}
-        data-testid="account-page-studio-toggle"
-        onClick={() => toggleStudioVisible()}
-        className="inline-flex cursor-pointer items-center gap-2.5 rounded-full border border-[#DFDCD4] bg-white px-3 py-1.5 text-xs font-semibold text-[#232220] transition-colors hover:border-[var(--primary)]"
-      >
-        <span>{studioVisible ? "Đang bật" : "Đang tắt"}</span>
-        <span
-          aria-hidden="true"
-          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
-            studioVisible ? "bg-[#1B5E3F]" : "bg-[#D4CFC5]"
-          }`}
-        >
-          <span
-            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
-              studioVisible ? "translate-x-[18px]" : "translate-x-[3px]"
-            }`}
-          />
-        </span>
-      </button>
-    </div>
-  );
-}
 
 function PhoneVerificationNotice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -451,7 +394,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           ? "/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dreferral"
           : "/tai-khoan/dang-nhap";
     return (
-      <div className="mx-auto max-w-xl space-y-5">
+      <div className="mx-auto max-w-xl">
         <div className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-8 text-center">
           <h2 className="text-xl font-bold text-[#0A0A0A]">Bạn chưa đăng nhập tài khoản</h2>
           <p className="text-sm text-[#474747]">
@@ -473,14 +416,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </Link>
           </div>
         </div>
-        <AccountStudioToggleCard />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <AccountStudioToggleCard />
       {!profile.historyUnlockedAt ? (
         <div
           role="status"

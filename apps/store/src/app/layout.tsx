@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import "./globals.css";
+import { fontVariables } from "./fonts";
 import {
   getPublicSettings,
   getStoreArtisans,
@@ -14,7 +15,6 @@ import { StoreCartProvider } from "@/components/store-cart-context";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { FloatingContactDock } from "@/components/floating-contact-dock";
-import { HoverPreviewSwitcher } from "@/components/hover-preview-switcher";
 import { ImperialFrameDefs } from "@/components/ui/imperial-frame-defs";
 import { WebVitalsReporter } from "@/components/web-vitals-reporter";
 
@@ -60,48 +60,7 @@ export default async function RootLayout({
     settings?.marketing?.attributionRequiresCookieConsent === true;
 
   return (
-    <html
-      lang="vi"
-      data-ui-theme="shan-forest"
-      data-ui-theme-scope="full"
-      data-page-bg="pure-white"
-      data-hdr-layout="two-tier-editorial"
-      data-brand-stack="inline"
-      data-hdr-top-bg="white"
-      data-hdr-height="balanced"
-      data-hdr-width="grid"
-      data-nav-align="center"
-      data-nav-spacing="airy"
-      data-cat-btn-style="corner-seal"
-      data-cat-btn-icon="bars-stagger"
-      data-hdr-frame="phoenix-lace"
-      data-meander-pos="full-bottom"
-      data-hdr-frame-bounds="full-bar"
-      data-cat-hover="imperial-gold"
-      data-hero-layout="boxed-classic"
-      data-hero-gap="32"
-      data-hero-caption="show"
-      data-img-hover="gold-phoenix-lotus"
-      data-oos-style="ceramic-seal"
-      data-oos-seal-variant="porcelain-lotus"
-      data-stock-badge-style="architectural"
-      data-sidebar-style="hotel-gallery"
-      data-promo-ribbon="on"
-      data-promo-style="bookmark-pennant"
-      data-promo-tone="imperial-mix"
-      data-card-swap-img="on"
-      data-card-shine="off"
-      data-widget-theme="royal-emerald"
-      data-font-preset="artisan-book"
-      data-pdp-buy-tone="obsidian-dark"
-      data-pdp-badge-pos="below-title"
-      data-pdp-gallery-anim="fade-zoom"
-      data-pdp-autoplay="on"
-      data-pdp-thumb-trigger="hover"
-      data-pdp-info-gap="compact"
-      data-pdp-spec-density="normal"
-      data-pdp-img-frame="hairline"
-    >
+    <html lang="vi" className={fontVariables}>
       <body data-api-base-path={API_BASE_PATH} className="flex min-h-screen flex-col">
         <ImperialFrameDefs />
         <WebVitalsReporter />
@@ -124,7 +83,6 @@ export default async function RootLayout({
             </main>
             <SiteFooter navigation={navigation} settings={settings} />
             <FloatingContactDock settings={settings} />
-            <HoverPreviewSwitcher />
           </StoreCartProvider>
         </AnalyticsConsentProvider>
       </body>

@@ -24,7 +24,6 @@ import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProductJsonLd } from "@/lib/seo/jsonld";
 import { availabilityLabel, formatAttributeValue, formatVnd, toNumber } from "@/lib/format";
-import { getProductReviewVideo } from "@/lib/product-videos";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { toSafeHttpsUrl, toSafeTelHref } from "@/components/floating-contact-dock";
 import { JsonLdScript } from "@/components/json-ld";
@@ -247,22 +246,6 @@ export default async function ProductDetailPage({
     name: attr.name,
     formatted: formatAttributeValue(attr)
   }));
-  const reviewVideo = getProductReviewVideo(product);
-  const videoThumbProps = getImageProps({
-    src: reviewVideo.posterSrc,
-    alt: reviewVideo.title,
-    width: 72,
-    height: 72,
-    sizes: "72px",
-    className: "h-[72px] w-[72px] object-cover transition-transform duration-300 group-hover:scale-105"
-  }).props;
-  const videoPosterSrc = getImageProps({
-    src: reviewVideo.posterSrc,
-    alt: reviewVideo.title,
-    width: 320,
-    height: 180,
-    quality: 65
-  }).props.src;
   const reviewCount = reviews ? toNumber(reviews.aggregate.count) : 0;
   const lcpMainProps = initialLcpImageIdx >= 0 ? optimizedGallery[initialLcpImageIdx]?.mainProps : null;
   const staticSpecsSlot = (
@@ -289,23 +272,6 @@ export default async function ProductDetailPage({
       ) : null}
     </>
   );
-  const videoThumbContent = (
-    <>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img {...videoThumbProps} alt={reviewVideo.title} />
-      <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-[#140D09]/45">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#E5C787]/85 bg-[#1F1510]/85 text-[#FBF1DC]">
-          <svg viewBox="0 0 24 24" fill="currentColor" className="ml-0.5 h-3.5 w-3.5" aria-hidden="true">
-            <polygon points="6 3 20 12 6 21 6 3" />
-          </svg>
-        </span>
-      </span>
-      <span aria-hidden="true" className="absolute inset-x-0 bottom-0 bg-[#1F1510]/85 py-0.5 text-center text-[9px] font-bold uppercase tracking-[0.12em] text-[#FBF1DC]">
-        VIDEO
-      </span>
-    </>
-  );
-
   const titleSlot = (
     <h1 className="font-serif-store text-[22px] font-bold leading-snug text-[#1F1E1C] sm:text-[25px]">
       {product.name}
@@ -357,8 +323,6 @@ export default async function ProductDetailPage({
           zaloUrl={safeZaloUrl}
           telHref={safeTelHref}
           hotline={hotline}
-          reviewVideo={reviewVideo}
-          videoThumbContent={videoThumbContent}
           staticSpecsSlot={staticSpecsSlot}
           titleSlot={titleSlot}
           brandRowSlot={brandRowSlot}
@@ -493,39 +457,6 @@ export default async function ProductDetailPage({
         descriptionSlot={
           <div className="space-y-6">
             <RichHtml html={product.descriptionHtml} />
-
-            <section
-              aria-labelledby="pdp-desc-video-heading"
-              data-testid="pdp-desc-video-section"
-              className="space-y-3 border border-[var(--s-line)] bg-[var(--s-surface-warm)] p-4 sm:p-5"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--s-line)] pb-2.5">
-                <h3
-                  id="pdp-desc-video-heading"
-                  className="font-serif-store text-base font-bold text-[var(--primary)] sm:text-lg"
-                >
-                  Video review &amp; thưởng trà thực tế
-                </h3>
-                <span className="text-xs text-[var(--s-muted)]">
-                  {reviewVideo.channelName} · {reviewVideo.durationLabel}
-                </span>
-              </div>
-              <div className="relative aspect-video w-full overflow-hidden bg-[#18110D]">
-                <video
-                  src={reviewVideo.videoSrc}
-                  poster={videoPosterSrc}
-                  controls
-                  playsInline
-                  preload="none"
-                  aria-label={reviewVideo.title}
-                  className="h-full w-full object-cover"
-                  data-testid="pdp-desc-video-video"
-                />
-              </div>
-              <p className="text-sm leading-relaxed text-[var(--s-body)]">
-                {reviewVideo.summary}
-              </p>
-            </section>
 
             {product.careHtml ? (
               <div className="border-t border-[#EAEAEA] pt-6">

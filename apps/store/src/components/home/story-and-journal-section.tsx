@@ -83,31 +83,6 @@ interface DisplayArticleCard {
   fallbackSrc: string;
 }
 
-const SUPPLEMENTAL_GUIDE_CARDS: ReadonlyArray<Omit<DisplayArticleCard, "key">> = [
-  {
-    href: "/kien-thuc",
-    categoryLabel: "Kỹ thuật dưỡng ấm",
-    dateLabel: "09 Th12, 2026",
-    title: "Cách khai ấm Tử Sa mới mua giữ trọn hương trà",
-    excerpt:
-      "Hướng dẫn chi tiết 4 bước làm sạch bụi khoáng tự nhiên, đánh thức khí khổng đất Nghi Hưng và dưỡng ấm lên sắc bóng trầm.",
-    coverUrl: null,
-    coverAlt: "Trà Ô Long rang mộc trên trà tắc gốm thủ công",
-    fallbackSrc: FALLBACK_ARTICLE_IMAGES[2]
-  },
-  {
-    href: "/chat-lieu",
-    categoryLabel: "Thưởng trà",
-    dateLabel: "28 Th11, 2026",
-    title: "Chọn dáng ấm Tây Thi hay Thạch Biều cho Ô Long?",
-    excerpt:
-      "So sánh độ dày thành ấm, khả năng tụ hương và tốc độ rót giữa hai dáng ấm kinh điển của nghệ nhân Nghi Hưng.",
-    coverUrl: null,
-    coverAlt: "Ấm Tử Sa Tây Thi thủ công trên bàn gỗ tự nhiên",
-    fallbackSrc: FALLBACK_ARTICLE_IMAGES[1]
-  }
-];
-
 export interface StoryAndJournalSectionProps {
   artisans: ReadonlyArray<StoreTaxonomySummary>;
   articles: ReadonlyArray<EnrichedHomeArticle>;
@@ -132,19 +107,10 @@ export function StoryAndJournalSection({
     fallbackSrc: FALLBACK_ARTICLE_IMAGES[idx] ?? FALLBACK_ARTICLE_IMAGES[0]
   }));
 
-  if (displayArticles.length > 0 && displayArticles.length < 3) {
-    for (let i = 0; displayArticles.length < 3 && i < SUPPLEMENTAL_GUIDE_CARDS.length; i++) {
-      const guide = SUPPLEMENTAL_GUIDE_CARDS[i];
-      if (!guide) continue;
-      displayArticles.push({
-        ...guide,
-        key: `guide-fallback-${i}`
-      });
-    }
-  }
-
-  const leadArticle = displayArticles[0] ?? null;
-  const sideArticles = displayArticles.slice(1, 3);
+  // 3 articles: one lead card + two stacked cards. 2 articles: two equal cards. 1 article: one wide card.
+  const sideArticles = displayArticles.length >= 3 ? displayArticles.slice(1) : [];
+  const leadArticles = sideArticles.length > 0 ? displayArticles.slice(0, 1) : displayArticles;
+  const isSingle = displayArticles.length === 1;
 
   return (
     <div className="bg-[var(--s-paper)] transition-colors duration-300">
@@ -196,7 +162,7 @@ export function StoryAndJournalSection({
         </section>
       ) : null}
 
-      {leadArticle ? (
+      {leadArticles.length > 0 ? (
         <section
           aria-labelledby="home-articles-heading"
           className="pb-16 pt-8 lg:pb-24 lg:pt-12"
@@ -224,64 +190,69 @@ export function StoryAndJournalSection({
               </Link>
             </div>
 
-            <div className="mt-9 grid grid-cols-1 gap-7 lg:h-[560px] lg:grid-cols-2">
-              <article className="group flex flex-col overflow-hidden border border-[var(--s-line)] bg-white transition-colors duration-200 hover:border-[var(--s-line-strong)] lg:h-[560px]">
-                <Link
-                  href={leadArticle.href}
-                  className="relative block h-[240px] w-full shrink-0 overflow-hidden bg-[#ECE9E2] sm:h-[304px]"
+            <div className={`mt-9 grid grid-cols-1 gap-7${isSingle ? "" : " lg:h-[560px] lg:grid-cols-2"}`}>
+              {leadArticles.map((leadArticle) => (
+                <article
+                  key={leadArticle.key}
+                  className={`group flex flex-col overflow-hidden border border-[var(--s-line)] bg-white transition-colors duration-200 hover:border-[var(--s-line-strong)] ${isSingle ? "lg:h-[360px] lg:flex-row" : "lg:h-[560px]"}`}
                 >
-                  <EditorialArticlePhoto
-                    coverUrl={leadArticle.coverUrl}
-                    fallbackSrc={leadArticle.fallbackSrc}
-                    alt={leadArticle.coverAlt}
-                    sizes="(max-width: 1024px) 100vw, 572px"
-                  />
-                </Link>
+                  <Link
+                    href={leadArticle.href}
+                    className={`relative block h-[240px] w-full shrink-0 overflow-hidden bg-[#ECE9E2] sm:h-[304px]${isSingle ? " lg:h-full lg:w-1/2" : ""}`}
+                  >
+                    <EditorialArticlePhoto
+                      coverUrl={leadArticle.coverUrl}
+                      fallbackSrc={leadArticle.fallbackSrc}
+                      alt={leadArticle.coverAlt}
+                      sizes="(max-width: 1024px) 100vw, 572px"
+                    />
+                  </Link>
 
-                <div className="flex flex-1 flex-col justify-between p-6 lg:px-7 lg:py-6">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--primary)]">
-                        {leadArticle.categoryLabel}
-                      </span>
-                      {leadArticle.dateLabel ? (
-                        <time
-                          dateTime={leadArticle.dateIso}
-                          className="text-[#63605A]"
+                  <div className="flex flex-1 flex-col justify-between p-6 lg:px-7 lg:py-6">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--primary)]">
+                          {leadArticle.categoryLabel}
+                        </span>
+                        {leadArticle.dateLabel ? (
+                          <time
+                            dateTime={leadArticle.dateIso}
+                            className="text-[#63605A]"
+                          >
+                            · {leadArticle.dateLabel}
+                          </time>
+                        ) : null}
+                      </div>
+
+                      <h3 className="font-serif-store mt-2.5 line-clamp-2 text-[21px] font-normal leading-[1.32] text-[#232220] lg:text-[23px]">
+                        <Link
+                          href={leadArticle.href}
+                          className="transition-colors group-hover:text-[#8A4B16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
                         >
-                          · {leadArticle.dateLabel}
-                        </time>
+                          {leadArticle.title}
+                        </Link>
+                      </h3>
+
+                      {leadArticle.excerpt ? (
+                        <p className="mt-2.5 line-clamp-3 text-[14px] leading-[1.6] text-[#5A5853]">
+                          {leadArticle.excerpt}
+                        </p>
                       ) : null}
                     </div>
 
-                    <h3 className="font-serif-store mt-2.5 line-clamp-2 text-[21px] font-normal leading-[1.32] text-[#232220] lg:text-[23px]">
-                      <Link
-                        href={leadArticle.href}
-                        className="transition-colors group-hover:text-[#8A4B16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
-                      >
-                        {leadArticle.title}
-                      </Link>
-                    </h3>
-
-                    {leadArticle.excerpt ? (
-                      <p className="mt-2.5 line-clamp-3 text-[14px] leading-[1.6] text-[#5A5853]">
-                        {leadArticle.excerpt}
-                      </p>
-                    ) : null}
+                    <Link
+                      href={leadArticle.href}
+                      className="mt-4 inline-flex w-fit items-center gap-2 text-[13.5px] font-medium text-[#232220] transition-colors group-hover:text-[#8A4B16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
+                    >
+                      <span>Đọc bài viết</span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </Link>
                   </div>
-
-                  <Link
-                    href={leadArticle.href}
-                    className="mt-4 inline-flex w-fit items-center gap-2 text-[13.5px] font-medium text-[#232220] transition-colors group-hover:text-[#8A4B16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
-                  >
-                    <span>Đọc bài viết</span>
-                    <ArrowRight
-                      className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </Link>
-                </div>
-              </article>
+                </article>
+              ))}
 
               {sideArticles.length > 0 ? (
                 <div className="flex flex-col gap-6 lg:h-[560px]">

@@ -118,25 +118,42 @@ test("BR-SEO-84 / GAP-P316-03 Next Image config enforces AVIF/WebP, rejects SVG,
   assert.equal(testMock.remotePatterns?.length, 2);
 });
 
-test("BR-SEO-87 self-hosted SIL OFL fonts exist locally with WOFF2 headers and CSP restricts font-src to 'self'", () => {
+test("BR-SEO-87 next/font loads exactly the two self-hosted families in use and CSP restricts font-src to 'self'", () => {
   const prodCsp = buildStoreContentSecurityPolicy({ isDev: false });
   assert.match(prodCsp, /(?:^|; )font-src 'self'(?:;|$)/);
 
+  const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), "utf8");
   const fontsDir = path.resolve(process.cwd(), "src/app/fonts");
-  const expectedFiles = [
-    "be-vietnam-pro-400.woff2",
-    "be-vietnam-pro-600.woff2",
-    "be-vietnam-pro-700.woff2",
-    "lora-600.woff2",
-    "lora-700.woff2",
-    "OFL.txt"
+  const fontFiles = [
+    "merriweather-latin.woff2",
+    "merriweather-vietnamese.woff2",
+    "noto-serif-latin.woff2",
+    "noto-serif-vietnamese.woff2"
   ];
-  for (const file of expectedFiles) {
-    const full = path.join(fontsDir, file);
-    assert.equal(fs.existsSync(full), true, `Missing self-hosted font asset: ${file}`);
-    if (file.endsWith(".woff2")) {
-      const header = fs.readFileSync(full).subarray(0, 4).toString("ascii");
-      assert.equal(header, "wOF2", `${file} must be a valid WOFF2 font`);
-    }
+  assert.deepEqual(fs.readdirSync(fontsDir).sort(), ["OFL.txt", ...fontFiles]);
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), "public/fonts")), false);
+  for (const file of fontFiles) {
+    const header = fs.readFileSync(path.join(fontsDir, file)).subarray(0, 4).toString("ascii");
+    assert.equal(header, "wOF2", `${file} must be a valid WOFF2 font`);
   }
+
+  const loader = read("src/app/fonts.ts");
+  assert.match(loader, /from "next\/font\/local"/);
+  assert.deepEqual(
+    [...loader.matchAll(/src: "\.\/fonts\/([^"]+)"/g)].map((match) => match[1]).sort(),
+    fontFiles
+  );
+  assert.equal((loader.match(/display: "swap"/g) ?? []).length, fontFiles.length);
+  assert.equal((loader.match(/prop: "unicode-range"/g) ?? []).length, fontFiles.length);
+
+  const tokens = read("src/styles/tokens.css");
+  assert.doesNotMatch(tokens + read("src/app/globals.css"), /@font-face/);
+  assert.match(tokens, /--font-ui-sans: var\(--font-merriweather-latin\), var\(--font-merriweather-vietnamese\),/);
+  assert.match(tokens, /--font-ui-serif: var\(--font-noto-serif-latin\), var\(--font-noto-serif-vietnamese\),/);
+  assert.match(read("src/app/layout.tsx"), /<html lang="vi" className=\{fontVariables\}>/);
+
+  const licence = read("src/app/fonts/OFL.txt");
+  assert.match(licence, /The Merriweather Project Authors/);
+  assert.match(licence, /The Noto Project Authors/);
+  assert.match(licence, /SIL OPEN FONT LICENSE Version 1\.1/);
 });
