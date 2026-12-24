@@ -25,6 +25,7 @@ import {
   formatVnDateTime,
   shortVariantId
 } from "../../lib/inventory-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -32,7 +33,7 @@ import {
   Button,
   CopyableText,
   FormErrorBanner,
-  InlineLoading,
+  PanelLoading,
   RowContextMenu,
   RowContextMenuButton,
   SectionCard,
@@ -57,6 +58,7 @@ export const AlertsPanel = memo(function AlertsPanel() {
 
   const query = useQuery({
     queryKey: [...inventoryAlertsKey, 50],
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -243,7 +245,7 @@ export const AlertsPanel = memo(function AlertsPanel() {
 
       {query.isPending && !data ? (
         <div className="border-t border-[var(--border-soft)] px-4">
-          <InlineLoading label="Đang tải cảnh báo kho…" className="py-4" />
+          <PanelLoading label="Đang tải cảnh báo kho…" rows={2} />
         </div>
       ) : query.isError ? (
         <div className="border-t border-[var(--border-soft)] p-4">

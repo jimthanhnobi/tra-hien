@@ -148,6 +148,7 @@ require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/20261
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612071000_P5_01_MarketingFoundation.cs'
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612081000_P5_07_ProductReviews.cs'
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612241159_StockCostAndLoss.cs'
+require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612241300_P1_05_NamedProductSku.cs'
 
 mig_count=0
 for f in "$mig_dir"/*.cs; do
@@ -158,7 +159,7 @@ for f in "$mig_dir"/*.cs; do
         *) mig_count=$((mig_count + 1)) ;;
     esac
 done
-[ "$mig_count" -eq 16 ] || fail "Expected 16 EF Core migrations, found $mig_count."
+[ "$mig_count" -eq 17 ] || fail "Expected 17 EF Core migrations, found $mig_count."
 
 for sql in \
     infra/postgres/init-roles.sql \
@@ -168,7 +169,7 @@ for sql in \
 do
     require_file "$sql"
 done
-pass '4/7 16 EF Core migrations (through StockCostAndLoss) and PostgreSQL role/preflight scripts verified.'
+pass '4/7 17 EF Core migrations (through NamedProductSku) and PostgreSQL role/preflight scripts verified.'
 
 # ---------------------------------------------------------------------------
 # 5. Operational release scripts & POSIX sh -n syntax checks

@@ -198,6 +198,15 @@ export function formatCostVnd(value: number | string | null | undefined): string
   return `${viNumber.format(amount)} đ`;
 }
 
+/** Money tied up in one variant: stock on hand × average cost. Null when either is unknown. */
+export function stockCostVnd(
+  onHand: number | string | null | undefined,
+  avgCostVnd: number | string | null | undefined
+): number | null {
+  if (onHand === null || onHand === undefined || avgCostVnd === null || avgCostVnd === undefined) return null;
+  return Number(onHand) * Number(avgCostVnd);
+}
+
 export function formatInt(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
   const n = Number(value);

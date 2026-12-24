@@ -25,6 +25,7 @@ import {
   type SelectOption
 } from "../ui/index";
 import { formatDateTime, required } from "./content-utils";
+import { keepListWarm } from "../../lib/query-cache";
 
 type ReviewItem = components["schemas"]["AdminProductReviewItem"];
 
@@ -59,6 +60,7 @@ export function ReviewsPanel() {
 
   const query = useQuery({
     queryKey: ["content", "reviews", statusFilter, pagination],
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,

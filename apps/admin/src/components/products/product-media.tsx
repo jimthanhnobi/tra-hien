@@ -55,7 +55,7 @@ export interface ProductImageSaveData {
 }
 
 function isSafeImageUrl(url?: string | null): url is string {
-  return Boolean(url && !url.includes("\\") && (/^https:\/\//i.test(url) || /^\/(?!\/)/.test(url)));
+  return Boolean(url && !url.includes("\\") && (/^(?:https:\/\/|blob:)/i.test(url) || /^\/(?!\/)/.test(url)));
 }
 
 function SquarePhoto({ url, alt }: { url?: string | null; alt?: string }) {
@@ -92,6 +92,8 @@ export interface ProductImagesProps {
   onCover: (id: string) => void;
   onRemove: (id: string) => void;
   onOrder: (ids: string[]) => void;
+  /** Files picked for a product that does not exist yet: nothing is stored, so removing needs no question. */
+  local?: boolean;
 }
 
 export const ProductImages = memo(function ProductImages({
@@ -102,7 +104,8 @@ export const ProductImages = memo(function ProductImages({
   onEdit,
   onCover,
   onRemove,
-  onOrder
+  onOrder,
+  local = false
 }: ProductImagesProps) {
   const [removeTarget, setRemoveTarget] = useState<ProductImage | null>(null);
 
@@ -159,7 +162,7 @@ export const ProductImages = memo(function ProductImages({
           <EmptyState
             icon={<ImageIcon size={20} />}
             title="Sản phẩm chưa có ảnh"
-            description="Thêm ảnh bìa (khuyến nghị cạnh ngắn ≥ 1200 px) và văn bản thay thế (ALT) để sản phẩm đạt chuẩn hiển thị và SEO."
+            description="Thêm ảnh bìa (cạnh ngắn tối thiểu 500 px) và văn bản thay thế (ALT) để sản phẩm đạt chuẩn hiển thị và SEO."
             className="border-dashed py-8 shadow-none"
             action={
               editable ? (
@@ -199,12 +202,9 @@ export const ProductImages = memo(function ProductImages({
 
                     <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-1">
                       {image.isCover ? (
-                        <Badge
-                          tone="primary"
-                          className="border border-[var(--primary-border)] bg-[var(--primary)] text-white shadow-xs"
-                        >
+                        <span className="inline-flex h-5 items-center rounded-full bg-[var(--primary)] px-2 text-[10.5px] font-semibold text-white shadow-xs">
                           Ảnh bìa
-                        </Badge>
+                        </span>
                       ) : (
                         <span className="inline-flex h-5 items-center rounded-full bg-[var(--fg)]/65 px-2 text-[10.5px] font-semibold text-white tabular-nums backdrop-blur-[2px]">
                           #{index + 1}
@@ -240,7 +240,7 @@ export const ProductImages = memo(function ProductImages({
                     </p>
 
                     <div className="flex flex-wrap items-center gap-1">
-                      {variant ? (
+                      {local ? null : variant ? (
                         <Badge tone="neu" className="max-w-full truncate px-1.5 py-0 text-[10.5px]">
                           {variant.name || variant.sku}
                         </Badge>
@@ -322,7 +322,7 @@ export const ProductImages = memo(function ProductImages({
                           disabled={disabled}
                           aria-label={`Gỡ ảnh ${index + 1}`}
                           title="Gỡ ảnh khỏi sản phẩm"
-                          onClick={() => setRemoveTarget(image)}
+                          onClick={() => (local ? onRemove(image.id!) : setRemoveTarget(image))}
                           className="text-[var(--muted)] hover:text-[var(--bad-fg)]"
                         >
                           <Trash2 size={13} aria-hidden="true" />
@@ -574,7 +574,7 @@ export function ProductImageDrawer({
                 <span>Tải tệp ảnh mới lên</span>
               </div>
               <p className="text-xs text-[var(--muted)]">
-                Hỗ trợ JPEG, PNG, WebP, AVIF (tối đa 15 MiB). Khuyến nghị cạnh ngắn ≥ 1200 px cho ảnh bìa.
+                Hỗ trợ JPEG, PNG, WebP, AVIF (tối đa 15 MiB). Ảnh bìa cần cạnh ngắn từ 500 px, đẹp nhất từ 1200 px.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <input

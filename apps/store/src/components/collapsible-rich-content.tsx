@@ -42,11 +42,12 @@ export function CollapsibleRichContent({
       ref={sectionRef}
       aria-label={ariaLabel}
       data-testid={testId}
-      className={`rounded-none border border-[#EAEAEA] border-t-2 border-t-[var(--primary)] bg-white px-5 py-6 sm:px-8 sm:py-7 ${className}`.trim()}
+      className={`scroll-mt-36 rounded-none bg-white pb-6 sm:pb-7 ${className}`.trim()}
     >
+      <div aria-hidden="true" data-testid="collapsible-divider" className="mx-auto mb-6 h-px w-[65%] bg-[#DDDDDD] sm:mb-7" />
       <div className="relative">
         <div id={id} ref={contentRef} style={collapsed ? { maxHeight: `${collapsedHeight}px` } : undefined} className={collapsed ? "overflow-hidden" : ""}>
-          <RichHtml html={trimmed} />
+          <RichHtml html={trimmed} imageCaptions />
         </div>
         {collapsed ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-white via-white/92 to-transparent" /> : null}
       </div>
@@ -55,7 +56,7 @@ export function CollapsibleRichContent({
           <button
             type="button"
             onClick={() => {
-              if (expanded && sectionRef.current && sectionRef.current.getBoundingClientRect().top < 96) {
+              if (expanded && sectionRef.current && sectionRef.current.getBoundingClientRect().top < 144) {
                 sectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
               }
               setExpanded((v) => !v);

@@ -14,6 +14,7 @@ const mkIcon = (d: string) =>
   };
 const AlertTriangle = mkIcon("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3ZM12 9v4m0 4h.01");
 const RefreshCw = mkIcon("M3 12a9 9 0 0 1 15.5-6.36L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.5 6.36L3 16m0 5v-5h5");
+import { PanelSkeleton } from "@/components/ui/skeleton";
 import type { PublicSettings } from "@/lib/server-api";
 import {
   CheckoutOrderSubmitter,
@@ -541,11 +542,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
   }
 
   if (loading) {
-    return (
-      <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
-        Đang chuẩn bị thông tin thanh toán...
-      </div>
-    );
+    return <PanelSkeleton label="Đang chuẩn bị thông tin thanh toán..." />;
   }
 
   if (loadError || !cart) {

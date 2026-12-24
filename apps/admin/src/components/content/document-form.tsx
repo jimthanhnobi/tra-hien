@@ -45,6 +45,9 @@ type Article = Schema["AdminArticle"];
 type Page = Schema["AdminContentPage"];
 type Transition = "submit-review" | "publish" | "archive";
 
+/** Cửa hàng hiển thị trang này dạng bấm câu hỏi để mở câu trả lời. */
+const FAQ_PAGE_SLUG = "cau-hoi-thuong-gap";
+
 const emptyDocument: JSONContent = { type: "doc", content: [{ type: "paragraph" }] };
 
 const PAGE_KIND_OPTIONS: readonly SelectOption[] = Object.entries(PAGE_KIND_LABELS).map(
@@ -476,7 +479,14 @@ export function DocumentForm({
             <SectionCardHeader>
               <h3 className="text-[14.5px] font-semibold text-[var(--fg)]">Nội dung chi tiết</h3>
             </SectionCardHeader>
-            <SectionCardBody className="min-w-0">
+            <SectionCardBody className="min-w-0 space-y-3">
+              {!article && slug.trim() === FAQ_PAGE_SLUG && (
+                <p className="rounded-[10px] bg-[var(--canvas)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--fg-2)]">
+                  Bôi đen dòng chữ rồi bấm <strong>Tiêu đề</strong> để làm tên nhóm, bấm{" "}
+                  <strong>Mục nhỏ</strong> để làm câu hỏi. Chữ viết ngay bên dưới là câu trả lời.
+                  Câu hỏi chưa có trả lời thì khách chưa thấy.
+                </p>
+              )}
               <ProductRichText
                 id="content-document"
                 label="Nội dung"
@@ -492,7 +502,7 @@ export function DocumentForm({
                       }
                 }
                 contentTools={(editor) => (
-                  <RichTools editor={editor} cards={article} canReadCatalog={canReadCatalog} />
+                  <RichTools editor={editor} cards={article} canReadCatalog={canReadCatalog} uploadTo={{ folder: article ? "bai-viet" : "trang", slug }} />
                 )}
               />
             </SectionCardBody>
@@ -518,6 +528,7 @@ export function DocumentForm({
                       markChanged(true);
                     }}
                     canReadCatalog={canReadCatalog}
+                    uploadTo={{ folder: article ? "bai-viet" : "trang", slug }}
                   />
 
                   <FormField
@@ -548,6 +559,7 @@ export function DocumentForm({
                         markChanged(true);
                       }}
                       canReadCatalog={canReadCatalog}
+                      uploadTo={{ folder: article ? "bai-viet" : "trang", slug }}
                     />
                   </div>
                 </SectionCardBody>

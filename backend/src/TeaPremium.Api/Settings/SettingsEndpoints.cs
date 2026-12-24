@@ -28,7 +28,7 @@ public static class SettingsEndpoints
         settings.MapGet("/{group}", async (string group, HttpContext http, IAuthorizationService authorization,
             IQueryHandler<GetSettings, SettingsGroup> handler, CancellationToken ct) =>
         {
-            var permission = group == "site" ? "content.write" : "settings.write";
+            var permission = group switch { "site" => "content.write", "admin" => "catalog.read", _ => "settings.write" };
             if (!(await authorization.AuthorizeAsync(http.User, permission)).Succeeded) return AdminSecurity.Problem(http, 403, "forbidden");
             var result = await handler.Handle(new(group), ct);
             return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);

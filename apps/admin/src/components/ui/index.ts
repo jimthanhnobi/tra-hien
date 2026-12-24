@@ -8,7 +8,8 @@ export {
   type AlertTone,
   type EmptyStateProps,
   type FormErrorBannerProps,
-  type InlineLoadingProps
+  type InlineLoadingProps,
+  PanelLoading
 } from "./alert";
 export { Badge, type BadgeProps, type BadgeTone } from "./badge";
 export {

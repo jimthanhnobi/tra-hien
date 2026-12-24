@@ -4,7 +4,7 @@ import { ApiError } from "../src/lib/api";
 import { auditActorLabel, auditEntityHref, auditQuery, auditValue, NO_AUDIT_FILTERS } from "../src/lib/audit-api";
 import { customerPermissions, eraseBlockers, validateReasonText } from "../src/lib/customers-forms";
 import { visibleNavigation } from "../src/lib/navigation";
-import { buildSalePrice, hasSalePrice, salePriceState, type SalePrice } from "../src/lib/sale-prices-api";
+import { buildSalePrice, discountedPrice, hasSalePrice, percentOff, salePriceState, type SalePrice } from "../src/lib/sale-prices-api";
 import { deliveryErrorLabel, mayHaveArrived, notificationOrderHref } from "../src/lib/system-api";
 
 const id = "00000000-0000-7000-8000-000000000001";
@@ -70,7 +70,17 @@ test("a sale price is checked before it is sent and uses Vietnam time", () => {
   const row = { ...built.payload!, id, createdAt: draft.startsAt, startsAt: "2026-12-24T17:00:00Z", endsAt: "2026-12-26T17:00:00Z" } as SalePrice;
   assert.equal(hasSalePrice([row], built.payload!), true);
   assert.equal(hasSalePrice([{ ...row, salePriceVnd: 1 }], built.payload!), false);
-  assert.equal(salePriceState(row, Date.parse(row.startsAt)), "active");
-  assert.equal(salePriceState(row, Date.parse(row.endsAt)), "ended");
-  assert.equal(salePriceState(row, Date.parse(row.startsAt) - 1), "upcoming");
+  assert.equal(salePriceState(row, Date.parse(row.startsAt), 3_000_000), "active");
+  assert.equal(salePriceState(row, Date.parse(row.endsAt), 3_000_000), "ended");
+  assert.equal(salePriceState(row, Date.parse(row.startsAt) - 1, 3_000_000), "upcoming");
+  // The list price was lowered to the sale price afterwards, so the shop sells at the list price.
+  assert.equal(salePriceState(row, Date.parse(row.startsAt), 2_500_000), "ineffective");
+  assert.equal(salePriceState(row, Date.parse(row.endsAt), 2_500_000), "ended");
+});
+
+test("a typed percent gives a price rounded to a thousand đồng", () => {
+  assert.equal(discountedPrice(3_000_000, "10"), "2.700.000");
+  assert.equal(discountedPrice(1_250_000, "15"), "1.063.000");
+  assert.equal(percentOff(3_000_000, 2_700_000), 10);
+  for (const wrong of ["", "0", "100", "1,5", "-5", "abc"]) assert.equal(discountedPrice(3_000_000, wrong), "", wrong);
 });

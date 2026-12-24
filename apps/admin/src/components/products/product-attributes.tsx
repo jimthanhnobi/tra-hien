@@ -19,7 +19,7 @@ import {
   ConfirmDialog,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   SectionCard,
   SectionCardBody,
@@ -536,7 +536,7 @@ export const ProductAttributesSection = memo(function ProductAttributesSection({
         )}
 
         {!definitionsReady && definitionsPending ? (
-          <InlineLoading label="Đang tải định nghĩa thuộc tính…" />
+          <PanelLoading label="Đang tải định nghĩa thuộc tính…" />
         ) : (
           definitionsReady && (
             <AttributeFields

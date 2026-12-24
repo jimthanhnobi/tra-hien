@@ -56,7 +56,7 @@ export function HeroSection({ brandName }: HeroSectionProps) {
 
               <div className="mt-5">
                 <Link
-                  href="/tim-kiem"
+                  href="/cua-hang"
                   className="inline-flex items-center border-b border-[#FAF9F6]/85 pb-1.5 text-[14.5px] font-medium text-[#FAF9F6] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FAF9F6]"
                 >
                   Xem tất cả

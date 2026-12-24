@@ -180,7 +180,6 @@ public sealed class P315MerchantFeedTests(PlatformDatabaseFixture fixture) : ICl
                 Assert.Equal(expectedAvailability, item.Availability);
                 Assert.Equal(expectedShipping, item.ShippingFeeVnd);
                 Assert.Equal("new", item.Condition);
-                Assert.Equal("Trà Hiên", item.Brand);
                 Assert.False(item.IdentifierExists);
                 Assert.Equal(detail.Material?.Name, item.Material);
                 Assert.Equal(
@@ -236,7 +235,6 @@ public sealed class P315MerchantFeedTests(PlatformDatabaseFixture fixture) : ICl
         await app.ExecuteAsync("UPDATE platform.settings SET value = '\"   \"' WHERE key = 'seo.brand_name';");
         var fallbackBrandFeed = (await app.Client.GetFromJsonAsync<StoreMerchantFeed>("/api/v1/store/feeds/google-merchant"))!;
         Assert.Equal("Trà Hiên Shop", fallbackBrandFeed.BrandName);
-        Assert.All(fallbackBrandFeed.Items, item => Assert.Equal("Trà Hiên Shop", item.Brand));
 
         // AC-P3-09: SITE_INDEXABLE=false -> empty items
         app.Configuration["SITE_INDEXABLE"] = "false";

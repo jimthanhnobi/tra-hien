@@ -6,6 +6,7 @@ import { isUuid } from "./inventory-forms";
 type Schemas = components["schemas"];
 export type StockRow = Schemas["InventoryStockView"];
 export type StockPage = Schemas["CatalogPageOfInventoryStockView"];
+export type StockSummary = Schemas["InventorySummaryView"];
 export type MovementRow = Schemas["InventoryMovementView"];
 export type MovementPage = Schemas["CatalogPageOfInventoryMovementView"];
 export type AlertsView = Schemas["InventoryAlertsView"];
@@ -29,6 +30,7 @@ export type StocktakeLineView = Schemas["StocktakeLineView"];
 export type ProductTypeView = Schemas["ProductTypeView"];
 
 export type StockQuery = NonNullable<paths["/api/v1/admin/inventory"]["get"]["parameters"]["query"]>;
+export type StockSummaryQuery = NonNullable<paths["/api/v1/admin/inventory/summary"]["get"]["parameters"]["query"]>;
 export type MovementQuery = NonNullable<paths["/api/v1/admin/inventory/{variantId}/movements"]["get"]["parameters"]["query"]>;
 export type ReceiptListQuery = NonNullable<paths["/api/v1/admin/receipts"]["get"]["parameters"]["query"]>;
 export type StocktakeListQuery = NonNullable<paths["/api/v1/admin/stocktakes"]["get"]["parameters"]["query"]>;
@@ -140,6 +142,10 @@ export class InventoryApi {
 
   async listStock(query: StockQuery, signal?: AbortSignal): Promise<StockPage> {
     return required((await this.admin.client.GET("/api/v1/admin/inventory", { params: { query }, signal })).data);
+  }
+
+  async stockSummary(query: StockSummaryQuery, signal?: AbortSignal): Promise<StockSummary> {
+    return required((await this.admin.client.GET("/api/v1/admin/inventory/summary", { params: { query }, signal })).data);
   }
 
   async listProductTypes(signal?: AbortSignal): Promise<ProductTypeView[]> {

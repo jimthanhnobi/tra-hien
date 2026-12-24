@@ -90,8 +90,8 @@ function AdminScreenContent({
   if (path === "/content") return <ContentScreen permissions={auth.user.permissions} />;
   if (path === "/seo") return <SeoScreen permissions={auth.user.permissions} />;
   if (path === "/finance") return <FinanceScreen user={auth.user} />;
-  if (path === "/staff") return <StaffScreen user={auth.user} />;
   if (path === "/settings") return <SettingsScreen user={auth.user} />;
+  if (path === "/staff") return <StaffScreen user={auth.user} />;
   return <StatusPage status={404} embedded />;
 }
 

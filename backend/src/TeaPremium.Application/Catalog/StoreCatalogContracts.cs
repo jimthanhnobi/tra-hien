@@ -67,7 +67,6 @@ public sealed record StoreMerchantFeedItem(
     DateTime? SalePriceStartsAt,
     DateTime? SalePriceEndsAt,
     string Condition,
-    string Brand,
     bool IdentifierExists,
     string? GoogleProductCategory,
     string? ProductType,

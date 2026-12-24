@@ -9,7 +9,7 @@ public static class CatalogReferenceDefaults
     public static Guid Id(int ordinal) => Guid.Parse($"019ead30-0000-7000-8000-{ordinal:000000000000}");
     public static ProductType[] Types() => new[]
     {
-        ("teapot", "AM", "Ấm", "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots"),
+        ("teapot", "ATS", "Ấm tử sa", "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots"),
         ("cup", "CH", "Chén/Ly", "Home & Garden > Kitchen & Dining > Tableware > Drinkware > Coffee & Tea Cups"),
         ("pitcher", "TO", "Tống", "Home & Garden > Kitchen & Dining > Tableware > Serveware > Pitchers & Carafes"),
         ("tea_tray", "KH", "Khay trà", "Home & Garden > Kitchen & Dining > Tableware > Serveware > Serving Trays"),

@@ -11,10 +11,13 @@ public sealed class SettingsValidationTests
     [InlineData("payment", "{\"payment.methods_enabled\":[\"cod\"]}")]
     [InlineData("referral", "{\"referral.reward_voucher\":{\"type\":\"fixed\",\"value\":100000,\"max_discount_vnd\":null,\"min_order_vnd\":500000,\"valid_days\":90}}")]
     [InlineData("site", "{\"site.name\":\"Trà Hiên\",\"site.zalo_url\":\"https://zalo.me/example\"}")]
+    [InlineData("site", "{\"site.hotline\":null,\"site.address\":null,\"site.opening_hours\":null,\"site.zalo_url\":null,\"site.facebook_url\":null}")]
     [InlineData("seo", "{\"seo.brand_name\":\"Trà Hiên\",\"seo.analytics\":{\"ga4_measurement_id\":\"G-AB12CD34EF\"},\"seo.handling_days\":{\"min\":0,\"max\":2},\"seo.transit_days\":{\"min\":1,\"max\":4},\"seo.sold_unique_keep_days\":180}")]
     [InlineData("seo", "{\"seo.brand_name\":null,\"seo.analytics\":{\"ga4_measurement_id\":null}}")]
     [InlineData("marketing", "{\"marketing.min_days_between_messages\":14,\"marketing.attribution_requires_cookie_consent\":true}")]
     [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":false}")]
+    [InlineData("admin", "{\"admin.product_table\":{\"density\":\"compact\",\"image\":\"small\",\"columns\":[{\"id\":\"seo\",\"visible\":true}]}}")]
+    [InlineData("admin", "{\"admin.product_table\":null}")]
     public void ApprovedTypesAndBoundariesAreAccepted(string group, string json)
         => Assert.True(new PutSettingsValidator().Validate(new PutSettings(group, new string('a', 64), JsonSerializer.Deserialize<JsonElement>(json), Guid.NewGuid())).IsValid);
 
@@ -27,6 +30,8 @@ public sealed class SettingsValidationTests
     [InlineData("orders", "{\"orders.max_staff_discount_percent\":101}")]
     [InlineData("payment", "{\"payment.methods_enabled\":[\"cod\",\"cod\"]}")]
     [InlineData("payment", "{\"payment.bank\":{\"bin\":\"123456\"}}")]
+    [InlineData("site", "{\"site.name\":null}")]
+    [InlineData("site", "{\"site.hotline\":\"  \"}")]
     [InlineData("site", "{\"site.zalo_url\":\"javascript:alert(1)\"}")]
     [InlineData("site", "{\"site.unknown\":\"private input\"}")]
     [InlineData("shipping", "{\"shipping.flat_fee_vnd\":1,\"shipping.flat_fee_vnd\":2}")]
@@ -40,6 +45,8 @@ public sealed class SettingsValidationTests
     [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":null}")]
     [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":\"true\"}")]
     [InlineData("marketing", "{\"marketing.attribution_requires_cookie_consent\":1}")]
+    [InlineData("admin", "{\"admin.product_table\":{\"density\":\"tiny\",\"image\":\"small\",\"columns\":[{\"id\":\"seo\",\"visible\":true}]}}")]
+    [InlineData("admin", "{\"admin.product_table\":{\"density\":\"compact\",\"image\":\"small\",\"columns\":[{\"id\":\"seo\",\"visible\":true},{\"id\":\"seo\",\"visible\":false}]}}")]
     public void InvalidKeysTypesShapesAndGroupsAreRejected(string group, string json)
     {
         var result = new PutSettingsValidator().Validate(new PutSettings(group, new string('a', 64), JsonSerializer.Deserialize<JsonElement>(json), Guid.NewGuid()));

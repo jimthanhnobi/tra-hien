@@ -88,7 +88,7 @@ public sealed class ProductImage
 public sealed record ProductActor(Guid Id, string[] Permissions, bool IsOwner)
 { public bool Has(string permission) => Permissions.Contains(permission, StringComparer.Ordinal); }
 public sealed record ProductReference(Guid TypeId, string? Prefix, bool IsActive, string? MaterialCode,
-    IReadOnlyList<AttributeView> Attributes, IReadOnlyList<TypedAttributeOption> Options);
+    IReadOnlyList<AttributeView> Attributes, IReadOnlyList<TypedAttributeOption> Options, string TypeName = "", string? MaterialName = null);
 public sealed record ProductMutation(Guid? Id, string Operation, Guid? ChildId, JsonElement Fields, ProductActor Actor) : ICommand<ProductData>;
 public sealed record GetProduct(Guid Id) : IQuery<ProductData>;
 public sealed record ListProducts(int Page, int PageSize, string? Q, string? Status, Guid? Type,
@@ -98,7 +98,7 @@ public interface IProductStore
     Task LockAsync(bool routingWrite, CancellationToken ct);
     Task<ProductData?> LoadAsync(Guid id, bool update, CancellationToken ct);
     Task<ProductReference?> ReferenceAsync(Guid type, Guid? material, CancellationToken ct);
-    Task<string> AllocateBaseAsync(ProductReference reference, bool hasMaterial, CancellationToken ct);
+    Task<string> AllocateBaseAsync(ProductReference reference, ProductData product, IReadOnlySet<string>? reservedSkus, CancellationToken ct);
     Task<bool> SlugExistsAsync(string slug, Guid id, CancellationToken ct);
     Task<bool> ReferencesExistAsync(ProductData p, CancellationToken ct);
     Task<bool> CategoryVisibleAsync(Guid id, CancellationToken ct);

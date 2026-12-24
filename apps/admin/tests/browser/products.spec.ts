@@ -56,6 +56,7 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
   let product = { ...structuredClone(base), ...options.product };
   const more = Array.from({ length: 21 }, (_, index) => ({ ...base, id: uid(100 + index), name: `Sản phẩm ${index + 2}`, skuBase: `AM-XX-${index + 2}`, status: "active", productTypeId: secondType }));
   const calls: Call[] = [];
+  const sales: Record<string, unknown>[] = [];
   let nonce = 0, nextVersion = 0, signedFailure = options.signedFailure;
   let nextError: Failure | undefined;
   let writeGate: Promise<void> | undefined;
@@ -90,6 +91,33 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
         ogPreview: { title: product.seoTitle || product.name, description: product.seoDescription || product.shortDescription || "", urlPath: `/san-pham/${product.slug}`, imageUrl: null, imageAlt: null, ogType: "product" },
         issues: []
       });
+    }
+    if (resource === "variants" && relation === "sale-prices") {
+      if (method === "POST") {
+        if (sales.length) return result({ code: "sale_price_overlap", title: "Khoảng thời gian khuyến mãi bị chồng lấn." }, 409);
+        sales.push({ id: uid(88), note: null, createdAt: stamp, ...body, rowVersion: "sale-1" });
+        return result(sales[0], 201);
+      }
+      if (method === "DELETE") {
+        sales.length = 0;
+        return request.fulfill({ status: 204 });
+      }
+      return result({ rowVersion: "variant-sale", items: sales });
+    }
+    if (path === "products/insights") {
+      return result({
+        items: query.getAll("ids").map(productId => ({
+          productId,
+          price: { listPriceVnd: 1000000, salePriceVnd: 800000, discountPercent: 20, saleEndsAt: null, nextSaleStartsAt: null },
+          stock: { onHand: 5, reserved: 2, available: 3, level: "low", lowStockThreshold: 4 },
+          seo: { score: 72, grade: "needs_improvement", stale: false, issues: [] }
+        })),
+        seo: { average: 72, good: 0, needsImprovement: 1, poor: 0, scored: 1, ranAt: stamp }
+      });
+    }
+    if (path === "settings/admin") {
+      if (method === "PUT") return result({ group: "admin", version: "layout-2", values: body?.values });
+      return result({ group: "admin", version: "layout-1", values: {} });
     }
     if (resource === "categories") return list([{ id: categoryId, name: "Trà cụ", status: "visible" }]);
     if (resource === "materials") return list([{ id: materialId, name: "Tử nê", status: "archived" }]);
@@ -272,7 +300,7 @@ test("P1-12 G4 F2 changed definitions and options require explicit reconciliatio
   await confirmDialog(page, "Bỏ thay đổi không tương thích", "Bỏ các thay đổi thuộc tính không tương thích?", { exact: true });
   await expect(page.getByRole("textbox", { name: /Dung tích \(l\)/ })).toHaveValue("");
   await expectCustomSelectValue(page, "Có chứng nhận", "false", { exact: true });
-  await expect(button(page, "Công khai")).toBeDisabled();
+  await expect(button(page, "Mở bán")).toBeDisabled();
   await expect(save(page)).toBeEnabled();
   await expect(discard(page)).toBeEnabled();
   await save(page).click();
@@ -298,12 +326,12 @@ test("P1-12 G4 F2 discarding the last incompatible edit releases ownership", asy
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await refreshed;
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Dung tích · 17");
-  await expect(button(page, "Công khai")).toBeDisabled();
+  await expect(button(page, "Mở bán")).toBeDisabled();
   await button(page, "Bỏ thay đổi không tương thích").click();
   await confirmDialog(page, "Bỏ thay đổi không tương thích", "Bỏ các thay đổi thuộc tính không tương thích?", { exact: true });
   await expect(save(page)).toBeDisabled();
   await expect(page.getByRole("button", { name: "Hủy thay đổi", exact: true })).toHaveCount(0);
-  await expect(button(page, "Công khai")).toBeEnabled();
+  await expect(button(page, "Mở bán")).toBeEnabled();
   await expect(page.getByRole("textbox", { name: /Dung tích \(l\)/ })).toHaveValue("");
   expect(api.writes()).toHaveLength(0);
 });
@@ -357,7 +385,7 @@ test("P1-12 server list, reference filters, pagination and stale search response
   await expect(page.getByText("Trang 2 / 3")).toBeVisible();
   await expect(page.getByText("Đã chọn 0 / 22 · đang hiện 10 sản phẩm")).toBeVisible();
   await page.getByRole("button", { name: "Trạng thái", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Nháp", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Chưa bán", exact: true }).click();
   await page.getByRole("button", { name: "Danh mục", exact: true }).click();
   await page.getByRole("menuitem", { name: "Trà cụ", exact: true }).click();
   await page.getByRole("button", { name: /Lọc thêm/ }).click();
@@ -391,11 +419,11 @@ test("P1-12 draft create handles duplicate slug without GET new or duplicate wri
   await nameInput.fill("Ấm mới");
   await slugInput.fill("am-moi");
   api.reject({ status: 409, code: "slug_exists" });
-  await button(page, "Tạo bản nháp").click();
+  await button(page, "Tạo sản phẩm").first().click();
   await expect(page.getByRole("main").getByRole("alert").filter({ hasText: "Đường dẫn đã tồn tại" }).first()).toBeVisible();
   await expect(nameInput).toHaveValue("Ấm mới");
   await slugInput.fill("am-moi-2");
-  await button(page, "Tạo bản nháp").click();
+  await button(page, "Tạo sản phẩm").first().click();
   await expect(page).toHaveURL(new RegExp(`${productId}$`));
   await expect(page.getByRole("heading", { name: "Ấm mới" })).toBeVisible();
   expect(api.writes().at(-1)?.body).toEqual({ name: "Ấm mới", slug: "am-moi-2", productTypeId: typeId });
@@ -470,6 +498,43 @@ test("P1-12 variant create, price range, inactive NULL, stable SKU and child ver
   expect(api.writes().at(-1)?.body).toMatchObject({ rowVersion: "variant-1", priceVnd: null, status: "inactive" });
 });
 
+const priced: Partial<Product> = { variants: [{ ...base.variants![0], priceVnd: 2_000_000 }] };
+
+test("FR-PRC-02 sale price is set from a percent, refuses overlap and can be removed", async ({ page }) => {
+  const api = await fixture(page, { product: priced });
+  await page.goto(editPage);
+  await clickSectionAnchor(page, /^Biến thể & giá/);
+  const row = page.locator(`#section-variants #variant-${defaultId}`);
+  const listPrice = 2_000_000;
+  await row.getByRole("button", { name: "Đặt giá giảm" }).click();
+  const modal = getModal(page, "Đặt giá giảm");
+  await expect(modal.getByText("Chưa có đợt giảm nào.")).toBeVisible();
+  await modal.getByLabel(/Giá bán khi giảm/).fill(String(listPrice));
+  await modal.getByRole("button", { name: "Lưu giá giảm" }).click();
+  await expect(modal.getByText(/Giá giảm phải thấp hơn giá gốc/).first()).toBeVisible();
+  expect(api.writes()).toHaveLength(0);
+  await modal.getByLabel("Giảm (%)").fill("10");
+  await modal.getByRole("button", { name: "Lưu giá giảm" }).click();
+  await expect(modal.getByText("Đang giảm", { exact: true })).toBeVisible();
+  const sent = api.writes().at(-1)!.body as { rowVersion: string; salePriceVnd: number; startsAt: string; endsAt: string };
+  expect(sent).toMatchObject({ rowVersion: "variant-sale", salePriceVnd: Math.round(listPrice * 0.9 / 1000) * 1000 });
+  expect(Date.parse(sent.endsAt) - Date.parse(sent.startsAt)).toBe(7 * 86_400_000);
+  await modal.getByLabel("Giảm (%)").fill("5");
+  await modal.getByRole("button", { name: "Lưu giá giảm" }).click();
+  await expect(modal.getByRole("alert").filter({ hasText: "trùng với một đợt giảm" }).first()).toBeVisible();
+  await modal.getByRole("button", { name: /^Bỏ đợt giảm/ }).click();
+  await page.getByRole("button", { name: "Bỏ giá giảm", exact: true }).click();
+  await expect(modal.getByText("Chưa có đợt giảm nào.")).toBeVisible();
+  expect(api.writes().at(-1)).toMatchObject({ method: "DELETE", body: { rowVersion: "sale-1" } });
+});
+
+test("staff without pricing.write cannot see the sale price form", async ({ page }) => {
+  await fixture(page, { product: priced, user: { permissions: ["catalog.read", "catalog.write"], roles: ["staff"] } });
+  await page.goto(editPage);
+  await expect(page.locator(`#section-variants #variant-${defaultId}`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đặt giá giảm" })).toHaveCount(0);
+});
+
 test("P1-12 catalog writer omits price and SKU from the write payload", async ({ page }) => {
   const api = await fixture(page, { user: { permissions: ["catalog.read", "catalog.write"], roles: ["content"] } });
   await page.goto(editPage);
@@ -483,7 +548,7 @@ test("P1-12 catalog writer omits price and SKU from the write payload", async ({
   await expect(editModal).toBeHidden();
   await expect(page.locator("#section-variants").getByText("Tên không sửa giá", { exact: true })).toBeVisible();
   expect(api.writes().at(-1)?.body).toEqual({ name: "Tên không sửa giá", rowVersion: childVersion });
-  await expect(button(page, "Công khai")).toHaveCount(0);
+  await expect(button(page, "Mở bán")).toHaveCount(0);
 });
 
 test("G4-F1 restricted staff can edit other fields, reverse classification and create unique variants", async ({ page }) => {
@@ -568,7 +633,7 @@ test("P1-12 read-only list/editor and direct create or denied routes do not star
   await page.getByRole("link", { name: "Ấm tử sa", exact: true }).click();
   await clickSectionAnchor(page, /^Biến thể & giá/);
   await expect(button(page, "Thêm biến thể")).toHaveCount(0);
-  await expect(button(page, "Công khai")).toHaveCount(0);
+  await expect(button(page, "Mở bán")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toHaveCount(0);
   await page.goto(`${route}/new`);
   await expect(page.getByRole("heading", { name: "Bạn chưa có quyền tạo sản phẩm" })).toBeVisible();
@@ -636,12 +701,12 @@ test("P1-12 upload retry, complete and attach before cover, ALT, variant, reorde
   checkPolicy();
 });
 
-test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 1200px, > 125 ALT, duplicate ALT) and allows saving <= 200 chars", async ({ page }) => {
+test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 500px, > 125 ALT, duplicate ALT) and allows saving <= 200 chars", async ({ page }) => {
   const longAlt = "Ấm tử sa Chu Nê chế tác thủ công tại Nghi Hưng với dáng Văn Lộ cổ điển lọc hoa mai chín lỗ dung tích chuẩn một trăm tám mươi ml góc chụp chính diện";
   await fixture(page, {
     product: {
       media: [
-        { id: mediaId, assetId: photo, altText: "Ảnh bìa nhỏ", sortOrder: 0, isCover: true, width: 1600, height: 900 },
+        { id: mediaId, assetId: photo, altText: "Ảnh bìa nhỏ", sortOrder: 0, isCover: true, width: 800, height: 450 },
         { id: altMediaId, assetId: otherPhoto, altText: "Ảnh bìa nhỏ", sortOrder: 1, isCover: false, width: 1200, height: 1200 }
       ]
     }
@@ -651,13 +716,13 @@ test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 12
 
   const mediaSection = page.locator("#section-media");
   const coverRow = mediaSection.locator("ol > li").first();
-  await expect(coverRow).toContainText("1600×900");
-  await expect(coverRow).toContainText("< 1200 px");
+  await expect(coverRow).toContainText("800×450");
+  await expect(coverRow).toContainText("< 500 px");
   await expect(coverRow).toContainText("ALT trùng với ảnh khác");
 
   await coverRow.getByRole("button", { name: /^Sửa ảnh/ }).click();
   const editModal = getModal(page, "Sửa ảnh sản phẩm");
-  await expect(editModal.getByText("Kích thước: 1600 × 900 px")).toBeVisible();
+  await expect(editModal.getByText("Kích thước: 800 × 450 px")).toBeVisible();
   await editModal.getByRole("button", { name: "Điền mẫu ALT gợi ý", exact: true }).click();
   const altField = editModal.getByRole("textbox", { name: "Văn bản thay thế (ALT)", exact: true });
   await expect(altField).toHaveValue(/Ấm tử sa – .* – \{góc nhìn\}/);
@@ -675,8 +740,8 @@ test("P1-12 all publish errors, explicit SEO fill, thin warning, archive and res
   await page.goto(editPage);
   api.reject({ status: 422, code: "publish_requirements_not_met", errors: { "media.cover.altText": ["cover_alt_missing"],
     [`attributes[${volume}]`]: ["required_attribute_missing"], variants: ["variant_axis_duplicate"], new_rule: ["unsupported_code"] } });
-  await button(page, "Công khai").click();
-  const error = page.getByRole("alert").filter({ hasText: "Chưa đủ điều kiện công khai" });
+  await button(page, "Mở bán").click();
+  const error = page.getByRole("alert").filter({ hasText: "Chưa đủ điều kiện mở bán" });
   await expect(error).toContainText("Thiếu ảnh bìa có ALT hợp lệ");
   await expect(error).toContainText("Thiếu giá trị thuộc tính bắt buộc");
   await expect(error).toContainText("tổ hợp trục trùng nhau");
@@ -689,27 +754,27 @@ test("P1-12 all publish errors, explicit SEO fill, thin warning, archive and res
   await expect(page.getByLabel("Tiêu đề SEO", { exact: true })).toHaveValue("Ấm tử sa");
   await page.getByLabel("Từ khóa trọng tâm", { exact: true }).fill("ấm tử sa");
   await save(page).click();
-  await expect(button(page, "Công khai")).toBeEnabled();
+  await expect(button(page, "Mở bán")).toBeEnabled();
   expect(api.writes().at(-1)?.body).not.toHaveProperty("robotsNoindex");
-  await button(page, "Công khai").click();
+  await button(page, "Mở bán").click();
   await expect(page.getByText("Đang bán", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/Mô tả đã lưu có 149 từ/).first()).toBeVisible();
+  await expect(page.getByText(/Mô tả chi tiết có 149 từ/).first()).toBeVisible();
   await expect(page.getByRole("switch", { name: "Noindex thủ công" })).not.toBeChecked();
-  await button(page, "Lưu trữ").click();
-  const archiveModal = getModal(page, "Lưu trữ sản phẩm");
+  await button(page, "Ngừng bán").click();
+  const archiveModal = getModal(page, "Ngừng bán sản phẩm");
   const redirectInput = archiveModal.getByLabel("Đường dẫn chuyển hướng 301 (tùy chọn)", { exact: true });
   await redirectInput.fill("/khong-hop-le");
   api.reject({ status: 400, code: "validation_failed", errors: { redirectTo: ["Đích chưa công khai."] } });
-  await archiveModal.getByRole("button", { name: "Xác nhận lưu trữ", exact: true }).click();
+  await archiveModal.getByRole("button", { name: "Xác nhận ngừng bán", exact: true }).click();
   await expect(archiveModal.getByRole("alert").filter({ hasText: "Đích chưa công khai." }).first()).toBeVisible();
   await redirectInput.fill("");
-  await archiveModal.getByRole("button", { name: "Xác nhận lưu trữ", exact: true }).click();
+  await archiveModal.getByRole("button", { name: "Xác nhận ngừng bán", exact: true }).click();
   await expect(archiveModal).toBeHidden();
   await expect(page.getByText("301 → /danh-muc/tra-cu")).toBeVisible();
   expect(api.writes().at(-1)?.body).not.toHaveProperty("redirectTo");
-  await button(page, "Khôi phục bản nháp").click();
-  await confirmDialog(page, "Khôi phục bản nháp", "Khôi phục sản phẩm về bản nháp?", { exact: true });
-  await expect(page.getByText("Nháp", { exact: true }).first()).toBeVisible();
+  await button(page, "Đưa về Chưa bán").click();
+  await confirmDialog(page, "Đưa về Chưa bán", "Đưa sản phẩm về Chưa bán?", { exact: true });
+  await expect(page.getByText("Chưa bán", { exact: true }).first()).toBeVisible();
 });
 
 test("P1-12 slow and stale save preserves dirty form, blocks tab, link and repeat, then reloads explicitly", async ({ page }) => {
@@ -717,7 +782,7 @@ test("P1-12 slow and stale save preserves dirty form, blocks tab, link and repea
   await page.goto(editPage);
   const field = page.getByLabel("Tên phụ", { exact: true });
   await field.fill("Đang sửa");
-  await expect(button(page, "Công khai")).toBeDisabled();
+  await expect(button(page, "Mở bán")).toBeDisabled();
   await page.getByRole("link", { name: /Danh sách sản phẩm/ }).click();
   const leaveDialog = getModal(page, "Rời trang và bỏ thay đổi chưa lưu?");
   await expect(leaveDialog).toBeVisible();

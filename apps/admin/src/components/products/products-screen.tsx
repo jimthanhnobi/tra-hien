@@ -1,22 +1,18 @@
 "use client";
 
 import { ProductQrButton } from "./product-qr";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState, RowSelectionState, VisibilityState } from "@tanstack/react-table";
 import {
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Download,
   ExternalLink,
   Filter,
-  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -25,12 +21,10 @@ import {
   Warehouse,
   X
 } from "lucide-react";
-import { ApiError, type Auth } from "../../lib/api";
+import type { Auth } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import { nullable, parseVnd } from "../../lib/product-forms";
 import {
   ProductsApi,
-  editorKey,
   productIdPattern,
   productRoute,
   productsKey,
@@ -38,26 +32,18 @@ import {
   type ProductQuery
 } from "../../lib/products-api";
 import {
-  Alert,
-  Badge,
   Button,
   CopyableText,
   DataTable,
   FormErrorBanner,
-  FormField,
-  InlineLoading,
-  Input,
-  PageHeader,
+  PanelLoading,
   Popover,
   RowContextMenuButton,
   SectionCard,
   SectionCardBody,
-  SectionCardHeader,
   SegmentedSummaryBar,
   Select,
   StatusBadge as UiStatusBadge,
-  SwitchField,
-  Textarea,
   buttonClassName,
   copyTextToClipboard,
   paginationParams,
@@ -69,26 +55,34 @@ import { useAdmin } from "../providers";
 import { StatusPage } from "../shell/status-page";
 import { ProductImportPanel } from "./product-import-panel";
 import {
-  ReferenceSelect,
-  useProductStockMap,
   useProductTypes,
   useTaxonomy
 } from "./product-references";
-import { useProductNavigationGuard } from "./product-navigation";
-import { fieldMessage, inputError, ProductThumbnail } from "./product-fields";
-import { ProductRichText } from "./product-rich-text";
+import { ProductThumbnail } from "./product-fields";
 import {
-  PRODUCT_TABLE_COLUMN_LABELS,
   STATUS_FILTER_OPTIONS,
   STOCK_FILTER_OPTIONS,
   formatCategoryName,
   formatMaterialArtisan,
-  formatProductPrice,
   formatShortDate,
-  formatStockDisplay,
-  resolveProductSeoReadiness,
+  PRODUCT_STATUS_HINT,
   resolveProductStatusBadge
 } from "./product-list-helpers";
+import {
+  IMAGE_PIXELS,
+  ProductInsightsApi,
+  productInsightsKey,
+  type ProductSeoInsight
+} from "../../lib/product-insights";
+import { ProductTableDesign, useProductTableLayout } from "./product-table-design";
+import {
+  ListPriceCell,
+  SalePriceCell,
+  SeoDetailModal,
+  SeoLegend,
+  SeoScoreCell,
+  StockCell
+} from "./product-table-cells";
 
 export type ProductsPage = "list" | "new" | "import" | { id: string };
 export type ProductUser = Auth["user"];
@@ -97,7 +91,12 @@ type SummarySegmentId = "active-in" | "active-out" | "draft" | "archived";
 const countFormat = new Intl.NumberFormat("vi-VN");
 const ProductEditor = dynamic(
   () => import("./product-editor").then((module) => module.ProductEditor),
-  { loading: () => <InlineLoading label="Đang tải trình chỉnh sửa…" className="py-16" /> }
+  { loading: () => <PanelLoading label="Đang tải trình chỉnh sửa…" rows={6} /> }
+);
+
+const CreateProduct = dynamic(
+  () => import("./product-create").then((module) => module.CreateProduct),
+  { loading: () => <PanelLoading label="Đang mở trang thêm sản phẩm…" rows={6} /> }
 );
 
 export function ProductsScreen({ page, user }: { page: ProductsPage; user: ProductUser }) {
@@ -107,7 +106,7 @@ export function ProductsScreen({ page, user }: { page: ProductsPage; user: Produ
   if (page === "list") {
     return (
       <div className="min-w-0">
-        <ProductList canWrite={canWrite} canReadInventory={canReadInventory} />
+        <ProductList canWrite={canWrite} canReadInventory={canReadInventory} canSaveLayout={user.permissions.includes("settings.write")} />
       </div>
     );
   }
@@ -267,20 +266,20 @@ const ProductSummarySection = memo(function ProductSummarySection({
       },
       {
         id: "draft",
-        label: "Bản nháp",
+        label: "Chưa bán · khách chưa thấy",
         value: data ? data.draft : null,
         tone: "warn",
         active: activeSegment ? activeSegment === "draft" : undefined,
-        title: "Lọc sản phẩm bản nháp",
+        title: PRODUCT_STATUS_HINT.draft,
         onClick: () => onSelectSegment("draft")
       },
       {
         id: "archived",
-        label: "Lưu trữ (301)",
+        label: "Ngừng bán · đã gỡ khỏi web",
         value: data ? data.archived : null,
         tone: "neu",
         active: activeSegment ? activeSegment === "archived" : undefined,
-        title: "Lọc sản phẩm đã lưu trữ",
+        title: PRODUCT_STATUS_HINT.archived,
         onClick: () => onSelectSegment("archived")
       }
     ];
@@ -468,10 +467,12 @@ const ProductRowActions = memo(function ProductRowActions({
 /* -------------------------------------------------------------------------- */
 function ProductList({
   canWrite,
-  canReadInventory
+  canReadInventory,
+  canSaveLayout
 }: {
   canWrite: boolean;
   canReadInventory: boolean;
+  canSaveLayout: boolean;
 }) {
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new ProductsApi(admin), [admin]);
@@ -480,7 +481,10 @@ function ProductList({
   const categories = useTaxonomy("categories");
   const materials = useTaxonomy("materials");
   const artisans = useTaxonomy("artisans");
-  const stockMapQuery = useProductStockMap(canReadInventory);
+  const insightsApi = useMemo(() => new ProductInsightsApi(admin), [admin]);
+  const design = useProductTableLayout(canSaveLayout);
+  const [seoDetail, setSeoDetail] = useState<{ row: ProductListRow; seo: ProductSeoInsight } | null>(null);
+  const openSeoDetail = useCallback((row: ProductListRow, seo: ProductSeoInsight) => setSeoDetail({ row, seo }), []);
 
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -518,6 +522,33 @@ function ProductList({
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
+
+  // Discount, stock and SEO score of the rows on screen, in one request.
+  const rowIds = useMemo(
+    () => (products.data?.items ?? []).flatMap((row) => (row.id && productIdPattern.test(row.id) ? [row.id] : [])),
+    [products.data]
+  );
+  const insights = useQuery({
+    queryKey: [...productInsightsKey, rowIds],
+    queryFn: ({ signal }) => insightsApi.read(rowIds, signal),
+    enabled: rowIds.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false
+  });
+  const insightMap = useMemo(
+    () => new Map((insights.data?.items ?? []).map((item) => [item.productId, item])),
+    [insights.data]
+  );
+  const insightsLoading = insights.isPending || insights.isPlaceholderData;
+  const { mutate: rescore, isPending: rescoring } = useMutation({
+    mutationFn: () => insightsApi.rescore(),
+    onSuccess: () => queries.invalidateQueries({ queryKey: productInsightsKey }),
+    onError: () => toast.error("Chưa chấm lại được điểm SEO", "Thử lại sau ít phút.")
+  });
+  // Scoring reads the whole shop, so it runs from the button or the nightly job, never by itself when the page opens.
+  const staleScores = !insights.isPlaceholderData && (insights.data?.items ?? []).some((item) => item.seo?.stale);
 
   const setFilter = useCallback((key: keyof ProductQuery, value: string) => {
     setFilters((previous) => ({ ...previous, [key]: value || undefined }));
@@ -647,9 +678,9 @@ function ProductList({
 
   const handleRefresh = useCallback(() => {
     void products.refetch();
-    if (canReadInventory) void stockMapQuery.refetch();
+    void insights.refetch();
     void queries.invalidateQueries({ queryKey: [...productsKey, "summary"] });
-  }, [products, stockMapQuery, canReadInventory, queries]);
+  }, [products, insights, queries]);
 
   const activeSegment: SummarySegmentId | null =
     filters.status === "active" && filters.stock === "in"
@@ -721,16 +752,20 @@ function ProductList({
     filters.artisan
   ].filter(Boolean).length;
 
-  const initialColumnVisibility = useMemo<VisibilityState>(
-    () => ({
-      updatedAt: false,
-      ...(canReadInventory ? {} : { stock: false })
-    }),
+  const { layout } = design;
+  const forbiddenColumns = useMemo<ReadonlySet<string>>(
+    () => new Set(canReadInventory ? [] : ["stock"]),
     [canReadInventory]
   );
-
-  const stockMap = stockMapQuery.data;
-  const stockLoading = stockMapQuery.isPending;
+  const columnVisibility = useMemo<VisibilityState>(
+    () => Object.fromEntries(layout.columns.map((column) => [column.id, column.visible && !forbiddenColumns.has(column.id)])),
+    [layout.columns, forbiddenColumns]
+  );
+  const columnOrder = useMemo(
+    () => ["name", ...layout.columns.map((column) => column.id), "actions"],
+    [layout.columns]
+  );
+  const imageSize = IMAGE_PIXELS[layout.image];
 
   const columns = useMemo<ColumnDef<ProductListRow>[]>(
     () => [
@@ -742,12 +777,14 @@ function ProductList({
         cell: ({ row: { original: row } }) => {
           const validId = Boolean(row.id && productIdPattern.test(row.id));
           return (
-            <div className="flex w-[244px] max-w-[244px] items-center gap-2.5">
-              <ProductThumbnail
-                url={row.cover?.url}
-                alt={row.cover?.altText || row.name || ""}
-                size={40}
-              />
+            <div className="flex w-[256px] items-center gap-2.5 min-[1600px]:w-[270px]">
+              {imageSize > 0 && (
+                <ProductThumbnail
+                  url={row.cover?.url}
+                  alt={row.cover?.altText || row.name || ""}
+                  size={imageSize}
+                />
+              )}
               <div className="min-w-0 flex-1 space-y-0.5">
                 <CopyableText
                   value={row.name ?? ""}
@@ -759,14 +796,14 @@ function ProductList({
                       <Link
                         href={`${productRoute}/${row.id}`}
                         title={row.name}
-                        className="block truncate text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)]"
+                        className="line-clamp-2 whitespace-normal text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)]"
                       >
                         {row.name}
                       </Link>
                     ) : (
                       <span
                         title={row.name}
-                        className="block truncate text-[13.5px] font-semibold leading-5 text-[var(--fg)]"
+                        className="line-clamp-2 whitespace-normal text-[13.5px] font-semibold leading-5 text-[var(--fg)]"
                       >
                         {row.name}
                       </span>
@@ -808,7 +845,7 @@ function ProductList({
           return (
             <span
               title={label !== "—" ? label : undefined}
-              className="block max-w-[100px] truncate text-[13px] text-[var(--muted)]"
+              className="line-clamp-2 w-max max-w-[84px] min-[1600px]:max-w-[150px] text-[13px] text-[var(--muted)]"
             >
               {label}
             </span>
@@ -817,100 +854,57 @@ function ProductList({
       },
       {
         id: "materialArtisan",
-        header: "Chất liệu · Nghệ nhân",
+        header: () => <>Chất liệu -<br className="min-[1600px]:hidden" /> Nghệ nhân</>,
+        // Takes the width the other columns leave, so those stay next to each other on a wide screen.
+        meta: { headerClassName: "w-full", cellClassName: "w-full" },
         cell: ({ row: { original: row } }) => {
           const label = formatMaterialArtisan(row, materialNames, artisanNames);
           return (
             <span
               title={label !== "—" ? label : undefined}
-              className="block max-w-[140px] truncate text-[13px] text-[var(--muted)]"
+              className="block w-max max-w-[104px] text-[13px] leading-[18px] min-[1600px]:max-w-[220px] text-[var(--muted)]"
             >
-              {label}
+              {/* Clay above, artisan below: side by side they pushed the row buttons off a laptop screen. */}
+              {label.split(" · ").map((part) => <span key={part} className="block truncate">{part}</span>)}
             </span>
           );
         }
+      },
+      {
+        id: "listPrice",
+        header: "Giá gốc",
+        meta: { align: "right" as const },
+        cell: ({ row: { original: row } }) => <ListPriceCell row={row} insight={insightMap.get(row.id!)} />
       },
       {
         id: "price",
         header: "Giá bán",
         meta: { align: "right" as const },
-        cell: ({ row: { original: row } }) => {
-          const formatted = formatProductPrice(row);
-          const isMissing = formatted === "Chưa định giá";
-          return (
-            <span
-              className={cn(
-                "whitespace-nowrap tabular-nums",
-                isMissing
-                  ? "text-xs italic text-[var(--faint)]"
-                  : "text-[13px] font-semibold text-[var(--fg)]"
-              )}
-            >
-              {formatted}
-            </span>
-          );
-        }
+        cell: ({ row: { original: row } }) => <SalePriceCell row={row} insight={insightMap.get(row.id!)} />
       },
       {
         id: "stock",
         header: "Tồn kho",
         meta: { align: "right" as const },
-        cell: ({ row: { original: row } }) => {
-          const stock = row.id ? stockMap?.get(row.id) : undefined;
-          const display = formatStockDisplay(row, stock, {
-            canReadInventory,
-            stockLoading
-          });
-          if (display.loading) {
-            return (
-              <span
-                title={display.tooltip}
-                className="inline-flex items-center justify-end text-[var(--faint)]"
-              >
-                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-              </span>
-            );
-          }
-          return (
-            <span
-              title={display.tooltip}
-              className={cn(
-                "whitespace-nowrap text-[13px] font-semibold tabular-nums",
-                display.tone === "bad" && "text-[var(--bad-fg)]",
-                display.tone === "warn" && "text-[var(--warn-fg)]",
-                display.tone === "normal" && "text-[var(--fg-2)]",
-                display.tone === "muted" && "font-medium text-[var(--faint)]"
-              )}
-            >
-              {display.text}
-            </span>
-          );
-        }
+        cell: ({ row: { original: row } }) => (
+          <StockCell insight={insightMap.get(row.id!)} loading={insightsLoading} allowed={canReadInventory} />
+        )
       },
       {
         id: "status",
         header: "Trạng thái",
         cell: ({ row: { original: row } }) => {
           const badge = resolveProductStatusBadge(row);
-          return <UiStatusBadge label={badge.label} tone={badge.tone} />;
+          return <UiStatusBadge label={badge.label} tone={badge.tone} title={PRODUCT_STATUS_HINT[row.status ?? ""]} />;
         }
       },
       {
         id: "seo",
-        header: "SEO",
+        header: "Điểm SEO",
         meta: { align: "center" as const },
-        cell: ({ row: { original: row } }) => {
-          const seo = resolveProductSeoReadiness(row);
-          return (
-            <Badge
-              tone={seo.tone}
-              title={seo.tooltip}
-              className="px-2 py-0.5 text-[11px]"
-            >
-              {seo.label}
-            </Badge>
-          );
-        }
+        cell: ({ row: { original: row } }) => (
+          <SeoScoreCell row={row} insight={insightMap.get(row.id!)} onOpen={openSeoDetail} />
+        )
       },
       {
         id: "updatedAt",
@@ -928,7 +922,7 @@ function ProductList({
         meta: { align: "right" as const, cellClassName: "w-[44px]" },
         cell: ({ row: { original: row } }) => (
           <div className="flex items-center justify-end gap-1">
-            {row.id && productIdPattern.test(row.id) && <ProductQrButton productId={row.id} productName={row.name} />}
+            {row.id && productIdPattern.test(row.id) && <ProductQrButton productId={row.id} productName={row.name} compact />}
             <ProductRowActions row={row} canWrite={canWrite} canReadInventory={canReadInventory} onCopy={handleCopyText} />
           </div>
         )
@@ -938,8 +932,10 @@ function ProductList({
       categoryNames,
       materialNames,
       artisanNames,
-      stockMap,
-      stockLoading,
+      insightMap,
+      insightsLoading,
+      imageSize,
+      openSeoDetail,
       canWrite,
       canReadInventory,
       handleCopyText
@@ -969,6 +965,13 @@ function ProductList({
         />
       )}
 
+      <SeoLegend
+        totals={insights.data?.seo}
+        stale={staleScores}
+        rescoring={rescoring}
+        onRescore={() => rescore()}
+      />
+
       <DataTable<ProductListRow>
         caption="Danh sách sản phẩm"
         data={products.data?.items ?? []}
@@ -988,9 +991,14 @@ function ProductList({
         enableRowSelection
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}
-        enableColumnVisibility
-        initialColumnVisibility={initialColumnVisibility}
-        columnLabels={PRODUCT_TABLE_COLUMN_LABELS}
+        density={layout.density}
+        columnVisibility={columnVisibility}
+        columnOrder={columnOrder}
+        toolbarEnd={
+          <div className="hidden md:block">
+            <ProductTableDesign design={design} hiddenIds={forbiddenColumns} />
+          </div>
+        }
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Tìm tên, SKU, slug…"
@@ -1142,12 +1150,7 @@ function ProductList({
           const validId = Boolean(row.id && productIdPattern.test(row.id));
           const badge = resolveProductStatusBadge(row);
           const categoryLabel = formatCategoryName(row, categoryNames);
-          const priceLabel = formatProductPrice(row);
-          const stock = row.id ? stockMap?.get(row.id) : undefined;
-          const stockDisplay = formatStockDisplay(row, stock, {
-            canReadInventory,
-            stockLoading
-          });
+          const insight = insightMap.get(row.id!);
 
           return (
             <div className="flex items-start gap-3">
@@ -1205,17 +1208,12 @@ function ProductList({
                     <span className="text-[11.5px] text-[var(--faint)]">Chưa có SKU</span>
                   )}
                   {categoryLabel !== "—" && <span>· {categoryLabel}</span>}
-                  {!stockDisplay.loading && stockDisplay.text !== "—" && (
-                    <span
-                      className={cn(
-                        "font-semibold",
-                        stockDisplay.tone === "bad" && "text-[var(--bad-fg)]",
-                        stockDisplay.tone === "warn" && "text-[var(--warn-fg)]"
-                      )}
-                    >
-                      · Tồn {stockDisplay.text}
+                  {canReadInventory && (
+                    <span className="inline-flex items-center gap-1">
+                      · Tồn <StockCell insight={insight} loading={insightsLoading} allowed />
                     </span>
                   )}
+                  <SeoScoreCell row={row} insight={insight} onOpen={openSeoDetail} />
                   {row.isUniquePiece && (
                     <span className="rounded bg-[var(--tea-soft)] px-1 py-px text-[10px] font-semibold text-[var(--tea)]">
                       Độc bản
@@ -1224,15 +1222,9 @@ function ProductList({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <span
-                    className={cn(
-                      "whitespace-nowrap text-sm tabular-nums",
-                      priceLabel === "Chưa định giá"
-                        ? "text-xs italic text-[var(--faint)]"
-                        : "font-bold text-[var(--fg)]"
-                    )}
-                  >
-                    {priceLabel}
+                  <span className="inline-flex items-center gap-2">
+                    <SalePriceCell row={row} insight={insight} />
+                    {Number(insight?.price?.discountPercent ?? 0) > 0 && <ListPriceCell row={row} insight={insight} />}
                   </span>
                   <UiStatusBadge label={badge.label} tone={badge.tone} />
                   {row.id && validId && <ProductQrButton productId={row.id} productName={row.name} />}
@@ -1242,607 +1234,7 @@ function ProductList({
           );
         }}
       />
-    </div>
-  );
-}
-
-function CreateProduct({ user }: { user: ProductUser }) {
-  const { api: admin, queries } = useAdmin();
-  const api = useMemo(() => new ProductsApi(admin), [admin]);
-  const router = useRouter();
-  const toast = useToast();
-  const canPrice = user.permissions.includes("pricing.write");
-  const isOwner = user.roles.includes("owner");
-
-  const types = useProductTypes();
-  const categories = useTaxonomy("categories");
-  const materials = useTaxonomy("materials");
-  const artisans = useTaxonomy("artisans");
-
-  // Basic information
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [subtitle, setSubtitle] = useState("");
-  const [originNote, setOriginNote] = useState("");
-  const [shortDescription, setShortDescription] = useState("");
-  const [descriptionHtml, setDescriptionHtml] = useState<string | null>(null);
-
-  // Default variant
-  const [priceRaw, setPriceRaw] = useState("");
-  const [skuRaw, setSkuRaw] = useState("");
-  const [weightRaw, setWeightRaw] = useState("");
-  const [isUniquePiece, setIsUniquePiece] = useState(false);
-
-  // Classification & origin
-  const [typeId, setTypeId] = useState("");
-  const [primaryCategoryId, setPrimaryCategoryId] = useState("");
-  const [materialId, setMaterialId] = useState("");
-  const [artisanId, setArtisanId] = useState("");
-  const [isFeatured, setIsFeatured] = useState(false);
-
-  // Optional SEO
-  const [seoOpen, setSeoOpen] = useState(false);
-  const [seoTitle, setSeoTitle] = useState("");
-  const [seoDescription, setSeoDescription] = useState("");
-  const [focusKeyword, setFocusKeyword] = useState("");
-
-  const [error, setError] = useState<unknown>();
-  const [pending, setPending] = useState(false);
-  const busy = useRef(false);
-
-  const isDirty = Boolean(
-    typeId ||
-      name ||
-      slug ||
-      subtitle ||
-      originNote ||
-      shortDescription ||
-      descriptionHtml ||
-      priceRaw ||
-      skuRaw ||
-      weightRaw ||
-      isUniquePiece ||
-      primaryCategoryId ||
-      materialId ||
-      artisanId ||
-      isFeatured ||
-      seoTitle ||
-      seoDescription ||
-      focusKeyword
-  );
-
-  useProductNavigationGuard(isDirty, pending);
-
-  const formId = "create-product-form";
-  const failedRefs = [types, categories, materials, artisans].filter(
-    (query) => query.isError
-  );
-  const canSubmit = !pending && Boolean(typeId) && name.trim().length >= 2;
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy.current) return;
-    setError(undefined);
-
-    if (!typeId) {
-      setError(inputError("productTypeId", "Vui lòng chọn loại sản phẩm."));
-      return;
-    }
-    if (name.trim().length < 2) {
-      setError(inputError("name", "Tên sản phẩm cần ít nhất 2 ký tự."));
-      return;
-    }
-
-    let defaultVariant:
-      | {
-          priceVnd?: number | null;
-          sku?: string;
-          weightG?: number | null;
-          isUniquePiece?: boolean;
-        }
-      | undefined;
-
-    try {
-      const variantDraft: {
-        priceVnd?: number | null;
-        sku?: string;
-        weightG?: number | null;
-        isUniquePiece?: boolean;
-      } = {};
-
-      if (canPrice && priceRaw.trim()) {
-        try {
-          const parsedPrice = parseVnd(priceRaw);
-          if (parsedPrice != null) variantDraft.priceVnd = parsedPrice;
-        } catch (err) {
-          throw inputError("priceVnd", (err as Error).message);
-        }
-      }
-
-      if (isOwner && skuRaw.trim()) {
-        const cleanSku = skuRaw.trim();
-        if (!/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(cleanSku)) {
-          throw inputError(
-            "sku",
-            "SKU cần 2–40 ký tự in hoa, số hoặc dấu gạch nối."
-          );
-        }
-        variantDraft.sku = cleanSku;
-      }
-
-      if (weightRaw.trim()) {
-        const weight = Number(weightRaw.trim());
-        if (
-          !/^\d+$/.test(weightRaw.trim()) ||
-          !Number.isSafeInteger(weight) ||
-          weight < 1 ||
-          weight > 2_147_483_647
-        ) {
-          throw inputError(
-            "weightG",
-            "Khối lượng cần là số nguyên từ 1 đến 2.147.483.647 gram."
-          );
-        }
-        variantDraft.weightG = weight;
-      }
-
-      if (isUniquePiece) {
-        variantDraft.isUniquePiece = true;
-      }
-
-      if (Object.keys(variantDraft).length > 0) {
-        defaultVariant = variantDraft;
-      }
-    } catch (validationFailure) {
-      setError(validationFailure);
-      return;
-    }
-
-    busy.current = true;
-    setPending(true);
-    try {
-      const product = await api.create({
-        productTypeId: typeId,
-        name: name.trim(),
-        ...(slug.trim() && { slug: slug.trim() }),
-        ...(nullable(subtitle) && { subtitle }),
-        ...(nullable(originNote) && { originNote }),
-        ...(nullable(shortDescription) && { shortDescription }),
-        ...(descriptionHtml && { descriptionHtml }),
-        ...(primaryCategoryId && {
-          primaryCategoryId,
-          categoryIds: [primaryCategoryId]
-        }),
-        ...(materialId && { materialId }),
-        ...(artisanId && { artisanId }),
-        ...(isFeatured && { isFeatured: true }),
-        ...(nullable(seoTitle) && { seoTitle }),
-        ...(nullable(seoDescription) && { seoDescription }),
-        ...(nullable(focusKeyword) && { focusKeyword }),
-        ...(defaultVariant && { defaultVariant })
-      });
-
-      if (!product.id || !productIdPattern.test(product.id) || !product.rowVersion) {
-        throw new ApiError(502, {});
-      }
-
-      queries.setQueryData(editorKey(product.id), product);
-      void queries.invalidateQueries({ queryKey: [...productsKey, "list"] });
-      void queries.invalidateQueries({ queryKey: [...productsKey, "summary"] });
-      toast.success("Đã tạo bản nháp sản phẩm", product.name);
-      router.replace(`${productRoute}/${product.id}`);
-    } catch (failure) {
-      setError(failure);
-      toast.error(
-        "Không thể tạo sản phẩm",
-        "Kiểm tra lại các trường báo lỗi bên dưới."
-      );
-      busy.current = false;
-      setPending(false);
-    }
-  }
-
-  return (
-    <div className="space-y-4 pb-10">
-      <PageHeader
-        backHref={productRoute}
-        backLabel="Danh sách sản phẩm"
-        title="Thêm sản phẩm mới"
-        description="Tạo bản nháp sản phẩm với thông tin cơ bản, phân loại và giá biến thể mặc định."
-        actions={
-          <>
-            <Link
-              href={productRoute}
-              className={buttonClassName({ variant: "outline", size: "md" })}
-            >
-              Hủy
-            </Link>
-            <Button
-              type="submit"
-              form={formId}
-              variant="primary"
-              size="md"
-              disabled={!canSubmit}
-            >
-              {pending && (
-                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-              )}
-              <span>{pending ? "Đang tạo…" : "Tạo bản nháp"}</span>
-            </Button>
-          </>
-        }
-      />
-
-      {failedRefs.length > 0 && (
-        <FormErrorBanner
-          error={failedRefs[0].error}
-          title="Không tải được một số dữ liệu tham chiếu"
-          onReload={() => {
-            for (const query of failedRefs) void query.refetch();
-          }}
-          reloadLabel="Tải lại dữ liệu tham chiếu"
-        />
-      )}
-
-      {Boolean(error) && <FormErrorBanner error={error} />}
-
-      <form
-        id={formId}
-        onSubmit={(event) => void handleSubmit(event)}
-        className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]"
-      >
-        <div className="min-w-0 space-y-5">
-          <SectionCard>
-            <SectionCardHeader>
-              <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-                Thông tin cơ bản
-              </h2>
-            </SectionCardHeader>
-            <SectionCardBody className="space-y-5">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <FormField
-                  id="create-name"
-                  label="Tên sản phẩm"
-                  required
-                  error={fieldMessage(error, "name")}
-                >
-                  <Input
-                    id="create-name"
-                    name="name"
-                    value={name}
-                    required
-                    minLength={2}
-                    maxLength={200}
-                    disabled={pending}
-                    placeholder="VD: Ấm Tử Sa Tây Thi Chu Nê 180ml"
-                    invalid={Boolean(fieldMessage(error, "name"))}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </FormField>
-
-                <FormField
-                  id="create-slug"
-                  label="Slug"
-                  hint="Để trống để hệ thống tự tạo từ tên sản phẩm."
-                  error={fieldMessage(error, "slug")}
-                >
-                  <Input
-                    id="create-slug"
-                    name="slug"
-                    value={slug}
-                    maxLength={80}
-                    disabled={pending}
-                    className="font-mono text-[13px]"
-                    leadingIcon={
-                      <span className="font-mono text-xs text-[var(--faint)]">
-                        /san-pham/
-                      </span>
-                    }
-                    invalid={Boolean(fieldMessage(error, "slug"))}
-                    onChange={(event) => setSlug(event.target.value)}
-                  />
-                </FormField>
-
-                <FormField
-                  id="create-subtitle"
-                  label="Tên phụ"
-                  error={fieldMessage(error, "subtitle")}
-                >
-                  <Input
-                    id="create-subtitle"
-                    name="subtitle"
-                    value={subtitle}
-                    disabled={pending}
-                    placeholder="VD: Đất tử sa nguyên khoáng Nghi Hưng"
-                    onChange={(event) => setSubtitle(event.target.value)}
-                  />
-                </FormField>
-
-                <FormField
-                  id="create-originNote"
-                  label="Ghi chú xuất xứ"
-                  error={fieldMessage(error, "originNote")}
-                >
-                  <Input
-                    id="create-originNote"
-                    name="originNote"
-                    value={originNote}
-                    disabled={pending}
-                    placeholder="VD: Chế tác thủ công tại Nghi Hưng"
-                    onChange={(event) => setOriginNote(event.target.value)}
-                  />
-                </FormField>
-              </div>
-
-              <FormField
-                id="create-shortDescription"
-                label="Mô tả ngắn"
-                error={fieldMessage(error, "shortDescription")}
-              >
-                <Textarea
-                  id="create-shortDescription"
-                  name="shortDescription"
-                  rows={3}
-                  value={shortDescription}
-                  disabled={pending}
-                  placeholder="Tóm tắt ngắn gọn đặc điểm nổi bật của sản phẩm…"
-                  onChange={(event) => setShortDescription(event.target.value)}
-                />
-              </FormField>
-
-              <ProductRichText
-                id="create-descriptionHtml"
-                label="Mô tả chi tiết"
-                initialHtml={null}
-                showWordCount
-                minWords={150}
-                disabled={pending}
-                error={fieldMessage(error, "descriptionHtml")}
-                onChange={(value) => {
-                  if (value && "html" in value) setDescriptionHtml(value.html);
-                  else setDescriptionHtml(null);
-                }}
-              />
-            </SectionCardBody>
-          </SectionCard>
-
-          <SectionCard>
-            <SectionCardHeader>
-              <div>
-                <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-                  Giá &amp; Biến thể mặc định
-                </h2>
-                <p className="mt-0.5 text-xs text-[var(--muted)]">
-                  Tùy chọn thiết lập nhanh cho biến thể đầu tiên. Bỏ trống nếu muốn cấu hình sau.
-                </p>
-              </div>
-            </SectionCardHeader>
-            <SectionCardBody className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {canPrice && (
-                  <FormField
-                    id="create-priceVnd"
-                    label="Giá niêm yết (VND)"
-                    hint="Nhập số nguyên (VD: 1.850.000) hoặc để trống."
-                    error={fieldMessage(error, "priceVnd")}
-                  >
-                    <Input
-                      id="create-priceVnd"
-                      inputMode="numeric"
-                      value={priceRaw}
-                      disabled={pending}
-                      trailingAddon="₫"
-                      placeholder="VD: 1.850.000"
-                      invalid={Boolean(fieldMessage(error, "priceVnd"))}
-                      onChange={(event) => setPriceRaw(event.target.value)}
-                    />
-                  </FormField>
-                )}
-
-                {isOwner && (
-                  <FormField
-                    id="create-sku"
-                    label="SKU mặc định"
-                    hint="2–40 ký tự in hoa, số hoặc gạch nối. Để trống để hệ thống tự sinh."
-                    error={fieldMessage(error, "sku")}
-                  >
-                    <Input
-                      id="create-sku"
-                      value={skuRaw}
-                      maxLength={40}
-                      disabled={pending}
-                      className="font-mono text-[13px]"
-                      placeholder="VD: AM-CN-0001"
-                      invalid={Boolean(fieldMessage(error, "sku"))}
-                      onChange={(event) => setSkuRaw(event.target.value)}
-                    />
-                  </FormField>
-                )}
-
-                <FormField
-                  id="create-weightG"
-                  label="Khối lượng (g)"
-                  error={fieldMessage(error, "weightG")}
-                >
-                  <Input
-                    id="create-weightG"
-                    inputMode="numeric"
-                    value={weightRaw}
-                    disabled={pending}
-                    trailingAddon="g"
-                    placeholder="VD: 220"
-                    invalid={Boolean(fieldMessage(error, "weightG"))}
-                    onChange={(event) => setWeightRaw(event.target.value)}
-                  />
-                </FormField>
-              </div>
-
-              <div className="rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/60 p-3.5">
-                <SwitchField
-                  id="create-isUniquePiece"
-                  label="Hàng độc bản"
-                  description="Sản phẩm thủ công độc bản chỉ có duy nhất 1 đơn vị tồn kho."
-                  checked={isUniquePiece}
-                  disabled={pending}
-                  onChange={setIsUniquePiece}
-                />
-              </div>
-            </SectionCardBody>
-          </SectionCard>
-
-          <SectionCard>
-            <SectionCardHeader className="py-3">
-              <button
-                type="button"
-                aria-expanded={seoOpen}
-                onClick={() => setSeoOpen((open) => !open)}
-                className="flex w-full items-center justify-between gap-2 text-left"
-              >
-                <span className="text-[15px] font-semibold text-[var(--fg)]">
-                  SEO cơ bản (tùy chọn)
-                </span>
-                {seoOpen ? (
-                  <ChevronUp size={16} aria-hidden="true" className="text-[var(--muted)]" />
-                ) : (
-                  <ChevronDown size={16} aria-hidden="true" className="text-[var(--muted)]" />
-                )}
-              </button>
-            </SectionCardHeader>
-            {seoOpen && (
-              <SectionCardBody className="space-y-4">
-                <FormField
-                  id="create-seoTitle"
-                  label="Tiêu đề SEO"
-                  labelAction={
-                    <span className="text-xs tabular-nums text-[var(--muted)]">
-                      {Array.from(seoTitle).length}/70
-                    </span>
-                  }
-                  error={fieldMessage(error, "seoTitle")}
-                >
-                  <Input
-                    id="create-seoTitle"
-                    value={seoTitle}
-                    maxLength={70}
-                    disabled={pending}
-                    placeholder="Khuyến nghị 10–60 ký tự"
-                    onChange={(event) => setSeoTitle(event.target.value)}
-                  />
-                </FormField>
-
-                <FormField
-                  id="create-seoDescription"
-                  label="Mô tả SEO"
-                  hint="Cần 50–160 ký tự khi công khai."
-                  labelAction={
-                    <span className="text-xs tabular-nums text-[var(--muted)]">
-                      {Array.from(seoDescription).length}/160
-                    </span>
-                  }
-                  error={fieldMessage(error, "seoDescription")}
-                >
-                  <Textarea
-                    id="create-seoDescription"
-                    rows={3}
-                    value={seoDescription}
-                    maxLength={160}
-                    disabled={pending}
-                    placeholder="Đoạn mô tả hiển thị trên kết quả tìm kiếm Google…"
-                    onChange={(event) => setSeoDescription(event.target.value)}
-                  />
-                </FormField>
-
-                <FormField
-                  id="create-focusKeyword"
-                  label="Từ khóa trọng tâm"
-                  error={fieldMessage(error, "focusKeyword")}
-                >
-                  <Input
-                    id="create-focusKeyword"
-                    value={focusKeyword}
-                    disabled={pending}
-                    placeholder="VD: ấm tử sa chu nê"
-                    onChange={(event) => setFocusKeyword(event.target.value)}
-                  />
-                </FormField>
-              </SectionCardBody>
-            )}
-          </SectionCard>
-        </div>
-
-        <aside className="min-w-0 space-y-4 xl:sticky xl:top-20">
-          <SectionCard>
-            <SectionCardHeader className="py-2.5">
-              <h2 className="text-[14px] font-semibold text-[var(--fg)]">
-                Phân loại &amp; Nguồn gốc
-              </h2>
-            </SectionCardHeader>
-            <SectionCardBody className="space-y-4 p-3.5">
-              {types.isPending && !types.data && (
-                <InlineLoading label="Đang tải loại sản phẩm…" className="py-3" />
-              )}
-
-              <ReferenceSelect
-                id="create-productTypeId"
-                label="Loại sản phẩm"
-                value={typeId}
-                onChange={setTypeId}
-                rows={types.data ?? []}
-                disabled={pending || types.isPending}
-                activeOnly
-                required
-                error={fieldMessage(error, "productTypeId")}
-              />
-
-              <ReferenceSelect
-                id="create-primaryCategoryId"
-                label="Danh mục chính"
-                value={primaryCategoryId}
-                onChange={setPrimaryCategoryId}
-                rows={categories.data ?? []}
-                disabled={pending || categories.isPending}
-                error={fieldMessage(error, "primaryCategoryId")}
-              />
-
-              <ReferenceSelect
-                id="create-materialId"
-                label="Chất liệu"
-                value={materialId}
-                onChange={setMaterialId}
-                rows={materials.data ?? []}
-                disabled={pending || materials.isPending}
-                error={fieldMessage(error, "materialId")}
-              />
-
-              <ReferenceSelect
-                id="create-artisanId"
-                label="Nghệ nhân"
-                value={artisanId}
-                onChange={setArtisanId}
-                rows={artisans.data ?? []}
-                disabled={pending || artisans.isPending}
-                error={fieldMessage(error, "artisanId")}
-              />
-
-              <div className="border-t border-[var(--border-soft)] pt-3.5">
-                <SwitchField
-                  id="create-isFeatured"
-                  label="Sản phẩm nổi bật"
-                  description="Ưu tiên hiển thị ở nhóm nổi bật trên gian hàng."
-                  checked={isFeatured}
-                  disabled={pending}
-                  onChange={setIsFeatured}
-                />
-              </div>
-            </SectionCardBody>
-          </SectionCard>
-
-          <Alert tone="info">
-            Sau khi tạo bản nháp, bạn có thể thêm ảnh sản phẩm, thuộc tính chi tiết và các biến thể
-            khác ngay trên trang chỉnh sửa.
-          </Alert>
-        </aside>
-      </form>
+      <SeoDetailModal selected={seoDetail} onClose={() => setSeoDetail(null)} />
     </div>
   );
 }

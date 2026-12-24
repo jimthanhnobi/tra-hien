@@ -30,6 +30,7 @@ import {
   resolvePostIdempotencyKey,
   stocktakeDelta,
   validateMovementDateRange,
+  stockCostVnd,
   writeUnsettled
 } from "../src/lib/inventory-forms";
 
@@ -99,6 +100,11 @@ test("P1-13-U02 parses non-negative integer VND cost and formats zero vs missing
   assert.equal(formatCostVnd(150_000), "150.000 đ");
   assert.equal(formatCostVnd(null), "—");
   assert.equal(formatCostVnd(undefined), "—");
+  assert.equal(stockCostVnd(3, 850_000), 2_550_000);
+  assert.equal(stockCostVnd(0, 850_000), 0);
+  assert.equal(stockCostVnd(3, 0), 0);
+  assert.equal(stockCostVnd(3, null), null);
+  assert.equal(stockCostVnd(undefined, 850_000), null);
 });
 
 test("P1-13-U03 builds receipt PATCH payload omitting hidden existing cost and requiring new line cost", () => {

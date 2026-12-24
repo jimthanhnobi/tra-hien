@@ -16,6 +16,9 @@ import {
   parseCatalogSearchParams
 } from "../src/lib/catalog-query";
 import { assertFoundOrThrow, UpstreamUnavailableError } from "../src/lib/server-api";
+import { Pagination } from "../src/components/pagination";
+import { buildJumpPages, buildPageItems } from "../src/lib/pagination";
+import { buildFacetGroups } from "../src/lib/catalog-facets";
 import { CatalogBrowser } from "../src/components/catalog-browser";
 
 test("order confirmation snapshot stores under tp_order_confirm:{orderCode} with zero PII", () => {
@@ -165,6 +168,105 @@ test("CatalogBrowser renders Vietnamese category/collection facets and disambigu
   assert.match(html, /bo-suu-tap=qua-tang-cao-cap/);
   assert.match(html, /loai=am_tu_sa&amp;attr\.capacity_ml=180-180/);
   assert.match(html, /loai=chen_tra&amp;attr\.capacity_ml=180-180/);
+});
+
+test("pagination keeps first, last and neighbours and fits seven slots", () => {
+  const show = (current: number, total: number) =>
+    buildPageItems(current, total)
+      .map((item) => (item.type === "gap" ? "…" : String(item.page)))
+      .join(" ");
+  assert.equal(show(1, 1), "1");
+  assert.equal(show(4, 7), "1 2 3 4 5 6 7");
+  assert.equal(show(1, 45), "1 2 3 … 45");
+  assert.equal(show(4, 45), "1 2 3 4 5 … 45");
+  assert.equal(show(20, 45), "1 … 19 20 21 … 45");
+  assert.equal(show(42, 45), "1 … 41 42 43 44 45");
+  assert.equal(show(45, 45), "1 … 43 44 45");
+  for (let page = 1; page <= 45; page += 1) assert.ok(buildPageItems(page, 45).length <= 7);
+});
+
+test("BR-SEO-54 every page of a long list is at most two links away from any other page", () => {
+  assert.deepEqual(buildJumpPages(3, 7), []);
+  assert.deepEqual(buildJumpPages(1, 150), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150]);
+  for (const total of [8, 45, 150, 1000]) {
+    const links = (page: number) => new Set(buildJumpPages(page, total));
+    for (const from of [1, Math.ceil(total / 2), total]) {
+      const reached = new Set([...links(from)].flatMap((page) => [page, ...links(page)]));
+      for (let page = 1; page <= total; page += 1) assert.ok(reached.has(page), `${from} -> ${page} / ${total}`);
+    }
+  }
+  assert.ok(buildJumpPages(75, 150).length <= 30);
+});
+
+test("the extra page links stay folded away and appear only on long lists", () => {
+  const render = (totalPages: number) =>
+    renderToStaticMarkup(<Pagination currentPage={1} totalPages={totalPages} hrefFor={(page) => `/cua-hang?trang=${page}`} />);
+  assert.doesNotMatch(render(7), /<details/);
+  const long = render(150);
+  assert.match(long, /<details(?![^>]*\bopen\b)[^>]*>/);
+  assert.match(long, /<a[^>]*href="\/cua-hang\?trang=70"/);
+});
+
+test("catalog filters group capacities into ranges, use Vietnamese names and hide useless groups", () => {
+  const capacities = [100, 160, 200, 210, 230, 260, 300, 450];
+  const facets = [
+    { key: "type", value: "teapot", label: "Ấm", productCount: 8, type: null },
+    ...Array.from({ length: 9 }, (_, index) => ({
+      key: "material",
+      value: `dat-${index}`,
+      label: `đất ${index}`,
+      productCount: index + 1,
+      type: null
+    })),
+    { key: "attr.filter_type", value: "khac", label: "Khác", productCount: 7, type: "teapot" },
+    { key: "attr.filter_type", value: "7_lo", label: "7 lỗ", productCount: 1, type: "teapot" },
+    ...capacities.map((ml) => ({
+      key: "attr.capacity_ml",
+      value: `${ml}.00`,
+      label: `${ml}.00`,
+      productCount: 1,
+      type: "teapot"
+    }))
+  ];
+  const groups = buildFacetGroups(facets, parseCatalogSearchParams({}), 8);
+  assert.deepEqual(
+    groups.map((group) => [group.title, group.open]),
+    [
+      ["Chất liệu", true],
+      ["Dung tích", true],
+      ["Kiểu lọc", false]
+    ]
+  );
+  const [material, capacity, filterType] = groups;
+  assert.equal(material?.visible[0]?.label, "Đất 8");
+  assert.equal(material?.visible.length, 6);
+  assert.equal(material?.more.length, 3);
+  assert.deepEqual(
+    capacity?.visible.map((option) => [option.label, option.count]),
+    [
+      ["Dưới 150ml", 1],
+      ["150 – 199ml", 1],
+      ["200 – 249ml", 3],
+      ["250 – 299ml", 1],
+      ["300 – 399ml", 1],
+      ["Từ 400ml", 1]
+    ]
+  );
+  assert.deepEqual(filterType?.visible.map((option) => option.label), ["7 lỗ", "Khác"]);
+
+  const href = buildCatalogHref("/cua-hang", capacity?.visible[2]?.nextState ?? {});
+  assert.equal(href, "/cua-hang?attr.capacity_ml=200-249.99");
+
+  // Khi đã chọn một khoảng, API chỉ còn trả vài mức nhưng khoảng đang chọn vẫn phải hiện để bỏ được.
+  const selectedState = parseCatalogSearchParams({ "attr.capacity_ml": "200-249.99" });
+  const selected = buildFacetGroups(
+    facets.filter((facet) => ["200.00", "210.00", "230.00"].includes(facet.value)),
+    selectedState,
+    3
+  );
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0]?.visible[0]?.selected, true);
+  assert.equal(buildCatalogHref("/cua-hang", selected[0]?.visible[0]?.nextState ?? {}), "/cua-hang");
 });
 
 test("assertFoundOrThrow invokes onNotFound only for HTTP 404 and throws UpstreamUnavailableError for 5xx/unreachable", () => {

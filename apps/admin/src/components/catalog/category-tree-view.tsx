@@ -25,6 +25,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   X
 } from "lucide-react";
 import {
@@ -312,15 +313,19 @@ function applyExpandedOverrides(
 }
 
 /**
- * Categories and product types are not linked in the data, so only an equal name counts:
- * the category's own name first, then its parents'. A looser match shows another type's attributes.
+ * Categories and product types are not linked in the data. An equal name counts first (the category's own, then its
+ * parents'), then the type most products of this category really have. A looser name match shows another type's attributes.
  */
-export function matchProductType(types: readonly TypeRow[], path: readonly string[]): TypeRow | null {
+export function matchProductType<T extends { id: string; name: string }>(
+  types: readonly T[],
+  path: readonly string[],
+  mainProductTypeId?: string | null
+): T | null {
   for (const name of [...path].reverse()) {
     const match = types.find((item) => normalizeSearchText(item.name) === normalizeSearchText(name));
     if (match) return match;
   }
-  return null;
+  return types.find((item) => item.id === mainProductTypeId) ?? null;
 }
 
 function formatAttributeDataType(attribute: AttributeRow): string {
@@ -588,6 +593,7 @@ const CategoryDirectoryRow = memo(function CategoryDirectoryRow({
 });
 
 interface CategoryContextAttributesCardProps {
+  readonly onDelete: (row: CatalogRow) => void;
   readonly selectedMeta: CategoryNodeMeta | null;
   readonly selectedMedia?: CatalogMediaThumb;
   readonly writable: boolean;
@@ -600,7 +606,8 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
   selectedMedia,
   writable,
   onEdit,
-  onAddChild
+  onAddChild,
+  onDelete
 }: CategoryContextAttributesCardProps) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CatalogApi(admin), [admin]);
@@ -618,9 +625,19 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
     [typesQuery.data]
   );
 
+  const selectedId = selectedMeta?.row.id ?? "";
+  const usage = useQuery({
+    queryKey: ["catalog", "categories", selectedId, "usage"],
+    enabled: Boolean(selectedId),
+    queryFn: ({ signal }) => api.usage("categories", selectedId, signal),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
+  }).data?.usage;
+
+  // By name first; otherwise the type that the products in this category really have.
   const matchedType = useMemo(
-    () => matchProductType(types, selectedMeta?.path ?? []),
-    [types, selectedMeta?.path]
+    () => matchProductType(types, selectedMeta?.path ?? [], usage?.mainProductTypeId),
+    [types, selectedMeta?.path, usage?.mainProductTypeId]
   );
 
   const attrsQuery = useQuery({
@@ -686,6 +703,11 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
                 <span className="shrink-0 rounded bg-[var(--accent)] px-1.5 py-px text-[10.5px] font-medium text-[var(--fg-2)]">
                   Cấp {selectedMeta.depth}
                 </span>
+                {usage && (
+                  <span className="shrink-0 text-[11px] text-[var(--muted)] tabular-nums">
+                    {Number(usage.productCount)} sản phẩm
+                  </span>
+                )}
               </div>
               <p
                 title={selectedMeta.breadcrumb}
@@ -743,6 +765,19 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
                 <span>Thêm con</span>
               </Button>
             )}
+
+            {writable && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Xóa ${selectedRow.name}`}
+                onClick={() => onDelete(selectedRow)}
+                className="text-[var(--muted)] hover:text-[var(--bad-fg)]"
+              >
+                <Trash2 size={12} aria-hidden="true" />
+                <span>Xóa</span>
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -767,7 +802,7 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
           <p className="text-[12.5px] text-[var(--muted)]">
             {types.length === 0
               ? "Chưa có loại sản phẩm nào. Tạo mới tại mục"
-              : "Chưa có loại sản phẩm nào trùng tên với danh mục này. Xem tất cả tại mục"}{" "}
+              : "Danh mục này chưa có loại sản phẩm tương ứng, nên chưa có bộ thuộc tính riêng. Xem tất cả tại mục"}{" "}
             <Link href="/catalog/product-types" className="font-medium text-[var(--primary)] hover:underline">
               Loại SP & Thuộc tính
             </Link>
@@ -1105,6 +1140,7 @@ export interface CategoryTreeViewProps {
   readonly onRetry: () => void;
   readonly onEdit: (id: string) => void;
   readonly onAddChild: (parent: CatalogRow) => void;
+  readonly onDelete: (row: CatalogRow) => void;
   readonly onCreateRoot: () => void;
 }
 
@@ -1120,6 +1156,7 @@ export function CategoryTreeView({
   onRetry,
   onEdit,
   onAddChild,
+  onDelete,
   onCreateRoot
 }: CategoryTreeViewProps) {
   const [searchInput, setSearchInput] = useState("");
@@ -1187,9 +1224,19 @@ export function CategoryTreeView({
         ),
         dividerBefore: !canAddChild,
         onSelect: () => onEdit(row.id)
-      }
+      },
+      ...(writable
+        ? [
+            {
+              id: "delete",
+              label: "Xóa danh mục",
+              icon: <Trash2 size={14} aria-hidden="true" />,
+              onSelect: () => onDelete(row)
+            }
+          ]
+        : [])
     ];
-  }, [contextMenu.state, writable, onAddChild, onEdit]);
+  }, [contextMenu.state, writable, onAddChild, onEdit, onDelete]);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -1525,6 +1572,7 @@ export function CategoryTreeView({
           writable={writable}
           onEdit={onEdit}
           onAddChild={onAddChild}
+          onDelete={onDelete}
         />
 
         <EditorialHealthCard mediaMap={mediaMap} />

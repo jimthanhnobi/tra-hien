@@ -56,7 +56,7 @@ platform.settings, audit_logs, outbox_messages, idempotency_keys, inbound_webhoo
 - Chất liệu và nghệ nhân **không** là thuộc tính EAV mà là cột FK của `products`, vì có trang SEO riêng và dùng cho CRM.
 
 ### 3.2 Variant và hàng độc bản
-- Mọi product có ≥ 1 variant; giá, SKU, tồn nằm ở variant. sku_base cấp một lần từ catalog.sku_number_seq, prefix/type/material theo BR-CAT-14; mã đã cấp không tự đổi, UNIQUE + retry có giới hạn và khóa theo product bảo vệ concurrent requests. Prefix/code có thể NULL khi cấu hình chưa hoàn tất; cấp mã phải validate.
+- Mọi product có ≥ 1 variant; giá, SKU, tồn nằm ở variant. sku_base cấp một lần từ tên, đất và dung tích theo BR-CAT-14 (catalog.sku_number_seq chỉ dùng khi tên không có chữ Latin); mã đã cấp không tự đổi, UNIQUE + retry có giới hạn và khóa theo product bảo vệ concurrent requests. Prefix/code có thể NULL khi cấu hình chưa hoàn tất; cấp mã phải validate.
 - Draft được thiếu giá; inactive được price_vnd NULL kể cả khi product active, không bán. Publish đòi giá mọi variant active, kích hoạt phải validate, active đã publish không sửa giá về NULL (BR-CAT-15). CHECK cột không thay luật liên bảng. description_word_count là số từ dẫn xuất; robots_noindex là cờ thủ công, không bị logic thin-description ghi đè.
 - `is_unique_piece = true` ⇒ app không cho `on_hand > 1` (BR-INV-09). Không đặt bằng trigger để lỗi trả về rõ ràng cho người dùng.
 
@@ -185,12 +185,13 @@ F-02/P0-09: `platform.administrative_data_imports` là ledger append-only, `tp_a
 | `notify.telegram_chat_id` | string | — | |
 | `notify.shop_emails` | string[] | — | |
 | `site.*` | thông tin website (tên, hotline, Zalo URL, Facebook URL, địa chỉ, giờ làm việc, logo, favicon, OG mặc định) | — | Public |
-| `seo.brand_name` | string | — | Tên thương hiệu trong title, JSON-LD, feed |
+| `seo.brand_name` | string | — | Tên shop trong title, JSON-LD, tên kênh feed (không phải thương hiệu sản phẩm) |
 | `seo.sold_unique_keep_days` | number | 180 | BR-SEO-21 |
 | `seo.handling_days` / `seo.transit_days` | `{min,max}` | `{0,1}` / `{1,5}` | `shippingDetails` (BR-SEO-71) |
 | `seo.return_policy` | `{category, days?}` | xác định khi làm P3 | `hasMerchantReturnPolicy` |
 | `seo.organization` | `{logo_asset_id, same_as[], has_store, address?, geo?, opening_hours?}` | — | BR-SEO-70/97 |
 | `seo.analytics` | `{ga4_measurement_id?}` | — | BR-SEO-94 |
+| `admin.product_table` | `{density, image, columns: [{id, visible}]}` \| null | null | Bố cục bảng sản phẩm trong admin; không đưa ra API công khai |
 | `retention.*` | `{carts_days:30, link_clicks_days:400, idempotency_hours:48, notification_logs_days:180, abandoned_upload_hours:24, web_vitals_days:30}` | | BR-CRM-12 |
 
 Giá trị tiền mặc định chỉ là gợi ý để chạy dev; chủ shop chốt trước go-live.
@@ -205,7 +206,7 @@ Giá trị tiền mặc định chỉ là gợi ý để chạy dev; chủ shop 
 
 | product_type | Thuộc tính (code: kiểu, đơn vị, cờ) |
 |---|---|
-| `teapot` (Ấm) | `capacity_ml`: number ml, variant, axis, filter, required · `filter_type`: option (luoi_loc, 1_lo, 7_lo, 9_lo, khac), filter · `technique`: option (thu_cong_toan_phan, ban_thu_cong, khuon), filter · `dimensions`: dimensions cm · `artisan_rank`: text · `certificate`: text (chỉ khi có bằng chứng) |
+| `teapot` (Ấm tử sa) | `capacity_ml`: number ml, variant, axis, filter, required · `filter_type`: option (luoi_loc, 1_lo, 7_lo, 9_lo, khac), filter · `technique`: option (thu_cong_toan_phan, ban_thu_cong, khuon), filter · `dimensions`: dimensions cm · `artisan_rank`: text · `certificate`: text (chỉ khi có bằng chứng) |
 | `cup` (Chén/Ly) | `capacity_ml` number, variant, axis, filter · `set_size`: number (cái/bộ) · `dimensions` |
 | `pitcher` (Tống) | `capacity_ml` · `dimensions` |
 | `tea_tray` (Khay trà) | `tray_style`: option (khay_nuoc, khay_kho, khay_hut_nuoc) · `dimensions` · `wood_type`: text |
@@ -215,7 +216,7 @@ Giá trị tiền mặc định chỉ là gợi ý để chạy dev; chủ shop 
 | `wine_set` (Bộ ly/bình rượu) | `set_size` · `capacity_ml` · `dimensions` |
 | `accessory` (Phụ kiện: ngắt nước, kẹp, lọc...) | `dimensions` |
 
-Mã SKU seed tham chiếu: teapot→AM, cup→CH, pitcher→TO, tea_tray→KH, tea_caddy→HU, vase→BB, incense→XT, wine_set→RU, accessory→PK. Materials: tử nê TN, lục nê LN, đoạn nê DN, chu nê CN, hồng nê HN, hắc nê HE, gang GA, thủy tinh TT, gốm GM, sứ SU, đồng hợp kim DO, gỗ GO, đá DA. XX dành cho chưa chọn material. Owner sửa prefix/code trong Admin không đổi mã đã cấp.
+Mã SKU seed tham chiếu: teapot→ATS (tên "Ấm tử sa", owner-approved 24/12/2026), cup→CH, pitcher→TO, tea_tray→KH, tea_caddy→HU, vase→BB, incense→XT, wine_set→RU, accessory→PK. Materials: tử nê TN, lục nê LN, đoạn nê DN, chu nê CN, hồng nê HN, hắc nê HE, gang GA, thủy tinh TT, gốm GM, sứ SU, đồng hợp kim DO, gỗ GO, đá DA. Chưa chọn material thì mã không có phần đất; `XX` vẫn không được dùng làm mã chất liệu. Owner sửa prefix/code trong Admin không đổi mã đã cấp.
 
 Mỗi product type có `google_product_category` để map feed Merchant (chọn từ danh mục sản phẩm của Google khi làm P3-15, Admin sửa được).
 

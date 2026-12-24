@@ -50,11 +50,11 @@ public sealed partial class ProductImportTests
         if (preview) Assert.Equal(before, await Fingerprint(h));
         else
         {
-            Assert.Equal("before,after", await Scalar(h, "SELECT string_agg(slug, ',' ORDER BY sku_base) FROM catalog.products"));
+            Assert.Equal("after,before", await Scalar(h, "SELECT string_agg(slug, ',' ORDER BY sku_base) FROM catalog.products"));
             Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM catalog.variants"));
             Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM platform.audit_logs WHERE entity_type='catalog.products'"));
             Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
-            Assert.Equal("2", await Scalar(h, "SELECT last_value::text FROM catalog.sku_number_seq"));
+            Assert.Equal("AM-AFTER,AM-BEFORE", await Scalar(h, "SELECT string_agg(sku, ',' ORDER BY sku) FROM catalog.variants"));
         }
     }
 

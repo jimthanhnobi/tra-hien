@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import MaterialsListPage from "../src/app/chat-lieu/page";
+import ShopPage, { generateMetadata as shopMetadata } from "../src/app/cua-hang/page";
 import CategoryPage, { generateMetadata as categoryMetadata } from "../src/app/danh-muc/[slug]/page";
 import ReviewSubmissionPage from "../src/app/danh-gia/[token]/page";
 import ArticleCategoryPage, { generateMetadata as articleCategoryMetadata } from "../src/app/kien-thuc/chuyen-muc/[slug]/page";
@@ -56,6 +57,7 @@ async function withApi<T>(
 }
 
 const noSearch = Promise.resolve({});
+const teaSearch = Promise.resolve({ q: "am" });
 const category = {
   slug: "am-tu-sa",
   name: "Ấm tử sa",
@@ -79,7 +81,11 @@ test("lists raise an outage instead of looking empty when only the product or li
     for (const search of [noSearch, Promise.resolve({ trang: "2", page: "2" })]) {
       await assert.rejects(CategoryPage({ params, searchParams: search }), UpstreamUnavailableError);
     }
-    await assert.rejects(SearchPage({ searchParams: noSearch }), UpstreamUnavailableError);
+    await assert.rejects(SearchPage({ searchParams: teaSearch }), UpstreamUnavailableError);
+    // The shop page fails the same way with and without a filter.
+    for (const search of [noSearch, Promise.resolve({ "chat-lieu": "chu-ne" })]) {
+      await assert.rejects(ShopPage({ searchParams: search }), UpstreamUnavailableError);
+    }
     await assert.rejects(HomePage(), UpstreamUnavailableError);
   });
   await withApi(() => "down", async () => {
@@ -101,12 +107,31 @@ test("only a real 404 is described as missing", async () => {
   assert.equal(outage.title, "Không thể tải nội dung lúc này");
 });
 
+test("the shop page is indexed with products, not while empty, and never dropped by an outage", async () => {
+  const settings = { site: {}, seo: { siteIndexable: true } };
+  const shop = (products: Answer) => (path: string): Answer =>
+    path === "/api/v1/store/settings" ? { status: 200, body: settings }
+      : path === "/api/v1/store/sitemap-data" ? { status: 200, body: [] } : products;
+  const read = (products: Answer) => withApi(shop(products), async () => ({
+    robots: JSON.stringify((await shopMetadata({ searchParams: noSearch })).robots),
+    sitemap: await (await renderChildSitemapResponse("pages")).text()
+  }));
+  for (const products of [{ status: 200, body: { items: [], totalItems: 3 } }, { status: 500 }] as Answer[]) {
+    const page = await read(products);
+    assert.match(page.robots, /"index":true/);
+    assert.match(page.sitemap, /\/cua-hang<\/loc>/);
+  }
+  const empty = await read({ status: 200, body: { items: [], totalItems: 0 } });
+  assert.match(empty.robots, /"index":false/);
+  assert.doesNotMatch(empty.sitemap, /cua-hang/);
+});
+
 test("sitemaps and the merchant feed answer 503 with Retry-After instead of an empty 200", async () => {
   const settings = { site: {}, seo: { siteIndexable: true } };
   const dataDown = (path: string): Answer =>
     path === "/api/v1/store/settings" ? { status: 200, body: settings } : { status: 500 };
   await withApi(dataDown, async () => {
-    for (const res of [await renderChildSitemapResponse("products"), await renderGoogleMerchantFeedResponse()]) {
+    for (const res of [await renderChildSitemapResponse("products"), await renderChildSitemapResponse("pages"), await renderGoogleMerchantFeedResponse()]) {
       assert.equal(res.status, 503);
       assert.equal(res.headers.get("retry-after"), "120");
       assert.equal(res.headers.get("cache-control"), "no-store");
@@ -185,7 +210,9 @@ test("a healthy redirect lookup does not hide that product reads fail", async ()
   const params = Promise.resolve({ slug: "am-tu-sa" });
   const pages: Array<[string, () => Promise<unknown>]> = [
     ["/danh-muc/am-tu-sa", () => CategoryPage({ params, searchParams: noSearch })],
-    ["/tim-kiem?q=am", () => SearchPage({ searchParams: noSearch })],
+    ["/tim-kiem?q=am", () => SearchPage({ searchParams: teaSearch })],
+    ["/cua-hang", () => ShopPage({ searchParams: noSearch })],
+    ["/cua-hang?con-hang=1", () => ShopPage({ searchParams: Promise.resolve({ "con-hang": "1" }) })],
     ["/", () => HomePage()]
   ];
   for (const [path, render] of pages) {

@@ -55,7 +55,7 @@ import {
   EmptyState,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   PageHeader,
   RECEIPT_STATUS_BADGE,
@@ -148,7 +148,7 @@ export function ReceiptDetail({
   const refusal = useRefusal(query, id);
 
   if (query.isPending) {
-    return <InlineLoading label="Đang tải phiếu nhập…" />;
+    return <PanelLoading label="Đang tải phiếu nhập…" rows={6} />;
   }
 
   const missing = refusal?.status === 404;

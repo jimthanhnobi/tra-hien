@@ -212,6 +212,15 @@ export async function getStoreProducts(
   });
 }
 
+/**
+ * `/cua-hang` follows the category rule of 09-seo.md §2: noindex and out of the sitemap while the shop is empty.
+ * An upstream failure counts as "has products" so a short outage never drops the page from Google.
+ */
+export const hasVisibleStoreProducts = cache(async (): Promise<boolean> => {
+  const { data } = await getStoreProducts(new URLSearchParams({ page: "1", pageSize: "1" }));
+  return !data || Number(data.totalItems) > 0;
+});
+
 /*
  * generateMetadata and the page both call the detail reads below. Next.js does not reliably share a fetch that has a
  * signal. cache() always gives both the same answer; without it, a page that reads later than a failed metadata

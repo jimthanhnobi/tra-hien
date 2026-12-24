@@ -128,7 +128,8 @@ INSERT INTO catalog.variants(id,product_id,sku,price_vnd) VALUES ('00000000-0000
         var current = (await app.Client.GetFromJsonAsync<CatalogView>(Root + "materials/" + referenceId))!; Assert.NotNull(current.FirstPublishedAt); Assert.Equal(original.SkuCode, current.SkuCode);
         var beforePublishedRepeat = await FingerprintAsync(app); Assert.True((await SeedAsync(app)).IsSuccess); Assert.Equal(beforePublishedRepeat, await FingerprintAsync(app));
         Assert.Equal(current.FirstPublishedAt, (await app.Client.GetFromJsonAsync<CatalogView>(Root + "materials/" + referenceId))!.FirstPublishedAt);
-        using var delete = await app.MutateAsync(HttpMethod.Delete, Root + "materials/" + referenceId, new { }); Assert.Equal(HttpStatusCode.MethodNotAllowed, delete.StatusCode);
+        using var delete = await app.MutateAsync(HttpMethod.Delete, Root + "materials/" + referenceId, new { current.RowVersion });
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode); Assert.Contains("catalog_has_products", await delete.Content.ReadAsStringAsync()); // BR-CAT-06: still in use
         Assert.Equal(assignedSkus, await SkuFingerprintAsync(app));
         await using var referencedDb = app.OwnerContext(); Assert.Equal(referenceId, (await referencedDb.Set<Product>().SingleAsync()).MaterialId);
     }
@@ -152,12 +153,13 @@ INSERT INTO catalog.variants(id,product_id,sku,price_vnd) VALUES ('00000000-0000
     }
 
     [Fact]
-    public async Task CombinedOpenApiAndDiExposeExactlyThirtyTwoCatalogOperationsAndOneRebuildHandler()
+    public async Task CombinedOpenApiAndDiExposeExactlyTheCatalogOperationsAndOneRebuildHandler()
     {
         using var document = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = document.RootElement.GetProperty("paths").EnumerateObject().Where(p => CatalogResources.Any(resource => p.Name.StartsWith(Root + resource, StringComparison.Ordinal))).ToArray();
-        Assert.Equal(17, paths.Length); Assert.Equal(32, paths.Sum(p => p.Value.EnumerateObject().Count(o => o.Name is "get" or "post" or "patch" or "put")));
-        Assert.All(paths, path => Assert.False(path.Value.TryGetProperty("delete", out _)));
+        Assert.Equal(20, paths.Length); Assert.Equal(35, paths.Sum(p => p.Value.EnumerateObject().Count(o => o.Name is "get" or "post" or "patch" or "put")));
+        Assert.Equal("artisans/{id} categories/{id} materials/{id}", // BR-CAT-06: nothing else can be deleted
+            string.Join(' ', paths.Where(p => p.Value.TryGetProperty("delete", out _)).Select(p => p.Name[Root.Length..]).Order(StringComparer.Ordinal)));
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         Assert.True(schemas.TryGetProperty("ProductTypePatch", out _)); Assert.True(schemas.TryGetProperty("CatalogPublication", out _));
         await using var app = await P009Harness.CreateAsync(fixture);

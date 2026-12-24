@@ -28,6 +28,7 @@ import {
   validateFollowUpResult,
   type FollowUpDueMode
 } from "../../lib/customers-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -84,6 +85,7 @@ export function FollowUpsPanel({ canWrite }: { canWrite: boolean }) {
     queryFn: ({ signal }) =>
       api.listFollowUps({ due, page: pageParams.page, pageSize: pageParams.pageSize }, signal),
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });

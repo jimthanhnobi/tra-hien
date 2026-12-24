@@ -34,13 +34,14 @@ Tài liệu quy chuẩn bắt buộc cho mọi Technical Lead và coding agent t
 | | `--faint` | `#666e6b` | Placeholder input, nhãn section viết hoa nhỏ, icon tĩnh |
 | **Borders & Fills** | `--border` | `#dfe2e0` | Viền chính của card, input, button outline, đường chia |
 | | `--border-soft` | `#eef1f0` | Đường chia nhẹ giữa các dòng bảng / phần trong card |
-| | `--accent` | `#eef1f0` | Nền hover nhẹ của item menu, skeleton, nút ghost |
+| | `--accent` | `#eef1f0` | Nền hover và nền mục đang chọn của menu, skeleton, nút ghost |
+| | `--rail` | `#cfd5d2` | Trục dọc và gạch ngang nối mục con trong Sidebar |
 | **Brand Primary (Radix Jade)** | `--primary` | `#208368` | CTA chính, focus ring, progress bar (đạt tương phản `4.66:1` trên trắng) |
 | | `--primary-hover` | `#1a6e57` | Trạng thái hover của CTA chính |
 | | `--primary-soft` | `#e6f7ed` | Nền badge/item đang chọn, highlight focus |
 | | `--primary-border` | `#c3e9d7` | Viền mềm cho vùng chọn / banner nổi bật |
 | | `--primary-ink` | `#1d3b31` | Chữ đậm trên nền `--primary-soft` |
-| | `--primary-active-bar` | `#1f4437` | Thanh gạch trái đánh dấu mục active (Sidebar, Master-Detail) |
+| | `--primary-active-bar` | `#1f4437` | Thanh gạch trái đánh dấu mục active (Master-Detail) |
 | **Brand Accent (Tea Bronze)** | `--tea` | `#a35829` | Điểm nhấn thương hiệu phụ (trà cụ / nghệ nhân / tag đặc biệt) |
 | | `--tea-soft` | `#fef1e4` | Nền dịu tương ứng `--tea` |
 | **Semantic Status** | `--ok` / `--ok-bg` / `--ok-fg` | `#29a383` / `#e6f7ed` / `#1d6b52` | Thành công, đang bán, đã kích hoạt, đủ tồn |
@@ -84,7 +85,7 @@ Luôn import từ `@/components/ui` (`apps/admin/src/components/ui/index.ts`) �
 | `DatePicker`, `MonthPicker`, `DateTimePicker` | `date-picker.tsx` | **Bộ chọn ngày (`YYYY-MM-DD`), tháng (`YYYY-MM`) và ngày-giờ 24h (`YYYY-MM-DDTHH:mm`) chuẩn Radix Jade + Sage** (thay hoàn toàn popup lịch OS). Dùng toán lịch số nguyên thuần + mốc giờ Việt Nam (`Asia/Ho_Chi_Minh`), hỗ trợ controlled lẫn uncontrolled (`FormData`), lịch bắt đầu từ Thứ 2 (`T2..CN`), nhảy nhanh Tháng/Năm (`2000–2100`), render qua portal ở `z-[75]` kèm `data-ui-picker-content="true"`, hoạt động mượt trong `Popover`, `Modal` gốc (`z-50`) và `Modal` lồng nhau (`z-[65]`) |
 | `Popover` | `popover.tsx` | Panel nổi cho bộ lọc nhiều tiêu chí (`Lọc thêm`) ở tầng `z-40`; chủ động bỏ qua sự kiện click/`Escape` trong `[data-ui-select-content], [data-ui-picker-content]` để người dùng chọn `<Select>` hoặc `<DatePicker>` / `<MonthPicker>` / `<DateTimePicker>` bên trong mà không làm đóng Popover |
 | `FormField`, `CheckboxField`, `SwitchField` | `form-field.tsx` | Bọc nhãn, dấu bắt buộc, mô tả gợi ý, thông báo lỗi dưới input; checkbox & switch chuẩn |
-| `Alert`, `FormErrorBanner`, `EmptyState`, `InlineLoading` | `alert.tsx` | Banner cảnh báo / lỗi API / trạng thái rỗng / tải nội tuyến |
+| `Alert`, `FormErrorBanner`, `EmptyState`, `InlineLoading`, `PanelLoading` | `alert.tsx` | Banner cảnh báo / lỗi API / trạng thái rỗng / tải nội tuyến (chỗ nhỏ trong nút, ô chọn) / khung xám khi cả một khối hoặc biểu mẫu đang tải |
 | `ToastProvider`, `useToast` | `toast.tsx` | Hệ thống thông báo nổi góc trên-phải toàn cục (`z-[90]`, tự động ẩn và tạm dừng đếm giờ khi hover/focus, 4 sắc thái `ok \| warn \| bad \| info`, đã gắn sẵn trong `AdminProvider`) |
 | `Modal`, `Drawer` *(deprecated)*, `ConfirmDialog` | `dialog.tsx` | `Modal` là hộp thoại **căn giữa màn hình vừa vặn trên desktop** (`sm: 384px`, `md: 448px`, `lg: 576px`, `xl: 672px`, `2xl: 768px`, chiều cao tối đa `min(82dvh, 720px)`, hỗ trợ `subtitle`, `badge`, `layer: "base" \| "nested"` — `z-50` cho `base` và `z-[65]` cho `nested`; nhóm phụ như SEO thu gọn mặc định trừ khi có lỗi); `Drawer` là **deprecated alias** chỉ ủy quyền sang `Modal` căn giữa để tương thích ngược (không dùng cho code mới); `ConfirmDialog` là hộp thoại xác nhận hành động quan trọng/xóa nổi trên cùng mọi lớp (`z-[80]`, có `tone="danger"` và trạng thái `busy`) |
 | `SegmentedTabs`, `SectionAnchorBar` | `tabs.tsx` | Thanh tab chuyển nhiều mục (hỗ trợ chế độ link route, ví dụ 5 tab của Hub phân loại Catalog) và thanh neo cuộn mượt cho workspace chỉnh sửa nhiều phần |
@@ -99,7 +100,7 @@ Luôn import từ `@/components/ui` (`apps/admin/src/components/ui/index.ts`) �
 ### 3.2. Admin Shell (`apps/admin/src/components/shell/`)
 
 - `AdminShell` (`admin-shell.tsx`): Khung bố cục gốc quản lý Sidebar thu gọn tự động dưới `1024px` (lưu thuần trong React state, không ghi storage), mobile navigation drawer và `CommandSearch`.
-- `Sidebar` (`sidebar.tsx`): Thanh điều hướng trái `256px` / `60px`, gạch trái active `--primary-active-bar` (`#1f4437`), tự ẩn nhóm/mục theo RBAC.
+- `Sidebar` (`sidebar.tsx`): Thanh điều hướng trái `256px` / `60px`, đổi bề rộng có chuyển động `200ms`; mục đang chọn dùng đúng nền hover `--accent`, không viền, không nền trắng; mục con đang chọn có một gạch ngang ngắn cùng màu trục `--rail`, cách trục và cách mục một khoảng nhỏ (dạng `| -`), trục không đậm lên và uốn cong mềm vào mục cuối; khi thu gọn, rê chuột vào mục có con thì menu con hiện ra cạnh icon; tự ẩn nhóm/mục theo RBAC. Phần menu nằm ở `sidebar-nav.tsx`, `nav-collapse.tsx`, `nav-flyout.tsx`.
 - `Topbar` (`topbar.tsx`): Thanh trên cố định `56px` gồm breadcrumb động, nút kích hoạt `⌘K` và thông tin phiên đăng nhập.
 - `nav-config.ts`: Nguồn cấu hình điều hướng tập trung gồm `ADMIN_FEATURE_FLAGS`, `SHELL_NAV_GROUPS`, `filterNavGroups`, `resolveBreadcrumbs`, `getCommandNavItems`. Mọi route mới phải khai báo tại đây (kèm đúng `permission` và `activePrefixes`) để Sidebar, Breadcrumb và `⌘K` đồng bộ tự động.
 

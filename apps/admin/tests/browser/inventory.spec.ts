@@ -11,6 +11,7 @@ import type {
   ReceiptSummary,
   ReceiptView,
   StockRow,
+  StockSummary,
   StocktakeSummary,
   StocktakeView
 } from "../../src/lib/inventory-api";
@@ -370,7 +371,7 @@ async function setupFixture(
       });
     }
 
-    if (path === "inventory" && method === "GET") {
+    if ((path === "inventory" || path === "inventory/summary") && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status") ?? "";
       const type = url.searchParams.get("type") ?? "";
@@ -408,6 +409,25 @@ async function setupFixture(
           }
           return out;
         });
+
+      if (path === "inventory/summary") {
+        expect(canWrite).toBe(true);
+        const stocked = filtered.filter(row => Number(row.onHand) > 0);
+        const sum = (value: (row: StockRow) => number) => stocked.reduce((total, row) => total + value(row), 0);
+        const summary: StockSummary = {
+          stockedVariantCount: stocked.length,
+          onHand: sum(row => Number(row.onHand)),
+          reserved: sum(row => Number(row.reserved)),
+          available: sum(row => Number(row.available)),
+          ...(canReadCosts ? {
+            costValueVnd: sum(row => Number(row.onHand) * Number(row.avgCostVnd ?? 0)),
+            missingCostVariantCount: stocked.filter(row => row.avgCostVnd == null).length,
+            listValueVnd: sum(row => Number(row.onHand) * 1_000_000),
+            missingPriceVariantCount: 0
+          } : {})
+        };
+        return fulfill(summary);
+      }
 
       return fulfill({
         items: filtered.slice((pageNum - 1) * pageSize, pageNum * pageSize),
@@ -698,6 +718,7 @@ test("P1-13-B01 inventory.read-only staff sees binary availability only and fire
   const forbiddenPaths = fx.calls.filter(c =>
     c.path === "product-types"
     || c.path === "inventory/alerts"
+    || c.path === "inventory/summary"
     || c.path.includes("/movements")
     || c.path.startsWith("receipts")
     || c.path.startsWith("stocktakes")
@@ -733,6 +754,36 @@ test("P1-13-B02 sales staff sees quantities and alerts without costs or approve 
 
   await page.goto("/inventory/opening-import");
   await expect(page.getByRole("heading", { name: "Bạn chưa có quyền truy cập" })).toBeVisible();
+});
+
+test("tổng hàng tồn theo bộ lọc, chỉ hiện tiền khi có quyền xem giá vốn", async ({ page }) => {
+  const rows = baseStockRows();
+  rows.push({ ...rows[1], variantId: uid(104), sku: "CH-MT-0004", onHand: 7, available: 7, avgCostVnd: null });
+  await setupFixture(page, { stockRows: rows });
+  await page.goto("/inventory");
+
+  const totals = page.getByRole("region", { name: "Tổng hàng tồn" });
+  await expect(totals.getByText("Tính cho toàn kho")).toBeVisible();
+  await expect(totals.getByText("14 cái", { exact: true })).toBeVisible();
+  await expect(totals.getByText("3 biến thể · đang giữ 1 · bán được 13")).toBeVisible();
+  await expect(totals.getByText("4.250.000 đ", { exact: true })).toBeVisible();
+  await expect(totals.getByText("14.000.000 đ", { exact: true })).toBeVisible();
+  await expect(totals.getByText("Chưa tính 1 biến thể có hàng nhưng chưa có giá vốn")).toBeVisible();
+  await expect(page.getByRole("row", { name: /AM-TD-0001/ }).getByText("Tổng 4.250.000 đ")).toBeVisible();
+
+  await selectCustomOption(page, "Loại sản phẩm", { value: typeCup });
+  await expect(totals.getByText("Tính theo bộ lọc đang chọn")).toBeVisible();
+  await expect(totals.getByText("9 cái", { exact: true })).toBeVisible();
+  await expect(totals.getByText("0 đ", { exact: true })).toBeVisible();
+});
+
+test("nhân viên không có quyền giá vốn chỉ thấy số lượng tồn", async ({ page }) => {
+  await setupFixture(page, { permissions: salesPerms, roles: ["sales"] });
+  await page.goto("/inventory");
+  const totals = page.getByRole("region", { name: "Tổng hàng tồn" });
+  await expect(totals.getByText("7 cái", { exact: true })).toBeVisible();
+  await expect(totals.getByText(/giá vốn|giá niêm yết|đ$/)).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Giá vốn BQ" })).toHaveCount(0);
 });
 
 test("P1-13-B03 stock list filters, pagination, and P1 alerts panel with dead outbox and mismatch", async ({ page }) => {

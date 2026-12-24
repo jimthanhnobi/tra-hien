@@ -63,7 +63,8 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
               ('{rootCatId}',NULL,'tra-cu','Trà cụ','visible',false,now()),
               ('{childCatId}','{rootCatId}','am-tu-sa','Ấm tử sa','visible',false,now()),
               ('{hiddenCatId}',NULL,'an-cat','Ẩn','hidden',false,NULL),
-              ('{noindexCatId}',NULL,'khong-index','Noindex','visible',true,now());
+              ('{noindexCatId}',NULL,'khong-index','Noindex','visible',true,now()),
+              ('{Guid.CreateVersion7()}','{rootCatId}','danh-muc-trong','Danh mục trống','visible',false,now());
             INSERT INTO catalog.collections(id,slug,name,status,robots_noindex,first_published_at) VALUES
               ('{colId}','qua-tang','Quà tặng','visible',false,now());
             INSERT INTO catalog.materials(id,slug,name,kind,sku_code,status,robots_noindex,first_published_at) VALUES
@@ -109,9 +110,21 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
         Assert.Equal("https://assets.example.test/catalog/am-chu-ne/cover.webp", img.Url);
         Assert.Equal("Ấm Một góc chính", img.Title);
 
-        // Categories: visible & not noindex only
+        // Categories: visible, not noindex, and listing at least one product (descendants count for the parent)
         var categories = (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=categories"))!;
         Assert.Equal(["/danh-muc/am-tu-sa", "/danh-muc/tra-cu"], categories.Select(x => x.Path).ToArray());
+        foreach (var (slug, indexable) in new[] { ("am-tu-sa", true), ("tra-cu", true), ("danh-muc-trong", false), ("khong-index", false) })
+            Assert.Equal(indexable, (await app.Client.GetFromJsonAsync<StoreTaxonomyDetail>("/api/v1/store/categories/" + slug))!.Seo.Indexable);
+
+        // The moment a priced, active product lands in the empty category it becomes eligible; an unpriced one does not count.
+        await app.ExecuteAsync($"""
+            INSERT INTO catalog.product_categories(product_id,category_id)
+              SELECT '{p1}', id FROM catalog.categories WHERE slug='danh-muc-trong';
+            """);
+        Assert.Contains("/danh-muc/danh-muc-trong", (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=categories"))!.Select(x => x.Path));
+        await app.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=NULL WHERE product_id='{p1}'");
+        Assert.DoesNotContain("/danh-muc/danh-muc-trong", (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=categories"))!.Select(x => x.Path));
+        await app.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=1000000 WHERE product_id='{p1}'; DELETE FROM catalog.product_categories pc USING catalog.categories c WHERE c.id=pc.category_id AND c.slug='danh-muc-trong'");
 
         // Collections, Materials, Artisans, Articles, Authors, Pages
         Assert.Equal(["/bo-suu-tap/qua-tang"], (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=collections"))!.Select(x => x.Path));

@@ -10,6 +10,7 @@ import {
   type ReactNode
 } from "react";
 import { useRouter } from "next/navigation";
+import { announceNavigation } from "@/lib/navigation-loading";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { useStoreCart } from "@/components/store-cart-context";
 import { toGa4Item } from "@/components/product-list-tracker";
@@ -218,7 +219,10 @@ export function ProductDetailClient({
         setTotalQuantity,
         showCartToast,
         trackEvent,
-        onBuySuccess: () => router.push("/thanh-toan")
+        onBuySuccess: () => {
+          announceNavigation("/thanh-toan");
+          router.push("/thanh-toan");
+        }
       });
       if (r) setFb(r);
     } finally {

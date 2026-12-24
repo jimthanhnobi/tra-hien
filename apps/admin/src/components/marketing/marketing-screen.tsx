@@ -21,6 +21,7 @@ import {
   vnLocalToUtcIso
 } from "../../lib/marketing-api";
 import { toVnDateTimeLocal } from "../../lib/inventory-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -143,6 +144,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         signal
       ),
     enabled: activeTab === "tracking-links",
+    ...keepListWarm,
     staleTime: 15_000,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false

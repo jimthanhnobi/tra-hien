@@ -6,10 +6,13 @@ import { Plus, Trash2 } from "lucide-react";
 import { ApiError, isConcurrencyConflict } from "../../lib/api";
 import { formatVnDateTime, toVnDateTimeLocal } from "../../lib/inventory-forms";
 import { vnd } from "../../lib/product-forms";
-import type { Variant } from "../../lib/products-api";
+import { productInsightsKey } from "../../lib/product-insights";
+import { productsKey, type Variant } from "../../lib/products-api";
 import {
   buildSalePrice,
+  discountedPrice,
   hasSalePrice,
+  percentOff,
   salePriceState,
   SalePricesApi,
   salePricesKey,
@@ -40,7 +43,8 @@ import {
 const STATE: Record<SalePriceState, StatusMeta> = {
   active: { label: "Đang áp dụng", tone: "ok" },
   upcoming: { label: "Sắp tới", tone: "info" },
-  ended: { label: "Đã hết", tone: "neu" }
+  ended: { label: "Đã hết", tone: "neu" },
+  ineffective: { label: "Không thấp hơn giá gốc, không áp dụng", tone: "warn" }
 };
 
 const period = (item: SalePrice) => `${formatVnDateTime(item.startsAt)} đến ${formatVnDateTime(item.endsAt)}`;
@@ -59,7 +63,7 @@ function saveError(error: unknown): unknown {
 
 /** Mounted only for staff who hold `pricing.write`; the caller checks it, so nobody else causes a request. */
 export function VariantSalePricesModal({ variant, title, onClose }: { variant: Variant & { id: string }; title: string; onClose: () => void }) {
-  const { api: admin } = useAdmin();
+  const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new SalePricesApi(admin), [admin]);
   const toast = useToast();
   const [draft, setDraft] = useState<SalePriceDraft>(() => ({
@@ -68,6 +72,7 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
     endsAt: "",
     note: ""
   }));
+  const [percent, setPercent] = useState("");
   const [errors, setErrors] = useState<SalePriceErrors>({});
   const [failure, setFailure] = useState<unknown>();
   const [notice, setNotice] = useState("");
@@ -95,6 +100,9 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
     } finally {
       busy.current = false;
       setPending(false);
+      // Even after a failure: the answer may be lost while the price was saved, and the product table shows it.
+      void queries.invalidateQueries({ queryKey: productInsightsKey });
+      void queries.invalidateQueries({ queryKey: [...productsKey, "list"] });
     }
   }
 
@@ -107,6 +115,7 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
     if (!payload) return;
     const saved = () => {
       setDraft(current => ({ ...current, price: "", endsAt: "", note: "" }));
+      setPercent("");
       toast.success("Đã thêm giá khuyến mãi", `${vnd.format(payload.salePriceVnd)} cho ${title}`);
     };
     void exclusive(async () => {
@@ -184,7 +193,7 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
               ) : (
                 <ul className="space-y-2">
                   {items.map(item => {
-                    const state = STATE[salePriceState(item, list.dataUpdatedAt)];
+                    const state = STATE[salePriceState(item, list.dataUpdatedAt, listPrice)];
                     return (
                       <li
                         key={item.id}
@@ -195,6 +204,9 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
                             <strong className="text-[14px] font-semibold tabular-nums text-[var(--fg)]">
                               {vnd.format(Number(item.salePriceVnd))}
                             </strong>
+                            {listPrice !== null && Number(item.salePriceVnd) < listPrice && (
+                              <span className="text-xs tabular-nums text-[var(--muted)]">−{percentOff(listPrice, Number(item.salePriceVnd))}%</span>
+                            )}
                             <StatusBadge label={state.label} tone={state.tone} />
                           </div>
                           <p className="text-xs tabular-nums text-[var(--muted)]">{period(item)}</p>
@@ -228,7 +240,23 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
           <form className="min-w-0 space-y-4 border-t border-[var(--border-soft)] pt-4" noValidate onSubmit={add} aria-label="Thêm khuyến mãi">
             <h3 className="text-[13.5px] font-semibold text-[var(--fg)]">Thêm khuyến mãi</h3>
             <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField id="sale-price-amount" label="Giá khuyến mãi (đồng)" required error={errors.price} className="sm:col-span-2">
+              <FormField id="sale-price-percent" label="Giảm (%)" hint="Tự tính giá bên cạnh, làm tròn nghìn đồng.">
+                <Input
+                  id="sale-price-percent"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={2}
+                  placeholder="VD: 10"
+                  value={percent}
+                  disabled={pending}
+                  onChange={event => {
+                    const typed = event.target.value.trim();
+                    setPercent(typed);
+                    set({ price: discountedPrice(listPrice, typed) });
+                  }}
+                />
+              </FormField>
+              <FormField id="sale-price-amount" label="Giá khuyến mãi (đồng)" required error={errors.price}>
                 <Input
                   id="sale-price-amount"
                   inputMode="numeric"
@@ -237,7 +265,10 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
                   value={draft.price}
                   invalid={Boolean(errors.price)}
                   disabled={pending}
-                  onChange={event => set({ price: event.target.value })}
+                  onChange={event => {
+                    setPercent("");
+                    set({ price: event.target.value });
+                  }}
                 />
               </FormField>
               <FormField id="sale-price-start" label="Bắt đầu" required error={errors.startsAt}>

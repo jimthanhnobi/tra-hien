@@ -15,6 +15,7 @@ import {
   type AdminReferralItemView,
   type AdminReferralPage
 } from "../../lib/marketing-api";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   CopyableText,
   DataTable,
@@ -54,6 +55,7 @@ export function ReferralsTab({ marketingApi }: { marketingApi: MarketingApi }) {
         },
         signal
       ),
+    ...keepListWarm,
     staleTime: 15_000,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false

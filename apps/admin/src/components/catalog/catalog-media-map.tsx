@@ -45,13 +45,12 @@ export function useCatalogMediaMap(enabled = true) {
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const map = new Map<string, CatalogMediaThumb>();
-      let loaded = 0;
+      const load = (page: number) => api.media(page, "", signal, MEDIA_PAGE_SIZE, "catalog", true);
+      const first = await load(1);
+      const pages = Math.min(MAX_MEDIA_PAGES, Math.ceil(Number(first.totalItems ?? 0) / MEDIA_PAGE_SIZE));
+      const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => load(index + 2)));
 
-      for (let page = 1; page <= MAX_MEDIA_PAGES; page += 1) {
-        const batch = await api.media(page, "", signal, MEDIA_PAGE_SIZE, "catalog");
-        if (!batch.items.length) break;
-
-        loaded += batch.items.length;
+      for (const batch of [first, ...rest]) {
         for (const item of batch.items) {
           if (
             item.purpose !== "evidence" &&
@@ -70,9 +69,6 @@ export function useCatalogMediaMap(enabled = true) {
             });
           }
         }
-
-        const totalItems = Number(batch.totalItems ?? 0);
-        if (loaded >= totalItems) break;
       }
 
       return map;

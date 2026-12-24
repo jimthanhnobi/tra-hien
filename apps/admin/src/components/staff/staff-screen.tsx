@@ -21,6 +21,7 @@ import {
   staffRootKey,
   type StaffView
 } from "../../lib/staff-api";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import { StatusPage } from "../shell/status-page";
 import {
@@ -176,6 +177,7 @@ function StaffWorkspace({ user }: { user: Auth["user"] }) {
     queryKey: staffListKey(page, pageSize),
     queryFn: ({ signal }) => api.list(page, pageSize, signal),
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });

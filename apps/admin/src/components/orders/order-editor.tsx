@@ -337,6 +337,9 @@ export function LinesEditor({
   );
 }
 
+/** Select-only choice that opens the free-text ward field; never submitted. */
+const MANUAL_WARD = "manual";
+
 export function ShippingFields({
   order,
   recipient
@@ -348,6 +351,7 @@ export function ShippingFields({
   const geo = useMemo(() => new AdministrativeGeoClient(api), [api]);
   const [province, setProvince] = useState(order?.provinceCode ?? "");
   const [ward, setWard] = useState(order?.wardCode ?? "");
+  const [manualWard, setManualWard] = useState(!!order && !order.wardCode);
 
   const provinces = useQuery({
     queryKey: adminGeoProvincesKey,
@@ -380,10 +384,20 @@ export function ShippingFields({
     return list;
   }, [order, provinces.data?.items]);
 
+  const wardItems = useMemo(
+    () => selectWardsForProvince(wards.data, province),
+    [province, wards.data]
+  );
+  const wardsLoading = !!province && wards.isPending;
+  // Without a usable list, typing the ward is the only way to finish the order.
+  const wardListUnavailable =
+    !!province && !wardsLoading && wardItems.length === 0;
+  const typingWard = !!province && !ward && (manualWard || wardListUnavailable);
+
   const wardOptions = useMemo<SelectOption[]>(() => {
-    const items = selectWardsForProvince(wards.data, province);
+    const items = wardItems;
     const list: SelectOption[] = [
-      { value: "", label: "Nhập tên phường hoặc xã" }
+      { value: MANUAL_WARD, label: "Không có trong danh sách, nhập tay" }
     ];
     if (
       order?.wardCode &&
@@ -396,7 +410,7 @@ export function ShippingFields({
       list.push({ value: item.code, label: item.name });
     }
     return list;
-  }, [order, province, wards.data]);
+  }, [order, province, wardItems]);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -414,6 +428,23 @@ export function ShippingFields({
           >
             <UserCheck size={14} aria-hidden="true" />
             <span>Dùng khách này làm người nhận</span>
+          </Button>
+        </div>
+      )}
+
+      <OrderError error={provinces.error ?? wards.error} />
+      {(provinces.error || wards.error) && (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              void (provinces.error ? provinces.refetch() : wards.refetch())
+            }
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>Tải lại địa giới</span>
           </Button>
         </div>
       )}
@@ -450,21 +481,34 @@ export function ShippingFields({
           }
           options={provinceOptions}
           onValueChange={next => {
+            if (next === province) return;
             setProvince(next);
             setWard("");
+            setManualWard(false);
           }}
         />
+        <input type="hidden" name="wardCode" value={ward} />
         <SelectField
           label="Phường hoặc xã"
-          name="wardCode"
-          value={ward}
+          value={ward || (typingWard ? MANUAL_WARD : "")}
+          required
+          disabled={!province || wardsLoading}
           searchable="auto"
           searchPlaceholder="Tìm phường hoặc xã…"
-          placeholder="Nhập tên phường hoặc xã"
+          placeholder={
+            !province
+              ? "Chọn tỉnh hoặc thành phố trước"
+              : wardsLoading
+                ? "Đang tải phường, xã…"
+                : "Chọn phường hoặc xã"
+          }
           options={wardOptions}
-          onValueChange={setWard}
+          onValueChange={next => {
+            setManualWard(next === MANUAL_WARD);
+            setWard(next === MANUAL_WARD ? "" : next);
+          }}
         />
-        {!ward && (
+        {typingWard && (
           <Field
             key={province}
             label="Tên phường hoặc xã"
@@ -495,23 +539,6 @@ export function ShippingFields({
           fieldClassName="sm:col-span-2"
         />
       </div>
-
-      <OrderError error={provinces.error ?? wards.error} />
-      {(provinces.error || wards.error) && (
-        <div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void (provinces.error ? provinces.refetch() : wards.refetch())
-            }
-          >
-            <RefreshCw size={14} aria-hidden="true" />
-            <span>Tải lại địa giới</span>
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
@@ -524,13 +551,17 @@ export function shippingFields(
     throw invalidField("provinceCode", "Chọn tỉnh hoặc thành phố.");
   }
   const wardCode = readText(data, "wardCode");
+  const wardNameText = readText(data, "wardNameText");
+  if (!wardCode && !wardNameText) {
+    throw invalidField("wardCode", "Chọn phường hoặc xã.");
+  }
   return {
     receiverName: readText(data, "receiverName"),
     receiverPhone: readText(data, "receiverPhone"),
     provinceCode,
     addressLine: readText(data, "addressLine"),
     wardCode: wardCode || null,
-    wardNameText: wardCode ? null : readText(data, "wardNameText"),
+    wardNameText: wardCode ? null : wardNameText,
     customerNote: readText(data, "customerNote") || null
   };
 }

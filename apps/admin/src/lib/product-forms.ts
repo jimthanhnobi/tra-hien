@@ -2,7 +2,7 @@ import type { AttributeRow } from "./catalog-api";
 import type { Product, ProductValue, VariantPatch } from "./products-api";
 
 export const productStatuses: Record<string, string> = {
-  draft: "Bản nháp", active: "Đang công khai", archived: "Đã lưu trữ"
+  draft: "Chưa bán", active: "Đang bán", archived: "Ngừng bán"
 };
 export const priceLimit = 10_000_000_000;
 export const vnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });

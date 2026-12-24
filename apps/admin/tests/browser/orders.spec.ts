@@ -125,6 +125,41 @@ test("mobile selects existing customer and retries creation with unchanged key a
   await expect(page.getByText(/Đã tạo đơn DH-002/)).toBeVisible();
 });
 
+test("ward follows the province, is required, and can be typed when it is not listed", async ({ page }) => {
+  const fixture = await setup(page);
+  await page.goto("/orders/new");
+  await page.getByRole("button", { name: "Khách mới" }).click();
+  await page.getByLabel("Họ tên khách mới").fill(name);
+  await page.getByLabel("Số điện thoại khách mới").fill(phone);
+  const wardTrigger = page.getByRole("combobox", { name: "Phường hoặc xã", exact: true });
+  const typedWard = page.getByLabel("Tên phường hoặc xã");
+  await expect(wardTrigger).toBeDisabled();
+  await expect(wardTrigger).toHaveText("Chọn tỉnh hoặc thành phố trước");
+  await expect(typedWard).toHaveCount(0);
+
+  await page.getByRole("searchbox", { name: "Tìm sản phẩm theo tên hoặc SKU" }).fill("Trà");
+  await page.getByRole("button", { name: /Trà sen · 100 g/ }).click();
+  await page.getByLabel("Tên người nhận").fill(name);
+  await page.getByLabel("Số điện thoại nhận hàng").fill(phone);
+  await page.getByLabel("Địa chỉ giao hàng").fill(address);
+  await selectCustomOption(page, "Tỉnh hoặc thành phố", { value: "01" });
+  await expect(wardTrigger).toBeEnabled();
+  await expect(wardTrigger).toHaveText("Chọn phường hoặc xã");
+  await expect(typedWard).toHaveCount(0);
+
+  const submit = page.getByRole("button", { name: "Tạo đơn", exact: true });
+  await submit.click();
+  await expect(page.getByText("Chọn phường hoặc xã.")).toBeVisible();
+  expect(fixture.attempts(root + "/orders", "POST")).toHaveLength(0);
+
+  await selectCustomOption(page, "Phường hoặc xã", { value: "manual" }, { exact: true });
+  await typedWard.fill("Phường Mới");
+  await submit.click();
+  await expect(page).toHaveURL("/orders/" + nextId);
+  const [created] = fixture.attempts(root + "/orders", "POST");
+  expect(created.body.shipping).toMatchObject({ provinceCode: "01", wardCode: null, wardNameText: "Phường Mới" });
+});
+
 test("new customer preserves draft on a definite rejection and uses a new key on correction", async ({ page }) => {
   const fixture = await setup(page, { createFailure: "rejected" });
   await page.goto("/orders/new");

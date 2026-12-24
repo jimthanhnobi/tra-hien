@@ -34,16 +34,18 @@ public static partial class SettingsCatalog
         ["retention.web_vitals_days"] = "30"
     };
     private static readonly HashSet<string> ApiGroups = new(StringComparer.Ordinal)
-        { "site", "shipping", "payment", "orders", "referral", "notify", "retention", "marketing", "seo" };
+        { "site", "shipping", "payment", "orders", "referral", "notify", "retention", "marketing", "seo", "admin" };
     private static readonly HashSet<string> SiteStrings = new(StringComparer.Ordinal)
         { "site.name", "site.hotline", "site.zalo_url", "site.facebook_url", "site.address", "site.opening_hours" };
     private static readonly HashSet<string> SiteAssets = new(StringComparer.Ordinal)
         { "site.logo_asset_id", "site.favicon_asset_id", "site.default_og_asset_id" };
 
+    // Admin-only: how the shop owner arranged the product table. Never part of the public settings.
+    public const string ProductTableKey = "admin.product_table";
     public static bool IsApiGroup(string group) => group is not null && ApiGroups.Contains(group);
     public static bool IsKnown(string key) => Defaults.ContainsKey(key) || SiteStrings.Contains(key) || SiteAssets.Contains(key)
         || key is "payment.bank" or "notify.telegram_chat_id" or "notify.shop_emails" or "seo.brand_name" or "seo.analytics"
-            or "marketing.attribution_requires_cookie_consent";
+            or "marketing.attribution_requires_cookie_consent" or ProductTableKey;
 
     public static IEnumerable<string> Validate(string group, JsonElement values)
     {
@@ -57,6 +59,8 @@ public static partial class SettingsCatalog
 
     private static bool Valid(string key, JsonElement value)
     {
+        // Optional shop details can be cleared again; the shop name cannot.
+        if (key != "site.name" && SiteStrings.Contains(key) && value.ValueKind == JsonValueKind.Null) return true;
         if (key == "shipping.free_threshold_vnd" && value.ValueKind == JsonValueKind.Null) return true;
         if (key is "orders.cod_requires_call" or "orders.auto_confirm_on_full_payment" or "marketing.attribution_requires_cookie_consent")
             return value.ValueKind is JsonValueKind.True or JsonValueKind.False;
@@ -97,6 +101,7 @@ public static partial class SettingsCatalog
                 || (id.ValueKind == JsonValueKind.String
                     && (id.GetString()!.Length == 0 || (Text(id) && Ga4MeasurementIdPattern().IsMatch(id.GetString()!))));
         }
+        if (key == ProductTableKey) return value.ValueKind == JsonValueKind.Null || ProductTable(value);
         if (SiteAssets.Contains(key)) return value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var id) && id != Guid.Empty;
         if (SiteStrings.Contains(key)) return Text(value) && (!key.EndsWith("_url", StringComparison.Ordinal)
             || Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo));
@@ -109,6 +114,18 @@ public static partial class SettingsCatalog
         var zeroAllowed = key.StartsWith("shipping.", StringComparison.Ordinal) || key.StartsWith("referral.welcome_", StringComparison.Ordinal)
             || key is "orders.max_staff_discount_percent" or "referral.qualify_after_days" or "marketing.min_days_between_messages";
         return Integer(value, zeroAllowed ? 0 : 1, key == "orders.max_staff_discount_percent" ? 100 : long.MaxValue);
+    }
+    private static bool ProductTable(JsonElement value)
+    {
+        if (!Shape(value, ["density", "image", "columns"])
+            || value.GetProperty("density").ValueKind != JsonValueKind.String || value.GetProperty("density").GetString() is not ("compact" or "normal" or "roomy")
+            || value.GetProperty("image").ValueKind != JsonValueKind.String || value.GetProperty("image").GetString() is not ("none" or "small" or "medium" or "large")
+            || value.GetProperty("columns").ValueKind != JsonValueKind.Array || value.GetProperty("columns").GetArrayLength() is < 1 or > 30) return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return value.GetProperty("columns").EnumerateArray().All(x => Shape(x, ["id", "visible"])
+            && x.GetProperty("visible").ValueKind is JsonValueKind.True or JsonValueKind.False
+            && x.GetProperty("id").ValueKind == JsonValueKind.String && x.GetProperty("id").GetString() is { Length: >= 1 and <= 40 } id
+            && id.All(char.IsAsciiLetterOrDigit) && seen.Add(id));
     }
     private static bool Text(JsonElement value) => value.ValueKind == JsonValueKind.String
         && !string.IsNullOrWhiteSpace(value.GetString()) && !value.GetString()!.Any(char.IsControl);

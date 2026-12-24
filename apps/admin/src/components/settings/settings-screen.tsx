@@ -390,7 +390,7 @@ function SettingControl({ id, field, value, error, removable, disabled, canReadC
         <Input
           {...common}
           type={field.kind === "url" ? "url" : "text"}
-          inputMode={numeric ? "numeric" : undefined}
+          inputMode={numeric ? "numeric" : field.kind === "phone" ? "tel" : undefined}
           autoComplete="off"
           value={text}
           onChange={event => onChange(event.target.value)}

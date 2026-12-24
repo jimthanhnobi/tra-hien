@@ -501,7 +501,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
                   </div>
 
                   <div className="flex items-center justify-end gap-1">
-                    {row.id && <ProductQrButton productId={qrProduct.id} productName={qrProduct.name} variant={row} />}
+                    {row.id && <ProductQrButton compact productId={qrProduct.id} productName={qrProduct.name} variant={row} />}
                     {editable && row.id && (
                       <Button
                         variant="outline"
@@ -578,21 +578,28 @@ export interface VariantDrawerProps {
   save: (body: VariantPatch) => Promise<unknown>;
 }
 
-export function VariantDrawer({
-  open,
-  onOpenChange,
+export interface VariantFormOptions {
+  variant?: Variant;
+  rowVersion: string;
+  canPrice: boolean;
+  owner: boolean;
+  canEnableUniquePiece: boolean;
+  definitions: AttributeRow[];
+  failure?: unknown;
+}
+
+export type VariantForm = ReturnType<typeof useVariantForm>;
+
+/** Draft of one variant. `build` returns the request body or throws a field error. */
+export function useVariantForm({
   variant,
   rowVersion,
   canPrice,
   owner,
   canEnableUniquePiece,
   definitions,
-  pending,
-  stale,
-  failure,
-  onDiscardAndReload,
-  save
-}: VariantDrawerProps) {
+  failure
+}: VariantFormOptions) {
   const [patch, setPatch] = useState<VariantPatch>({ rowVersion });
   const [price, setPrice] = useState<string>();
   const [weight, setWeight] = useState<string>();
@@ -615,7 +622,6 @@ export function VariantDrawer({
         : readDimensions(variant.packageDimsCm)
       : dims;
   const original = variant?.attributes ?? [];
-  const formId = "product-variant-drawer-form";
 
   function change<K extends keyof VariantPatch>(key: K, value: VariantPatch[K]) {
     setPatch((old) => ({ ...old, [key]: value }));
@@ -628,53 +634,386 @@ export function VariantDrawer({
     [price, weight, position, threshold, dims].some((value) => value !== undefined) ||
     Object.keys(attrs).length > 0;
 
+  function build(): VariantPatch {
+    const body: VariantPatch = { ...patch };
+    if (uniqueRestricted) delete body.isUniquePiece;
+    if (canPrice && price !== undefined && price !== String(variant?.priceVnd ?? "")) {
+      try {
+        body.priceVnd = parseVnd(price);
+      } catch (error) {
+        throw inputError("priceVnd", (error as Error).message);
+      }
+    }
+    if (skuEditable && body.sku !== undefined) {
+      body.sku = body.sku.trim();
+      if (!body.sku && !variant) delete body.sku;
+      else if (!/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(body.sku)) {
+        throw inputError("sku", "SKU cần 2–40 ký tự in hoa, số hoặc dấu gạch nối.");
+      } else if (body.sku === variant?.sku) {
+        delete body.sku;
+      }
+    }
+    if (weight !== undefined) {
+      body.weightG = weight === "" ? null : integer(weight, "weightG", "Khối lượng", 1);
+    }
+    if (position !== undefined && position !== "") {
+      body.position = integer(position, "position", "Vị trí", 0);
+    }
+    if (threshold !== undefined && threshold !== "") {
+      body.lowStockThreshold = integer(threshold, "lowStockThreshold", "Ngưỡng tồn thấp", 0);
+    }
+    if (dims !== undefined) {
+      try {
+        body.packageDimsCm = dims === null ? null : parseDimensions(dims);
+      } catch (error) {
+        throw inputError("packageDimsCm", (error as Error).message);
+      }
+    }
+    if (Object.keys(attrs).length) {
+      try {
+        body.attributes = buildAttributes(original, definitions, attrs);
+      } catch (error) {
+        throw inputError("attributes", (error as Error).message);
+      }
+    }
+    return variantPayload(rowVersion, body, canPrice, skuEditable);
+  }
+
+  return {
+    variant, definitions, canPrice, activeError, skuLocked, skuEditable, current, currentDims, original,
+    uniqueRestricted, uniqueHint, price, weight, position, threshold, attrs, changed,
+    change, setPrice, setWeight, setPosition, setThreshold, setDims, setAttrs, setLocalError, build
+  };
+}
+
+export function VariantFormFields({ form, pending, isDefault = false }: {
+  form: VariantForm;
+  pending: boolean;
+  /** The single variant of a product being created: no name, status or position of its own. */
+  isDefault?: boolean;
+}) {
+  const {
+    variant, definitions, canPrice, activeError, skuLocked, skuEditable, current, currentDims, original,
+    uniqueRestricted, uniqueHint, price, weight, position, threshold, attrs,
+    change, setPrice, setWeight, setPosition, setThreshold, setDims, setAttrs, setLocalError
+  } = form;
+  return (
+    <>
+      <div className="space-y-4">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+          Thông tin &amp; giá bán
+        </h3>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {!isDefault && <FormField
+            id="variant-name"
+            label="Tên biến thể"
+            error={fieldMessage(activeError, "name")}
+          >
+            <Input
+              id="variant-name"
+              value={current.name ?? ""}
+              disabled={pending}
+              placeholder="VD: Dung tích 180ml · Men tro"
+              invalid={Boolean(fieldMessage(activeError, "name"))}
+              onChange={(event) => change("name", nullable(event.target.value))}
+            />
+          </FormField>}
+
+          <FormField
+            id="variant-sku"
+            label={isDefault ? "Mã sản phẩm (SKU)" : "SKU biến thể"}
+            hint={
+              skuLocked
+                ? "SKU đã khóa sau khi phát sinh giao dịch."
+                : variant
+                  ? "Chỉ chủ cửa hàng có thể đổi SKU trước khi biến thể có giao dịch."
+                  : "Để trống để hệ thống tự cấp SKU."
+            }
+            error={fieldMessage(activeError, "sku")}
+          >
+            <Input
+              id="variant-sku"
+              value={(skuLocked ? variant?.sku : current.sku) ?? ""}
+              disabled={pending || !skuEditable}
+              maxLength={40}
+              className="font-mono text-[13px]"
+              invalid={Boolean(fieldMessage(activeError, "sku"))}
+              onChange={(event) => change("sku", event.target.value)}
+            />
+          </FormField>
+
+          {canPrice ? (
+            <FormField
+              id="variant-priceVnd"
+              label="Giá niêm yết (VND)"
+              hint="Nhập số nguyên (VD: 1.850.000) hoặc để trống nếu chưa định giá."
+              error={fieldMessage(activeError, "priceVnd")}
+            >
+              <Input
+                id="variant-priceVnd"
+                inputMode="numeric"
+                value={price ?? (current.priceVnd != null ? String(current.priceVnd) : "")}
+                disabled={pending}
+                trailingAddon="₫"
+                invalid={Boolean(fieldMessage(activeError, "priceVnd"))}
+                onChange={(event) => {
+                  setPrice(event.target.value);
+                  setLocalError(undefined);
+                }}
+              />
+            </FormField>
+          ) : (
+            <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2.5">
+              <p className="text-xs font-medium text-[var(--muted)]">Giá niêm yết</p>
+              <p className="mt-1 text-sm">
+                <VariantPrice amount={variant?.priceVnd} />
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--faint)]">
+                Cần quyền quản lý giá (pricing.write) để cập nhật.
+              </p>
+            </div>
+          )}
+
+          {!isDefault && <FormField
+            id="variant-status"
+            label="Trạng thái biến thể"
+            error={fieldMessage(activeError, "status")}
+          >
+            <Select
+              id="variant-status"
+              ariaLabel="Trạng thái biến thể"
+              value={current.status ?? "active"}
+              onValueChange={(next) => change("status", next)}
+              options={VARIANT_STATUS_OPTIONS}
+              searchable={false}
+              disabled={pending}
+            />
+          </FormField>}
+        </div>
+      </div>
+
+      <div className="space-y-4 border-t border-[var(--border-soft)] pt-5">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+          Kho vận &amp; nhận diện
+        </h3>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            id="variant-barcode"
+            label="Mã vạch"
+            labelAction={
+              current.barcode ? (
+                <CopyableText
+                  value={current.barcode}
+                  label="mã vạch"
+                  variant="code-badge"
+                  size="xs"
+                />
+              ) : undefined
+            }
+            error={fieldMessage(activeError, "barcode")}
+          >
+            <Input
+              id="variant-barcode"
+              value={current.barcode ?? ""}
+              disabled={pending}
+              className="font-mono text-[13px]"
+              onChange={(event) => change("barcode", nullable(event.target.value))}
+            />
+          </FormField>
+
+          <FormField
+            id="variant-weightG"
+            label="Khối lượng (g)"
+            error={fieldMessage(activeError, "weightG")}
+          >
+            <Input
+              id="variant-weightG"
+              inputMode="numeric"
+              value={weight ?? (current.weightG != null ? String(current.weightG) : "")}
+              disabled={pending}
+              trailingAddon="g"
+              invalid={Boolean(fieldMessage(activeError, "weightG"))}
+              onChange={(event) => {
+                setWeight(event.target.value);
+                setLocalError(undefined);
+              }}
+            />
+          </FormField>
+
+          {!isDefault && <FormField
+            id="variant-position"
+            label="Vị trí sắp xếp"
+            error={fieldMessage(activeError, "position")}
+          >
+            <Input
+              id="variant-position"
+              inputMode="numeric"
+              value={position ?? (current.position != null ? String(current.position) : "")}
+              disabled={pending}
+              invalid={Boolean(fieldMessage(activeError, "position"))}
+              onChange={(event) => {
+                setPosition(event.target.value);
+                setLocalError(undefined);
+              }}
+            />
+          </FormField>}
+
+          <FormField
+            id="variant-lowStockThreshold"
+            label="Ngưỡng cảnh báo tồn thấp"
+            error={fieldMessage(activeError, "lowStockThreshold")}
+          >
+            <Input
+              id="variant-lowStockThreshold"
+              inputMode="numeric"
+              value={
+                threshold ??
+                (current.lowStockThreshold != null ? String(current.lowStockThreshold) : "")
+              }
+              disabled={pending}
+              invalid={Boolean(fieldMessage(activeError, "lowStockThreshold"))}
+              onChange={(event) => {
+                setThreshold(event.target.value);
+                setLocalError(undefined);
+              }}
+            />
+          </FormField>
+        </div>
+
+        <div
+          aria-describedby={uniqueRestricted ? uniqueHint : undefined}
+          className="rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/60 p-3.5"
+        >
+          <SwitchField
+            id="variant-isUniquePiece"
+            label="Hàng độc bản"
+            description={
+              uniqueRestricted
+                ? "Cần quyền đọc và ghi kho để chuyển biến thể này thành hàng độc bản."
+                : "Sản phẩm thủ công độc bản chỉ có duy nhất 1 đơn vị tồn kho."
+            }
+            checked={!uniqueRestricted && Boolean(current.isUniquePiece)}
+            disabled={pending || uniqueRestricted}
+            onChange={(checked) => change("isUniquePiece", checked)}
+          />
+          {uniqueRestricted && (
+            <span id={uniqueHint} className="sr-only">
+              Cần quyền đọc và ghi kho để chuyển biến thể này thành hàng độc bản.
+            </span>
+          )}
+        </div>
+
+        {fieldMessage(activeError, "packageDimsCm") && (
+          <Alert tone="bad" role="alert">
+            {fieldMessage(activeError, "packageDimsCm")}
+          </Alert>
+        )}
+
+        {currentDims === null ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius)] border border-dashed border-[var(--border)] bg-[var(--canvas)]/50 px-3.5 py-2.5">
+            <span className="text-[13px] font-medium text-[var(--fg)]">
+              Kích thước gói hàng (cm)
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => {
+                setDims({});
+                setLocalError(undefined);
+              }}
+            >
+              <Plus size={13} aria-hidden="true" />
+              <span>Nhập kích thước gói</span>
+            </Button>
+          </div>
+        ) : (
+          <DimensionFields
+            label="Kích thước gói (cm)"
+            value={currentDims}
+            disabled={pending}
+            onChange={(value) => {
+              setDims(value);
+              setLocalError(undefined);
+            }}
+            headerAction={
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={pending}
+                onClick={() => {
+                  setDims(null);
+                  setLocalError(undefined);
+                }}
+                className="text-[var(--muted)] hover:text-[var(--bad-fg)]"
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                <span>Bỏ kích thước gói</span>
+              </Button>
+            }
+          />
+        )}
+      </div>
+
+      <div className="space-y-3 border-t border-[var(--border-soft)] pt-5">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+          {isDefault ? "Thông số riêng" : "Thuộc tính biến thể"}
+        </h3>
+        {fieldMessage(activeError, "attributes") && (
+          <Alert tone="bad" role="alert">
+            {fieldMessage(activeError, "attributes")}
+          </Alert>
+        )}
+        <AttributeFields
+          definitions={definitions}
+          original={original}
+          changes={attrs}
+          readOnly={pending}
+          idPrefix="variant-attr"
+          onChange={(attrId, value) => {
+            setAttrs((old) => ({ ...old, [attrId]: value }));
+            setLocalError(undefined);
+          }}
+        />
+      </div>
+    </>
+  );
+}
+
+export function VariantDrawer({
+  open,
+  onOpenChange,
+  variant,
+  rowVersion,
+  canPrice,
+  owner,
+  canEnableUniquePiece,
+  definitions,
+  pending,
+  stale,
+  failure,
+  onDiscardAndReload,
+  save
+}: VariantDrawerProps) {
+  const form = useVariantForm({
+    variant,
+    rowVersion,
+    canPrice,
+    owner,
+    canEnableUniquePiece,
+    definitions,
+    failure
+  });
+  const { activeError, changed, setLocalError } = form;
+  const formId = "product-variant-drawer-form";
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (pending || stale || !changed) return;
     setLocalError(undefined);
     try {
-      const body: VariantPatch = { ...patch };
-      if (uniqueRestricted) delete body.isUniquePiece;
-      if (canPrice && price !== undefined && price !== String(variant?.priceVnd ?? "")) {
-        try {
-          body.priceVnd = parseVnd(price);
-        } catch (error) {
-          throw inputError("priceVnd", (error as Error).message);
-        }
-      }
-      if (skuEditable && body.sku !== undefined) {
-        body.sku = body.sku.trim();
-        if (!body.sku && !variant) delete body.sku;
-        else if (!/^[A-Z0-9][A-Z0-9-]{1,39}$/.test(body.sku)) {
-          throw inputError("sku", "SKU cần 2–40 ký tự in hoa, số hoặc dấu gạch nối.");
-        } else if (body.sku === variant?.sku) {
-          delete body.sku;
-        }
-      }
-      if (weight !== undefined) {
-        body.weightG = weight === "" ? null : integer(weight, "weightG", "Khối lượng", 1);
-      }
-      if (position !== undefined && position !== "") {
-        body.position = integer(position, "position", "Vị trí", 0);
-      }
-      if (threshold !== undefined && threshold !== "") {
-        body.lowStockThreshold = integer(threshold, "lowStockThreshold", "Ngưỡng tồn thấp", 0);
-      }
-      if (dims !== undefined) {
-        try {
-          body.packageDimsCm = dims === null ? null : parseDimensions(dims);
-        } catch (error) {
-          throw inputError("packageDimsCm", (error as Error).message);
-        }
-      }
-      if (Object.keys(attrs).length) {
-        try {
-          body.attributes = buildAttributes(original, definitions, attrs);
-        } catch (error) {
-          throw inputError("attributes", (error as Error).message);
-        }
-      }
-      await save(variantPayload(rowVersion, body, canPrice, skuEditable));
+      await save(form.build());
     } catch (error) {
       setLocalError(error);
     }
@@ -738,284 +1077,7 @@ export function VariantDrawer({
           />
         )}
 
-        <div className="space-y-4">
-          <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Thông tin &amp; giá bán
-          </h3>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField
-              id="variant-name"
-              label="Tên biến thể"
-              error={fieldMessage(activeError, "name")}
-            >
-              <Input
-                id="variant-name"
-                value={current.name ?? ""}
-                disabled={pending}
-                placeholder="VD: Dung tích 180ml · Men tro"
-                invalid={Boolean(fieldMessage(activeError, "name"))}
-                onChange={(event) => change("name", nullable(event.target.value))}
-              />
-            </FormField>
-
-            <FormField
-              id="variant-sku"
-              label="SKU biến thể"
-              hint={
-                skuLocked
-                  ? "SKU đã khóa sau khi phát sinh giao dịch."
-                  : variant
-                    ? "Chỉ chủ cửa hàng có thể đổi SKU trước khi biến thể có giao dịch."
-                    : "Để trống để hệ thống tự cấp SKU."
-              }
-              error={fieldMessage(activeError, "sku")}
-            >
-              <Input
-                id="variant-sku"
-                value={(skuLocked ? variant?.sku : current.sku) ?? ""}
-                disabled={pending || !skuEditable}
-                maxLength={40}
-                className="font-mono text-[13px]"
-                invalid={Boolean(fieldMessage(activeError, "sku"))}
-                onChange={(event) => change("sku", event.target.value)}
-              />
-            </FormField>
-
-            {canPrice ? (
-              <FormField
-                id="variant-priceVnd"
-                label="Giá niêm yết (VND)"
-                hint="Nhập số nguyên (VD: 1.850.000) hoặc để trống nếu chưa định giá."
-                error={fieldMessage(activeError, "priceVnd")}
-              >
-                <Input
-                  id="variant-priceVnd"
-                  inputMode="numeric"
-                  value={price ?? (current.priceVnd != null ? String(current.priceVnd) : "")}
-                  disabled={pending}
-                  trailingAddon="₫"
-                  invalid={Boolean(fieldMessage(activeError, "priceVnd"))}
-                  onChange={(event) => {
-                    setPrice(event.target.value);
-                    setLocalError(undefined);
-                  }}
-                />
-              </FormField>
-            ) : (
-              <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2.5">
-                <p className="text-xs font-medium text-[var(--muted)]">Giá niêm yết</p>
-                <p className="mt-1 text-sm">
-                  <VariantPrice amount={variant?.priceVnd} />
-                </p>
-                <p className="mt-0.5 text-[11px] text-[var(--faint)]">
-                  Cần quyền quản lý giá (pricing.write) để cập nhật.
-                </p>
-              </div>
-            )}
-
-            <FormField
-              id="variant-status"
-              label="Trạng thái biến thể"
-              error={fieldMessage(activeError, "status")}
-            >
-              <Select
-                id="variant-status"
-                ariaLabel="Trạng thái biến thể"
-                value={current.status ?? "active"}
-                onValueChange={(next) => change("status", next)}
-                options={VARIANT_STATUS_OPTIONS}
-                searchable={false}
-                disabled={pending}
-              />
-            </FormField>
-          </div>
-        </div>
-
-        <div className="space-y-4 border-t border-[var(--border-soft)] pt-5">
-          <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Kho vận &amp; nhận diện
-          </h3>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField
-              id="variant-barcode"
-              label="Mã vạch"
-              labelAction={
-                current.barcode ? (
-                  <CopyableText
-                    value={current.barcode}
-                    label="mã vạch"
-                    variant="code-badge"
-                    size="xs"
-                  />
-                ) : undefined
-              }
-              error={fieldMessage(activeError, "barcode")}
-            >
-              <Input
-                id="variant-barcode"
-                value={current.barcode ?? ""}
-                disabled={pending}
-                className="font-mono text-[13px]"
-                onChange={(event) => change("barcode", nullable(event.target.value))}
-              />
-            </FormField>
-
-            <FormField
-              id="variant-weightG"
-              label="Khối lượng (g)"
-              error={fieldMessage(activeError, "weightG")}
-            >
-              <Input
-                id="variant-weightG"
-                inputMode="numeric"
-                value={weight ?? (current.weightG != null ? String(current.weightG) : "")}
-                disabled={pending}
-                trailingAddon="g"
-                invalid={Boolean(fieldMessage(activeError, "weightG"))}
-                onChange={(event) => {
-                  setWeight(event.target.value);
-                  setLocalError(undefined);
-                }}
-              />
-            </FormField>
-
-            <FormField
-              id="variant-position"
-              label="Vị trí sắp xếp"
-              error={fieldMessage(activeError, "position")}
-            >
-              <Input
-                id="variant-position"
-                inputMode="numeric"
-                value={position ?? (current.position != null ? String(current.position) : "")}
-                disabled={pending}
-                invalid={Boolean(fieldMessage(activeError, "position"))}
-                onChange={(event) => {
-                  setPosition(event.target.value);
-                  setLocalError(undefined);
-                }}
-              />
-            </FormField>
-
-            <FormField
-              id="variant-lowStockThreshold"
-              label="Ngưỡng cảnh báo tồn thấp"
-              error={fieldMessage(activeError, "lowStockThreshold")}
-            >
-              <Input
-                id="variant-lowStockThreshold"
-                inputMode="numeric"
-                value={
-                  threshold ??
-                  (current.lowStockThreshold != null ? String(current.lowStockThreshold) : "")
-                }
-                disabled={pending}
-                invalid={Boolean(fieldMessage(activeError, "lowStockThreshold"))}
-                onChange={(event) => {
-                  setThreshold(event.target.value);
-                  setLocalError(undefined);
-                }}
-              />
-            </FormField>
-          </div>
-
-          <div
-            aria-describedby={uniqueRestricted ? uniqueHint : undefined}
-            className="rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)]/60 p-3.5"
-          >
-            <SwitchField
-              id="variant-isUniquePiece"
-              label="Hàng độc bản"
-              description={
-                uniqueRestricted
-                  ? "Cần quyền đọc và ghi kho để chuyển biến thể này thành hàng độc bản."
-                  : "Sản phẩm thủ công độc bản chỉ có duy nhất 1 đơn vị tồn kho."
-              }
-              checked={!uniqueRestricted && Boolean(current.isUniquePiece)}
-              disabled={pending || uniqueRestricted}
-              onChange={(checked) => change("isUniquePiece", checked)}
-            />
-            {uniqueRestricted && (
-              <span id={uniqueHint} className="sr-only">
-                Cần quyền đọc và ghi kho để chuyển biến thể này thành hàng độc bản.
-              </span>
-            )}
-          </div>
-
-          {fieldMessage(activeError, "packageDimsCm") && (
-            <Alert tone="bad" role="alert">
-              {fieldMessage(activeError, "packageDimsCm")}
-            </Alert>
-          )}
-
-          {currentDims === null ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius)] border border-dashed border-[var(--border)] bg-[var(--canvas)]/50 px-3.5 py-2.5">
-              <span className="text-[13px] font-medium text-[var(--fg)]">
-                Kích thước gói hàng (cm)
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pending}
-                onClick={() => {
-                  setDims({});
-                  setLocalError(undefined);
-                }}
-              >
-                <Plus size={13} aria-hidden="true" />
-                <span>Nhập kích thước gói</span>
-              </Button>
-            </div>
-          ) : (
-            <DimensionFields
-              label="Kích thước gói (cm)"
-              value={currentDims}
-              disabled={pending}
-              onChange={(value) => {
-                setDims(value);
-                setLocalError(undefined);
-              }}
-              headerAction={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={pending}
-                  onClick={() => {
-                    setDims(null);
-                    setLocalError(undefined);
-                  }}
-                  className="text-[var(--muted)] hover:text-[var(--bad-fg)]"
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>Bỏ kích thước gói</span>
-                </Button>
-              }
-            />
-          )}
-        </div>
-
-        <div className="space-y-3 border-t border-[var(--border-soft)] pt-5">
-          <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Thuộc tính biến thể
-          </h3>
-          {fieldMessage(activeError, "attributes") && (
-            <Alert tone="bad" role="alert">
-              {fieldMessage(activeError, "attributes")}
-            </Alert>
-          )}
-          <AttributeFields
-            definitions={definitions}
-            original={original}
-            changes={attrs}
-            readOnly={pending}
-            idPrefix="variant-attr"
-            onChange={(attrId, value) => {
-              setAttrs((old) => ({ ...old, [attrId]: value }));
-              setLocalError(undefined);
-            }}
-          />
-        </div>
+        <VariantFormFields form={form} pending={pending} />
       </form>
     </Modal>
   );

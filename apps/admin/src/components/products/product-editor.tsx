@@ -33,7 +33,7 @@ import {
   ConfirmDialog,
   CopyableText,
   FormErrorBanner,
-  InlineLoading,
+  PanelLoading,
   PageHeader,
   SectionAnchorBar,
   StatusBadge as UiStatusBadge,
@@ -54,7 +54,7 @@ import {
   type ProductInfoTextKey,
   type RichTextChange
 } from "./product-information";
-import { formatShortDate, resolveProductStatusBadge } from "./product-list-helpers";
+import { formatShortDate, PRODUCT_STATUS_HINT, resolveProductStatusBadge } from "./product-list-helpers";
 import {
   ProductImageDrawer,
   ProductImages,
@@ -73,6 +73,7 @@ import {
   ThinDescriptionNote,
   type ProductSeoTextKey
 } from "./product-seo";
+import { useProductSections } from "./product-sections";
 import type { ProductUser } from "./products-screen";
 import { ProductVariantsSection, VariantDrawer } from "./product-variants";
 
@@ -84,24 +85,6 @@ type ActiveDrawer =
   | { kind: "new-variant" }
   | { kind: "variant"; row: Variant }
   | { kind: "archive" };
-
-const SECTION_IDS = [
-  "section-info",
-  "section-attributes",
-  "section-media",
-  "section-variants",
-  "section-seo"
-] as const;
-
-type SectionId = (typeof SECTION_IDS)[number];
-
-const TAB_TO_SECTION: Record<ProductTab, SectionId> = {
-  information: "section-info",
-  attributes: "section-attributes",
-  images: "section-media",
-  variants: "section-variants",
-  seo: "section-seo"
-};
 
 function sameIdSet(a: readonly string[], b: readonly string[]) {
   if (a.length !== b.length) return false;
@@ -161,11 +144,11 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   const [validationError, setValidationError] = useState<unknown>();
   const [stale, setStale] = useState(false);
   const [publicationErrors, setPublicationErrors] = useState<Record<string, string[]>>({});
-  const [activeSection, setActiveSection] = useState<SectionId>("section-info");
 
   const busy = useRef(false);
 
   const liveProduct = productRead.data;
+  const { activeSection, scrollToSection, inspectTab } = useProductSections(Boolean(liveProduct));
   const baseline =
     draftAnchor.baseline && draftAnchor.baseline.id === liveProduct?.id
       ? draftAnchor.baseline
@@ -179,7 +162,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   const materials = useTaxonomy("materials");
   const artisans = useTaxonomy("artisans");
   const definitions = useAttributes(baseline?.productTypeId);
-  const stockMapQuery = useProductStockMap(canReadInventory);
+  const stockMapQuery = useProductStockMap(canReadInventory && Boolean(liveProduct?.skuBase), liveProduct?.skuBase);
 
   const allDefinitions = useMemo(() => definitions.data ?? [], [definitions.data]);
   const productDefinitions = useMemo(
@@ -226,30 +209,6 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
     baseRowVersionRef.current = baseRowVersion;
     productDefinitionsRef.current = productDefinitions;
   }, [baseline, liveProduct, baseRowVersion, productDefinitions]);
-
-  // Intersection observer to highlight the visible section in SectionAnchorBar
-  useEffect(() => {
-    if (!liveProduct || typeof IntersectionObserver === "undefined") return;
-    const elements = SECTION_IDS.map((sectionId) =>
-      document.getElementById(sectionId)
-    ).filter((el): el is HTMLElement => el !== null);
-    if (elements.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        const top = visible[0]?.target.id as SectionId | undefined;
-        if (top && SECTION_IDS.includes(top)) {
-          setActiveSection(top);
-        }
-      },
-      { rootMargin: "-112px 0px -60% 0px", threshold: 0 }
-    );
-    for (const el of elements) observer.observe(el);
-    return () => observer.disconnect();
-  }, [liveProduct]);
 
   const pinBaseline = useCallback(() => {
     const live = liveProductRef.current;
@@ -298,15 +257,15 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
         setPublicationErrors({});
       }
 
-      if (options.justPublished || options.message === "Đã công khai sản phẩm.") {
+      if (options.justPublished || options.message === "Đã mở bán sản phẩm.") {
         setJustPublished(true);
         if (Number(result.descriptionWordCount ?? 0) < 150) {
           toast.warning(
-            "Đã công khai sản phẩm",
+            "Đã mở bán sản phẩm",
             "Mô tả sản phẩm đang dưới 150 từ — xem gợi ý SEO ở trên."
           );
         } else {
-          toast.success("Đã công khai sản phẩm.");
+          toast.success("Đã mở bán sản phẩm.");
         }
       } else {
         setJustPublished(false);
@@ -357,29 +316,6 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
       }
     },
     [toast]
-  );
-
-  const scrollToSection = useCallback((sectionId: string, targetElementId?: string) => {
-    if (SECTION_IDS.includes(sectionId as SectionId)) {
-      setActiveSection(sectionId as SectionId);
-    }
-    const target =
-      (targetElementId ? document.getElementById(targetElementId) : null) ??
-      document.getElementById(sectionId);
-    if (!target) return;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (target instanceof HTMLElement && !target.matches(":disabled")) {
-      window.setTimeout(() => {
-        target.focus({ preventScroll: true });
-      }, 220);
-    }
-  }, []);
-
-  const inspectTab = useCallback(
-    (tab: ProductTab, target?: string) => {
-      scrollToSection(TAB_TO_SECTION[tab], target);
-    },
-    [scrollToSection]
   );
 
   // Unified form field handlers (preserve partial-PATCH invariants & revert clean keys)
@@ -889,8 +825,8 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   );
 
   const handleUploadImage = useCallback(
-    (file: File) => api.upload(file, liveProductRef.current?.slug),
-    [api]
+    (file: File) => api.upload(file, { productId: id }),
+    [api, id]
   );
 
   const handleSaveImageDrawer = useCallback(
@@ -1005,7 +941,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
       (result) =>
         syncProductCache(result, {
           resetDraft: true,
-          message: "Đã công khai sản phẩm.",
+          message: "Đã mở bán sản phẩm.",
           justPublished: true
         })
     );
@@ -1024,7 +960,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
         async (result) => {
           await syncProductCache(result, {
             resetDraft: true,
-            message: "Đã lưu trữ sản phẩm."
+            message: "Đã ngừng bán sản phẩm."
           });
           setDrawer(null);
         }
@@ -1042,7 +978,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
       (result) =>
         syncProductCache(result, {
           resetDraft: true,
-          message: "Đã khôi phục bản nháp."
+          message: "Đã đưa sản phẩm về Chưa bán."
         })
     );
   }, [canPublish, dirty, stale, perform, api, id, syncProductCache]);
@@ -1221,7 +1157,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
             />
           </div>
         ) : (
-          <InlineLoading label="Đang tải thông tin sản phẩm…" className="py-16" />
+          <PanelLoading label="Đang tải thông tin sản phẩm…" rows={6} />
         )}
       </div>
     );
@@ -1268,7 +1204,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
           backHref={productRoute}
           backLabel="Danh sách sản phẩm"
           title={liveProduct.name || "Chi tiết sản phẩm"}
-          badge={<UiStatusBadge label={statusBadge.label} tone={statusBadge.tone} />}
+          badge={<UiStatusBadge label={statusBadge.label} tone={statusBadge.tone} title={PRODUCT_STATUS_HINT[liveProduct.status ?? ""]} />}
           meta={
             <>
               {liveProduct.slug ? (
@@ -1319,7 +1255,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
                 onClick={handlePublish}
               >
                 <Globe size={14} aria-hidden="true" />
-                <span>Công khai</span>
+                <span>Mở bán</span>
               </Button>
             )}
             {canPublish && liveProduct.status !== "archived" && (
@@ -1334,7 +1270,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
                 }}
               >
                 <Archive size={14} aria-hidden="true" />
-                <span>Lưu trữ</span>
+                <span>Ngừng bán</span>
               </Button>
             )}
             {canPublish && liveProduct.status === "archived" && (
@@ -1346,7 +1282,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
                 onClick={() => setConfirmRestoreOpen(true)}
               >
                 <RotateCcw size={14} aria-hidden="true" />
-                <span>Khôi phục bản nháp</span>
+                <span>Đưa về Chưa bán</span>
               </Button>
             )}
 
@@ -1719,9 +1655,9 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
       <ConfirmDialog
         open={confirmRestoreOpen}
         onOpenChange={setConfirmRestoreOpen}
-        title="Khôi phục sản phẩm về bản nháp?"
-        description="Sản phẩm sẽ chuyển từ Lưu trữ về Bản nháp để tiếp tục chỉnh sửa. Đường dẫn công khai vẫn chưa hiển thị cho đến khi bạn công khai lại."
-        confirmLabel="Khôi phục bản nháp"
+        title="Đưa sản phẩm về Chưa bán?"
+        description="Sản phẩm chuyển từ Ngừng bán về Chưa bán để sửa tiếp. Khách vẫn chưa thấy cho đến khi bấm Mở bán."
+        confirmLabel="Đưa về Chưa bán"
         busy={pending}
         onConfirm={handleRestoreDraft}
       />

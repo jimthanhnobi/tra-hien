@@ -141,9 +141,13 @@ public sealed class EfStoreSitemapRead(
             .Where(c => !c.RobotsNoindex)
             .OrderBy(c => c.Slug)
             .Take(MaxEntriesPerSitemap)
-            .Select(c => new { c.Slug, c.UpdatedAt })
+            .Select(c => new { c.Id, c.Slug, c.UpdatedAt })
             .ToArrayAsync(ct);
-        return rows.Select(r => new StoreSitemapEntry("/danh-muc/" + r.Slug, r.UpdatedAt, [])).ToArray();
+        // Categories without any listed product stay reachable but are not offered to search engines.
+        var parents = await VisibleCategories.ToDictionaryAsync(c => c.Id, c => c.ParentId, ct);
+        var listed = StoreCategoryListings.WithAncestors(await StoreCategoryListings.Direct(db).Distinct().ToArrayAsync(ct), parents);
+        return rows.Where(r => listed.Contains(r.Id))
+            .Select(r => new StoreSitemapEntry("/danh-muc/" + r.Slug, r.UpdatedAt, [])).ToArray();
     }
 
     private async Task<StoreSitemapEntry[]> CollectionsAsync(CancellationToken ct)

@@ -7,7 +7,7 @@ import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
-import { Bold, Heading2, Italic, List, ListOrdered, Table2 } from "lucide-react";
+import { Bold, Heading2, Heading3, Italic, List, ListOrdered, Table2 } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { Alert, Badge } from "../ui/index";
 
@@ -220,7 +220,8 @@ export function ProductRichText({
       return {
         bold: current?.isActive("bold"),
         italic: current?.isActive("italic"),
-        heading: current?.isActive("heading"),
+        heading: current?.isActive("heading", { level: 2 }),
+        subheading: current?.isActive("heading", { level: 3 }),
         list: current?.isActive("bulletList"),
         ordered: current?.isActive("orderedList"),
         wordCount: text ? text.split(/\s+/).filter(Boolean).length : 0
@@ -345,6 +346,18 @@ export function ProductRichText({
             >
               <Heading2 size={13} aria-hidden="true" />
               <span className="hidden sm:inline">Tiêu đề</span>
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              className={toolbarBtnClass(marks?.subheading)}
+              aria-pressed={marks?.subheading}
+              aria-label="Mục nhỏ"
+              title="Tiêu đề nhỏ H3"
+              onClick={() => editor.chain().toggleHeading({ level: 3 }).run()}
+            >
+              <Heading3 size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Mục nhỏ</span>
             </button>
             <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[var(--border)]" />
             <button

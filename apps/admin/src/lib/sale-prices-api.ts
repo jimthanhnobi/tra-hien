@@ -40,12 +40,30 @@ export class SalePricesApi {
   }
 }
 
-export type SalePriceState = "active" | "upcoming" | "ended";
+export type SalePriceState = "active" | "upcoming" | "ended" | "ineffective";
 
-/** Same rule as the shop: the start counts, the end does not. */
-export function salePriceState(item: Pick<SalePrice, "startsAt" | "endsAt">, now: number): SalePriceState {
+/**
+ * Same rule as the shop: the start counts, the end does not. When the list price was lowered afterwards, a sale price
+ * that is no longer below it does not apply (BR-PRC-02).
+ */
+export function salePriceState(
+  item: Pick<SalePrice, "startsAt" | "endsAt" | "salePriceVnd">,
+  now: number,
+  listPrice: number | null
+): SalePriceState {
   if (now >= Date.parse(item.endsAt)) return "ended";
+  if (listPrice !== null && Number(item.salePriceVnd) >= listPrice) return "ineffective";
   return now >= Date.parse(item.startsAt) ? "active" : "upcoming";
+}
+
+/** Whole percent off the list price, for reading only. */
+export const percentOff = (listPrice: number, price: number) => Math.round((1 - price / listPrice) * 100);
+
+/** The price for a typed whole percent, rounded to a thousand đồng the way prices are written in the shop. */
+export function discountedPrice(listPrice: number, percent: string): string {
+  const value = Number(percent);
+  if (!/^\d{1,2}$/.test(percent) || value === 0) return "";
+  return Math.max(1, Math.round((listPrice * (100 - value)) / 100_000) * 1000).toLocaleString("vi-VN");
 }
 
 export interface SalePriceDraft {

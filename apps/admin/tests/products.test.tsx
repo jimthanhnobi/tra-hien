@@ -89,9 +89,11 @@ test("P1-12 generated mutations bind actual paths, forward opaque versions and a
 
 test("P1-12 signed photo upload excludes Admin credentials and skips completion on storage failure", async () => {
   const calls: string[] = [];
+  const intents: unknown[] = [];
   const api = new ProductsApi(new AdminApi((async (request: Request) => {
     const path = new URL(request.url).pathname;
     calls.push(path);
+    if (path.endsWith("/upload-intents")) intents.push(await request.json());
     if (path.endsWith("/csrf")) return Response.json({ token: "admin-only" });
     if (path.endsWith("/complete")) return Response.json({ id: mediaId, purpose: "catalog", mimeType: "image/png" });
     return Response.json({ putUrl: "https://upload.example.invalid/pending?test=signed", headers: { "content-type": "image/png", "x-csrf-token": "exclude" },
@@ -100,7 +102,7 @@ test("P1-12 signed photo upload excludes Admin credentials and skips completion 
   const file = new File(["synthetic"], "fixture.png", { type: "image/png" });
   await assert.rejects(api.upload(file, undefined, (async () => new Response(null, { status: 403 })) as typeof fetch), /Không tải được ảnh/);
   assert.equal(calls.some(path => path.endsWith("/complete")), false);
-  const result = await api.upload(file, undefined, (async (_url: URL, init: RequestInit) => {
+  const result = await api.upload(file, { productId }, (async (_url: URL, init: RequestInit) => {
     assert.equal(init.method, "PUT"); assert.equal(init.credentials, "omit"); assert.equal(init.redirect, "error");
     assert.equal(new Headers(init.headers).get("x-csrf-token"), null);
     assert.equal(new Headers(init.headers).get("content-type"), "image/png"); assert.equal(init.body, file);
@@ -108,9 +110,11 @@ test("P1-12 signed photo upload excludes Admin credentials and skips completion 
   }) as typeof fetch);
   assert.equal(result.id, mediaId);
   assert(calls.at(-1)?.endsWith("/complete"));
+  const base = { fileName: "fixture.png", mimeType: "image/png", byteSize: file.size, purpose: "catalog" };
+  assert.deepEqual(intents, [base, { ...base, productId }]);
 });
 
-test("P3-16 BR-SEO-83 & BR-SEO-84 soft warnings for cover < 1200px, ALT > 125 chars, duplicate ALT, and ALT template", () => {
+test("P3-16 BR-SEO-83 & BR-SEO-84 soft warnings for cover < 500px, ALT > 125 chars, duplicate ALT, and ALT template", () => {
   assert.equal(
     buildRecommendedAltTemplate("Ấm Văn Lộ", "Chu nê"),
     "Ấm Văn Lộ – Chu nê – {góc nhìn}"
@@ -124,27 +128,27 @@ test("P3-16 BR-SEO-83 & BR-SEO-84 soft warnings for cover < 1200px, ALT > 125 ch
   assert(longAlt.length > 125 && longAlt.length <= 200);
 
   const images = [
-    { id: "img-1", isCover: true, altText: longAlt, width: 1600, height: 900 },
+    { id: "img-1", isCover: true, altText: longAlt, width: 800, height: 499 },
     { id: "img-2", isCover: false, altText: "  " + longAlt.toUpperCase() + "  ", width: 800, height: 600 }
   ];
 
-  // Cover with short edge 900 < 1200 + ALT > 125 + duplicate ALT -> 3 soft warnings
+  // Cover with short edge 499 < 500 + ALT > 125 + duplicate ALT -> 3 soft warnings
   const coverWarnings = getProductImageWarnings(images[0], images);
   assert.equal(coverWarnings.length, 3);
-  assert.match(coverWarnings[0], /900 px/);
+  assert.match(coverWarnings[0], /499 px/);
   assert.match(coverWarnings[1], /khuyến nghị ≤ 125/);
   assert.match(coverWarnings[2], /trùng với ảnh khác/);
 
-  // Non-cover image < 1200px does NOT trigger cover-dimension warning
+  // Small non-cover image does NOT trigger cover-dimension warning
   const secondaryWarnings = getProductImageWarnings(
-    { id: "img-3", isCover: false, altText: "Ấm Văn Lộ – Chu nê – Góc nắp ấm", width: 800, height: 600 },
+    { id: "img-3", isCover: false, altText: "Ấm Văn Lộ – Chu nê – Góc nắp ấm", width: 400, height: 300 },
     images
   );
   assert.deepEqual(secondaryWarnings, []);
 
-  // Cover >= 1200px short edge with concise unique ALT -> 0 warnings
+  // Cover at the 500px minimum with concise unique ALT -> 0 warnings
   const idealWarnings = getProductImageWarnings(
-    { id: "img-4", isCover: true, altText: "Ấm Văn Lộ – Chu nê – Góc chính diện", width: 1600, height: 1200 },
+    { id: "img-4", isCover: true, altText: "Ấm Văn Lộ – Chu nê – Góc chính diện", width: 800, height: 500 },
     images
   );
   assert.deepEqual(idealWarnings, []);

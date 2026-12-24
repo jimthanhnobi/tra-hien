@@ -6,6 +6,7 @@ export type Product = Schemas["ProductData"];
 export type Variant = Schemas["VariantData"];
 export type ProductImage = Schemas["ProductImage"];
 export type ProductPatch = Schemas["ProductPatch"];
+export type ProductCreateBody = Schemas["ProductCreate"];
 export type VariantPatch = Schemas["VariantPatch"];
 export type ProductValue = Schemas["ProductValue"];
 export type ProductImportResult = Schemas["ProductImportResult"];
@@ -55,6 +56,9 @@ function productWritePath(id: string, childId?: string) {
     pathSerializer: (path: string) => path.replace("{id}", id).replace("{childId}", childId ?? "")
   };
 }
+
+/** Nơi cất ảnh trên kho (BR-SEO-82): ảnh sản phẩm theo mã, ảnh nội dung theo mục và đường dẫn. */
+export type UploadTarget = Pick<Schemas["UploadIntentRequest"], "productId" | "folder" | "slugHint">;
 
 export class ProductsApi {
   constructor(private readonly admin: AdminApi) {}
@@ -129,7 +133,7 @@ export class ProductsApi {
     return required((await this.admin.client.GET("/api/v1/admin/products/{id}", { params: { path: { id } }, signal })).data);
   }
 
-  async create(body: Schemas["ProductCreate"]) {
+  async create(body: ProductCreateBody) {
     return required((await this.admin.client.POST("/api/v1/admin/products", { body })).data);
   }
 
@@ -171,12 +175,12 @@ export class ProductsApi {
     return required((await this.admin.client.POST(`/api/v1/admin/products/{id}/${action}`, { ...productWritePath(id), body })).data);
   }
 
-  async upload(file: File, slug?: string, send = fetch, purpose: "catalog" | "content" = "catalog") {
+  async upload(file: File, target: UploadTarget = {}, send = fetch, purpose: "catalog" | "content" = "catalog") {
     if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type) || file.size === 0 || file.size > 15 * 1024 * 1024) {
       throw new ProductUploadError("Chọn ảnh JPEG, PNG, WebP hoặc AVIF có dung lượng từ 1 byte đến 15 MiB.");
     }
     const intent = required((await this.admin.client.POST("/api/v1/admin/media/upload-intents", {
-      body: { fileName: file.name, mimeType: file.type, byteSize: file.size, purpose, slugHint: slug }
+      body: { fileName: file.name, mimeType: file.type, byteSize: file.size, purpose, ...target }
     })).data);
     const url = URL.canParse(intent.putUrl) ? new URL(intent.putUrl) : null;
     const remaining = Date.parse(intent.expiresAt) - Date.now();

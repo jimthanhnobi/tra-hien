@@ -22,8 +22,8 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
 import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
+import { ListingHeader } from "@/components/listing-header";
 import { RelatedArticles } from "@/components/related-articles";
-import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
 
@@ -107,20 +107,14 @@ export default async function CategoryPage({
   return (
     <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
-      <div className="border-b border-[#EAEAEA] pb-5">
+      <div>
         <Breadcrumbs items={breadcrumbItems} />
-        <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">{category.name}</h1>
-        {category.summary ? (
-          <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
-            {category.summary}
-          </p>
-        ) : null}
-        {category.descriptionHtml &&
-        stripHtmlToText(category.descriptionHtml).trim() !== (category.summary ?? "").trim() ? (
-          <div className="mt-4 max-w-3xl">
-            <RichHtml html={category.descriptionHtml} />
-          </div>
-        ) : null}
+        <ListingHeader
+          name={category.name}
+          summary={category.summary}
+          descriptionHtml={category.descriptionHtml}
+          image={category.image}
+        />
       </div>
 
       <CatalogBrowser

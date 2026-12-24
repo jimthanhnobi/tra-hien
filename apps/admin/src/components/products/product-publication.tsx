@@ -41,6 +41,8 @@ export interface PublicationChecklistProps {
   issues: ReturnType<typeof publishIssues>;
   inspect: (tab: ProductTab, target?: string) => void;
   dirty?: boolean;
+  /** Replaces the line under the progress bar. */
+  note?: string;
 }
 
 export const PublicationChecklist = memo(function PublicationChecklist({
@@ -49,7 +51,8 @@ export const PublicationChecklist = memo(function PublicationChecklist({
   primaryVisible,
   issues,
   inspect,
-  dirty = false
+  dirty = false,
+  note
 }: PublicationChecklistProps) {
   const active = (product.variants ?? []).filter((variant) => variant.status === "active");
   const cover = product.media?.find((image) => image.isCover);
@@ -184,14 +187,14 @@ export const PublicationChecklist = memo(function PublicationChecklist({
             />
           </div>
           <p className="text-[11.5px] text-[var(--muted)]">
-            {dirty
-              ? "Kiểm tra trên dữ liệu đã lưu · Lưu thay đổi trước khi công khai."
-              : "Kiểm tra sơ bộ theo BR-CAT-04. Hệ thống xác minh lại khi công khai."}
+            {note ?? (dirty
+              ? "Kiểm tra trên dữ liệu đã lưu · Lưu thay đổi trước khi mở bán."
+              : "Kiểm tra sơ bộ theo BR-CAT-04. Hệ thống xác minh lại khi mở bán.")}
           </p>
         </div>
 
         {issues.length > 0 && (
-          <Alert tone="bad" role="alert" title="Chưa đủ điều kiện công khai">
+          <Alert tone="bad" role="alert" title="Chưa đủ điều kiện mở bán">
             <ul className="mt-1 space-y-1.5 text-xs">
               {issues.map((issue, index) => {
                 const target = issue.variantId
@@ -305,11 +308,11 @@ export function ArchiveModal({
         if (pending) return;
         onOpenChange(nextOpen);
       }}
-      title="Lưu trữ sản phẩm"
+      title="Ngừng bán sản phẩm"
       description={
         product.firstPublishedAt
-          ? "Sản phẩm này đã từng công khai. Thiết lập đường dẫn chuyển hướng 301 hoặc để trống để hệ thống tự chọn đích thay thế phù hợp."
-          : "Sản phẩm này chưa từng công khai. Sau khi lưu trữ, đường dẫn công khai sẽ trả về 404."
+          ? "Sản phẩm này đã từng mở bán. Thiết lập đường dẫn chuyển hướng 301 hoặc để trống để hệ thống tự chọn đích thay thế phù hợp."
+          : "Sản phẩm này chưa từng mở bán, nên không cần chuyển hướng đường dẫn."
       }
       size="md"
       footer={
@@ -330,7 +333,7 @@ export function ArchiveModal({
             disabled={pending || stale}
           >
             {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-            <span>{pending ? "Đang lưu trữ…" : "Xác nhận lưu trữ"}</span>
+            <span>{pending ? "Đang xử lý…" : "Xác nhận ngừng bán"}</span>
           </Button>
         </>
       }
@@ -372,7 +375,7 @@ export function ArchiveModal({
           </FormField>
         ) : (
           <Alert tone="info">
-            Bạn có thể khôi phục sản phẩm về trạng thái Bản nháp bất cứ lúc nào sau khi lưu trữ.
+            Bạn có thể đưa sản phẩm về trạng thái Chưa bán bất cứ lúc nào để sửa và bán lại.
           </Alert>
         )}
       </form>

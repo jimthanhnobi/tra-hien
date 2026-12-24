@@ -21,6 +21,7 @@ import {
   type FinancePeriod,
   type FinancePermissions
 } from "../../lib/finance-utils";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Alert,
   Badge,
@@ -124,6 +125,7 @@ export function ProductsCustomersTab({
       ),
     enabled: permissions.canViewCostReports,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
@@ -141,6 +143,7 @@ export function ProductsCustomersTab({
       ),
     enabled: permissions.canViewCostReports,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
@@ -150,6 +153,7 @@ export function ProductsCustomersTab({
     queryFn: ({ signal }) =>
       api.getCustomers({ from: period.from, to: period.to, includeBackfilled }, signal),
     enabled: permissions.canViewReadReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });

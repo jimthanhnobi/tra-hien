@@ -25,6 +25,7 @@ import {
   validateMovementDateRange,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -185,6 +186,7 @@ export function MovementsPanel({
     queryFn: ({ signal }) => api.listMovements(variantId, params, signal),
     enabled: !rangeError,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });

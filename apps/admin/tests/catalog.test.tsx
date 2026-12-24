@@ -6,6 +6,8 @@ import { AdminApi, ApiError, isConcurrencyConflict } from "../src/lib/api";
 import { CatalogApi, productDetailOptions, productSearchOptions, type CatalogRow, type TypeRow } from "../src/lib/catalog-api";
 import { defaults, formSchema, referenceFields, taxonomyFields, validParent, paragraphHtml, plainText, categoryPath } from "../src/lib/catalog-forms";
 
+import { matchProductType } from "../src/components/catalog/category-tree-view";
+
 const NativeRequest = globalThis.Request;
 globalThis.Request = class extends NativeRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) { super(typeof input === "string" ? new URL(input, "https://admin.example.invalid") : input, init); }
@@ -201,4 +203,19 @@ test("P1-11 plain editor escapes markup; detached parsing excludes scripts/style
   const dom = new JSDOM(); const old = globalThis.DOMParser; globalThis.DOMParser = dom.window.DOMParser;
   try { assert.equal(plainText("<p>Một &amp; hai</p><script>evil</script><style>css</style><p>Ba</p>"), "Một & hai\nBa"); }
   finally { if (old) globalThis.DOMParser = old; else Reflect.deleteProperty(globalThis, "DOMParser"); dom.window.close(); }
+});
+
+test("Category hub matches a product type by equal name, then by the products in the category, and never guesses", () => {
+  const types = ["Ấm tử sa", "Ấm gang", "Trầm", "Chén"].map((name, index) => ({ id: `t${index}`, name }));
+  const match = (path: string[], main?: string | null) => matchProductType(types, path, main)?.name ?? null;
+  assert.equal(match(["Ấm Gang"]), "Ấm gang");
+  // The category's own name wins over its parent's.
+  assert.equal(match(["Trầm", "Chén"]), "Chén");
+  assert.equal(match(["Ấm Gang", "Ấm 200 ml"], "t0"), "Ấm gang");
+  // A name that only resembles a type is not a match; the products decide.
+  assert.equal(match(["Ấm Tử Sa 135"]), null);
+  assert.equal(match(["Ấm Tử Sa 135"], "t0"), "Ấm tử sa");
+  assert.equal(match(["Xông Trầm"], null), null);
+  assert.equal(match(["Bình Bông"], "gone"), null);
+  assert.equal(match([]), null);
 });
