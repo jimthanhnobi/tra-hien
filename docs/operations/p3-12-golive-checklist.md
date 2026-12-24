@@ -41,13 +41,14 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
    - Có đủ `infra/caddy/shop-robots.noindex.caddy` (phát `header X-Robots-Tag "noindex, nofollow"`) và `infra/caddy/shop-robots.indexable.caddy` (mẫu cutover go-live, không phát `noindex`).
    - Strip header `X-Store-Internal-Secret` từ internet (`header_up -X-Store-Internal-Secret`) trên **cả** block `(api)` **lẫn** `reverse_proxy store:3000` (bảo vệ endpoint 404 nội bộ `GAP-P317-01`), được kiểm sống bằng live spoof probe qua Caddy trong `infra/release/local-drill.ps1` (trả HTTP `401`, 0 bản ghi lọt vào `content.not_found_logs`).
    - Block `https://{$TP_ADMIN_HOST}` luôn giữ cố định `X-Robots-Tag "noindex, nofollow"`.
+   - Log của Caddy bỏ header, query, token trong đường dẫn và che bớt IP khách (`NFR-04`). `infra/release/test-caddy-log.sh` chứng minh bằng Caddy thật.
 3. **Compose Production safe-by-default (`infra/compose.prod.yml`):**
    - `caddy` mount mặc định `${TP_CADDY_SHOP_ROBOTS_FILE:-./caddy/shop-robots.noindex.caddy}:/etc/caddy/shop-robots.caddy:ro`.
    - `api` và `store` dùng `SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}` (mặc định an toàn `false`).
    - `store` nạp runtime `${TP_CONFIG_DIR}/.env.store` (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`).
    - Không mở cổng `postgres` hay `api` ra host; bật `cap_drop: [ALL]` và `security_opt: [no-new-privileges:true]`.
 4. **Cơ sở dữ liệu & phân quyền:** Đủ **17** EF Core migrations (tới `202612241300_P1_05_NamedProductSku.cs`) cùng `infra/postgres/{init-roles.sql,init-roles.sh,preflight.sql,protect-credentials.sql}`.
-5. **Bộ script vận hành & cú pháp POSIX:** Đủ `infra/release/{deploy,backup,restore,migrate,smoke,schema-status,test-deploy,check-golive-repo,remote-release,test-remote-release,setup-host,edge-firewall}.sh`, `local-drill.ps1`, `build-local.ps1`, `verify-restore.sql`, toàn bộ `*.sh` pass `sh -n`.
+5. **Bộ script vận hành & cú pháp POSIX:** Đủ `infra/release/{deploy,backup,restore,migrate,smoke,schema-status,test-deploy,check-golive-repo,remote-release,test-remote-release,test-caddy-log,setup-host,edge-firewall}.sh`, `local-drill.ps1`, `build-local.ps1`, `verify-restore.sql`, toàn bộ `*.sh` pass `sh -n`.
 6. **Runbook, E2E, Lighthouse, CI & wiring release `MEDIA_PUBLIC_BASE_URL`:** Đủ `p3-10-infrastructure.md`, `p3-18-analytics-search-console-merchant.md`, `p3-12-golive-checklist.md`, `p0-closure-acceptance.md`, `tests/e2e/run-e2e.mjs`, `apps/store/tests/lighthouse/run-lighthouse.mjs`, `.github/workflows/ci.yml` giữ đủ 4 required jobs + job `e2e` có điều kiện, `infra/Dockerfile.release-web` khai báo `ARG MEDIA_PUBLIC_BASE_URL` (không đặt `ENV MEDIA_PUBLIC_BASE_URL`), và `.github/workflows/release-images.yml` nối `MEDIA_PUBLIC_BASE_URL` cho `store` cùng guard `env.TP_BUILT_IMAGE != ''`.
 7. **An toàn rollback & chất lượng tài liệu:** Pass `infra/release/test-deploy.sh` và `validate_docs` (`scripts/ci-fastpath.py`).
 
@@ -248,6 +249,7 @@ Chạy lại `sudo -u deploy teapremium-release reapply` và xác nhận `curl -
 - [ ] **Nhóm 2 — `B01` Production:** Đã nghiệm thu đủ 6 mục bắt buộc (HTTPS, Owner đầu, TOTP/CSRF, Lockout/logout/password, Settings/audit, Backup/restore) trên môi trường thật.
 - [ ] **Nhóm 2 — `G24` & `Q1–Q8` & `O5`:** Đã có xác nhận pháp lý/kế toán/hạ tầng, chốt `Q1–Q8`, và rà soát `O5`.
 - [ ] **Pre-release `P3-16` follow-up (hạ tầng thật):** Đã cấu hình GitHub Actions Repository Variable `MEDIA_PUBLIC_BASE_URL` cho domain thật (wiring build-arg trong repo đã hoàn tất), build/push image `store` đúng SHA và kiểm live `/_next/image` trả HTTP `200` trên ảnh Cloudflare R2 thật.
+- [ ] **Loại ấm trên Production (`GAP-CAT-PREFIX-01`):** Trước khi tạo hoặc import sản phẩm đầu tiên, đã đổi loại `teapot` trong Admin thành tên "Ấm tử sa", tiền tố `ATS` theo [production-deploy.md](production-deploy.md) mục 9.7. `NOT_RUN`.
 - [ ] **Ủy quyền Cutover:** Owner phê duyệt bật `TP_SITE_INDEXABLE=true` + `shop-robots.indexable.caddy` và mở bán công khai.
 
 - **Người phê duyệt (Owner):** `____________________________` · **Ngày ký:** `____-__-__`

@@ -94,7 +94,17 @@ grep -Eq '^[[:space:]]*header[[:space:]]+X-Robots-Tag[[:space:]]+"noindex, nofol
 if grep -iFq 'noindex' "$indexable_frag"; then
     fail 'infra/caddy/shop-robots.indexable.caddy must not contain noindex.'
 fi
-pass '2/7 Caddyfile uses shop-robots fragment, strips X-Store-Internal-Secret on api+store, keeps admin noindex.'
+# test-caddy-log.sh proves the effect with a real Caddy; this only stops the filter from being dropped.
+for marker in \
+    'log default {' \
+    'request>headers delete' \
+    'request>uri regexp' \
+    'request>remote_ip ip_mask' \
+    'request>client_ip ip_mask'
+do
+    grep -v '^[[:space:]]*#' "$caddyfile" | grep -Fq -- "$marker" || fail "Caddyfile log filter (NFR-04) missing: $marker"
+done
+pass '2/7 Caddyfile uses shop-robots fragment, strips X-Store-Internal-Secret on api+store, keeps admin noindex, filters its log.'
 
 # ---------------------------------------------------------------------------
 # 3. infra/compose.prod.yml safe-by-default & container hardening
@@ -227,6 +237,7 @@ for rel_file in \
     infra/release/test-deploy.sh \
     infra/release/remote-release.sh \
     infra/release/test-remote-release.sh \
+    infra/release/test-caddy-log.sh \
     infra/release/setup-host.sh \
     infra/release/edge-firewall.sh \
     infra/release/check-golive-repo.sh \
@@ -275,6 +286,12 @@ for marker in \
     "needs.scope.outputs.mode == 'full'"
 do
     grep -Fq "$marker" "$ci_yml" || fail "CI workflow missing required marker: $marker"
+done
+
+# GAP-CAT-PREFIX-01: the seed never overwrites an existing type, so the operator must rename it by hand.
+for doc in docs/operations/production-deploy.md docs/operations/p3-12-golive-checklist.md; do
+    grep -F 'GAP-CAT-PREFIX-01' "$root/$doc" | grep -Fq '`ATS`' ||
+        fail "$doc must tell the operator to change the teapot type to ATS (GAP-CAT-PREFIX-01)."
 done
 
 release_web="$root/infra/Dockerfile.release-web"

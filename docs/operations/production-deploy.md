@@ -442,8 +442,9 @@ Làm đúng thứ tự, vì việc sau cần việc trước:
 | 2 | Đưa backup ra ngoài VPS (9.2) | Hỏng VPS vẫn còn dữ liệu |
 | 3 | Diễn tập khôi phục (9.3) | Backup chưa mở thử thì chưa chắc dùng được; việc nhập tỉnh thành đòi bước này |
 | 4 | Telegram và giám sát từ ngoài (9.4) | Các việc sau có lỗi thì có người biết |
-| 5 | Nhập tỉnh thành, rồi bật email (9.5) | Khách chọn được địa chỉ mới đặt được đơn thử để kiểm email |
-| 6 | Quy tắc lưu ảnh ở Cloudflare (9.6) | Giảm việc cho VPS |
+| 5 | Đổi tên và tiền tố loại ấm (9.7) | Phải xong trước khi tạo hoặc import sản phẩm đầu tiên |
+| 6 | Nhập tỉnh thành, rồi bật email (9.5) | Khách chọn được địa chỉ mới đặt được đơn thử để kiểm email |
+| 7 | Quy tắc lưu ảnh ở Cloudflare (9.6) | Giảm việc cho VPS |
 
 Cả mục này chưa chạy trên VPS thật (`NOT_RUN`). Phần khôi phục trên máy cá nhân ở 9.3 đã chạy với dữ liệu giả.
 
@@ -591,3 +592,14 @@ Phần `image/avif` là bắt buộc. Cùng một địa chỉ, website trả �
 Kiểm tra: mở một trang sản phẩm bằng Chrome, bấm F12, thẻ **Network**, chọn một dòng `image?url=`. Tải lại trang hai lần, phần header phải có `cf-cache-status: HIT`.
 
 Khi ảnh sai vẫn còn hiện, hoặc sau khi mở website cho Google tìm kiếm (ảnh đã lưu còn mang `noindex`), vào **Caching → Configuration → Purge Everything**. Không tạo quy tắc lưu cho trang HTML, `/api/` hay tên miền `admin`.
+
+### 9.7 Đổi tên và tiền tố loại ấm
+
+Database trên VPS được tạo từ bản cũ, nên loại ấm vẫn tên "Ấm", tiền tố `AM`. Bản mới dùng "Ấm tử sa", tiền tố `ATS`, nhưng deploy không ghi đè loại đã có (`GAP-CAT-PREFIX-01`). Mã sản phẩm và thư mục ảnh lấy theo loại lúc tạo, đổi loại sau đó không đổi mã đã cấp. Vì vậy làm bước này **trước khi tạo hoặc import sản phẩm đầu tiên**:
+
+1. Vào Admin, mở **Loại sản phẩm**, chọn loại có mã `teapot`, bấm sửa.
+2. Đổi tên thành `Ấm tử sa`, tiền tố SKU thành `ATS`. Giữ nguyên mã `teapot`. Lưu.
+3. Mở lại loại đó, phải thấy `SKU: ATS`. Nếu đã là `ATS` từ đầu thì không cần làm gì.
+4. Tạo sản phẩm đầu tiên rồi xem mã trước khi nhập tiếp. Ví dụ "Ấm tử sa Tây Thi – Lục Nê 200ml", chất liệu lục nê, dung tích 200 ml phải ra `ATS-TAYTHI-LN-200`.
+
+Nếu lỡ tạo sản phẩm với mã `AM-...`: dừng nhập và báo người lập trình. Mã chỉ sửa tay được khi sản phẩm chưa có nhập xuất kho và chưa có trong đơn nào (`BR-CAT-02`). Ảnh đã tải lên vẫn nằm ở thư mục cũ.

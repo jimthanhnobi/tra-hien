@@ -292,6 +292,7 @@ jobs:
         run: |
           sh infra/release/test-deploy.sh
           sh infra/release/test-remote-release.sh
+          sh infra/release/test-caddy-log.sh
           # Backups and restores run as root on the server, so the same tests run once more as root.
           sudo sh infra/release/test-deploy.sh
           sudo sh infra/release/test-remote-release.sh

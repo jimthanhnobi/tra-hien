@@ -1,6 +1,20 @@
 {
 	admin off
 	import /etc/caddy/servers.caddy
+
+	# NFR-04. Caddy logs the whole request when an upstream fails. Search terms can hold a phone number,
+	# and the query or path can hold a password reset, email or review token that still works.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri regexp "(?i)(/danh-gia/|/reviews/request/)[^?]+|\?.*" "$1***"
+				request>remote_ip ip_mask 24 48
+				request>client_ip ip_mask 24 48
+			}
+		}
+	}
 }
 
 (security) {
