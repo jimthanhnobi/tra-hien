@@ -15138,7 +15138,14 @@
             "type": "array"
           },
           "seo": {
-            "$ref": "#/components/schemas/ProductSeoTotals"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProductSeoTotals"
+              }
+            ]
           }
         },
         "required": [
@@ -31432,7 +31439,7 @@
     },
     "/api/v1/admin/inventory": {
       "get": {
-        "description": "Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant.",
+        "description": "Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant, productId the variants of that product.",
         "parameters": [
           {
             "in": "query",
@@ -31485,6 +31492,14 @@
           {
             "in": "query",
             "name": "variantId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "productId",
             "schema": {
               "format": "uuid",
               "type": "string"

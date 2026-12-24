@@ -9,7 +9,7 @@ namespace TeaPremium.Infrastructure.Catalog;
 
 public sealed class EfProductInsightRead(AppDbContext db, IClock clock) : IProductInsightRead
 {
-    public async Task<ProductInsightPage> ReadAsync(ListProductInsights query, SeoAuditReport audit, CancellationToken ct)
+    public async Task<ProductInsightPage> ReadAsync(ListProductInsights query, SeoAuditReport? audit, CancellationToken ct)
     {
         var now = clock.UtcNow;
         var instant = now.UtcDateTime;
@@ -27,9 +27,9 @@ public sealed class EfProductInsightRead(AppDbContext db, IClock clock) : IProdu
             ? await db.Set<StockLevel>().AsNoTracking().Where(x => variantIds.Contains(x.VariantId)).ToDictionaryAsync(x => x.VariantId, ct)
             : null;
 
-        var issues = audit.Items.Where(x => x.EntityType == "product" && x.EntityId is not null).ToLookup(x => x.EntityId!.Value);
+        var issues = (audit?.Items ?? []).Where(x => x.EntityType == "product" && x.EntityId is not null).ToLookup(x => x.EntityId!.Value);
         // The audit covers live products only; one that went live after the run has no score yet.
-        var live = await db.Set<Product>().AsNoTracking().Where(x => x.Status == "active").Select(x => x.Id).ToArrayAsync(ct);
+        var live = audit is null ? [] : await db.Set<Product>().AsNoTracking().Where(x => x.Status == "active").Select(x => x.Id).ToArrayAsync(ct);
         var scores = live.Select(x => SeoAuditScoring.ComputeScore(issues[x])).ToArray();
         var grades = scores.Select(SeoAuditScoring.ComputeGrade).ToLookup(x => x, StringComparer.Ordinal);
 
@@ -53,13 +53,14 @@ public sealed class EfProductInsightRead(AppDbContext db, IClock clock) : IProdu
                 var onHand = rows.Sum(x => x.Level?.OnHand ?? 0);
                 var reserved = rows.Sum(x => x.Level?.Reserved ?? 0);
                 var threshold = rows.Sum(x => x.LowStockThreshold);
+                var low = rows.Any(x => ProductInsightRules.IsLow((x.Level?.OnHand ?? 0) - (x.Level?.Reserved ?? 0), x.LowStockThreshold));
                 level = exact
-                    ? new(ProductInsightRules.StockLevel(onHand - reserved, threshold), onHand - reserved, onHand, reserved, threshold)
-                    : new(ProductInsightRules.StockLevel(onHand - reserved, null), null, null, null, null);
+                    ? new(ProductInsightRules.StockLevel(onHand - reserved, low), onHand - reserved, onHand, reserved, threshold)
+                    : new(ProductInsightRules.StockLevel(onHand - reserved, false), null, null, null, null);
             }
 
             ProductSeoInsight? seo = null;
-            if (product.Status == "active")
+            if (audit is not null && product.Status == "active")
             {
                 var found = issues[product.Id].ToArray();
                 var score = SeoAuditScoring.ComputeScore(found);
@@ -68,7 +69,7 @@ public sealed class EfProductInsightRead(AppDbContext db, IClock clock) : IProdu
             }
             return new ProductInsight(product.Id, priced, level, seo);
         }).ToArray();
-        return new(items, new(audit.RanAt, scores.Length, scores.Length == 0 ? 0 : Math.Round(scores.Average(), 1),
+        return new(items, audit is null ? null : new(audit.RanAt, scores.Length, scores.Length == 0 ? 0 : Math.Round(scores.Average(), 1),
             grades["good"].Count(), grades["needs_improvement"].Count(), grades["poor"].Count()));
     }
 }

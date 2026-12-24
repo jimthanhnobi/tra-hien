@@ -36,6 +36,7 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
             _ => rows
         };
         if (query.VariantId is { } variantId) rows = rows.Where(x => x.Variant.Id == variantId);
+        if (query.ProductId is { } productId) rows = rows.Where(x => x.Variant.ProductId == productId);
         var total = await rows.LongCountAsync(ct);
         var detailed = query.Detailed;
         var costs = detailed && query.Costs;

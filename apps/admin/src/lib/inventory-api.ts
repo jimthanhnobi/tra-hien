@@ -53,7 +53,7 @@ export const variantLabelCache = {
   refetchOnReconnect: false
 } as const;
 
-// Bounded read of the stock list when it is already narrowed to one product code (product editor).
+// Bounded read of the stock list when it is already narrowed to one product (product editor).
 export const MAX_VARIANT_HYDRATE_PAGES = 5;
 export const VARIANT_HYDRATE_PAGE_SIZE = 100;
 

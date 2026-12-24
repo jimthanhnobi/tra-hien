@@ -3,7 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Inventory;
+using TeaPremium.Infrastructure.Content;
 
 namespace TeaPremium.IntegrationTests;
 
@@ -60,6 +63,75 @@ INSERT INTO catalog.variants(id,product_id,sku,position) SELECT gen_random_uuid(
         var page = (await h.App.Client.GetFromJsonAsync<ProductInsightPage>(ProductApiTests.Root + "/insights?ids=" + product.Id))!;
         var stock = Assert.Single(page.Items).Stock!;
         Assert.Equal(("in", 5, 7, 2), (stock.Level, stock.Available!.Value, stock.OnHand!.Value, stock.Reserved!.Value));
+    }
+
+    [Fact]
+    public async Task InsightsAnswerStockWithoutStartingTheSeoAudit()
+    {
+        // An app of its own: the audit snapshot is one per process.
+        await using var h = await ProductHarness.Create(fixture, _ => { });
+        var cache = h.App.Factory.Services.GetRequiredService<SeoAuditSnapshotCache>();
+        var product = await h.Create("Ấm chưa chấm SEO");
+        await h.App.ExecuteAsync($"""
+UPDATE catalog.products SET status='active',published_at=now(),first_published_at=now() WHERE id='{product.Id}';
+INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{product.Variants[0].Id}',7,2)
+ ON CONFLICT (variant_id) DO UPDATE SET on_hand=7,reserved=2;
+""");
+        var url = ProductApiTests.Root + "/insights?ids=" + product.Id;
+
+        var before = (await h.App.Client.GetFromJsonAsync<ProductInsightPage>(url))!;
+        Assert.Null(cache.Current);
+        Assert.Null(before.Seo);
+        Assert.Null(Assert.Single(before.Items).Seo);
+        Assert.Equal(5, before.Items[0].Stock!.Available);
+
+        using var run = await h.App.MutateAsync(HttpMethod.Post, "/api/v1/admin/seo/audit/run", new { });
+        Assert.Equal(HttpStatusCode.OK, run.StatusCode);
+        var after = (await h.App.Client.GetFromJsonAsync<ProductInsightPage>(url))!;
+        Assert.Equal(1, after.Seo!.Scored);
+        Assert.NotNull(Assert.Single(after.Items).Seo);
+        Assert.Equal(5, after.Items[0].Stock!.Available);
+    }
+
+    [Theory]
+    [InlineData(100, 0, 0, 5, "low")] // BR-INV-11 is per variant: plenty of one does not hide the other
+    [InlineData(100, 0, 6, 5, "in")]
+    [InlineData(100, 0, 0, 0, "in")] // no limit set
+    [InlineData(0, 0, 0, 5, "out")]
+    public async Task InsightsWarnWhenAnyVariantIsLow(int firstStock, int firstLimit, int secondStock, int secondLimit, string expected)
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var product = await h.Create("Ấm hai cỡ");
+        product = await h.Change(product, "/variants", new { name = "Bản lớn", priceVnd = 250000, attributes = new[] { new ProductValue(h.VariantAttribute, ValueNumber: 250) } }, HttpMethod.Post);
+        Assert.Equal(2, product.Variants.Count);
+        await h.App.ExecuteAsync($"""
+UPDATE catalog.variants SET low_stock_threshold={firstLimit} WHERE id='{product.Variants[0].Id}';
+UPDATE catalog.variants SET low_stock_threshold={secondLimit} WHERE id='{product.Variants[1].Id}';
+INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{product.Variants[0].Id}',{firstStock},0),('{product.Variants[1].Id}',{secondStock},0)
+ ON CONFLICT (variant_id) DO UPDATE SET on_hand=excluded.on_hand,reserved=0;
+""");
+        var page = (await h.App.Client.GetFromJsonAsync<ProductInsightPage>(ProductApiTests.Root + "/insights?ids=" + product.Id))!;
+        Assert.Equal(expected, Assert.Single(page.Items).Stock!.Level);
+    }
+
+    [Fact]
+    public async Task StockListFindsEveryVariantOfAProductWhoseCodeWasTypedByHand()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var product = await h.Create("Ấm mã nhập tay");
+        await h.Create("Ấm khác");
+        product = await h.Change(product, "/variants/" + product.Variants[0].Id, new { sku = "MANUAL-01" }, HttpMethod.Patch, product.Variants[0].RowVersion);
+        await h.App.ExecuteAsync($"""
+INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{product.Variants[0].Id}',5,0)
+ ON CONFLICT (variant_id) DO UPDATE SET on_hand=5;
+""");
+        const string root = "/api/v1/admin/inventory";
+        var byCode = (await h.App.Client.GetFromJsonAsync<CatalogPage<InventoryStockView>>(root + "?q=" + product.SkuBase))!;
+        Assert.Empty(byCode.Items);
+        var byId = (await h.App.Client.GetFromJsonAsync<CatalogPage<InventoryStockView>>(root + "?productId=" + product.Id))!;
+        Assert.Equal(("MANUAL-01", 5), (Assert.Single(byId.Items).Sku, byId.Items[0].OnHand!.Value));
+        using var invalid = await h.App.Client.GetAsync(root + "?productId=" + Guid.Empty);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
     private static async Task<(int Queries, JsonElement[] Items)> CountAsync(ProductHarness h, CommandCounter counter, int expected)

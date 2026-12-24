@@ -8276,12 +8276,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant. */
+        /** @description Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant, productId the variants of that product. */
         get: {
             parameters: {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    productId?: string;
                     q?: string;
                     status?: string;
                     type?: string;
@@ -25439,7 +25440,7 @@ export interface components {
         };
         ProductInsightPage: {
             items: components["schemas"]["ProductInsight"][];
-            seo: components["schemas"]["ProductSeoTotals"];
+            seo: null | components["schemas"]["ProductSeoTotals"];
         };
         /** @description Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields. */
         ProductMediaCreate: {

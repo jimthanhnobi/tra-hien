@@ -1307,6 +1307,23 @@ test("the list asks the stock of the products on screen only and shows it on eve
   expect(api.calls.some(call => call.path === "inventory")).toBe(false);
 });
 
+test("the editor finds the stock by product, also when the variant code was typed by hand", async ({ page }) => {
+  await fixture(page, {
+    user: { permissions: [...perms, "inventory.read", "inventory.write"] },
+    product: { variants: [{ ...base.variants![0]!, sku: "MANUAL-01" }] }
+  });
+  // Same rule as the server: a text search compares variant codes, so the product code finds nothing here.
+  await page.route("**/api/v1/admin/inventory?*", request => {
+    const found = new URL(request.request().url()).searchParams.get("productId") === productId;
+    return request.fulfill({ json: { page: 1, pageSize: 100, totalItems: found ? 1 : 0, items: found ? [{
+      variantId: defaultId, productId, productTypeId: typeId, productName: "Ấm tử sa", variantName: null, sku: "MANUAL-01",
+      availability: "in_stock", onHand: 5, reserved: 0, available: 5, lowStock: false
+    }] : [] } });
+  });
+  await page.goto(editPage);
+  await expect(page.locator(`#variant-${defaultId}`).getByTitle("Tồn khả dụng: 5 · Thực tế: 5")).toHaveText("5");
+});
+
 test("a product with one variant speaks of price and code, and of variants only once there are two", async ({ page }) => {
   await fixture(page);
   await page.goto(editPage);

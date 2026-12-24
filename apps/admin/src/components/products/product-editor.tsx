@@ -179,7 +179,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   const materials = useTaxonomy("materials");
   const artisans = useTaxonomy("artisans");
   const definitions = useAttributes(baseline?.productTypeId);
-  const stockMapQuery = useProductStockMap(canReadInventory && Boolean(liveProduct?.skuBase), liveProduct?.skuBase);
+  const stockMapQuery = useProductStockMap(canReadInventory && Boolean(liveProduct), id);
 
   const allDefinitions = useMemo(() => definitions.data ?? [], [definitions.data]);
   const productDefinitions = useMemo(

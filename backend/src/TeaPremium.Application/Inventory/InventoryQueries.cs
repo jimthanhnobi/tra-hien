@@ -35,7 +35,7 @@ public sealed record InventoryAlertsView(DateTime CheckedAt, long DeadAlertOutbo
     long LowStockTotal, IReadOnlyList<LowStockAlertItem> LowStockItems,
     long MismatchTotal, IReadOnlyList<InventoryMismatchItem> Mismatches);
 
-public sealed record ListInventory(int Page, int PageSize, string? Q, string? Status, Guid? Type, bool Detailed, bool Costs, Guid? VariantId = null)
+public sealed record ListInventory(int Page, int PageSize, string? Q, string? Status, Guid? Type, bool Detailed, bool Costs, Guid? VariantId = null, Guid? ProductId = null)
     : IQuery<CatalogPage<InventoryStockView>>;
 public sealed record ListMovements(Guid VariantId, int Page, int PageSize, string? Type, DateTime? From, DateTime? To, bool Costs)
     : IQuery<CatalogPage<InventoryMovementView>>;
@@ -66,6 +66,7 @@ public sealed class ListInventoryValidator : AbstractValidator<ListInventory>
         RuleFor(x => x.Status).Must(x => x is null or "in" or "out" or "low");
         RuleFor(x => x.Type).Must(x => x != Guid.Empty);
         RuleFor(x => x.VariantId).Must(x => x != Guid.Empty);
+        RuleFor(x => x.ProductId).Must(x => x != Guid.Empty);
     }
 }
 
