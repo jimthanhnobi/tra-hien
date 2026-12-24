@@ -1171,3 +1171,19 @@ test("P3-03 hides extend-payment when actor lacks orders.write or order is ineli
   await expect(page.getByRole("heading", { name: "Hạn thanh toán" })).toHaveCount(0);
   await expect(page.getByText("Gia hạn thanh toán", { exact: true })).toHaveCount(0);
 });
+
+test("the order list refreshes every minute and keeps what is being typed", async ({ page }) => {
+  await page.clock.install();
+  const fx = await setup(page);
+  const reads = () => fx.calls.filter(call => call.path === root + "/orders" && call.method === "GET").length;
+  await page.goto("/orders");
+  await expect(page.getByText("DH-001").first()).toBeVisible();
+  const before = reads();
+  const from = page.getByRole("searchbox").first();
+  await from.focus();
+  await page.clock.fastForward(61_000);
+  await expect.poll(reads).toBeGreaterThan(before);
+  await from.fill("Nguyễn");
+  await expect(from).toHaveValue("Nguyễn");
+  await expect(from).toBeFocused();
+});

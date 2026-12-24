@@ -66,6 +66,7 @@ export const PublicationChecklist = memo(function PublicationChecklist({
     )
   );
 
+  const single = product.variants?.length === 1;
   const checks: Array<{
     label: string;
     tab: ProductTab;
@@ -93,7 +94,7 @@ export const PublicationChecklist = memo(function PublicationChecklist({
             !!product.categoryIds?.includes(product.primaryCategoryId)
     },
     {
-      label: "Có biến thể hoạt động & giá hợp lệ",
+      label: single ? "Đang bật bán & có giá hợp lệ" : "Có biến thể hoạt động & giá hợp lệ",
       tab: "variants",
       target: "variants",
       passed:
@@ -120,7 +121,7 @@ export const PublicationChecklist = memo(function PublicationChecklist({
         .every((def) => present(product.attributes, def.id))
     },
     {
-      label: "Thuộc tính biến thể bắt buộc",
+      label: single ? "Thông số riêng bắt buộc" : "Thuộc tính biến thể bắt buộc",
       tab: "variants",
       target: "variants",
       passed: required
@@ -128,7 +129,7 @@ export const PublicationChecklist = memo(function PublicationChecklist({
         .every((def) => active.every((variant) => present(variant.attributes, def.id)))
     },
     {
-      label: "Trục biến thể đầy đủ & không trùng",
+      label: single ? "Mã hàng không bị trùng thông số" : "Trục biến thể đầy đủ & không trùng",
       tab: "variants",
       target: "variants",
       passed:

@@ -8276,7 +8276,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. */
+        /** @description Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant. */
         get: {
             parameters: {
                 query?: {
@@ -8285,6 +8285,7 @@ export interface paths {
                     q?: string;
                     status?: string;
                     type?: string;
+                    variantId?: string;
                 };
                 header?: never;
                 path?: never;
@@ -14285,6 +14286,70 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    ids: string[];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductInsightPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -24559,14 +24624,17 @@ export interface components {
             occurredAt: string;
             /** Format: int32 */
             onHandAfter: number | string;
+            productName?: null | string;
             /** Format: int32 */
             quantity: number | string;
             reason: null | string;
             /** Format: uuid */
             refId: null | string;
             refType: null | string;
+            sku?: null | string;
             /** Format: int64 */
             unitCostVnd?: null | number | string;
+            variantName?: null | string;
         };
         InventoryStockView: {
             availability: string;
@@ -25362,6 +25430,17 @@ export interface components {
         ProductImportUpload: {
             file: components["schemas"]["IFormFile"];
         };
+        ProductInsight: {
+            price: null | components["schemas"]["ProductPriceInsight"];
+            /** Format: uuid */
+            productId: string;
+            seo: null | components["schemas"]["ProductSeoInsight"];
+            stock: null | components["schemas"]["ProductStockInsight"];
+        };
+        ProductInsightPage: {
+            items: components["schemas"]["ProductInsight"][];
+            seo: components["schemas"]["ProductSeoTotals"];
+        };
         /** @description Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields. */
         ProductMediaCreate: {
             altText: string;
@@ -25420,6 +25499,18 @@ export interface components {
             shortDescription?: null | string;
             slug?: string;
             subtitle?: null | string;
+        };
+        ProductPriceInsight: {
+            /** Format: int32 */
+            discountPercent: number | string;
+            /** Format: int64 */
+            listPriceVnd: number | string;
+            /** Format: date-time */
+            nextSaleStartsAt: null | string;
+            /** Format: date-time */
+            saleEndsAt: null | string;
+            /** Format: int64 */
+            salePriceVnd: number | string;
         };
         ProductReportRowView: {
             /** Format: int64 */
@@ -25485,8 +25576,46 @@ export interface components {
             totalItems: number;
             totals: components["schemas"]["ProductReportTotalsView"];
         };
+        ProductSeoInsight: {
+            grade: string;
+            issues: components["schemas"]["ProductSeoIssue"][];
+            /** Format: int32 */
+            score: number | string;
+            stale: boolean;
+        };
+        ProductSeoIssue: {
+            code: string;
+            detail: null | string;
+            label: string;
+            level: string;
+        };
+        ProductSeoTotals: {
+            /** Format: double */
+            average: number | string;
+            /** Format: int32 */
+            good: number | string;
+            /** Format: int32 */
+            needsImprovement: number | string;
+            /** Format: int32 */
+            poor: number | string;
+            /** Format: date-time */
+            ranAt: string;
+            /** Format: int32 */
+            scored: number | string;
+        };
         ProductStateRequest: {
             rowVersion: string;
+        };
+        ProductStockInsight: {
+            /** Format: int32 */
+            available: null | number | string;
+            level: string;
+            /** Format: int32 */
+            lowStockThreshold: null | number | string;
+            /** Format: int32 */
+            onHand: null | number | string;
+            /** Format: int32 */
+            reserved: null | number | string;
         };
         ProductTypeInput: {
             code: string;
@@ -25663,12 +25792,15 @@ export interface components {
             correctedUnitCostVnd?: null | number | string;
             /** Format: uuid */
             movementId?: null | string;
+            productName?: null | string;
             /** Format: int32 */
             quantity: number | string;
+            sku?: null | string;
             /** Format: int64 */
             unitCostVnd?: null | number | string;
             /** Format: uuid */
             variantId: string;
+            variantName?: null | string;
         };
         ReceiptPosted: {
             /** Format: uuid */
@@ -26125,10 +26257,13 @@ export interface components {
             countedBy: string;
             /** Format: int32 */
             countedQty: number | string;
+            productName?: null | string;
+            sku?: null | string;
             /** Format: int32 */
             systemQtyAtCount: number | string;
             /** Format: uuid */
             variantId: string;
+            variantName?: null | string;
         };
         StocktakeSummary: {
             /** Format: date-time */

@@ -12,7 +12,30 @@ export type InventoryAdjustmentRequest = Schemas["InventoryAdjustmentRequest"];
 export const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const vnDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 export const INT32_MAX = 2_147_483_647;
+/** The server takes at most this many lines in one receipt or stocktake. */
 export const MAX_RECEIPT_LINES = 500;
+/** From here on the screen warns that the document is almost full. */
+export const RECEIPT_LINES_WARNING = 450;
+
+export function documentLineLimit(lineCount: number, kind: "receipt" | "stocktake") {
+  const remaining = Math.max(0, MAX_RECEIPT_LINES - lineCount);
+  const name = kind === "receipt" ? "Phiếu nhập" : "Phiên kiểm kê";
+  const next =
+    kind === "receipt"
+      ? "Lưu phiếu này rồi tạo phiếu mới cho hàng còn lại."
+      : "Gửi duyệt phiên này rồi mở phiên mới cho hàng còn lại, nên chia theo kệ hoặc danh mục. Vẫn đếm lại được các dòng đã có.";
+  return {
+    remaining,
+    full: remaining === 0,
+    usage: `Đã dùng ${viNumber.format(lineCount)}/${MAX_RECEIPT_LINES} dòng`,
+    warning:
+      remaining === 0
+        ? `${name} đã đủ ${MAX_RECEIPT_LINES} dòng, không thêm được nữa. ${next}`
+        : lineCount >= RECEIPT_LINES_WARNING
+          ? `${name} chỉ còn thêm được ${remaining} dòng (tối đa ${MAX_RECEIPT_LINES}). ${next}`
+          : null
+  };
+}
 export const OPENING_PREVIEW_TTL_MS = 30 * 60_000;
 export const OPENING_FILE_MAX_BYTES = 5 * 1024 * 1024;
 

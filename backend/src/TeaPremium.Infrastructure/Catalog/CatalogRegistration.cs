@@ -17,6 +17,7 @@ public static class CatalogRegistration
         services.TryAddScoped<IProductSoldOutSync, EfProductSoldOutSync>();
         services.AddScoped<ISoldUniqueArchiveStore, EfSoldUniqueArchiveStore>();
         services.AddScoped<ISalePriceStore, EfSalePriceStore>();
+        services.AddScoped<IProductInsightRead, EfProductInsightRead>();
         services.AddScoped<ProductAudit>();
         services.AddScoped<TeaPremium.Infrastructure.Inventory.EfCatalogInventoryRead>();
         services.AddScoped<TeaPremium.Application.Inventory.ICatalogInventoryRead>(provider => provider.GetRequiredService<TeaPremium.Infrastructure.Inventory.EfCatalogInventoryRead>());

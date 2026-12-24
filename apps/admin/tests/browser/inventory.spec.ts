@@ -313,7 +313,15 @@ async function setupFixture(
     if (method !== "GET" && (headers["content-type"] ?? "").includes("application/json")) {
       try { body = req.postDataJSON() as Record<string, unknown>; } catch { body = null; }
     }
-    const fulfill = (json: unknown, status = 200) => route.fulfill({ status, json });
+    // Like the server, every receipt, stocktake and ledger line names its goods.
+    const named = <T extends object>(row: T, id: string) => {
+      const stock = stockRows.find(item => item.variantId === id);
+      return stock ? { ...row, sku: stock.sku, productName: stock.productName, variantName: stock.variantName } : row;
+    };
+    const fulfill = (json: unknown, status = 200) => {
+      const view = json as Partial<ReceiptView>;
+      return route.fulfill({ status, json: view.document && view.lines ? { ...view, lines: view.lines.map(line => named(line, line.variantId)) } : json });
+    };
     calls.push({ method, path, query: url.searchParams, headers, body });
 
     if (path === "auth/me") {
@@ -380,6 +388,7 @@ async function setupFixture(
       const filtered = stockRows
         .filter(row => !q || `${row.sku} ${row.productName} ${row.variantName ?? ""}`.toLowerCase().includes(q))
         .filter(row => !type || row.productTypeId === type)
+        .filter(row => !url.searchParams.has("variantId") || row.variantId === url.searchParams.get("variantId"))
         .filter(row => {
           if (!status) return true;
           if (status === "in") return row.availability === "in_stock";
@@ -431,7 +440,7 @@ async function setupFixture(
       const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
       const filtered = list
         .filter(row => !mType || row.movementType === mType)
-        .map(row => canReadCosts ? row : { ...row, unitCostVnd: undefined });
+        .map(row => named(canReadCosts ? row : { ...row, unitCostVnd: undefined }, vid));
       return fulfill({
         items: filtered.slice((pageNum - 1) * pageSize, pageNum * pageSize),
         page: pageNum,
@@ -1498,7 +1507,7 @@ test("P1-13-B15 F1 VariantPicker resets selections/search on close and confirm w
   expect(patchCall!.body?.lines).toEqual([{ variantId: varC, quantity: 1, unitCostVnd: 120_000 }]);
 });
 
-test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to short variantId + working copy button beyond 500 variants", async ({ page }) => {
+test("P1-13-B16 F3 receipt, stocktake and ledger name their goods beyond 500 variants without reading the stock list", async ({ page }) => {
   const bigCatalog: StockRow[] = Array.from({ length: 600 }, (_, i) => ({
     variantId: uid(2000 + i + 1),
     productId: prodA,
@@ -1513,10 +1522,11 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
     lowStock: false,
     avgCostVnd: 100_000
   }));
-  const page2VarId = uid(2150); // index 149 -> page 2 (items 101..200)
-  const beyond500VarId = uid(2550); // index 549 -> page 6 (outside 5x100 hydration cap)
-  const earlyReceiptId = uid(481);
+  const beyond500VarId = uid(2550);
+  const unknownVarId = uid(3999); // not in the catalog: an answer without names
+  const receiptId = uid(481);
   const fallbackReceiptId = uid(482);
+  const countId = uid(483);
 
   await page.addInitScript(() => {
     (window as unknown as { __copiedTexts?: string[] }).__copiedTexts = [];
@@ -1533,9 +1543,9 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
   const fx = await setupFixture(page, {
     stockRows: bigCatalog,
     receipts: {
-      [earlyReceiptId]: {
+      [receiptId]: {
         document: {
-          id: earlyReceiptId,
+          id: receiptId,
           code: "PN-261123-81",
           status: "draft",
           supplierName: "Xưởng thử trang 2",
@@ -1547,7 +1557,7 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
           postedBy: null,
           rowVersion: "early-v1"
         },
-        lines: [{ variantId: page2VarId, quantity: 2, unitCostVnd: 100_000 }]
+        lines: [{ variantId: beyond500VarId, quantity: 2, unitCostVnd: 100_000 }]
       },
       [fallbackReceiptId]: {
         document: {
@@ -1563,33 +1573,97 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
           postedBy: null,
           rowVersion: "fb-v1"
         },
-        lines: [{ variantId: beyond500VarId, quantity: 1, unitCostVnd: 100_000 }]
+        lines: [{ variantId: unknownVarId, quantity: 1, unitCostVnd: 100_000 }]
       }
-    }
+    },
+    stocktakes: {
+      [countId]: {
+        document: { id: countId, code: "KK-261123-83", status: "counting", note: null, createdAt: stamp, createdBy: actorId, submittedAt: null, approvedAt: null, approvedBy: null, rowVersion: "count-v1" },
+        lines: [{ variantId: beyond500VarId, countedQty: 5, systemQtyAtCount: 5, countedAt: stamp, countedBy: actorId }]
+      }
+    },
+    movements: { [beyond500VarId]: [] }
   });
 
-  // 1) Direct URL with variant on page 2 stops early after 2 pages (not 5) and renders real SKU.
-  await page.goto(`/inventory/receipts/${earlyReceiptId}`);
-  await expect(page.getByText("SKU-CAT-0150")).toBeVisible();
-  const earlyHydrateCalls = fx.calls.filter(c => c.method === "GET" && c.path === "inventory");
-  expect(earlyHydrateCalls).toHaveLength(2);
-  expect(earlyHydrateCalls.map(c => c.query.get("page"))).toEqual(["1", "2"]);
+  const stockCalls = () => fx.calls.filter(c => c.method === "GET" && c.path === "inventory");
+  for (const url of [`/inventory/receipts/${receiptId}`, `/inventory/stocktakes/${countId}`]) {
+    await page.goto(url);
+    await expect(page.getByText("SKU-CAT-0550").first()).toBeVisible();
+    await expect(page.getByText("Sản phẩm kho 550").first()).toBeVisible();
+  }
+  expect(stockCalls()).toHaveLength(0);
 
-  // 2) Direct URL with variant beyond 500 caps at 5 pages, shows short UUID (no fabricated SKU), and Copy works.
-  const callsBeforeFallback = fx.calls.filter(c => c.method === "GET" && c.path === "inventory").length;
+  // An empty ledger has no row to name the goods, so it asks for that one variant.
+  await page.goto(`/inventory/${beyond500VarId}/movements`);
+  await expect(page.getByText("SKU-CAT-0550").first()).toBeVisible();
+  expect(stockCalls().map(c => c.query.get("variantId"))).toEqual([beyond500VarId]);
+
+  // Without names from the server the short id stays readable and copyable.
   await page.goto(`/inventory/receipts/${fallbackReceiptId}`);
-  const shortId = `${beyond500VarId.slice(0, 8)}…${beyond500VarId.slice(-4)}`;
+  const shortId = `${unknownVarId.slice(0, 8)}…${unknownVarId.slice(-4)}`;
   const copyBtn = page.getByRole("button", { name: `Sao chép mã biến thể ${shortId}` });
-  await expect(copyBtn).toBeVisible();
-  await expect(copyBtn).toContainText(shortId);
-  await expect(page.getByText("SKU-CAT-0550")).toHaveCount(0);
-
-  await expect.poll(() => fx.calls.filter(c => c.method === "GET" && c.path === "inventory").length - callsBeforeFallback).toBe(5);
   await copyBtn.click();
   await expect(copyBtn).toHaveAttribute("data-copied", "true");
   await expect(page.getByText("Đã sao chép mã biến thể", { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts);
-  expect(copied).toEqual([beyond500VarId]);
+  expect(copied).toEqual([unknownVarId]);
+});
+
+const summary = { note: null, createdAt: stamp, createdBy: actorId };
+function manyGoods(): StockRow[] {
+  return Array.from({ length: 502 }, (_, i) => ({
+    variantId: uid(5000 + i), productId: prodA, productTypeId: typeTeapot, sku: `SKU-MAX-${String(i).padStart(4, "0")}`,
+    productName: `Ấm số ${i}`, variantName: null, availability: "in_stock", onHand: 1, reserved: 0, available: 1, lowStock: false, avgCostVnd: 1000
+  }));
+}
+
+test("a receipt tells how many of its 500 lines are left and stops at the limit", async ({ page }) => {
+  const goods = manyGoods();
+  const nearlyFullId = uid(484);
+  await setupFixture(page, {
+    stockRows: goods,
+    receipts: { [nearlyFullId]: {
+      document: { ...summary, id: nearlyFullId, code: "PN-261123-84", status: "draft", supplierName: null, receivedAt: null, postedAt: null, postedBy: null, rowVersion: "max-v1" },
+      lines: goods.slice(2, 501).map(row => ({ variantId: row.variantId, quantity: 1, unitCostVnd: 1000 }))
+    } }
+  });
+  await page.goto(`/inventory/receipts/${nearlyFullId}`);
+  await expect(page.getByText("Đã dùng 499/500 dòng")).toBeVisible();
+  await expect(page.getByText(/chỉ còn thêm được 1 dòng/)).toBeVisible();
+  await page.getByRole("button", { name: "Thêm biến thể" }).click();
+  const picker = getModal(page, "Thêm biến thể vào phiếu nhập");
+  await picker.getByRole("checkbox", { name: /SKU-MAX-0000/ }).check();
+  await expect(picker.getByText(/Đã chọn đủ 1 dòng còn trống/)).toBeVisible();
+  await expect(picker.getByRole("checkbox", { name: /SKU-MAX-0001/ })).toBeDisabled();
+  await picker.getByRole("button", { name: "Thêm 1 biến thể" }).click();
+  await expect(page.getByText(/Phiếu nhập đã đủ 500 dòng/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thêm biến thể" })).toBeDisabled();
+});
+
+test("a full stocktake refuses new goods with the reason and still recounts its own lines", async ({ page }) => {
+  const goods = manyGoods();
+  const fullCountId = uid(485);
+  const fx = await setupFixture(page, {
+    stockRows: goods,
+    stocktakes: { [fullCountId]: {
+      document: { ...summary, id: fullCountId, code: "KK-261123-85", status: "counting", submittedAt: null, approvedAt: null, approvedBy: null, rowVersion: "max-c1" },
+      lines: goods.slice(2).map(row => ({ variantId: row.variantId, countedQty: 1, systemQtyAtCount: 1, countedAt: stamp, countedBy: actorId }))
+    } }
+  });
+  await page.goto(`/inventory/stocktakes/${fullCountId}`);
+  await expect(page.getByText(/Phiên kiểm kê đã đủ 500 dòng/)).toBeVisible();
+  const count = async (sku: string) => {
+    await page.getByRole("button", { name: /^(Chọn|Đổi) biến thể$/ }).click();
+    await getModal(page, "Chọn biến thể kiểm kê").getByRole("listitem").filter({ hasText: sku }).getByRole("button", { name: "Chọn", exact: true }).click();
+    await page.getByLabel(/Số đếm thực tế/).fill("2");
+    await page.getByRole("button", { name: "Lưu số đếm" }).click();
+  };
+  await count("SKU-MAX-0000");
+  await expect(page.getByText(/Phiên kiểm kê đã đủ 500 dòng/)).toHaveCount(2);
+  expect(fx.calls.filter(c => c.method === "PUT")).toHaveLength(0);
+  // A line that is already there can still be counted again.
+  await count("SKU-MAX-0002");
+  await expect.poll(() => fx.calls.filter(c => c.method === "PUT").length).toBe(1);
 });
 
 const postedMovementId = uid(611);

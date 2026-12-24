@@ -317,7 +317,7 @@ VALUES ('{request}','DT-261224-001','{delivered}','defective','Fixture return','
         // Without costs.read the documents hide the ledger row and both costs.
         await h.App.LoginAsync(sales, P009Harness.Password + "-Changed");
         var hidden = Assert.Single((await h.App.Client.GetFromJsonAsync<JsonElement>(Receipts + "/" + receipt)).GetProperty("lines").EnumerateArray());
-        Assert.Equal(["quantity", "variantId"], hidden.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["productName", "quantity", "sku", "variantId"], hidden.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal).ToArray());
         var hiddenMovement = Item(await h.App.Client.GetFromJsonAsync<JsonElement>($"{Root}/{variant}/movements"));
         Assert.False(hiddenMovement.TryGetProperty("unitCostVnd", out _));
         Assert.False(hiddenMovement.TryGetProperty("correctedUnitCostVnd", out _));
@@ -355,7 +355,7 @@ VALUES ('{request}','DT-261224-001','{delivered}','defective','Fixture return','
         Assert.Null(Assert.Single(draft.Lines).MovementId);
         var (receipt, movement) = await Receive(h, variant, 10, 100_000);
         var line = Assert.Single((await h.App.Client.GetFromJsonAsync<ReceiptView>(Receipts + "/" + receipt))!.Lines);
-        Assert.Equal(new(variant, 10, 100_000, movement, null), line);
+        Assert.Equal(new(variant, 10, 100_000, movement, null, line.Sku, line.ProductName), line);
         Assert.Empty((await h.App.Client.GetFromJsonAsync<CostCorrectionView[]>(ListUri(variant)))!);
 
         var first = await Correct(h, movement, 100_000, 130_000, "First correction");

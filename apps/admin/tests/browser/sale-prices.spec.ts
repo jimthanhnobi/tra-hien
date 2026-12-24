@@ -77,7 +77,7 @@ async function fixture(page: Page, permissions = ["catalog.read", "catalog.write
 
 async function openPrices(page: Page) {
   await page.goto(`/catalog/products/${productId}`);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   await page.getByRole("button", { name: "Giá khuyến mãi của AM-XX-0001" }).click();
   const modal = getModal(page, /^Giá khuyến mãi:/);
   await expect(modal).toBeVisible();
@@ -196,7 +196,7 @@ test("a failed load can be retried", async ({ page }) => {
 test("staff who cannot set prices see no sale prices and ask for none", async ({ page }) => {
   const api = await fixture(page, ["catalog.read", "catalog.write"]);
   await page.goto(`/catalog/products/${productId}`);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   await expect(page.getByText("AM-XX-0001").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Giá khuyến mãi của/ })).toHaveCount(0);
   expect(api.calls).toHaveLength(0);

@@ -13,13 +13,12 @@ import {
 import {
   InventoryApi,
   cacheVariantLabels,
-  hydrateVariantLabels,
   inventoryKey,
-  readCachedVariantLabels,
   toVariantLabel,
   variantLabelCache,
+  variantLabelKey,
   type StockRow,
-  type VariantLabel
+  type VariantNames
 } from "../../lib/inventory-api";
 import {
   availabilityLabels,
@@ -30,6 +29,7 @@ import {
 import { cn } from "../../lib/cn";
 import { useAdmin } from "../providers";
 import {
+  Alert,
   Badge,
   Button,
   CopyableText,
@@ -47,26 +47,20 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 450;
 
-export function useHydratedVariantLabels(
-  variantIds: readonly string[],
-  enabled = true
-): Record<string, VariantLabel> {
-  const { api: admin, queries } = useAdmin();
+/** Names of one variant opened by its address, wherever it stands in the stock list. */
+export function useVariantNames(variantId: string, enabled = true): VariantNames | undefined {
+  const { api: admin } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
-  const normalizedIds = useMemo(
-    () => [...new Set(variantIds.filter(isUuid).map((id) => id.toLowerCase()))].sort(),
-    [variantIds]
-  );
-  const query = useQuery({
-    queryKey: [...inventoryKey, "variant-hydrate", normalizedIds],
-    queryFn: ({ signal }) => hydrateVariantLabels(api, queries, normalizedIds, signal),
-    enabled: enabled && normalizedIds.length > 0,
+  const query = useQuery<VariantNames | null>({
+    queryKey: variantLabelKey(variantId),
+    queryFn: async ({ signal }) => {
+      const found = await api.listStock({ variantId, page: 1, pageSize: 1 }, signal);
+      return found.items[0] ? toVariantLabel(found.items[0]) : null;
+    },
+    enabled: enabled && isUuid(variantId),
     ...variantLabelCache
   });
-  return useMemo(() => {
-    const fromCache = readCachedVariantLabels(queries, normalizedIds);
-    return query.data ? { ...fromCache, ...query.data } : fromCache;
-  }, [queries, normalizedIds, query.data]);
+  return query.data ?? undefined;
 }
 
 export function VariantIdentity({
@@ -75,7 +69,7 @@ export function VariantIdentity({
   compact = false
 }: {
   variantId: string;
-  label?: Pick<VariantLabel, "sku" | "productName" | "variantName">;
+  label?: VariantNames;
   compact?: boolean;
 }) {
   if (label) {
@@ -133,6 +127,8 @@ export interface VariantPickerProps {
   open: boolean;
   mode?: "single" | "multi";
   excludedIds?: readonly string[];
+  /** How many more goods the document can still take (multi mode). */
+  maxSelectable?: number;
   canWrite: boolean;
   layer?: "base" | "nested";
   onSelect: (items: StockRow[]) => void;
@@ -157,6 +153,7 @@ function resolveAvailabilityKey(row: StockRow, canWrite: boolean): string {
 function VariantPickerDialog({
   mode = "single",
   excludedIds = [],
+  maxSelectable = Number.POSITIVE_INFINITY,
   canWrite,
   layer = "base",
   onSelect,
@@ -265,6 +262,7 @@ function VariantPickerDialog({
   const chosenList = Object.values(selectedMap).filter(
     (item) => !excluded.has(item.variantId.toLowerCase())
   );
+  const selectionFull = mode === "multi" && chosenList.length >= maxSelectable;
   const totalItems = Number(query.data?.totalItems ?? 0);
   const totalPages = Math.max(1, Math.ceil(totalItems / 20));
   const items = query.data?.items ?? [];
@@ -382,6 +380,12 @@ function VariantPickerDialog({
           )}
         </div>
 
+        {selectionFull && (
+          <Alert tone="warn" role="status">
+            Đã chọn đủ {formatInt(maxSelectable)} dòng còn trống của phiếu. Bỏ bớt lựa chọn hoặc thêm phần còn lại vào phiếu khác.
+          </Alert>
+        )}
+
         <div className="relative overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)]">
           {isRefreshing && (
             <div
@@ -459,7 +463,7 @@ function VariantPickerDialog({
                         type="checkbox"
                         aria-label={`Chọn ${item.sku} - ${item.productName}`}
                         checked={isExcluded || isChecked}
-                        disabled={isExcluded}
+                        disabled={isExcluded || (selectionFull && !isChecked)}
                         onChange={(event) => {
                           setSelectedMap((prev) => {
                             const next = { ...prev };

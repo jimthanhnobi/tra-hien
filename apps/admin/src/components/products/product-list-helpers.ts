@@ -1,5 +1,6 @@
 import type { ProductListRow } from "../../lib/products-api";
 import type { StatusMeta } from "../ui/status-badge";
+import type { ProductInsight } from "../../lib/product-insights";
 import type { ProductStockSummary } from "./product-references";
 
 const vndInteger = new Intl.NumberFormat("vi-VN");
@@ -151,9 +152,21 @@ export interface StockDisplay {
   readonly loading?: boolean;
 }
 
+type ListedStock = Pick<ProductStockSummary, "available" | "reserved" | "hasLowStock" | "availability">;
+
+export function toProductStock(stock: ProductInsight["stock"] | undefined): ListedStock | undefined {
+  if (!stock) return undefined;
+  return {
+    available: stock.available == null ? null : Number(stock.available),
+    reserved: Number(stock.reserved ?? 0),
+    hasLowStock: stock.level === "low",
+    availability: stock.level === "out" ? "out_of_stock" : stock.level === "low" ? "low_stock" : "in_stock"
+  };
+}
+
 export function formatStockDisplay(
   row: Pick<ProductListRow, "soldOutAt" | "isUniquePiece" | "status">,
-  stock: ProductStockSummary | undefined,
+  stock: ListedStock | undefined,
   options: { canReadInventory: boolean; stockLoading: boolean }
 ): StockDisplay {
   if (options.canReadInventory && stock) {

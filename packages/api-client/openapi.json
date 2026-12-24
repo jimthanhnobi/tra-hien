@@ -11732,6 +11732,12 @@
               "string"
             ]
           },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -11759,12 +11765,24 @@
               "string"
             ]
           },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitCostVnd": {
             "format": "int64",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
               "integer",
+              "string"
+            ]
+          },
+          "variantName": {
+            "type": [
+              "null",
               "string"
             ]
           }
@@ -15066,6 +15084,69 @@
         ],
         "type": "object"
       },
+      "ProductInsight": {
+        "properties": {
+          "price": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProductPriceInsight"
+              }
+            ]
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "seo": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProductSeoInsight"
+              }
+            ]
+          },
+          "stock": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProductStockInsight"
+              }
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "price",
+          "stock",
+          "seo"
+        ],
+        "type": "object"
+      },
+      "ProductInsightPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProductInsight"
+            },
+            "type": "array"
+          },
+          "seo": {
+            "$ref": "#/components/schemas/ProductSeoTotals"
+          }
+        },
+        "required": [
+          "items",
+          "seo"
+        ],
+        "type": "object"
+      },
       "ProductMediaCreate": {
         "additionalProperties": false,
         "description": "Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields.",
@@ -15311,6 +15392,56 @@
         ],
         "type": "object"
       },
+      "ProductPriceInsight": {
+        "properties": {
+          "discountPercent": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "listPriceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "nextSaleStartsAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleEndsAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "salePriceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "listPriceVnd",
+          "salePriceVnd",
+          "discountPercent",
+          "saleEndsAt",
+          "nextSaleStartsAt"
+        ],
+        "type": "object"
+      },
       "ProductReportRowView": {
         "properties": {
           "allocatedDiscountVnd": {
@@ -15507,6 +15638,120 @@
         ],
         "type": "object"
       },
+      "ProductSeoInsight": {
+        "properties": {
+          "grade": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ProductSeoIssue"
+            },
+            "type": "array"
+          },
+          "score": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "score",
+          "grade",
+          "stale",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "ProductSeoIssue": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "code",
+          "label",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ProductSeoTotals": {
+        "properties": {
+          "average": {
+            "format": "double",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "good": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "needsImprovement": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "poor": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "ranAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scored": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "ranAt",
+          "scored",
+          "average",
+          "good",
+          "needsImprovement",
+          "poor"
+        ],
+        "type": "object"
+      },
       "ProductStateRequest": {
         "properties": {
           "rowVersion": {
@@ -15515,6 +15760,57 @@
         },
         "required": [
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "ProductStockInsight": {
+        "properties": {
+          "available": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "level": {
+            "type": "string"
+          },
+          "lowStockThreshold": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "onHand": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "reserved": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "available",
+          "onHand",
+          "reserved",
+          "lowStockThreshold"
         ],
         "type": "object"
       },
@@ -16265,11 +16561,23 @@
               "string"
             ]
           },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": [
+              "null",
               "string"
             ]
           },
@@ -16285,6 +16593,12 @@
           "variantId": {
             "format": "uuid",
             "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -18090,6 +18404,18 @@
               "string"
             ]
           },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "systemQtyAtCount": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -18101,6 +18427,12 @@
           "variantId": {
             "format": "uuid",
             "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -31100,7 +31432,7 @@
     },
     "/api/v1/admin/inventory": {
       "get": {
-        "description": "Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read.",
+        "description": "Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant.",
         "parameters": [
           {
             "in": "query",
@@ -31145,6 +31477,14 @@
           {
             "in": "query",
             "name": "type",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variantId",
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -36813,6 +37153,69 @@
               }
             },
             "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/api/v1/admin/products/insights": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductInsightPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
           }
         },
         "tags": [

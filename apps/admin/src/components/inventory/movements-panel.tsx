@@ -9,6 +9,7 @@ import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import {
   InventoryApi,
+  cacheVariantLabels,
   inventoryMovementsKey,
   type MovementRow
 } from "../../lib/inventory-api";
@@ -46,7 +47,7 @@ import {
   type SelectOption
 } from "../ui/index";
 import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
-import { VariantIdentity, useHydratedVariantLabels } from "./variant-picker";
+import { VariantIdentity, useVariantNames } from "./variant-picker";
 
 function movementTypeTone(movementType: string): BadgeTone {
   switch (movementType) {
@@ -154,7 +155,7 @@ export function MovementsPanel({
   variantId: string;
   perms: InventoryPermissions;
 }) {
-  const { api: admin } = useAdmin();
+  const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const [type, setType] = useState("");
   const [costTarget, setCostTarget] = useState<CostCorrectionTarget | null>(null);
@@ -166,9 +167,6 @@ export function MovementsPanel({
   });
 
   const rangeError = validateMovementDateRange(from, to);
-  const variantIds = useMemo(() => [variantId], [variantId]);
-  const labels = useHydratedVariantLabels(variantIds, perms.canRead);
-  const label = labels[variantId.toLowerCase()];
 
   const params = useMemo(
     () => ({
@@ -182,12 +180,23 @@ export function MovementsPanel({
 
   const query = useQuery({
     queryKey: [...inventoryMovementsKey(variantId), params],
-    queryFn: ({ signal }) => api.listMovements(variantId, params, signal),
+    queryFn: async ({ signal }) => {
+      const result = await api.listMovements(variantId, params, signal);
+      const row = result.items[0];
+      if (!signal.aborted && row?.sku && row.productName) {
+        cacheVariantLabels(queries, [
+          { variantId, sku: row.sku, productName: row.productName, variantName: row.variantName ?? null }
+        ]);
+      }
+      return result;
+    },
     enabled: !rangeError,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
+  // Every ledger row names its goods; only an empty ledger needs a separate look-up.
+  const label = useVariantNames(variantId, perms.canRead && query.isSuccess);
 
   const movementTypeOptions = useMemo<SelectOption[]>(
     () => [

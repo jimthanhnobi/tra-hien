@@ -279,3 +279,15 @@ for (const viewport of [
     expect(axe.violations).toEqual([]);
   });
 }
+
+test("the overview refreshes by itself every minute", async ({ page }) => {
+  await page.clock.install();
+  const backend = await mockDashboardBackend(page, ownerAuth, {
+    onSecondPayload: { ...buildPayload(ownerAuth), orders: { ...buildPayload(ownerAuth).orders!, pendingConfirmationOrders: 9 } }
+  });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: /Đơn chờ xác nhận 4/ })).toBeVisible();
+  expect(backend.dashboardCalls).toBe(1);
+  await page.clock.fastForward(61_000);
+  await expect(page.getByRole("link", { name: /Đơn chờ xác nhận 9/ })).toBeVisible();
+});

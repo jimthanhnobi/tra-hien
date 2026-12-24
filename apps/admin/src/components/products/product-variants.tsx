@@ -218,14 +218,18 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
   const pricing = pricingIndex >= 0 ? variants[pricingIndex] : undefined;
   const contextMenu = useRowContextMenu<{ variant: Variant; index: number }>();
 
+  // A product with one variant is just a product: say price and code, not "variant".
+  const single = variants.length === 1;
+
   const missingPriceCount = variants.filter(
     (row) => row.status === "active" && row.priceVnd == null
   ).length;
 
   const resolveVariantTitle = useCallback(
     (row: Variant, index: number) =>
-      row.name || (index === 0 ? "Biến thể mặc định" : `Biến thể ${index + 1}`),
-    []
+      row.name ||
+      (single && qrProduct.name ? qrProduct.name : index === 0 ? "Biến thể mặc định" : `Biến thể ${index + 1}`),
+    [single, qrProduct.name]
   );
 
   const activeMenu = useMemo(() => {
@@ -235,17 +239,17 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
     const items: RowContextMenuItem[] = [
       {
         id: "copy-name",
-        label: "Sao chép tên biến thể",
+        label: single ? "Sao chép tên" : "Sao chép tên biến thể",
         copyValue: title,
-        copyLabel: "tên biến thể"
+        copyLabel: single ? "tên" : "tên biến thể"
       }
     ];
     if (variant.sku) {
       items.push({
         id: "copy-sku",
-        label: "Sao chép SKU biến thể",
+        label: single ? "Sao chép SKU" : "Sao chép SKU biến thể",
         copyValue: variant.sku,
-        copyLabel: "SKU biến thể",
+        copyLabel: single ? "SKU" : "SKU biến thể",
         hint: variant.sku
       });
     }
@@ -281,7 +285,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
       items.push({
         id: "edit-variant",
         dividerBefore: true,
-        label: "Chỉnh sửa biến thể",
+        label: single ? "Sửa giá và mã" : "Chỉnh sửa biến thể",
         icon: <Pencil size={14} aria-hidden="true" />,
         disabled: disabled || !definitionsReady,
         onSelect: () => onEdit(variant)
@@ -299,7 +303,8 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
     editable,
     onEdit,
     productSlug,
-    resolveVariantTitle
+    resolveVariantTitle,
+    single
   ]);
 
   const gridColsClass = canReadInventory
@@ -315,19 +320,21 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
             tabIndex={-1}
             className="text-[15px] font-semibold text-[var(--fg)]"
           >
-            Biến thể &amp; giá niêm yết
+            {single ? "Giá và mã" : <>Biến thể &amp; giá niêm yết</>}
           </h2>
-          <Badge tone="neu" className="tabular-nums">
-            {variants.length}
-          </Badge>
+          {!single && (
+            <Badge tone="neu" className="tabular-nums">
+              {variants.length}
+            </Badge>
+          )}
           {missingPriceCount > 0 && (
             <Badge tone="warn" className="tabular-nums">
-              {missingPriceCount} chưa có giá
+              {single ? "Chưa có giá" : `${missingPriceCount} chưa có giá`}
             </Badge>
           )}
         </div>
 
-        {editable && (
+        {editable && !single && (
           <Button
             variant="outline"
             size="sm"
@@ -382,7 +389,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
             )}
           >
             <span className="text-center">STT</span>
-            <span>Biến thể / SKU</span>
+            <span>{single ? "Mã hàng (SKU)" : "Biến thể / SKU"}</span>
             <span className="text-right">Giá niêm yết</span>
             {canReadInventory && <span className="text-right">Tồn kho</span>}
             <span>Trạng thái</span>
@@ -421,7 +428,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
                       </span>
                       <CopyableText
                         value={title}
-                        label="tên biến thể"
+                        label={single ? "tên" : "tên biến thể"}
                         variant="inline-hover"
                         textClassName="text-[13.5px] font-semibold text-[var(--fg)]"
                       />
@@ -435,7 +442,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
                       {row.sku ? (
                         <CopyableText
                           value={row.sku}
-                          label="SKU biến thể"
+                          label={single ? "SKU" : "SKU biến thể"}
                           variant="code-badge"
                           size="xs"
                         />
@@ -507,7 +514,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
                         variant="outline"
                         size="sm"
                         disabled={disabled || !definitionsReady}
-                        aria-label={`Chỉnh sửa biến thể ${row.sku}`}
+                        aria-label={`${single ? "Sửa giá và mã" : "Chỉnh sửa biến thể"} ${row.sku}`}
                         onClick={() => onEdit(row)}
                       >
                         <Pencil size={12} aria-hidden="true" />
@@ -515,7 +522,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
                       </Button>
                     )}
                     <RowContextMenuButton
-                      ariaLabel={`Tùy chọn sao chép biến thể ${row.sku || title}`}
+                      ariaLabel={`Tùy chọn sao chép ${single ? "" : "biến thể "}${row.sku || title}`}
                       onOpen={(anchor) =>
                         contextMenu.openAtElement(anchor, { variant: row, index })
                       }
@@ -547,7 +554,17 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
 
       {definitions.length > 0 && variants.length > 0 && (
         <div className="border-t border-[var(--border-soft)] bg-[var(--canvas)]/50 px-4 py-2 text-[11.5px] text-[var(--muted)]">
-          Thuộc tính biến thể áp dụng: {definitions.filter((d) => d.isActive).map((d) => d.name).join(", ") || "Không có"}
+          {single ? "Thông số áp dụng" : "Thuộc tính biến thể áp dụng"}: {definitions.filter((d) => d.isActive).map((d) => d.name).join(", ") || "Không có"}
+        </div>
+      )}
+
+      {editable && single && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] px-4 py-2 text-[12px] text-[var(--muted)]">
+          <span>Chỉ cần khi sản phẩm có nhiều cỡ hoặc nhiều màu bán riêng.</span>
+          <Button variant="ghost" size="sm" disabled={disabled || !definitionsReady} onClick={onAdd}>
+            <Plus size={13} aria-hidden="true" />
+            <span>Thêm biến thể</span>
+          </Button>
         </div>
       )}
     </SectionCard>
@@ -566,6 +583,8 @@ export interface VariantDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   variant?: Variant;
+  /** The product has only this variant, so the form speaks of the product. */
+  single?: boolean;
   rowVersion: string;
   canPrice: boolean;
   owner: boolean;
@@ -582,6 +601,7 @@ export function VariantDrawer({
   open,
   onOpenChange,
   variant,
+  single = false,
   rowVersion,
   canPrice,
   owner,
@@ -608,6 +628,7 @@ export function VariantDrawer({
   const current = { ...variant, ...patch };
   const uniqueRestricted = Boolean(variant && !variant.isUniquePiece && !canEnableUniquePiece);
   const uniqueHint = useId();
+  const uniqueReason = `Cần quyền đọc và ghi kho để chuyển ${single ? "sản phẩm" : "biến thể"} này thành hàng độc bản.`;
   const currentDims =
     dims === undefined
       ? variant?.packageDimsCm == null
@@ -687,9 +708,11 @@ export function VariantDrawer({
         if (pending) return;
         onOpenChange(nextOpen);
       }}
-      title={variant ? "Chỉnh sửa biến thể" : "Thêm biến thể mới"}
+      title={single ? "Sửa giá và mã" : variant ? "Chỉnh sửa biến thể" : "Thêm biến thể mới"}
       subtitle={
-        variant
+        single
+          ? "Cập nhật giá bán, mã hàng, thông số đóng gói và thông số riêng."
+          : variant
           ? "Cập nhật thông tin giá bán, thông số đóng gói và thuộc tính riêng của biến thể."
           : "Khởi tạo biến thể mới cho sản phẩm hiện tại."
       }
@@ -697,7 +720,7 @@ export function VariantDrawer({
         variant?.sku ? (
           <CopyableText
             value={variant.sku}
-            label="SKU biến thể"
+            label={single ? "SKU" : "SKU biến thể"}
             variant="code-badge"
             size="xs"
           />
@@ -723,7 +746,7 @@ export function VariantDrawer({
           >
             {pending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             <span>
-              {pending ? "Đang lưu…" : variant ? "Lưu biến thể" : "Tạo biến thể"}
+              {pending ? "Đang lưu…" : single ? "Lưu giá và mã" : variant ? "Lưu biến thể" : "Tạo biến thể"}
             </span>
           </Button>
         </>
@@ -745,7 +768,7 @@ export function VariantDrawer({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField
               id="variant-name"
-              label="Tên biến thể"
+              label={single ? "Tên phân loại (không bắt buộc)" : "Tên biến thể"}
               error={fieldMessage(activeError, "name")}
             >
               <Input
@@ -760,12 +783,12 @@ export function VariantDrawer({
 
             <FormField
               id="variant-sku"
-              label="SKU biến thể"
+              label={single ? "Mã hàng (SKU)" : "SKU biến thể"}
               hint={
                 skuLocked
                   ? "SKU đã khóa sau khi phát sinh giao dịch."
                   : variant
-                    ? "Chỉ chủ cửa hàng có thể đổi SKU trước khi biến thể có giao dịch."
+                    ? `Chỉ chủ cửa hàng có thể đổi SKU trước khi ${single ? "sản phẩm" : "biến thể"} có giao dịch.`
                     : "Để trống để hệ thống tự cấp SKU."
               }
               error={fieldMessage(activeError, "sku")}
@@ -815,12 +838,12 @@ export function VariantDrawer({
 
             <FormField
               id="variant-status"
-              label="Trạng thái biến thể"
+              label={single ? "Trạng thái bán" : "Trạng thái biến thể"}
               error={fieldMessage(activeError, "status")}
             >
               <Select
                 id="variant-status"
-                ariaLabel="Trạng thái biến thể"
+                ariaLabel={single ? "Trạng thái bán" : "Trạng thái biến thể"}
                 value={current.status ?? "active"}
                 onValueChange={(next) => change("status", next)}
                 options={VARIANT_STATUS_OPTIONS}
@@ -929,7 +952,7 @@ export function VariantDrawer({
               label="Hàng độc bản"
               description={
                 uniqueRestricted
-                  ? "Cần quyền đọc và ghi kho để chuyển biến thể này thành hàng độc bản."
+                  ? uniqueReason
                   : "Sản phẩm thủ công độc bản chỉ có duy nhất 1 đơn vị tồn kho."
               }
               checked={!uniqueRestricted && Boolean(current.isUniquePiece)}
@@ -938,7 +961,7 @@ export function VariantDrawer({
             />
             {uniqueRestricted && (
               <span id={uniqueHint} className="sr-only">
-                Cần quyền đọc và ghi kho để chuyển biến thể này thành hàng độc bản.
+                {uniqueReason}
               </span>
             )}
           </div>
@@ -997,7 +1020,7 @@ export function VariantDrawer({
 
         <div className="space-y-3 border-t border-[var(--border-soft)] pt-5">
           <h3 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Thuộc tính biến thể
+            {single ? "Thông số riêng" : "Thuộc tính biến thể"}
           </h3>
           {fieldMessage(activeError, "attributes") && (
             <Alert tone="bad" role="alert">

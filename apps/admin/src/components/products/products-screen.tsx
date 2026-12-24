@@ -37,6 +37,7 @@ import {
   type ProductListRow,
   type ProductQuery
 } from "../../lib/products-api";
+import { ProductInsightsApi, productInsightsKey } from "../../lib/product-insights";
 import {
   Alert,
   Badge,
@@ -70,7 +71,6 @@ import { StatusPage } from "../shell/status-page";
 import { ProductImportPanel } from "./product-import-panel";
 import {
   ReferenceSelect,
-  useProductStockMap,
   useProductTypes,
   useTaxonomy
 } from "./product-references";
@@ -87,7 +87,8 @@ import {
   formatShortDate,
   formatStockDisplay,
   resolveProductSeoReadiness,
-  resolveProductStatusBadge
+  resolveProductStatusBadge,
+  toProductStock
 } from "./product-list-helpers";
 
 export type ProductsPage = "list" | "new" | "import" | { id: string };
@@ -480,7 +481,7 @@ function ProductList({
   const categories = useTaxonomy("categories");
   const materials = useTaxonomy("materials");
   const artisans = useTaxonomy("artisans");
-  const stockMapQuery = useProductStockMap(canReadInventory);
+  const insightsApi = useMemo(() => new ProductInsightsApi(admin), [admin]);
 
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -513,6 +514,21 @@ function ProductList({
   const products = useQuery({
     queryKey: [...productsKey, "list", params],
     queryFn: ({ signal }) => api.list(params, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false
+  });
+
+  // Stock of the rows on screen, asked by id, so it does not depend on the size of the catalog.
+  const rowIds = useMemo(
+    () => (products.data?.items ?? []).flatMap((row) => (row.id && productIdPattern.test(row.id) ? [row.id] : [])),
+    [products.data]
+  );
+  const insights = useQuery({
+    queryKey: [...productInsightsKey, rowIds],
+    queryFn: ({ signal }) => insightsApi.read(rowIds, signal),
+    enabled: canReadInventory && rowIds.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
     gcTime: 5 * 60_000,
@@ -647,9 +663,9 @@ function ProductList({
 
   const handleRefresh = useCallback(() => {
     void products.refetch();
-    if (canReadInventory) void stockMapQuery.refetch();
+    if (canReadInventory) void insights.refetch();
     void queries.invalidateQueries({ queryKey: [...productsKey, "summary"] });
-  }, [products, stockMapQuery, canReadInventory, queries]);
+  }, [products, insights, canReadInventory, queries]);
 
   const activeSegment: SummarySegmentId | null =
     filters.status === "active" && filters.stock === "in"
@@ -729,8 +745,11 @@ function ProductList({
     [canReadInventory]
   );
 
-  const stockMap = stockMapQuery.data;
-  const stockLoading = stockMapQuery.isPending;
+  const stockMap = useMemo(
+    () => new Map((insights.data?.items ?? []).map((item) => [item.productId, toProductStock(item.stock)])),
+    [insights.data]
+  );
+  const stockLoading = insights.isPending || insights.isPlaceholderData;
 
   const columns = useMemo<ColumnDef<ProductListRow>[]>(
     () => [
@@ -856,7 +875,7 @@ function ProductList({
         header: "Tồn kho",
         meta: { align: "right" as const },
         cell: ({ row: { original: row } }) => {
-          const stock = row.id ? stockMap?.get(row.id) : undefined;
+          const stock = row.id ? stockMap.get(row.id) : undefined;
           const display = formatStockDisplay(row, stock, {
             canReadInventory,
             stockLoading
@@ -1143,7 +1162,7 @@ function ProductList({
           const badge = resolveProductStatusBadge(row);
           const categoryLabel = formatCategoryName(row, categoryNames);
           const priceLabel = formatProductPrice(row);
-          const stock = row.id ? stockMap?.get(row.id) : undefined;
+          const stock = row.id ? stockMap.get(row.id) : undefined;
           const stockDisplay = formatStockDisplay(row, stock, {
             canReadInventory,
             stockLoading

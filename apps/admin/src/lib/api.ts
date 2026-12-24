@@ -5,6 +5,9 @@ export type Auth = components["schemas"]["AuthResponse"];
 export type Provisioning = components["schemas"]["TotpSetup"];
 type Problem = components["schemas"]["ProblemDetails"];
 
+/** Order list and overview re-read this often while their window is in front, so new web orders show up. */
+export const LIVE_REFRESH_MS = 60_000;
+
 // ProblemDetails extensions are open JSON, absent from the generated base schema.
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
