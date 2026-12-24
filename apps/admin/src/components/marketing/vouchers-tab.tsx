@@ -680,7 +680,7 @@ export function VouchersTab({ marketingApi }: { marketingApi: MarketingApi }) {
         }
         subtitle={
           editingVoucher
-            ? "Cập nhật thông số mã giảm giá (đồng bộ lạc quan theo rowVersion). Mã đã sử dụng không thể đổi loại hoặc giá trị giảm."
+            ? "Cập nhật mã giảm giá. Mã đã sử dụng không thể đổi loại hoặc giá trị giảm."
             : "Tạo voucher thủ công cho chiến dịch hoặc chăm sóc khách hàng."
         }
         size="xl"
@@ -943,8 +943,8 @@ export function VouchersTab({ marketingApi }: { marketingApi: MarketingApi }) {
 
           <FormField
             id="voucher-bound-customer"
-            label="UUID khách hàng gắn riêng (tùy chọn)"
-            hint="Để trống nếu mọi khách hàng đều có thể áp dụng."
+            label="Mã định danh khách được dùng riêng (tùy chọn)"
+            hint="Để trống nếu mọi khách đều dùng được. Mã này là đoạn cuối trên địa chỉ trang hồ sơ khách."
             error={fieldErrors.boundCustomerId}
           >
             <Input

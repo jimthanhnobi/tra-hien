@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+import { functionalUpdate, type Updater } from "@tanstack/react-table";
 import {
   ExternalLink,
   Filter,
@@ -37,6 +38,7 @@ import {
   type CustomerPermissions,
   type CustomerSort
 } from "../../lib/customers-forms";
+import { customersAddress, useAddressDraft, useListAddress } from "../../lib/list-address";
 import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
@@ -86,6 +88,8 @@ const SORT_OPTIONS: readonly SelectOption[] = customerSortOptions.map((opt) => (
   label: customerSortLabels[opt]
 }));
 
+const DEFAULT_PAGE_SIZE = 20;
+
 export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CustomersApi(admin), [admin]);
@@ -94,15 +98,53 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   // never pushed to URL query strings and never placed inside TanStack Query cache keys.
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState({ text: "", revision: 0 });
-  const [group, setGroup] = useState<CustomerGroup | "">("");
-  const [contactStatus, setContactStatus] = useState<CustomerContactStatus | "">("");
-  const [tagId, setTagId] = useState("");
-  const [minLtvInput, setMinLtvInput] = useState("");
-  const [lastDeliveredAfter, setLastDeliveredAfter] = useState("");
-  const [lastDeliveredBefore, setLastDeliveredBefore] = useState("");
-  const [sort, setSort] = useState<CustomerSort>("createdAt:desc");
+  // Only the filters and the page number go to the address; none of them identifies a customer.
+  const [address, changeAddress] = useListAddress(customersAddress);
+  const group = (address.group ?? "") as CustomerGroup | "";
+  const contactStatus = (address.contactStatus ?? "") as CustomerContactStatus | "";
+  const tagId = address.tag ?? "";
+  const { text: minLtvInput, type: typeMinLtv, settle: settleMinLtv } = useAddressDraft(address.minLtv ?? "");
+  const lastDeliveredAfter = address.deliveredFrom ?? "";
+  const lastDeliveredBefore = address.deliveredTo ?? "";
+  const sort = (address.sort ?? "createdAt:desc") as CustomerSort;
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
+  const pagination = useMemo<PaginationState>(
+    () => ({
+      pageIndex: Number(address.page ?? 1) - 1,
+      pageSize: Number(address.pageSize ?? DEFAULT_PAGE_SIZE)
+    }),
+    [address.page, address.pageSize]
+  );
+  const setPagination = useCallback(
+    (updater: Updater<PaginationState>) =>
+      changeAddress((current) => {
+        const next = functionalUpdate(updater, {
+          pageIndex: Number(current.page ?? 1) - 1,
+          pageSize: Number(current.pageSize ?? DEFAULT_PAGE_SIZE)
+        });
+        return {
+          ...current,
+          page: String(next.pageIndex + 1),
+          pageSize: next.pageSize === DEFAULT_PAGE_SIZE ? undefined : String(next.pageSize)
+        };
+      }),
+    [changeAddress]
+  );
+  const setMinLtvInput = useCallback(
+    (text: string) => {
+      typeMinLtv(text);
+      let amount: number | undefined;
+      try {
+        amount = parseMinLtvVnd(text);
+      } catch {
+        return; // The box shows what is wrong; the list waits for a usable amount.
+      }
+      const value = amount === undefined ? "" : String(amount);
+      settleMinLtv(value);
+      changeAddress({ minLtv: value || undefined });
+    },
+    [typeMinLtv, settleMinLtv, changeAddress]
+  );
 
   const trimmedSearch = search.trim();
   const searchPending = trimmedSearch !== term.text;
@@ -111,10 +153,10 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
     const delay = trimmedSearch === "" ? 0 : SEARCH_DEBOUNCE_MS;
     const timer = window.setTimeout(() => {
       setTerm((previous) => ({ text: trimmedSearch, revision: previous.revision + 1 }));
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+      changeAddress({});
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [trimmedSearch, searchPending]);
+  }, [trimmedSearch, searchPending, changeAddress]);
 
   // GAP-P202-02 = B (`IMPLEMENTED_BUT_NOT_CONFIRMED` per ADR-P2-01):
   // `GET /api/v1/admin/tags` requires `customers.write`. Never fire it for `customers.read`-only users.
@@ -213,15 +255,10 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
   const resetFilters = useCallback(() => {
     setSearch("");
     setTerm((previous) => ({ text: "", revision: previous.revision + 1 }));
-    setGroup("");
-    setContactStatus("");
-    setTagId("");
-    setMinLtvInput("");
-    setLastDeliveredAfter("");
-    setLastDeliveredBefore("");
-    setSort("createdAt:desc");
-    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-  }, []);
+    typeMinLtv("");
+    settleMinLtv("");
+    changeAddress((current) => ({ pageSize: current.pageSize }));
+  }, [typeMinLtv, settleMinLtv, changeAddress]);
 
   const getRowContextMenu = useCallback((item: CustomerSummary) => {
     const localPhone = toLocalPhone(item.phoneE164);
@@ -452,8 +489,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
           value={group}
           options={GROUP_OPTIONS}
           onValueChange={(next) => {
-            setGroup(next as CustomerGroup | "");
-            setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+            changeAddress({ group: next || undefined });
           }}
         />
       </div>
@@ -466,8 +502,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
           value={contactStatus}
           options={CONTACT_STATUS_OPTIONS}
           onValueChange={(next) => {
-            setContactStatus(next as CustomerContactStatus | "");
-            setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+            changeAddress({ contactStatus: next || undefined });
           }}
         />
       </div>
@@ -516,8 +551,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 value={tagId}
                 options={tagOptions}
                 onValueChange={(next) => {
-                  setTagId(next);
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ tag: next || undefined });
                 }}
               />
             </FormField>
@@ -537,7 +571,6 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
               value={minLtvInput}
               onChange={(event) => {
                 setMinLtvInput(event.target.value);
-                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
               }}
               placeholder="VD: 1000000"
             />
@@ -555,8 +588,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 invalid={Boolean(dateRangeError)}
                 value={lastDeliveredAfter}
                 onValueChange={(next) => {
-                  setLastDeliveredAfter(next);
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ deliveredFrom: next || undefined });
                 }}
               />
             </FormField>
@@ -573,8 +605,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 invalid={Boolean(dateRangeError)}
                 value={lastDeliveredBefore}
                 onValueChange={(next) => {
-                  setLastDeliveredBefore(next);
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ deliveredTo: next || undefined });
                 }}
               />
             </FormField>
@@ -594,8 +625,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
               value={sort}
               options={SORT_OPTIONS}
               onValueChange={(next) => {
-                setSort(next as CustomerSort);
-                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                changeAddress({ sort: next === "createdAt:desc" ? undefined : next });
               }}
             />
           </FormField>
@@ -648,8 +678,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 type="button"
                 aria-label="Bỏ lọc nhóm khách"
                 onClick={() => {
-                  setGroup("");
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ group: undefined });
                 }}
                 className="rounded hover:bg-[var(--primary)]/15"
               >
@@ -664,8 +693,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 type="button"
                 aria-label="Bỏ lọc trạng thái liên hệ"
                 onClick={() => {
-                  setContactStatus("");
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ contactStatus: undefined });
                 }}
                 className="rounded hover:bg-[var(--primary)]/15"
               >
@@ -680,8 +708,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 type="button"
                 aria-label="Bỏ lọc nhãn"
                 onClick={() => {
-                  setTagId("");
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ tag: undefined });
                 }}
                 className="rounded hover:bg-[var(--primary)]/15"
               >
@@ -697,7 +724,6 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 aria-label="Bỏ lọc chi tiêu tối thiểu"
                 onClick={() => {
                   setMinLtvInput("");
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
                 }}
                 className="rounded hover:bg-[var(--primary)]/15"
               >
@@ -714,9 +740,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 type="button"
                 aria-label="Bỏ lọc ngày mua"
                 onClick={() => {
-                  setLastDeliveredAfter("");
-                  setLastDeliveredBefore("");
-                  setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  changeAddress({ deliveredFrom: undefined, deliveredTo: undefined });
                 }}
                 className="rounded hover:bg-[var(--primary)]/15"
               >

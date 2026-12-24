@@ -133,21 +133,17 @@ export function LandingPagePanel({
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const catalog = new CatalogApi(api);
-      const q = { page: 1, pageSize: 100 };
       const [categories, productTypes, materials, artisans] = await Promise.all([
-        catalog.list("categories", q, signal),
-        required(
-          (await api.client.GET("/api/v1/admin/product-types", { params: { query: q }, signal }))
-            .data
-        ),
-        catalog.list("materials", q, signal),
-        catalog.list("artisans", q, signal)
+        catalog.listAll("categories", signal),
+        catalog.allReferences({ kind: "types" }, signal),
+        catalog.listAll("materials", signal),
+        catalog.listAll("artisans", signal)
       ]);
       return {
-        categories: categories.items.map((x) => ({ id: x.id, name: x.name })),
-        productTypes: productTypes.items.map((x) => ({ id: x.id, name: x.name })),
-        materials: materials.items.map((x) => ({ id: x.id, name: x.name })),
-        artisans: artisans.items.map((x) => ({ id: x.id, name: x.name }))
+        categories: categories.map((x) => ({ id: x.id, name: x.name })),
+        productTypes: productTypes.flatMap((x) => ("name" in x ? [{ id: x.id, name: x.name }] : [])),
+        materials: materials.map((x) => ({ id: x.id, name: x.name })),
+        artisans: artisans.map((x) => ({ id: x.id, name: x.name }))
       };
     }
   });

@@ -48,7 +48,7 @@ test("BR-SEO-61: SeoPageCheckPanel renders live SERP and OG preview for unsaved 
       />
     </AdminProvider>
   );
-  assert.match(html, /Điểm SEO \(BR-SEO-61\)/);
+  assert.match(html, /Điểm SEO/);
   assert.match(html, /Xem trước Google \(SERP\)/);
   assert.match(html, /Xem trước chia sẻ \(Open Graph/);
   assert.match(html, /Ấm Tử Sa Chu Nê Thủ Công/);

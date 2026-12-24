@@ -225,14 +225,14 @@ test.describe.serial("Warehouse full-stack E2E (Admin UI -> API -> PostgreSQL)",
     const apply = owner.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" });
     await owner.goto(`${runtime.adminOrigin}/inventory/opening-import`);
     await file.setInputFiles(csv([`${product.sku},7,200000`, "KHONG-CO-01,1,1000", `${products.receipt.sku},5,1000`]));
-    await owner.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+    await owner.getByRole("button", { name: "Chạy thử", exact: true }).click();
     await expect(toast(owner, "Chạy thử hoàn tất với dòng lỗi")).toBeVisible();
     await expect(owner.getByText("Không tìm thấy SKU.").first()).toBeVisible();
     await expect(owner.getByText("SKU đã có biến động kho.").first()).toBeVisible();
     await expect(apply).toBeDisabled();
 
     await file.setInputFiles(csv([`${product.sku},7,200000`]));
-    await owner.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+    await owner.getByRole("button", { name: "Chạy thử", exact: true }).click();
     await expect(apply).toBeEnabled();
     expect(stockOf(product)).toBe("none");
     await apply.click();
@@ -241,7 +241,7 @@ test.describe.serial("Warehouse full-stack E2E (Admin UI -> API -> PostgreSQL)",
     expect(stockOf(product)).toBe("7:0:200000");
 
     await file.setInputFiles(csv([`${product.sku},7,200000`]));
-    await owner.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+    await owner.getByRole("button", { name: "Chạy thử", exact: true }).click();
     await expect(owner.getByText("SKU đã có biến động kho.").first()).toBeVisible();
     expect(ledgerOf(product)).toEqual(["opening:7:7"]);
   });

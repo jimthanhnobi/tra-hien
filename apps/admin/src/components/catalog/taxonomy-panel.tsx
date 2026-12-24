@@ -1511,7 +1511,7 @@ function TaxonomySeoBlock({
       </div>
 
       <p className="text-[12px] text-[var(--muted)]">
-        Lưu bản ghi để hệ thống chấm điểm SEO đầy đủ (BR-SEO-61).
+        Lưu bản ghi để hệ thống chấm điểm SEO đầy đủ.
       </p>
     </section>
   );

@@ -60,7 +60,7 @@ test("Content opens Tiptap, saves a card with the current version, previews and 
   await page.goto("/content");
   await page.getByRole("button", { name: article.title, exact: true }).click();
   await expect(page.locator("#content-document")).toHaveAttribute("contenteditable", "true");
-  await page.getByLabel("ID sản phẩm").fill(productId);
+  await page.getByLabel("Mã sản phẩm").fill(productId);
   await page.getByRole("button", { name: "Chèn thẻ sản phẩm" }).click();
   await expect(page.locator("#content-document").getByLabel("Thẻ sản phẩm")).toContainText(productId);
   await page.getByRole("button", { name: "Lưu nội dung" }).first().click();

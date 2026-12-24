@@ -260,8 +260,7 @@ export const AlertsPanel = memo(function AlertsPanel() {
           {deadOutboxCount > 0 && (
             <Alert tone="bad" role="alert">
               <p>
-                Có {formatInt(deadOutboxCount)} thông điệp cảnh báo kho trong hàng đợi gặp lỗi xử lý (dead outbox).
-                Cần kiểm tra vận hành để tránh bỏ sót cảnh báo tồn thấp.
+                Có {formatInt(deadOutboxCount)} cảnh báo kho chưa gửi được dù đã thử nhiều lần. Hãy báo người quản lý hệ thống để không bỏ sót hàng sắp hết.
               </p>
             </Alert>
           )}

@@ -166,13 +166,15 @@ test("BR-FIN-03 & G16 completeness evaluation distinguishes core warning from au
     />
   );
   assert.match(html, /Lãi chưa chính xác/);
-  assert.match(html, /G16/);
+  assert.match(html, /Lưu ý thêm:/);
+  assert.doesNotMatch(html, /BR-|G16/);
   assert.match(html, /chưa tính giá vốn của số hàng này/);
 
   const gateHtml = renderToStaticMarkup(
     <PermissionGateNotice title="Cần quyền giá vốn" requiredPermissions={["finance.read", "costs.read"]} detail="Thiếu quyền" />
   );
-  assert.match(gateHtml, /costs\.read/);
+  assert.match(gateHtml, /Xem giá vốn/);
+  assert.doesNotMatch(gateHtml, /costs\.read/);
 });
 
 test("Signed VND formatting and pure SVG chart math handle negative values and all-zero safely", () => {

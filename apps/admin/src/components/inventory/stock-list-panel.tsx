@@ -29,9 +29,11 @@ import {
   stockCostVnd,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
+import { stockAddress, useListAddress } from "../../lib/list-address";
 import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
+  Alert,
   Button,
   CopyableText,
   DataTable,
@@ -408,6 +410,14 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     pageSize: 20
   });
 
+  // Opened from one product ("Xem tồn kho"): only that product's variants.
+  const [{ productId }, changeAddress] = useListAddress(stockAddress);
+  const [shownProductId, setShownProductId] = useState(productId);
+  if (productId !== shownProductId) {
+    setShownProductId(productId);
+    setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+  }
+
   const trimmedSearch = search.trim();
   const searchPending = trimmedSearch !== q;
   useEffect(() => {
@@ -444,8 +454,8 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     [q, effectiveStatus, effectiveType]
   );
   const params = useMemo(
-    () => ({ ...paginationParams(pagination), ...filters }),
-    [pagination, filters]
+    () => ({ ...paginationParams(pagination), ...filters, productId }),
+    [pagination, filters, productId]
   );
 
   const stock = useQuery({
@@ -479,7 +489,8 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     setTypeId("");
     setStatus("");
     setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-  }, []);
+    changeAddress({ productId: undefined });
+  }, [changeAddress]);
 
   const handleCopySku = useCallback(
     (sku: string) => {
@@ -745,7 +756,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     return base;
   }, [perms, typeMap, handleCopySku]);
 
-  const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus);
+  const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus || productId);
 
   return (
     <div className="space-y-4">
@@ -755,7 +766,8 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         onSelectStatus={handleSelectStatus}
       />
 
-      {perms.canWrite && <StockTotals filters={filters} canReadCosts={perms.canReadCosts} />}
+      {/* The totals cannot be narrowed to one product. */}
+      {perms.canWrite && !productId && <StockTotals filters={filters} canReadCosts={perms.canReadCosts} />}
 
       {perms.canViewAlerts && <AlertsPanel />}
 
@@ -771,6 +783,23 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         <h2 id="inventory-stock-heading" className="sr-only">
           Danh sách tồn kho
         </h2>
+
+        {productId && (
+          <Alert
+            tone="info"
+            role="status"
+            className="mb-3"
+            action={
+              <Button variant="outline" size="sm" onClick={() => changeAddress({ productId: undefined })}>
+                Xem cả kho
+              </Button>
+            }
+          >
+            {stock.data && !stock.isPlaceholderData && stock.data.items[0]
+              ? `Đang xem tồn kho của: ${stock.data.items[0].productName}`
+              : "Đang xem tồn kho của một sản phẩm"}
+          </Alert>
+        )}
 
         <DataTable<StockRow>
           caption="Danh sách tồn kho theo biến thể"

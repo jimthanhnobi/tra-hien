@@ -16,6 +16,7 @@ test("Landing page form previews <4 warning, publishes without toggling robotsNo
   let introJson: unknown = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: Array(150).fill("trà").join(" ") }] }] };
   let filter: Record<string, unknown> = { categoryIds: [categoryId], inStockOnly: true };
   let forceConflict = false;
+  const artisanPages: number[] = [];
   const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
 
   await page.route("**/api/v1/admin/**", async route => {
@@ -37,7 +38,13 @@ test("Landing page form previews <4 warning, publishes without toggling robotsNo
     }
     if (path === "articles") return route.fulfill({ json: pageOf([]) });
     if (path === "categories") return route.fulfill({ json: pageOf([{ id: categoryId, name: "Ấm trà", slug: "am-tra" }]) });
-    if (path === "product-types" || path === "materials" || path === "artisans") return route.fulfill({ json: pageOf([]) });
+    if (path === "artisans") {
+      // The server answers at most 100 a page; the picker needs the rest too.
+      const asked = Number(new URL(route.request().url()).searchParams.get("page"));
+      artisanPages.push(asked);
+      return route.fulfill({ json: { items: Array.from({ length: asked === 1 ? 100 : 1 }, (_, i) => ({ id: `artisan-${asked}-${i}`, name: `Nghệ nhân ${asked}-${i}` })), page: asked, pageSize: 100, totalItems: 101 } });
+    }
+    if (path === "product-types" || path === "materials") return route.fulfill({ json: pageOf([]) });
     if (path === "landing-pages") return route.fulfill({ json: pageOf([summary]) });
     if (path === `landing-pages/${landingId}/preview-products`) {
       return route.fulfill({ json: {
@@ -77,6 +84,7 @@ test("Landing page form previews <4 warning, publishes without toggling robotsNo
   await clickSegmentedTab(page, "Trang chủ đề", { exact: true });
   await page.getByRole("button", { name: "Ấm chu nê", exact: true }).click();
   await expect(page.getByLabel("Đếm từ giới thiệu")).toContainText("150 / 150 từ tối thiểu");
+  expect(artisanPages).toEqual([1, 2]);
   await page.getByRole("button", { name: "Xem trước sản phẩm khớp" }).click();
   await expect(page.getByRole("region", { name: "Xem trước sản phẩm khớp" })).toContainText("Dưới 4 sản phẩm khớp");
 

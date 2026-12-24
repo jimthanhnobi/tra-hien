@@ -190,7 +190,7 @@ export const PublicationChecklist = memo(function PublicationChecklist({
           <p className="text-[11.5px] text-[var(--muted)]">
             {note ?? (dirty
               ? "Kiểm tra trên dữ liệu đã lưu · Lưu thay đổi trước khi mở bán."
-              : "Kiểm tra sơ bộ theo BR-CAT-04. Hệ thống xác minh lại khi mở bán.")}
+              : "Kiểm tra sơ bộ. Hệ thống xác minh lại khi mở bán.")}
           </p>
         </div>
 

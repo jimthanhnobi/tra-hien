@@ -59,7 +59,7 @@ export const productImportErrorLabels: Readonly<Record<string, string>> = {
   invalid_price: "Giá bán phải là số nguyên VND từ 1 đến 10.000.000.000.",
   invalid_sku: "SKU phải viết hoa, dài 2 đến 40 ký tự hợp lệ.",
   invalid_attribute: "Thuộc tính hoặc giá trị thuộc tính không hợp lệ cho loại sản phẩm.",
-  forbidden: "Không đủ quyền nhập cột này (cần quyền pricing.write cho giá bán hoặc vai trò owner cho SKU thủ công).",
+  forbidden: "Không đủ quyền nhập cột này (giá bán cần quyền sửa giá, SKU tự nhập chỉ dành cho chủ shop).",
   commit_outcome_unknown: "Không rõ trạng thái ghi dữ liệu — cần đối chiếu tại danh sách sản phẩm trước khi chạy lại.",
   import_stopped: "Chưa xử lý vì nhóm trước đó chưa xác định được kết quả ghi."
 };

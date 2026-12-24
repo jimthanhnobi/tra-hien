@@ -23,6 +23,7 @@ import {
   openingApplyResult,
   openingDryRunSuccess,
   openingImportInitialState,
+  openingLikelyRecorded,
   openingSelectFile,
   parseCostVnd,
   parseCountedQty,
@@ -433,4 +434,30 @@ test("the 500-line limit is announced from 450 lines and closes the document at 
   assert.equal(full.full, true);
   assert.equal(full.remaining, 0);
   assert.match(full.warning ?? "", /đã đủ 500 dòng/);
+});
+
+test("an opening import that lost its answer is recognised when every row turns out to be recorded", () => {
+  const recorded = { row: 2, sku: "A", variantId: variantA, errors: [{ column: "sku", code: "opening_already_recorded", message: "Đã có" }] };
+  const refused = { dryRun: false, committed: false, validRows: 0, invalidRows: 1, rows: [recorded] };
+  const ready = openingDryRunSuccess(openingSelectFile(new File(["x"], "a.csv")), {
+    dryRun: true, committed: false, validRows: 1, invalidRows: 0, previewToken: "tok", rows: [{ ...recorded, errors: [] }]
+  });
+
+  // Never sent before: the stock really was recorded by someone else.
+  assert.equal(openingLikelyRecorded(openingApplyResult(ready, refused)), false);
+  // A refusal is an answer, a dropped connection or a failing server is not.
+  assert.equal(openingApplyError(ready, new ApiError(422, { code: "file_limit_exceeded" })).unanswered, false);
+  for (const lost of [new TypeError("Failed to fetch"), new ApiError(502, {})]) {
+    const waiting = openingApplyError(ready, lost);
+    assert.equal(waiting.previewToken, "tok");
+    assert.equal(openingLikelyRecorded(waiting), false);
+    assert.equal(openingLikelyRecorded(openingApplyResult(waiting, refused)), true);
+    // One row with another problem means the file was not simply recorded before.
+    assert.equal(openingLikelyRecorded(openingApplyResult(waiting, { ...refused, rows: [recorded, { ...recorded, errors: [] }] })), false);
+    // The preview ran out in the meantime and the file is checked again.
+    const expired = openingApplyError(waiting, new ApiError(400, { code: "opening_preview_invalid" }));
+    assert.equal(openingLikelyRecorded(openingDryRunSuccess(expired, { ...refused, dryRun: true })), true);
+    // Rows that can still be recorded settle it: nothing was written.
+    assert.equal(openingDryRunSuccess(expired, { dryRun: true, committed: false, validRows: 1, invalidRows: 0, previewToken: "t2", rows: [] }).unanswered, false);
+  }
 });

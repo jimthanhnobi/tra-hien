@@ -59,12 +59,12 @@ export function PnlTab({
         className="min-w-0 space-y-4"
         role="tabpanel"
         id="finance-panel-pnl"
-        aria-label="Lãi / Lỗ (P&L)"
+        aria-label="Lãi / Lỗ"
       >
         <PermissionGateNotice
-          title="Báo cáo Lãi / Lỗ (P&L) yêu cầu quyền xem giá vốn"
+          title="Báo cáo Lãi / Lỗ yêu cầu quyền xem giá vốn"
           requiredPermissions={["finance.read", "costs.read"]}
-          detail="Tài khoản hiện tại thiếu quyền finance.read hoặc costs.read nên hệ thống không tải số liệu giá vốn và lợi nhuận (GAP-P4-07). Bạn vẫn có thể xem Dòng tiền, Khách hàng, Chi phí hoặc Xuất Excel theo quyền được cấp."
+          detail="Báo cáo này cần cả quyền xem báo cáo tài chính và quyền xem giá vốn. Bạn vẫn có thể xem Dòng tiền, Khách hàng, Chi phí hoặc Xuất Excel theo quyền được cấp."
         />
       </div>
     );
@@ -84,19 +84,19 @@ export function PnlTab({
         {
           code: "R1",
           name: "Doanh thu hàng",
-          formula: "Σ (subtotal − discount) đơn ghi nhận",
+          formula: "Tiền hàng sau giảm giá của các đơn đã giao",
           value: pnl.grossMerchandiseVnd
         },
         {
           code: "S",
           name: "Phí vận chuyển thu khách",
-          formula: "Σ shipping_fee đơn ghi nhận",
+          formula: "Phí giao hàng của các đơn đã giao",
           value: pnl.shippingFeeRevenueVnd
         },
         {
           code: "RF",
           name: "Hoàn tiền thương mại",
-          formula: "Hoàn tiền loại return / adjustment trong kỳ (O3b)",
+          formula: "Hoàn tiền do trả hàng hoặc điều chỉnh trong kỳ",
           value: pnl.refundsVnd
         },
         {
@@ -110,13 +110,13 @@ export function PnlTab({
         {
           code: "C1",
           name: "Giá vốn hàng bán",
-          formula: "Σ số lượng × giá vốn dòng đơn ghi nhận",
+          formula: "Số lượng × giá vốn của từng dòng trong đơn đã giao",
           value: pnl.soldCogsVnd
         },
         {
           code: "C2",
           name: "Giá vốn hàng trả về kho",
-          formula: "Movement return_restock (return_receive_goods, GAP-P4-01)",
+          formula: "Giá vốn của hàng khách trả đã nhập lại kho",
           value: pnl.returnRestockCogsVnd
         },
         {
@@ -164,7 +164,7 @@ export function PnlTab({
         {
           code: "X",
           name: "Chi phí cố định & khác",
-          formula: "Chi phí nhóm fixed và other phát sinh trong kỳ",
+          formula: "Chi phí nhóm cố định và nhóm khác trong kỳ",
           value: pnl.fixedAndOtherExpenseVnd
         },
         {
@@ -183,17 +183,17 @@ export function PnlTab({
       className="min-w-0 space-y-4"
       role="tabpanel"
       id="finance-panel-pnl"
-      aria-label="Lãi / Lỗ (P&L)"
+      aria-label="Lãi / Lỗ"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-semibold text-[var(--fg)]">
-            Báo cáo Lãi / Lỗ (P&amp;L · BR-FIN-01..03)
+            Báo cáo Lãi / Lỗ
           </h2>
           <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
             Kỳ {period.label} ({formatVietnamDate(period.from)} –{" "}
             {formatVietnamDate(period.endInclusive)}, giờ Việt Nam)
-            {includeBackfilled ? " · Bao gồm đơn lịch sử (backfill)" : " · Không gồm đơn lịch sử"}
+            {includeBackfilled ? " · Bao gồm đơn lịch sử" : " · Không gồm đơn lịch sử"}
           </p>
         </div>
 
@@ -235,10 +235,10 @@ export function PnlTab({
 
           <div
             className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
-            aria-label="Chỉ số tổng hợp P&L"
+            aria-label="Chỉ số tổng hợp lãi lỗ"
           >
             <FinanceKpiCard
-              label="Đơn ghi nhận (BR-FIN-01)"
+              label="Đơn đã giao"
               value={formatCount(pnl.deliveredOrdersCount)}
             />
             <FinanceKpiCard
@@ -281,7 +281,7 @@ export function PnlTab({
                   Thác lãi / lỗ chi tiết (R1 → NP)
                 </h3>
                 <p className="text-[12px] text-[var(--muted)]">
-                  Đơn vị: VND nguyên có dấu · hiển thị trung thực số âm nếu phát sinh lỗ.
+                  Đơn vị: đồng. Số âm nghĩa là lỗ.
                 </p>
               </div>
               <Badge tone="neu">14 chỉ tiêu</Badge>
@@ -416,15 +416,15 @@ export function PnlTab({
                       value: pnl.operatingCostBreakdown.codSettlementFeesVnd
                     },
                     {
-                      label: "Xuất hàng thay thế (replacement_out)",
+                      label: "Xuất hàng thay thế",
                       value: pnl.operatingCostBreakdown.replacementOutCostVnd
                     },
                     {
-                      label: "Giảm trừ hàng thay thế hoàn kho (GAP-P4-01)",
+                      label: "Giảm trừ hàng thay thế hoàn kho",
                       value: -pnl.operatingCostBreakdown.replacementReturnedCostVnd
                     },
                     {
-                      label: "Hư hỏng trong kho (damage)",
+                      label: "Hư hỏng trong kho",
                       value: pnl.operatingCostBreakdown.damageMovementCostVnd
                     },
                     {

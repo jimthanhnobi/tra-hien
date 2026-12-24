@@ -15,7 +15,9 @@ import {
   type AdminReferralItemView,
   type AdminReferralPage
 } from "../../lib/marketing-api";
+import { SettingsApi, settingsKey, type SettingsValue } from "../../lib/settings-api";
 import { keepListWarm } from "../../lib/query-cache";
+import { useAdmin } from "../providers";
 import {
   CopyableText,
   DataTable,
@@ -39,7 +41,39 @@ const REFERRAL_STATUS_OPTIONS: readonly SelectOption[] = [
   ...REFERRAL_STATUSES.map((item) => ({ value: item.value, label: item.label }))
 ];
 
-export function ReferralsTab({ marketingApi }: { marketingApi: MarketingApi }) {
+/** The amounts the shop has set now. Without them (no permission, still loading) no amount is promised. */
+export function referralRulesText(values?: Readonly<Record<string, SettingsValue>>): string {
+  const amount = (key: string) => (typeof values?.[key] === "number" ? (values[key] as number) : null);
+  const discount = amount("referral.welcome_discount_vnd");
+  const minimum = amount("referral.welcome_min_order_vnd");
+  const days = amount("referral.qualify_after_days");
+  const perYear = amount("referral.max_rewards_per_year");
+  const setting = values?.["referral.reward_voucher"];
+  const reward = setting && typeof setting === "object" && !Array.isArray(setting) ? setting : null;
+  if (discount === null || minimum === null || days === null || perYear === null || typeof reward?.value !== "number") {
+    return "Khách mới dùng mã giới thiệu được giảm giá ở đơn đầu tiên. Khi đơn đó giao xong và không bị hủy, hoàn tiền hay đổi trả, người giới thiệu được tặng mã giảm giá. Mức giảm và quà tặng do chủ shop đặt trong phần Cài đặt.";
+  }
+  const gift = reward.type === "percent"
+    ? `${reward.value}%${typeof reward.max_discount_vnd === "number" ? ` (nhiều nhất ${formatVnd(reward.max_discount_vnd)})` : ""}`
+    : formatVnd(reward.value);
+  return `Khách mới dùng mã giới thiệu, đơn đầu tiên từ ${formatVnd(minimum)} được giảm ${formatVnd(discount)}. Sau ${days} ngày kể từ khi giao thành công, nếu đơn không bị hủy, hoàn tiền hay đang đổi trả, người giới thiệu được tặng mã giảm ${gift}, tối đa ${perYear} lần mỗi năm.`;
+}
+
+export function ReferralsTab({
+  marketingApi,
+  canReadSettings
+}: {
+  marketingApi: MarketingApi;
+  canReadSettings: boolean;
+}) {
+  const { api } = useAdmin();
+  const settingsQuery = useQuery({
+    queryKey: settingsKey("referral"),
+    queryFn: ({ signal }) => new SettingsApi(api).get("referral", signal),
+    enabled: canReadSettings,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false
+  });
   const [statusFilter, setStatusFilter] = useState("");
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const pageParams = paginationParams(pagination);
@@ -283,13 +317,10 @@ export function ReferralsTab({ marketingApi }: { marketingApi: MarketingApi }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 className="text-[16px] font-semibold text-[var(--fg)]">
-            Giới thiệu bạn bè (Referral)
+            Giới thiệu bạn bè
           </h2>
           <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--muted)]">
-            Theo dõi lượt giới thiệu theo quy tắc BR-MKT-05..08: đơn đầu tiên từ 500.000 ₫ được giảm
-            100.000 ₫; sau 7 ngày kể từ khi giao thành công (không hủy, không hoàn tiền thương mại,
-            không trả hàng mở), hệ thống tự động cấp voucher thưởng 150.000 ₫ (tối đa 20 lượt
-            thưởng/năm dương lịch VN).
+            {referralRulesText(settingsQuery.data?.values)}
           </p>
         </div>
       </div>

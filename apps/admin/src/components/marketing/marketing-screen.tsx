@@ -531,8 +531,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         badge={<Badge tone="primary">Tiếp thị &amp; Phân bổ nguồn</Badge>}
         description={
           <>
-            Điều phối chiến dịch gửi khách cũ tuân thủ Consent Gate (BR-MKT-01 / BR-CRM-09) và tạo
-            liên kết rút gọn{" "}
+            Gửi tin cho khách cũ đã đồng ý nhận tin và tạo liên kết rút gọn{" "}
             <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11.5px]">
               /r/&#123;code&#125;
             </code>{" "}
@@ -553,7 +552,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
       {activeTab === "campaigns" ? (
         <CampaignsTab user={user} marketingApi={marketingApi} />
       ) : activeTab === "referrals" ? (
-        <ReferralsTab marketingApi={marketingApi} />
+        <ReferralsTab marketingApi={marketingApi} canReadSettings={user.permissions.includes("settings.write")} />
       ) : activeTab === "vouchers" && canManageVouchers ? (
         <VouchersTab marketingApi={marketingApi} />
       ) : (

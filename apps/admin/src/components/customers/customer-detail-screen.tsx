@@ -241,7 +241,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
       count: Number(detail.stats.deliveredOrdersCount ?? 0)
     },
     { value: "campaigns", label: "Chiến dịch" },
-    { value: "preferences", label: "Sở thích & Consent" }
+    { value: "preferences", label: "Sở thích & đồng ý nhận tin" }
   ];
 
   return (
@@ -731,7 +731,7 @@ function CustomerAccountVerificationCard({
             Tài khoản web &amp; mở lịch sử đơn cũ
           </h2>
           <p className="text-xs text-[var(--muted)]">
-            Theo BR-IAM-04: tài khoản mới đăng ký trùng SĐT khách cũ chỉ xem được đơn hàng và địa chỉ tạo sau khi đăng ký cho tới khi cửa hàng xác minh SĐT.
+            Tài khoản mới đăng ký trùng SĐT khách cũ chỉ xem được đơn hàng và địa chỉ tạo sau khi đăng ký cho tới khi cửa hàng xác minh SĐT.
           </p>
         </div>
         <Badge tone={isVerified ? "ok" : "warn"} showDot>
@@ -1247,7 +1247,7 @@ function CorrectIdentityModal({
       }}
       size="lg"
       title="Đính chính danh tính khách hàng"
-      subtitle="Theo BR-CRM-04: sửa/xóa SĐT yêu cầu quyền customers.write; sửa nguồn tạo, nguồn tiếp cận và lịch sử mua cũ chỉ dành cho chủ cửa hàng (Owner)."
+      subtitle="Sửa hoặc xóa SĐT cần quyền sửa khách hàng. Nguồn tạo, nguồn tiếp cận và lịch sử mua cũ chỉ chủ shop sửa được."
       footer={
         <>
           <Button
@@ -1317,7 +1317,7 @@ function CorrectIdentityModal({
 
           {canCorrectOwnerIdentity && (
             <>
-              <FormField id="identity-origin" label="Nguồn tạo hồ sơ (Owner)">
+              <FormField id="identity-origin" label="Nguồn tạo hồ sơ (chỉ chủ shop)">
                 <Select
                   id="identity-origin"
                   searchable={false}
@@ -1331,7 +1331,7 @@ function CorrectIdentityModal({
                 />
               </FormField>
 
-              <FormField id="identity-source" label="Nguồn tiếp cận (Owner)">
+              <FormField id="identity-source" label="Nguồn tiếp cận (chỉ chủ shop)">
                 <Select
                   id="identity-source"
                   searchable="auto"
@@ -1830,7 +1830,7 @@ function CustomerPreferencesTab({
         <SectionCardHeader>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-              Đồng ý nhận tin (Consent)
+              Đồng ý nhận tin
             </h2>
             <p className="text-xs text-[var(--muted)]">
               Khách đồng ý hay đã ngừng nhận tin, theo từng kênh và loại tin.

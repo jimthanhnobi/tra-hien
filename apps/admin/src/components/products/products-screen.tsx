@@ -6,11 +6,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import type { ColumnDef, PaginationState, RowSelectionState, VisibilityState } from "@tanstack/react-table";
+import { functionalUpdate, type Updater } from "@tanstack/react-table";
+import type { ColumnDef, PaginationState, VisibilityState } from "@tanstack/react-table";
 import {
   Check,
   Copy,
-  Download,
   ExternalLink,
   Filter,
   MoreHorizontal,
@@ -24,13 +24,13 @@ import {
 import type { Auth } from "../../lib/api";
 import { categoryPath } from "../../lib/catalog-forms";
 import { cn } from "../../lib/cn";
+import { productsAddress, useAddressDraft, useListAddress } from "../../lib/list-address";
 import {
   ProductsApi,
   productIdPattern,
   productRoute,
   productsKey,
-  type ProductListRow,
-  type ProductQuery
+  type ProductListRow
 } from "../../lib/products-api";
 import {
   Button,
@@ -90,6 +90,7 @@ export type ProductsPage = "list" | "new" | "import" | { id: string };
 export type ProductUser = Auth["user"];
 type SummarySegmentId = "active-in" | "active-out" | "draft" | "archived";
 
+const DEFAULT_PAGE_SIZE = 10;
 const countFormat = new Intl.NumberFormat("vi-VN");
 const ProductEditor = dynamic(
   () => import("./product-editor").then((module) => module.ProductEditor),
@@ -108,7 +109,7 @@ export function ProductsScreen({ page, user }: { page: ProductsPage; user: Produ
   if (page === "list") {
     return (
       <div className="min-w-0">
-        <ProductList canWrite={canWrite} canReadInventory={canReadInventory} canSaveLayout={user.permissions.includes("settings.write")} />
+        <ProductList canWrite={canWrite} canReadInventory={canReadInventory} canFilterLowStock={user.permissions.includes("inventory.write")} canSaveLayout={user.permissions.includes("settings.write")} />
       </div>
     );
   }
@@ -133,7 +134,7 @@ export function ProductsScreen({ page, user }: { page: ProductsPage; user: Produ
                 Bạn chưa có quyền tạo sản phẩm
               </h1>
               <p className="text-[13px] text-[var(--muted)]">
-                Liên hệ quản trị viên để được cấp quyền quản lý danh mục (catalog.write).
+                Liên hệ quản trị viên để được cấp quyền quản lý danh mục.
               </p>
               <div className="pt-1">
                 <Link
@@ -182,15 +183,6 @@ const ProductPageHeader = memo(function ProductPageHeader({
             <span>Import Excel</span>
           </Link>
         )}
-        <Button
-          variant="outline"
-          size="md"
-          disabled
-          title="API xuất danh sách sản phẩm hiện chưa được đặc tả — đang chờ Owner chốt phạm vi."
-        >
-          <Download size={15} aria-hidden="true" />
-          <span>Xuất file</span>
-        </Button>
         {canWrite && (
           <Link
             href={`${productRoute}/new`}
@@ -450,7 +442,7 @@ const ProductRowActions = memo(function ProductRowActions({
           {canReadInventory && (
             <DropdownMenu.Item asChild>
               <Link
-                href="/inventory"
+                href={validId ? `/inventory?productId=${row.id}` : "/inventory"}
                 className="flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-[var(--fg)] outline-none hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
               >
                 <Warehouse size={14} aria-hidden="true" className="text-[var(--muted)]" />
@@ -470,10 +462,12 @@ const ProductRowActions = memo(function ProductRowActions({
 function ProductList({
   canWrite,
   canReadInventory,
+  canFilterLowStock,
   canSaveLayout
 }: {
   canWrite: boolean;
   canReadInventory: boolean;
+  canFilterLowStock: boolean;
   canSaveLayout: boolean;
 }) {
   const { api: admin, queries } = useAdmin();
@@ -488,28 +482,65 @@ function ProductList({
   const [seoDetail, setSeoDetail] = useState<{ row: ProductListRow; seo: ProductSeoInsight } | null>(null);
   const openSeoDetail = useCallback((row: ProductListRow, seo: ProductSeoInsight) => setSeoDetail({ row, seo }), []);
 
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  const [filters, setFilters] = useState<ProductQuery>({});
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 10
-  });
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [address, changeAddress] = useListAddress(productsAddress);
+  const q = address.q ?? "";
+  const { text: search, settled: settledSearch, type: setSearch, settle: settleSearch } = useAddressDraft(q);
+  const filters = useMemo(
+    () => ({
+      status: address.status,
+      // The server refuses the low-stock filter without inventory.write, so a shared link must not carry it in.
+      stock: address.stock === "low" && !canFilterLowStock ? undefined : address.stock,
+      category: address.category,
+      type: address.type,
+      material: address.material,
+      artisan: address.artisan
+    }),
+    [address, canFilterLowStock]
+  );
+  const pagination = useMemo<PaginationState>(
+    () => ({
+      pageIndex: Number(address.page ?? 1) - 1,
+      pageSize: Number(address.pageSize ?? DEFAULT_PAGE_SIZE)
+    }),
+    [address.page, address.pageSize]
+  );
+  const setPagination = useCallback(
+    (updater: Updater<PaginationState>) =>
+      changeAddress((current) => {
+        const next = functionalUpdate(updater, {
+          pageIndex: Number(current.page ?? 1) - 1,
+          pageSize: Number(current.pageSize ?? DEFAULT_PAGE_SIZE)
+        });
+        return {
+          ...current,
+          page: String(next.pageIndex + 1),
+          pageSize: next.pageSize === DEFAULT_PAGE_SIZE ? undefined : String(next.pageSize)
+        };
+      }),
+    [changeAddress]
+  );
 
-  const searchPending = search.trim() !== q;
+  const searchPending = search.trim() !== settledSearch;
   useEffect(() => {
     if (!searchPending) return;
     const trimmed = search.trim();
     const timer = window.setTimeout(
       () => {
-        setQ(trimmed);
-        setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+        settleSearch(trimmed);
+        changeAddress({ q: trimmed || undefined });
       },
       trimmed ? 450 : 0
     );
-    return () => window.clearTimeout(timer);
-  }, [search, searchPending]);
+    // A late address change would cancel a page that is already opening.
+    const leaving = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("a[href]")) window.clearTimeout(timer);
+    };
+    document.addEventListener("click", leaving, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("click", leaving, true);
+    };
+  }, [search, searchPending, settleSearch, changeAddress]);
 
   const params = useMemo(
     () => ({ ...paginationParams(pagination), ...filters, q: q || undefined }),
@@ -552,34 +583,25 @@ function ProductList({
   // Scoring reads the whole shop, so it runs from the button or the nightly job, never by itself when the page opens.
   const staleScores = !insights.isPlaceholderData && (insights.data?.items ?? []).some((item) => item.seo?.stale);
 
-  const setFilter = useCallback((key: keyof ProductQuery, value: string) => {
-    setFilters((previous) => ({ ...previous, [key]: value || undefined }));
-    setPagination((previous) => ({ ...previous, pageIndex: 0 }));
-    setRowSelection({});
-  }, []);
+  const setFilter = useCallback(
+    (key: keyof typeof filters, value: string) => changeAddress({ [key]: value || undefined }),
+    [changeAddress]
+  );
 
   const clearAllFilters = useCallback(() => {
     setSearch("");
-    setQ("");
-    setFilters({});
-    setPagination((previous) => ({ ...previous, pageIndex: 0 }));
-    setRowSelection({});
-  }, []);
+    settleSearch("");
+    changeAddress((current) => ({ pageSize: current.pageSize }));
+  }, [setSearch, settleSearch, changeAddress]);
 
-  const clearExtraFilters = useCallback(() => {
-    setFilters((previous) => ({
-      ...previous,
-      stock: undefined,
-      type: undefined,
-      material: undefined,
-      artisan: undefined
-    }));
-    setPagination((previous) => ({ ...previous, pageIndex: 0 }));
-    setRowSelection({});
-  }, []);
+  const clearExtraFilters = useCallback(
+    () => changeAddress({ stock: undefined, type: undefined, material: undefined, artisan: undefined }),
+    [changeAddress]
+  );
 
   const handleSelectSegment = useCallback((segment: SummarySegmentId) => {
-    setFilters((prev) => {
+    changeAddress((address) => {
+      const prev = { ...address, page: undefined };
       const current: SummarySegmentId | null =
         prev.status === "active" && prev.stock === "in"
           ? "active-in"
@@ -598,9 +620,7 @@ function ProductList({
       if (segment === "draft") return { ...prev, status: "draft", stock: undefined };
       return { ...prev, status: "archived", stock: undefined };
     });
-    setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-    setRowSelection({});
-  }, []);
+  }, [changeAddress]);
 
   const handleCopyText = useCallback(
     (label: string, value: string) => {
@@ -666,7 +686,7 @@ function ProductList({
           id: "open-inventory",
           dividerBefore: !validId && items.length > 0,
           label: "Xem tồn kho",
-          href: "/inventory",
+          href: validId ? `/inventory?productId=${row.id}` : "/inventory",
           icon: <Warehouse size={14} aria-hidden="true" />
         });
       }
@@ -996,9 +1016,6 @@ function ProductList({
         columns={columns}
         showRowNumbers
         getRowContextMenu={getProductContextMenu}
-        enableRowSelection
-        rowSelection={rowSelection}
-        onRowSelectionChange={setRowSelection}
         density={layout.density}
         columnVisibility={columnVisibility}
         columnOrder={columnOrder}
@@ -1090,7 +1107,7 @@ function ProductList({
                     ariaLabel="Tồn kho"
                     value={filters.stock ?? ""}
                     onValueChange={(next) => setFilter("stock", next)}
-                    options={STOCK_FILTER_OPTIONS}
+                    options={canFilterLowStock ? STOCK_FILTER_OPTIONS : STOCK_FILTER_OPTIONS.filter((option) => option.value !== "low")}
                   />
                 </div>
 

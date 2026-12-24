@@ -40,7 +40,7 @@ import { ExpensesTab } from "./expenses-tab";
 import { RevenueExportTab } from "./revenue-export-tab";
 
 const FINANCE_TABS: readonly SegmentedTabItem[] = [
-  { value: "pnl", label: "Lãi / Lỗ (P&L)" },
+  { value: "pnl", label: "Lãi / Lỗ" },
   { value: "channels-cashflow", label: "Kênh & Dòng tiền" },
   { value: "products-customers", label: "Sản phẩm & Khách hàng" },
   { value: "expenses", label: "Chi phí vận hành" },
@@ -137,7 +137,7 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
     <div className="min-w-0 space-y-5">
       <PageHeader
         title="Báo cáo tài chính & Quản lý chi phí"
-        description="Số liệu ghi nhận theo múi giờ Việt Nam (Asia/Ho_Chi_Minh), khoảng nửa mở [từ ngày, đến ngày) theo chuẩn BR-FIN-01..08."
+        description="Doanh thu tính theo ngày giao hàng thành công, giờ Việt Nam."
         badge={<Badge tone="primary">Tài chính</Badge>}
       />
 
@@ -252,7 +252,7 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
                 <div className="shrink-0 pb-1">
                   <CheckboxField
                     id="finance-include-backfilled"
-                    label="Gồm đơn lịch sử (backfill)"
+                    label="Gồm đơn lịch sử"
                     checked={includeBackfilled}
                     onChange={setIncludeBackfilled}
                   />
@@ -268,11 +268,7 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
                 <span className="tabular-nums">
                   {formatVietnamDate(period.from)} – {formatVietnamDate(period.endInclusive)}
                 </span>
-                , giờ VN · API{" "}
-                <code className="rounded bg-[var(--canvas)] px-1 py-0.5 font-mono text-[11.5px] text-[var(--fg-2)]">
-                  [{period.from}, {period.to})
-                </code>
-                )
+                , giờ Việt Nam)
               </span>
             </div>
 

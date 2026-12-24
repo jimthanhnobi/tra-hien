@@ -662,7 +662,7 @@ const MonthlyRevenueDeck = memo(function MonthlyRevenueDeck({
               </span>
             </div>
           ) : (
-            <Badge tone="primary">BR-FIN-01/02</Badge>
+            <Badge tone="primary">Đơn đã giao</Badge>
           )}
         </SectionCardHeader>
 
@@ -688,7 +688,7 @@ const MonthlyRevenueDeck = memo(function MonthlyRevenueDeck({
           <dl className="m-0 grid min-w-0 grid-cols-2 gap-2.5">
             <div className="min-w-0 rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3 py-2.5">
               <dt className="text-[12px] font-medium text-[var(--muted)]">
-                Tiền hàng (R1)
+                Tiền hàng
               </dt>
               <dd className="mt-1 break-words text-[15px] font-bold text-[var(--fg)] tabular-nums sm:text-[16px]">
                 {formatVnd(revenue.grossMerchandiseVnd)}
@@ -725,7 +725,7 @@ const MonthlyRevenueDeck = memo(function MonthlyRevenueDeck({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
             {avgOrderR1Vnd !== null && (
               <span className="font-medium text-[var(--fg-2)]">
-                TB/đơn (R1): {formatVnd(avgOrderR1Vnd)}
+                Trung bình mỗi đơn: {formatVnd(avgOrderR1Vnd)}
               </span>
             )}
             {refundRateLabel !== null && (
@@ -735,7 +735,7 @@ const MonthlyRevenueDeck = memo(function MonthlyRevenueDeck({
             )}
           </div>
           <span className="tabular-nums">
-            Kỳ {formatVietnamDate(revenue.fromDateVn)}–{formatVietnamDate(revenue.toDateVn)} · BR-FIN-01/02
+            Kỳ {formatVietnamDate(revenue.fromDateVn)}–{formatVietnamDate(revenue.toDateVn)}
           </span>
         </SectionCardFooter>
       </SectionCard>
@@ -1366,7 +1366,7 @@ export function DashboardScreen({ auth }: { auth: Auth }) {
             {data.operations !== null && (
               <div
                 role="group"
-                aria-label="Trạng thái outbox hệ thống"
+                aria-label="Thông báo hệ thống gửi lỗi"
                 className={cn(
                   "flex min-w-0 flex-col justify-between gap-3 rounded-[var(--radius-card)] border p-4 shadow-[var(--shadow-xs)]",
                   data.operations.deadOutboxCount > 0

@@ -360,7 +360,7 @@ export function SeoPageCheckPanel({
       <SectionCardHeader>
         <div className="min-w-0 flex-1 space-y-1.5">
           <h4 className="text-[14.5px] font-semibold leading-5 text-[var(--fg)]">
-            Điểm SEO (BR-SEO-61)
+            Điểm SEO
           </h4>
           {hasSavedId && data ? (
             <div className="flex flex-wrap items-center gap-2">

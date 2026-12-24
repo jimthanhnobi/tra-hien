@@ -79,7 +79,7 @@ function PasswordPolicyChecklist({
       className="rounded-[var(--radius)] border border-[var(--border-soft)] bg-[var(--canvas)] px-3.5 py-2.5"
     >
       <p className="text-[12px] font-semibold text-[var(--fg-2)]">
-        Tiêu chuẩn mật khẩu (BR-IAM-01)
+        Tiêu chuẩn mật khẩu
       </p>
       <ul className="mt-1.5 space-y-1 text-[12px]" aria-label="Danh sách kiểm tra mật khẩu">
         {rules.map((rule) => (
@@ -270,7 +270,7 @@ function CreateStaffModalInner({
       nextErrors.initialPassword = "Mật khẩu tối đa 1.024 ký tự.";
     } else if (!passwordCheck.valid) {
       nextErrors.initialPassword =
-        "Mật khẩu tạm thời chưa đáp ứng đủ 5 tiêu chuẩn bảo mật BR-IAM-01.";
+        "Mật khẩu tạm thời chưa đáp ứng đủ 5 tiêu chuẩn bảo mật.";
     }
 
     const allowedRoles = selectedRoles.filter(
@@ -775,7 +775,7 @@ function ResetPasswordModalInner({
       nextErrors.newPassword = "Mật khẩu tối đa 1.024 ký tự.";
     } else if (!policy.valid) {
       nextErrors.newPassword =
-        "Mật khẩu tạm thời chưa đáp ứng đủ 5 tiêu chuẩn bảo mật BR-IAM-01.";
+        "Mật khẩu tạm thời chưa đáp ứng đủ 5 tiêu chuẩn bảo mật.";
     }
 
     if (confirmPassword !== newPassword) {
@@ -870,7 +870,7 @@ function ResetPasswordModalInner({
 
           <Alert
             tone="warn"
-            title="Thu hồi phiên ngay lập tức (BR-IAM-06)"
+            title="Thu hồi phiên ngay lập tức"
             icon={<ShieldAlert size={17} aria-hidden="true" />}
           >
             Mọi phiên đăng nhập hiện tại của tài khoản này sẽ bị đăng xuất ngay lập tức và

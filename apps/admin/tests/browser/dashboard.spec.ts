@@ -175,7 +175,7 @@ test("owner sees all permission-scoped KPIs, VND monthly revenue, inventory aler
   await expect(page.getByRole("link", { name: /Biến thể tồn kho thấp 6/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Lệch đối soát kho 1/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Hẹn chăm sóc hôm nay 7/ })).toBeVisible();
-  await expect(page.getByLabel("Trạng thái outbox hệ thống")).toContainText("2");
+  await expect(page.getByLabel("Thông báo hệ thống gửi lỗi")).toContainText("2");
 });
 
 test("sales without finance.read or inventory.write sees operational counts only with zero VND or stock alert leakage", async ({ page }) => {

@@ -25,6 +25,7 @@ import {
   type Variant,
   type VariantPatch
 } from "../../lib/products-api";
+import { productInsightsKey } from "../../lib/product-insights";
 import { useAdmin } from "../providers";
 import { SeoPageCheckPanel } from "../seo/seo-page-check-panel";
 import {
@@ -223,6 +224,8 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   const invalidateRelatedCaches = useCallback(() => {
     void queries.invalidateQueries({ queryKey: [...productsKey, "list"] });
     void queries.invalidateQueries({ queryKey: [...productsKey, "summary"] });
+    // The list's price, discount and stock columns.
+    void queries.invalidateQueries({ queryKey: productInsightsKey });
     void queries.invalidateQueries({ queryKey: ["catalog", "product", id] });
     void queries.invalidateQueries({ queryKey: ["catalog", "product-search"] });
   }, [queries, id]);

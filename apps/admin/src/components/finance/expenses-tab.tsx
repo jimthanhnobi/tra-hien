@@ -11,7 +11,7 @@ import {
   type ExpensePage,
   type ExpenseView
 } from "../../lib/finance-api";
-import { MarketingApi, marketingQueryKeys, type CampaignPage } from "../../lib/marketing-api";
+import { MarketingApi, marketingQueryKeys } from "../../lib/marketing-api";
 import { useAdmin } from "../providers";
 import {
   EXPENSE_CATEGORIES,
@@ -197,17 +197,17 @@ export function ExpensesTab({
     refetchOnWindowFocus: false
   });
 
-  const campaignsQuery = useQuery<CampaignPage>({
+  const campaignsQuery = useQuery({
     queryKey: marketingQueryKeys.campaignOptions,
-    queryFn: ({ signal }) => marketingApi.listCampaigns({ page: 1, pageSize: 100 }, signal),
+    queryFn: ({ signal }) => marketingApi.listAllCampaigns(signal),
     enabled: permissions.canWriteMarketingCampaigns && permissions.canSpendMarketing,
     ...keepListWarm,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
   const campaignOptions = useMemo(
-    () => campaignsQuery.data?.items ?? [],
-    [campaignsQuery.data?.items]
+    () => campaignsQuery.data ?? [],
+    [campaignsQuery.data]
   );
   const campaignById = useMemo(
     () => new Map(campaignOptions.map((c) => [c.id, c])),
@@ -643,7 +643,7 @@ export function ExpensesTab({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[16px] font-semibold text-[var(--fg)]">Quản lý Chi phí (P4-01)</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--fg)]">Quản lý Chi phí</h2>
           <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
             Kỳ {period.label} ({formatVietnamDate(period.from)} –{" "}
             {formatVietnamDate(period.endInclusive)}). Sửa / xóa trong vòng 30 ngày kể từ lúc tạo;
@@ -674,7 +674,7 @@ export function ExpensesTab({
           </div>
         ) : (
           <Badge tone="neu">
-            Chỉ xem — cần quyền finance.write hoặc marketing.spend để ghi chi phí
+            Chỉ xem, bạn chưa có quyền ghi chi phí
           </Badge>
         )}
       </div>
@@ -682,9 +682,9 @@ export function ExpensesTab({
       {!permissions.canReadFinance ? (
         <div className="min-w-0 space-y-4">
           <PermissionGateNotice
-            title="Xem danh sách chi phí yêu cầu quyền finance.read"
+            title="Xem danh sách chi phí yêu cầu quyền xem báo cáo tài chính"
             requiredPermissions={["finance.read"]}
-            detail="Tài khoản hiện tại có quyền finance.write hoặc marketing.spend nên bạn vẫn có thể tạo khoản chi phí mới và sao chép chi phí cố định theo tháng bằng các nút ở trên, mà không cần tải danh sách tổng hợp."
+            detail="Bạn vẫn ghi được chi phí bằng các nút ở trên, chỉ không xem được danh sách tổng hợp."
           />
 
           {sessionCreated.length > 0 && (
@@ -1167,7 +1167,7 @@ export function ExpensesTab({
           if (!copyMutation.isPending) setCopyOpen(nextOpen);
         }}
         title="Copy chi phí cố định sang tháng mới"
-        subtitle="Sao chép toàn bộ khoản thuộc nhóm Chi phí cố định (fixed) từ tháng nguồn sang ngày mùng 01 tháng đích. Hệ thống dùng Idempotency-Key và tự động bỏ qua khoản trùng lặp."
+        subtitle="Sao chép toàn bộ khoản thuộc nhóm Chi phí cố định từ tháng nguồn sang ngày mùng 01 tháng đích. Khoản đã chép rồi được tự động bỏ qua, bấm lại không bị ghi hai lần."
         size="md"
         footer={
           <>

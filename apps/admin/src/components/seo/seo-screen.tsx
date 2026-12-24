@@ -312,9 +312,7 @@ function SeoAuditTab() {
         value={auditedPages !== null ? `${numberFormat.format(auditedPages)} trang` : "0 trang"}
         note={
           report
-            ? `Lần chạy gần nhất: ${formatDateTime(report.ranAt)} · SITE_INDEXABLE: ${
-                report.siteIndexable ? "Bật (true)" : "Tắt (false)"
-              }`
+            ? `Lần chạy gần nhất: ${formatDateTime(report.ranAt)} · ${report.siteIndexable ? "Google được phép tìm thấy web" : "Web đang chặn Google"}`
             : undefined
         }
         segments={summarySegments}
@@ -339,7 +337,7 @@ function SeoAuditTab() {
         onRefresh={() => {
           void auditQuery.refetch();
         }}
-        getRowId={(item) => `${item.code}-${item.entityType}-${item.path}`}
+        getRowId={(item) => `${item.code}-${item.entityType}-${item.path}-${item.detail}`}
         getRowContextMenu={getRowContextMenu}
         itemUnitLabel="vấn đề"
         emptyMessage="Không phát hiện lỗi hay cảnh báo SEO nào trong bộ lọc hiện tại."

@@ -250,3 +250,11 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-DATA-DELETE-01` | `CONFIRMED_CONFLICT` | `03-database.md:16` ghi không xóa cứng dữ liệu nghiệp vụ, danh sách ngoại lệ không có danh mục, chất liệu, nghệ nhân. `BR-CAT-06` (`04-business-rules.md:51–56`) cho xóa ba loại này theo chỉ đạo `24/12/2026`. | A (code đang theo `BR-CAT-06`): thêm "danh mục, chất liệu, nghệ nhân theo BR-CAT-06" vào ngoại lệ ở `03-database.md`. B: bỏ quyền xóa, chỉ cho ẩn hoặc lưu trữ. | `PROPOSED` về câu chữ `03-database.md` |
 | `GAP-API-INVENTORY-01` | `MISSING_CONTRACT` | Code có nhưng `05-api.md` chưa ghi: `variantId` và `productId` của `GET admin/inventory` (`:190`); `sku`, `productName`, `variantName` trong dòng phiếu nhập, dòng kiểm kê và sổ kho; `articleCount` trong `admin/categories\|materials\|artisans/{id}/usage` (`:135`). | Bổ sung `05-api.md` cùng lượt với `GAP-INV-SUMMARY-01`. Đây là phần thêm để hiển thị và lọc, không đổi quyền, không trả giá vốn. | `IMPLEMENTED_BUT_NOT_CONFIRMED`; bổ sung `05-api.md`: `PROPOSED` |
 | `GAP-API-PDP-QTY-01` | `MISSING_CONTRACT` | `BR-CRT-02` (`04-business-rules.md:124`) giới hạn số lượng theo `orders.max_quantity_per_line_web`, hàng độc bản tối đa 1. `05-api.md` không cho trang sản phẩm biết hai giới hạn này: `StoreVariant` không có cờ độc bản, `store/settings` không có mức tối đa. | A (code đang theo): trang sản phẩm dừng ở 10, là mức mặc định trong `03-database.md:172`; máy chủ vẫn cắt theo mức thật và khách được báo số đã thêm. B: `StoreVariant` trả thêm `maxQuantity` (1 với hàng độc bản, mức cài đặt với hàng khác, không phụ thuộc tồn kho nên không lộ số tồn) để nút tăng dừng đúng chỗ. Đề xuất B. | `PROPOSED` |
+
+## Màn quản trị sản phẩm (`25/12/2026`)
+
+> Chưa sửa `docs/spec/`. Dòng dưới chờ Owner quyết định.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `PROPOSED` |

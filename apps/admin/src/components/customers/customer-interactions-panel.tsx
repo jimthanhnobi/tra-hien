@@ -311,7 +311,7 @@ export function CustomerInteractionsPanel({
               Lịch sử tương tác &amp; hẹn chăm sóc ({totalItems})
             </h2>
             <p className="text-xs text-[var(--muted)]">
-              Mọi mốc thời gian hiển thị theo giờ Việt Nam (Asia/Ho_Chi_Minh). Tương tác chiến dịch được hệ thống ghi tự động và chỉ đọc.
+              Mọi mốc thời gian hiển thị theo giờ Việt Nam. Tương tác chiến dịch được hệ thống ghi tự động và chỉ đọc.
             </p>
           </div>
           {canEdit && (

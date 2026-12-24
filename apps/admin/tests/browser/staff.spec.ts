@@ -240,7 +240,7 @@ test("Owner manages staff: list pagination, create with CSRF, edit roles, reset 
   // List renders with BR-IAM-07 notice, STT, self badge, roles & status badges
   const main = page.getByRole("main");
   await expect(page.getByRole("heading", { name: "Nhân viên & Phân quyền" })).toBeVisible();
-  await expect(page.getByText("Lưu ý bảo mật tài khoản (BR-IAM-07)")).toBeVisible();
+  await expect(page.getByText("Lưu ý bảo mật tài khoản")).toBeVisible();
   await expect(main.getByText("Chủ Shop Trà Tâm Giao", { exact: true })).toBeVisible();
   await expect(main.getByText("Bạn", { exact: true })).toBeVisible();
   await expect(main.getByText("Chờ đổi mật khẩu")).toBeVisible();
@@ -269,7 +269,7 @@ test("Owner manages staff: list pagination, create with CSRF, edit roles, reset 
   await createModal.getByLabel(/^Mật khẩu tạm thời/).fill("weak");
   await createModal.getByRole("button", { name: "Tạo tài khoản" }).click();
   await expect(
-    createModal.getByText(/chưa đáp ứng đủ 5 tiêu chuẩn bảo mật BR-IAM-01/)
+    createModal.getByText(/chưa đáp ứng đủ 5 tiêu chuẩn bảo mật/)
   ).toBeVisible();
   expect(mock.writes).toHaveLength(0);
 
@@ -341,7 +341,7 @@ test("Owner manages staff: list pagination, create with CSRF, edit roles, reset 
   await page.getByRole("menuitem", { name: "Đặt lại mật khẩu", exact: true }).click();
   const resetModal = getModal(page, "Đặt lại mật khẩu nhân viên");
   await expect(resetModal).toBeVisible();
-  await expect(resetModal.getByText(/Thu hồi phiên ngay lập tức \(BR-IAM-06\)/)).toBeVisible();
+  await expect(resetModal.getByText(/Thu hồi phiên ngay lập tức/)).toBeVisible();
 
   await resetModal.getByLabel(/^Mật khẩu tạm thời mới/).fill("short");
   await resetModal.getByLabel(/^Xác nhận mật khẩu tạm thời/).fill("mismatch");

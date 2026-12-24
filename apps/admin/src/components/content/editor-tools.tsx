@@ -370,13 +370,13 @@ export function RichTools({
 
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-[220px] flex-1">
-              <FormField id={`${uploadInputId}-product`} label="ID sản phẩm">
+              <FormField id={`${uploadInputId}-product`} label="Mã sản phẩm">
                 <Input
                   id={`${uploadInputId}-product`}
                   size="sm"
                   value={product}
                   onChange={(event) => setProduct(event.target.value)}
-                  placeholder="UUID sản phẩm"
+                  placeholder="Dán mã sản phẩm hoặc bấm chọn"
                   className="font-mono"
                 />
               </FormField>
@@ -501,13 +501,13 @@ export function ReferenceFields({
           />
         </FormField>
 
-        <FormField id={`${fieldId}-id`} label="ID mục liên kết">
+        <FormField id={`${fieldId}-id`} label="Mã mục liên kết">
           <Input
             id={`${fieldId}-id`}
             value={id}
             disabled={disabled}
             onChange={(event) => setId(event.target.value)}
-            placeholder="UUID mục cần liên kết"
+            placeholder="Dán mã mục cần liên kết hoặc bấm chọn"
             className="font-mono"
           />
         </FormField>

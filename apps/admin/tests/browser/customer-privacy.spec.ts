@@ -236,7 +236,7 @@ test("the export is a file only: nothing stays in the browser or its log", async
 test("a withdrawn consent is recorded with what the customer said", async ({ page }) => {
   const api = await fixture(page);
   await open(page);
-  await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
+  await page.getByRole("tab", { name: "Sở thích & đồng ý nhận tin" }).click();
   await page.getByRole("button", { name: /Ghi khách ngừng nhận: Thông tin sản phẩm mới qua Zalo cá nhân/ }).click();
   const modal = getModal(page, "Ghi thay đổi đồng ý nhận tin");
   await axe(page);
@@ -259,7 +259,7 @@ test("a withdrawn consent is recorded with what the customer said", async ({ pag
 test("a consent save without an answer is looked up instead of reported as an error", async ({ page }) => {
   const api = await fixture(page);
   await open(page);
-  await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
+  await page.getByRole("tab", { name: "Sở thích & đồng ý nhận tin" }).click();
   await page.getByRole("button", { name: /Ghi khách ngừng nhận: Thông tin sản phẩm mới/ }).click();
   const modal = getModal(page, "Ghi thay đổi đồng ý nhận tin");
   await modal.getByLabel(/Khách nói khi nào/).fill("Khách nhắn Zalo");
@@ -339,6 +339,6 @@ test("each action needs its own permission", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Xuất dữ liệu của khách" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Gộp hồ sơ trùng vào đây" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Xóa dữ liệu cá nhân" })).toHaveCount(0);
-  await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
+  await page.getByRole("tab", { name: "Sở thích & đồng ý nhận tin" }).click();
   await expect(page.getByRole("button", { name: "Ghi thay đổi" })).toHaveCount(0);
 });

@@ -389,6 +389,7 @@ async function setupFixture(
       const filtered = stockRows
         .filter(row => !q || `${row.sku} ${row.productName} ${row.variantName ?? ""}`.toLowerCase().includes(q))
         .filter(row => !type || row.productTypeId === type)
+        .filter(row => !url.searchParams.has("productId") || row.productId === url.searchParams.get("productId"))
         .filter(row => !url.searchParams.has("variantId") || row.variantId === url.searchParams.get("variantId"))
         .filter(row => {
           if (!status) return true;
@@ -814,7 +815,7 @@ test("P1-13-B03 stock list filters, pagination, and P1 alerts panel with dead ou
   await page.goto("/inventory");
 
   // Alerts panel verifies low stock, missing stock level mismatch, and deadAlertOutboxCount warning.
-  await expect(page.getByText(/Có 2 thông điệp cảnh báo kho trong hàng đợi gặp lỗi/)).toBeVisible();
+  await expect(page.getByText(/Có 2 cảnh báo kho chưa gửi được/)).toBeVisible();
   await expect(page.getByRole("table", { name: /lệch đối soát sổ kho/i }).getByText("Thiếu dòng tồn kho")).toBeVisible();
   await page.getByRole("button", { name: "Làm mới cảnh báo" }).click();
   expect(fx.calls.filter(c => c.path === "inventory/alerts").length).toBeGreaterThanOrEqual(2);
@@ -912,7 +913,7 @@ test("P1-13-B05 opening-import dry-run -> apply, file switch invalidation, commi
   const fx = await setupFixture(page);
   await page.goto("/inventory/opening-import");
   const fileInput = page.getByLabel("Tệp tồn đầu kỳ (.csv, .xlsx)");
-  const dryRunBtn = page.getByRole("button", { name: "Chạy thử (Dry-run)" });
+  const dryRunBtn = page.getByRole("button", { name: "Chạy thử", exact: true });
   const applyBtn = page.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" });
 
   const resultRegion = page.getByRole("region", { name: "Chi tiết từng dòng nhập tồn đầu kỳ" });
@@ -1862,4 +1863,41 @@ test("nhân viên thiếu quyền không thấy nút sửa giá vốn; hộp tho
   const overflow = await dialog.evaluate(root => [...root.querySelectorAll("*")].filter(el => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(el => el.className));
   expect(overflow).toEqual([]);
   await phone.close();
+});
+
+test("stock opened from one product shows that product only, and the whole stock on request", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory?productId=${prodA}`);
+  await expect(page.getByRole("status").filter({ hasText: /Đang xem tồn kho của: / })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /AM-TD-0001/ }).first()).toBeVisible();
+  await expect(page.getByRole("table", { name: "Danh sách tồn kho theo biến thể" }).getByRole("cell", { name: /CH-MT-0002/ })).toHaveCount(0);
+  // The totals cannot be narrowed to one product, so they are not shown beside it.
+  await expect(page.getByRole("heading", { name: "Tổng hàng tồn" })).toHaveCount(0);
+  expect(fx.calls.filter(c => c.path === "inventory" && c.query.get("pageSize") === "20").every(c => c.query.get("productId") === prodA)).toBe(true);
+  await page.getByRole("button", { name: "Xem cả kho" }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+  await expect(page.getByRole("table", { name: "Danh sách tồn kho theo biến thể" }).getByRole("cell", { name: /CH-MT-0002/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tổng hàng tồn" })).toBeVisible();
+});
+
+test("an opening import that lost its answer points to the stock ledger instead of calling it a failure", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto("/inventory/opening-import");
+  await page.getByLabel("Tệp tồn đầu kỳ (.csv, .xlsx)").setInputFiles({ name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("sku,quantity,unit_cost_vnd\nAM-TD-0001,5,100000\n") });
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" })).toBeEnabled();
+  const apply = async () => {
+    await page.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" }).click();
+  };
+  fx.setOpeningNext(() => ({ status: 502, json: {} }));
+  await apply();
+  await expect(page.getByText("Chưa rõ kết quả", { exact: true })).toBeVisible();
+  fx.setOpeningNext(() => ({
+    status: 200,
+    json: { dryRun: false, committed: false, validRows: 0, invalidRows: 1, rows: [{ row: 2, sku: "AM-TD-0001", variantId: varA, errors: [{ column: "sku", code: "opening_already_recorded", message: "Đã có biến động kho" }] }] }
+  }));
+  await apply();
+  await expect(page.getByRole("alert").filter({ hasText: "Có thể lần trước đã ghi xong" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Chưa thể ghi tồn đầu kỳ" })).toHaveCount(0);
 });

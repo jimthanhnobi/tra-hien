@@ -64,9 +64,9 @@ export function CarrierFields() {
           label="Hãng vận chuyển"
           name="carrierName"
           required
-          maxLength={200}
+          maxLength={100}
         />
-        <Field label="Mã vận đơn" name="trackingCode" maxLength={200} />
+        <Field label="Mã vận đơn" name="trackingCode" maxLength={100} />
         <Field
           label="Phí giao thực trả (₫)"
           name="shippingCostVnd"
@@ -536,7 +536,7 @@ function EditShipmentForm({
             label={shipmentFields[field]}
             name={field}
             type={field === "trackingCode" ? "text" : "number"}
-            maxLength={field === "trackingCode" ? 200 : undefined}
+            maxLength={field === "trackingCode" ? 100 : undefined}
             min={field === "trackingCode" ? undefined : 0}
             step={field === "trackingCode" ? undefined : 1}
             value={draft?.dirty[field] ?? fieldValue(shipment, field)}

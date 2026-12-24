@@ -19,6 +19,7 @@ import {
 import { LIVE_REFRESH_MS, type Auth } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { isUuid } from "../../lib/inventory-forms";
+import { ordersAddress, useListAddress } from "../../lib/list-address";
 import {
   OrdersApi,
   ordersKey,
@@ -67,11 +68,6 @@ import { Settlements } from "./settlements";
 
 export type OrdersPage =
   | "list"
-  | {
-      kind: "list";
-      initialStatus?: OrderQuery["status"];
-      initialFlag?: OrderQuery["flag"];
-    }
   | "new"
   | "settlements"
   | { kind: "settlements"; initialType?: "cod" | "bank_transfer" }
@@ -120,20 +116,7 @@ export function OrdersScreen({
     );
   }
 
-  const initialStatus =
-    typeof page === "object" && "kind" in page ? page.initialStatus : undefined;
-  const initialFlag =
-    typeof page === "object" && "kind" in page ? page.initialFlag : undefined;
-
-  return (
-    <OrdersList
-      key={`${initialStatus ?? ""}|${initialFlag ?? ""}`}
-      api={orders}
-      user={user}
-      initialStatus={initialStatus}
-      initialFlag={initialFlag}
-    />
-  );
+  return <OrdersList api={orders} user={user} />;
 }
 
 function Denied() {
@@ -193,6 +176,8 @@ function OrderNotFound() {
     </SectionCard>
   );
 }
+
+const DEFAULT_PAGE_SIZE = 20;
 
 const sorts = {
   "placedAt:desc": "Đặt gần đây",
@@ -319,25 +304,26 @@ const StatusFilterBar = memo(function StatusFilterBar({
 
 function OrdersList({
   api,
-  user,
-  initialStatus,
-  initialFlag
+  user
 }: {
   api: OrdersApi;
   user: Auth["user"];
-  initialStatus?: OrderQuery["status"];
-  initialFlag?: OrderQuery["flag"];
 }) {
   const inLayout = useOrdersLayout();
   const fromDateId = useId();
   const toDateId = useId();
-  const [query, setQuery] = useState<OrderQuery>({
-    page: 1,
-    pageSize: 20,
-    status: initialStatus,
-    flag: initialFlag
-  });
-  const [customerLabel, setCustomerLabel] = useState("");
+  const [address, changeAddress] = useListAddress(ordersAddress);
+  // Who is being filtered and the search text stay out of the address: they are personal data.
+  const [customer, setCustomer] = useState<{ id: string; label: string }>();
+  const query = useMemo(
+    () => ({
+      ...address,
+      page: Number(address.page ?? 1),
+      pageSize: Number(address.pageSize ?? DEFAULT_PAGE_SIZE),
+      customerId: customer?.id
+    }) as OrderQuery,
+    [address, customer?.id]
+  );
   const [draft, setDraft] = useState("");
   const [term, setTerm] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -349,12 +335,12 @@ function OrdersList({
     const timer = window.setTimeout(
       () => {
         setTerm(trimmed);
-        setQuery(previous => ({ ...previous, page: 1 }));
+        changeAddress({});
       },
       trimmed ? 450 : 0
     );
     return () => window.clearTimeout(timer);
-  }, [draft, searchPending]);
+  }, [draft, searchPending, changeAddress]);
 
   const list = useQuery({
     queryKey: [...ordersKey, "list", query, term],
@@ -368,20 +354,26 @@ function OrdersList({
   });
 
   const filter = useCallback(
-    <K extends keyof OrderQuery>(key: K, value: OrderQuery[K]) => {
-      setQuery(previous => ({ ...previous, [key]: value, page: 1 }));
+    (key: keyof typeof address, value: string | undefined) =>
+      changeAddress({ [key]: value }),
+    [changeAddress]
+  );
+
+  const filterCustomer = useCallback(
+    (next?: { id: string; label: string }) => {
+      setCustomer(next);
+      changeAddress({});
     },
-    []
+    [changeAddress]
   );
 
   const clearSecondaryFilters = useCallback(() => {
-    setQuery(previous => ({
-      page: 1,
-      pageSize: previous.pageSize ?? 20,
-      status: previous.status
+    changeAddress(current => ({
+      pageSize: current.pageSize,
+      status: current.status
     }));
-    setCustomerLabel("");
-  }, []);
+    setCustomer(undefined);
+  }, [changeAddress]);
 
   const activeFilterCount = [
     query.paymentStatus,
@@ -406,17 +398,22 @@ function OrdersList({
     (
       updater: PaginationState | ((old: PaginationState) => PaginationState)
     ) => {
-      setQuery(current => {
+      changeAddress(current => {
         const currentPage: PaginationState = {
-          pageIndex: (current.page ?? 1) - 1,
-          pageSize: current.pageSize ?? 20
+          pageIndex: Number(current.page ?? 1) - 1,
+          pageSize: Number(current.pageSize ?? DEFAULT_PAGE_SIZE)
         };
         const next =
           typeof updater === "function" ? updater(currentPage) : updater;
-        return { ...current, page: next.pageIndex + 1, pageSize: next.pageSize };
+        return {
+          ...current,
+          page: String(next.pageIndex + 1),
+          pageSize:
+            next.pageSize === DEFAULT_PAGE_SIZE ? undefined : String(next.pageSize)
+        };
       });
     },
-    []
+    [changeAddress]
   );
 
   const getRowContextMenu = useCallback(
@@ -610,10 +607,7 @@ function OrdersList({
             label="Thanh toán"
             value={query.paymentStatus ?? ""}
             onValueChange={val =>
-              filter(
-                "paymentStatus",
-                (val || undefined) as OrderQuery["paymentStatus"]
-              )
+              filter("paymentStatus", val || undefined)
             }
             options={PAYMENT_FILTER_OPTIONS}
             size="sm"
@@ -623,7 +617,7 @@ function OrdersList({
             label="Kênh bán"
             value={query.channel ?? ""}
             onValueChange={val =>
-              filter("channel", (val || undefined) as OrderQuery["channel"])
+              filter("channel", val || undefined)
             }
             options={CHANNEL_FILTER_OPTIONS}
             size="sm"
@@ -633,7 +627,7 @@ function OrdersList({
             label="Nguồn đơn"
             value={query.origin ?? ""}
             onValueChange={val =>
-              filter("origin", (val || undefined) as OrderQuery["origin"])
+              filter("origin", val || undefined)
             }
             options={ORIGIN_FILTER_OPTIONS}
             size="sm"
@@ -643,7 +637,7 @@ function OrdersList({
             label="Cần xử lý"
             value={query.flag ?? ""}
             onValueChange={val =>
-              filter("flag", (val || undefined) as OrderQuery["flag"])
+              filter("flag", val || undefined)
             }
             options={FLAG_FILTER_OPTIONS}
             size="sm"
@@ -678,7 +672,7 @@ function OrdersList({
         <SelectField
           label="Sắp xếp"
           value={query.sort ?? "placedAt:desc"}
-          onValueChange={val => filter("sort", val as OrderQuery["sort"])}
+          onValueChange={val => filter("sort", val === "placedAt:desc" ? undefined : val)}
           options={SORT_OPTIONS}
           size="sm"
           searchable={false}
@@ -689,16 +683,13 @@ function OrdersList({
             {query.customerId ? (
               <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--primary-border)] bg-[var(--primary-soft)]/50 px-3 py-2 text-[12.5px]">
                 <span className="truncate font-medium text-[var(--primary-ink)]">
-                  Khách hàng: {customerLabel}
+                  Khách hàng: {customer?.label}
                 </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => {
-                    filter("customerId", undefined);
-                    setCustomerLabel("");
-                  }}
+                  onClick={() => filterCustomer()}
                 >
                   Bỏ lọc
                 </Button>
@@ -707,10 +698,9 @@ function OrdersList({
               <CustomerLookup
                 label="Lọc theo khách hàng"
                 name="order-filter-customer"
-                select={customer => {
-                  filter("customerId", customer.id);
-                  setCustomerLabel(customer.fullName);
-                }}
+                select={found =>
+                  filterCustomer({ id: found.id, label: found.fullName })
+                }
               />
             )}
           </div>
@@ -825,14 +815,7 @@ function OrdersList({
               <button
                 type="button"
                 aria-label="Bỏ lọc khoảng ngày"
-                onClick={() => {
-                  setQuery(prev => ({
-                    ...prev,
-                    from: undefined,
-                    to: undefined,
-                    page: 1
-                  }));
-                }}
+                onClick={() => changeAddress({ from: undefined, to: undefined })}
                 className="ml-0.5 hover:opacity-75"
               >
                 <X size={11} aria-hidden="true" />
@@ -842,14 +825,11 @@ function OrdersList({
 
           {query.customerId && (
             <Badge tone="primary" className="gap-1">
-              <span>Khách: {customerLabel}</span>
+              <span>Khách: {customer?.label}</span>
               <button
                 type="button"
                 aria-label="Bỏ lọc khách hàng"
-                onClick={() => {
-                  filter("customerId", undefined);
-                  setCustomerLabel("");
-                }}
+                onClick={() => filterCustomer()}
                 className="ml-0.5 hover:opacity-75"
               >
                 <X size={11} aria-hidden="true" />

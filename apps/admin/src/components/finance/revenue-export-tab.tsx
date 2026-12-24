@@ -90,9 +90,9 @@ export function RevenueExportTab({
         aria-label="Xuất dữ liệu doanh thu"
       >
         <PermissionGateNotice
-          title="Xuất Excel Doanh thu yêu cầu quyền finance.read"
+          title="Xuất Excel Doanh thu yêu cầu quyền xem báo cáo tài chính"
           requiredPermissions={["finance.read"]}
-          detail="Tài khoản hiện tại không có quyền finance.read để xuất tệp báo cáo doanh thu."
+          detail="Tài khoản này chưa có quyền xem báo cáo tài chính nên chưa xuất được tệp doanh thu."
         />
       </div>
     );
@@ -138,23 +138,21 @@ export function RevenueExportTab({
     >
       <div className="min-w-0">
         <h2 className="text-[16px] font-semibold text-[var(--fg)]">
-          Xuất Báo cáo Doanh thu Excel (.xlsx · BR-FIN-08)
+          Xuất Báo cáo Doanh thu Excel
         </h2>
         <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-          Đối soát 100% Doanh thu thuần (P&amp;L.NR), theo múi giờ Việt Nam (Asia/Ho_Chi_Minh). Chỉ
-          cần quyền finance.read; tuyệt đối không chứa PII khách hàng hay giá vốn nội bộ.
+          Tổng doanh thu thuần khớp với báo cáo Lãi / Lỗ, tính theo giờ Việt Nam. Tệp không có thông tin cá nhân của khách và không có giá vốn.
         </p>
       </div>
 
-      <aside aria-label="Ghi chú kế toán BR-FIN-08" className="min-w-0">
+      <aside aria-label="Ghi chú kế toán" className="min-w-0">
         <Alert tone="info" icon={<Info size={18} aria-hidden="true" />}>
           <p className="text-[13px] leading-relaxed">
-            <strong className="font-semibold">Ghi chú bắt buộc trên tệp xuất (BR-FIN-08):</strong>{" "}
+            <strong className="font-semibold">Ghi chú bắt buộc trên tệp xuất:</strong>{" "}
             <span>&ldquo;{BR_FIN_08_ACCOUNTING_NOTE}&rdquo;</span>
           </p>
           <p className="mt-1 text-[12.5px] leading-relaxed opacity-90">
-            Tệp gồm 3 trang tính: Tổng hợp theo tháng, Doanh thu đơn hàng (kèm cột Ngày thu tiền
-            theo Q6) và Hoàn tiền phát sinh trong kỳ cho đơn kỳ trước. Giới hạn tối đa 50.000 dòng /
+            Tệp gồm 3 trang tính: Tổng hợp theo tháng, Doanh thu đơn hàng (kèm cột Ngày thu tiền) và Hoàn tiền phát sinh trong kỳ cho đơn kỳ trước. Giới hạn tối đa 50.000 dòng /
             32 MiB mỗi lần xuất.
           </p>
         </Alert>
@@ -218,7 +216,7 @@ export function RevenueExportTab({
 
             <CheckboxField
               id="export-include-backfilled"
-              label="Bao gồm đơn lịch sử (backfill)"
+              label="Bao gồm đơn lịch sử"
               description="Tính thêm các đơn lịch sử được import vào hệ thống trong kỳ báo cáo."
               checked={includeBackfilled}
               onChange={setIncludeBackfilled}

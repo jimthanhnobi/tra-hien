@@ -1010,7 +1010,7 @@ const EditorialHealthCard = memo(function EditorialHealthCard({
 
   return (
     <SectionCard
-      aria-label="Trang Nghệ nhân và Chất liệu theo BR-SEO-35"
+      aria-label="Trang Nghệ nhân và Chất liệu"
       className="w-full min-w-0 overflow-hidden"
     >
       <div className="flex min-w-0 items-center justify-between gap-2 border-b border-[var(--border-soft)] px-4 py-3">

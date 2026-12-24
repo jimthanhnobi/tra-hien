@@ -683,7 +683,7 @@ export function ProductImageDrawer({
           </div>
 
           {warnings.length > 0 && (
-            <Alert tone="warn" role="status" title="Lưu ý SEO ảnh (BR-SEO-83/84)">
+            <Alert tone="warn" role="status" title="Lưu ý SEO ảnh">
               <ul className="list-disc space-y-0.5 pl-4 text-xs">
                 {warnings.map((warning) => (
                   <li key={warning}>{warning}</li>

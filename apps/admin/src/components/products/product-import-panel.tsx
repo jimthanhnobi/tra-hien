@@ -157,7 +157,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         );
       } else {
         toast.info(
-          "Đã hoàn tất chạy thử (Dry-run)",
+          "Đã hoàn tất chạy thử",
           `Sẵn sàng tạo nháp ${formatImportInt(readyCount)} nhóm sản phẩm (${formatImportInt(result.summary.rows)} dòng).`
         );
       }
@@ -195,7 +195,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
       } else if (committed > 0 && failed > 0) {
         toast.success(
           `Đã tạo ${formatImportInt(committed)} sản phẩm nháp`,
-          `Đã bỏ qua ${formatImportInt(failed)} nhóm lỗi theo quy tắc nhập từng phần (BR-CAT-13).`
+          `Đã bỏ qua ${formatImportInt(failed)} nhóm lỗi và vẫn nhập các nhóm hợp lệ.`
         );
       } else if (committed > 0) {
         toast.success(
@@ -502,7 +502,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         <SectionCardHeader>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-              Hướng dẫn định dạng & quy tắc nhập (BR-CAT-13)
+              Hướng dẫn định dạng & quy tắc nhập
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">
               Đọc kỹ giới hạn tệp và phân quyền cột trước khi chạy thử để giảm lỗi theo nhóm.
@@ -543,22 +543,22 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
           <div className="grid min-w-0 gap-2 pt-1 sm:grid-cols-2">
             <div className="flex min-w-0 items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
               <Badge tone={canWritePrice ? "info" : "warn"} className="shrink-0">
-                pricing.write
+                Giá bán
               </Badge>
               <p className="min-w-0 break-words text-xs leading-relaxed text-[var(--fg-2)]">
                 {canWritePrice
                   ? "Bạn có quyền điền cột giá bán (price_vnd)."
-                  : "Thiếu quyền pricing.write: hãy để trống cột price_vnd để tránh lỗi quyền."}
+                  : "Bạn chưa có quyền sửa giá: hãy để trống cột price_vnd."}
               </p>
             </div>
             <div className="flex min-w-0 items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
               <Badge tone={isOwner ? "info" : "warn"} className="shrink-0">
-                {isOwner ? "owner" : "SKU tự sinh"}
+                {isOwner ? "Chủ shop" : "SKU tự sinh"}
               </Badge>
               <p className="min-w-0 break-words text-xs leading-relaxed text-[var(--fg-2)]">
                 {isOwner
-                  ? "Vai trò owner được nhập SKU thủ công hoặc để trống cột sku để tự sinh."
-                  : "Chỉ vai trò owner được nhập SKU thủ công; hãy để trống cột sku để tự sinh."}
+                  ? "Chủ shop được tự nhập SKU, hoặc để trống cột sku để hệ thống tự sinh."
+                  : "Chỉ chủ shop được tự nhập SKU; hãy để trống cột sku để hệ thống tự sinh."}
               </p>
             </div>
           </div>
@@ -569,7 +569,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         <SectionCardHeader>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-              Bước 1 · Chọn tệp & chạy thử (Dry-run)
+              Bước 1 · Chọn tệp & chạy thử
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">
               Luôn chạy thử để kiểm tra kết quả từng nhóm sản phẩm, SKU tự sinh và lỗi từng cột trước khi bấm Nhập chính thức.
@@ -643,7 +643,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
               ) : (
                 <FileSpreadsheet size={15} aria-hidden="true" />
               )}
-              <span>{pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử (Dry-run)"}</span>
+              <span>{pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử"}</span>
             </Button>
 
             <Button

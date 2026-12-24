@@ -1,6 +1,5 @@
 import type { components } from "@teapremium/api-client";
 import { AdminApi, ApiError } from "./api";
-import type { OrderQuery } from "./orders-api";
 
 type Schemas = components["schemas"];
 export type DashboardView = Schemas["DashboardView"];
@@ -16,41 +15,7 @@ export const dashboardKey = ["dashboard"] as const;
 export const DASHBOARD_STALE_TIME_MS = 30_000;
 export const DASHBOARD_GC_TIME_MS = 60_000;
 
-const ALLOWED_ORDER_STATUSES = new Set<NonNullable<OrderQuery["status"]>>([
-  "pending",
-  "confirmed",
-  "shipping",
-  "delivered",
-  "delivery_failed",
-  "cancelled"
-]);
-
-const ALLOWED_ORDER_FLAGS = new Set<NonNullable<OrderQuery["flag"]>>([
-  "needs_refund",
-  "overpaid",
-  "expiring"
-]);
-
-export type OrderDeepLinkFilters = {
-  status?: NonNullable<OrderQuery["status"]>;
-  flag?: NonNullable<OrderQuery["flag"]>;
-};
-
 export type SettlementTabType = "cod" | "bank_transfer";
-
-/**
- * Strictly whitelists structured non-PII URL filters for /orders.
- * Never reads or forwards free-text search terms (`q`) from the URL.
- */
-export function parseOrdersDeepLink(params: { status?: string; flag?: string }): OrderDeepLinkFilters {
-  const status = params.status && ALLOWED_ORDER_STATUSES.has(params.status as NonNullable<OrderQuery["status"]>)
-    ? (params.status as NonNullable<OrderQuery["status"]>)
-    : undefined;
-  const flag = params.flag && ALLOWED_ORDER_FLAGS.has(params.flag as NonNullable<OrderQuery["flag"]>)
-    ? (params.flag as NonNullable<OrderQuery["flag"]>)
-    : undefined;
-  return { status, flag };
-}
 
 export function parseSettlementDeepLink(params: { type?: string }): SettlementTabType {
   return params.type === "bank_transfer" ? "bank_transfer" : "cod";

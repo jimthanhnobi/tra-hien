@@ -131,11 +131,11 @@ export const RECIPIENT_STATUS_LABELS: Record<string, string> = {
 };
 
 export const EXCLUSION_REASON_LABELS: Record<string, string> = {
-  no_consent: "Thiếu hoặc đã rút đồng ý nhận tin (Consent Gate)",
+  no_consent: "Thiếu hoặc đã rút đồng ý nhận tin",
   care_cooldown_180d: "Đã nhận chiến dịch chăm sóc trong 180 ngày",
   recent_campaign_message: "Đã nhận tin chiến dịch khác trong thời gian giãn cách",
-  do_not_contact: "Khách yêu cầu không liên hệ (do_not_contact)",
-  erased: "Hồ sơ đã xóa dữ liệu (erased)",
+  do_not_contact: "Khách yêu cầu không liên hệ",
+  erased: "Hồ sơ đã xóa dữ liệu",
   merged: "Hồ sơ đã gộp sang khách khác",
   missing_contact_channel: "Thiếu thông tin liên hệ phù hợp với kênh chiến dịch",
   already_in_campaign: "Đã có sẵn trong danh sách người nhận chiến dịch này"
@@ -352,7 +352,7 @@ export function validateVoucherForm(
 
   const rawBound = values.boundCustomerId.trim();
   if (rawBound && !UUID_REGEX.test(rawBound)) {
-    errors.boundCustomerId = "ID khách hàng gắn mã phải là UUID hợp lệ (hoặc để trống).";
+    errors.boundCustomerId = "Mã định danh khách chưa đúng. Hãy chép lại từ địa chỉ trang hồ sơ khách, hoặc để trống.";
   }
 
   const startsTrimmed = values.startsAt.trim();
@@ -836,6 +836,17 @@ export class MarketingApi {
       signal
     });
     return required(data);
+  }
+
+  /** Every campaign, for a pick list: the server answers at most 100 a page. */
+  async listAllCampaigns(signal?: AbortSignal): Promise<CampaignSummaryView[]> {
+    const rows: CampaignSummaryView[] = [];
+    for (let page = 1; ; page++) {
+      const batch = await this.listCampaigns({ page, pageSize: 100 }, signal);
+      rows.push(...batch.items);
+      if (rows.length >= Number(batch.totalItems)) return rows;
+      if (!batch.items.length) throw new ApiError(502, { title: "Danh sách chiến dịch chưa đầy đủ. Hãy tải lại." });
+    }
   }
 
   async getCampaign(id: string, signal?: AbortSignal): Promise<CampaignDetailView> {

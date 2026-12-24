@@ -109,7 +109,7 @@ export function CustomerImportPanel() {
         );
       } else {
         toast.info(
-          "Đã hoàn tất chạy thử (Dry-run)",
+          "Đã hoàn tất chạy thử",
           `Sẵn sàng nhập ${formatInt(result.summary.readyCount)} khách hàng, bỏ qua ${formatInt(result.summary.skippedCount)} dòng trùng.`
         );
       }
@@ -400,7 +400,7 @@ export function CustomerImportPanel() {
             hint={
               state.file
                 ? `Đã chọn tệp: ${state.file.name} (${formatInt(state.file.size)} byte). Đổi tệp sẽ yêu cầu chạy thử lại trước khi nhập.`
-                : "Luôn chạy thử (Dry-run) để kiểm tra lỗi, nhãn mới và cảnh báo trùng Zalo trước khi bấm Nhập dữ liệu."
+                : "Luôn chạy thử để kiểm tra lỗi, nhãn mới và cảnh báo trùng Zalo trước khi bấm Nhập dữ liệu."
             }
             error={state.fileError ?? undefined}
           >
@@ -452,7 +452,7 @@ export function CustomerImportPanel() {
               ) : (
                 <FileSpreadsheet size={15} aria-hidden="true" />
               )}
-              <span>{pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử (Dry-run)"}</span>
+              <span>{pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử"}</span>
             </Button>
 
             <Button
