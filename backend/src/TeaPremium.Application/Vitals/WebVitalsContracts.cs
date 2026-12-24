@@ -78,7 +78,8 @@ public static class WebVitalsRules
             return "home";
         }
 
-        if (normalized == "/danh-muc"
+        if (normalized == "/cua-hang"
+            || normalized == "/danh-muc"
             || normalized.StartsWith("/danh-muc/", StringComparison.Ordinal)
             || normalized == "/bo-suu-tap"
             || normalized.StartsWith("/bo-suu-tap/", StringComparison.Ordinal))
