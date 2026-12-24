@@ -708,8 +708,11 @@ public sealed class PlaceWebOrderHttpHandler(
             location.WardName,
             addressLine!);
 
+        // 03-database.md: the order copies the customer's own source; only the link, campaign and UTM come from this visit.
         var attributionSnapshot = new OrderAttributionSnapshot(
-            acquisitionSource,
+            OrderAcquisitionSource.IsValid(customer.AcquisitionSource)
+                ? customer.AcquisitionSource
+                : OrderAcquisitionSource.Unknown,
             isFirstPurchase,
             TrackingLinkId: resolvedLink?.TrackingLinkId,
             CampaignId: resolvedLink?.CampaignId,
