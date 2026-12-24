@@ -102,6 +102,9 @@ Private bucket CORS mẫu, thay origin bằng đúng admin HTTPS origin của en
 ]
 ```
 
+Ở production, khách cũng tải ảnh đánh giá thẳng lên private bucket, nên `AllowedOrigins` cần thêm
+origin của cửa hàng. Các bước nằm ở [production-deploy.md](../operations/production-deploy.md) mục 9.8.
+
 Public bucket CORS chỉ GET/HEAD từ store/admin origins thực sự cần; không cho browser
 PUT public bucket. Không wildcard origin/headers. CORS không thay authentication; token
 và signed method/key mới quyết định quyền. CORS không giới hạn dung lượng PUT: complete

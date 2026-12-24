@@ -445,6 +445,7 @@ Làm đúng thứ tự, vì việc sau cần việc trước:
 | 5 | Đổi tên và tiền tố loại ấm (9.7) | Phải xong trước khi tạo hoặc import sản phẩm đầu tiên |
 | 6 | Nhập tỉnh thành, rồi bật email (9.5) | Khách chọn được địa chỉ mới đặt được đơn thử để kiểm email |
 | 7 | Quy tắc lưu ảnh ở Cloudflare (9.6) | Giảm việc cho VPS |
+| 8 | Mở đường cho ảnh đánh giá của khách (9.8) | Phải có R2 và website chạy trước; thiếu bước này khách không gửi được ảnh |
 
 Cả mục này chưa chạy trên VPS thật (`NOT_RUN`). Phần khôi phục trên máy cá nhân ở 9.3 đã chạy với dữ liệu giả.
 
@@ -462,7 +463,7 @@ sudo -u deploy teapremium-release reapply
 
 Lệnh thứ hai phải in `1`.
 
-2. Deploy không tự khởi động lại PostgreSQL, nên giới hạn RAM mới và cấu hình log chỉ có hiệu lực sau bước này. Làm lúc vắng khách, sau khi đã deploy bản có thay đổi đó. Website ngừng khoảng một phút:
+2. Deploy không tự khởi động lại PostgreSQL, nên giới hạn RAM mới, cấu hình log và việc tắt JIT chỉ có hiệu lực sau bước này. Làm lúc vắng khách, sau khi đã deploy bản có thay đổi đó. Website ngừng khoảng một phút:
 
 ```bash
 sudo teapremium-release backup
@@ -470,13 +471,15 @@ sudo docker compose --env-file /etc/teapremium/.env.compose -p teapremium -f /op
 sudo -u deploy teapremium-release reapply
 ```
 
-3. Kiểm lại. Kết quả phải là `500ms`, `0`, `terse` và `60`:
+3. Kiểm lại. Kết quả phải là `500ms`, `0`, `terse`, `60` và `off`:
 
 ```bash
-sudo docker exec teapremium-postgres-1 psql -U postgres -At -c 'SHOW log_min_duration_statement' -c 'SHOW log_parameter_max_length' -c 'SHOW log_error_verbosity' -c 'SHOW max_connections'
+sudo docker exec teapremium-postgres-1 psql -U postgres -At -c 'SHOW log_min_duration_statement' -c 'SHOW log_parameter_max_length' -c 'SHOW log_error_verbosity' -c 'SHOW max_connections' -c 'SHOW jit'
 ```
 
 Hai giá trị `0` và `terse` giữ số điện thoại, email và địa chỉ của khách ngoài log PostgreSQL (`NFR-04`). Vì vậy log không có dòng `DETAIL` khi câu lệnh lỗi.
+
+Dòng `off` cuối cùng là JIT đã tắt. Khi có nhiều đơn, JIT mất nhiều thời gian biên dịch câu truy vấn của trang Tổng quan hơn là chạy câu đó.
 
 ### 9.2 Đưa backup ra ngoài VPS
 
@@ -603,3 +606,35 @@ Database trên VPS được tạo từ bản cũ, nên loại ấm vẫn tên "�
 4. Tạo sản phẩm đầu tiên rồi xem mã trước khi nhập tiếp. Ví dụ "Ấm tử sa Tây Thi – Lục Nê 200ml", chất liệu lục nê, dung tích 200 ml phải ra `ATS-TAYTHI-LN-200`.
 
 Nếu lỡ tạo sản phẩm với mã `AM-...`: dừng nhập và báo người lập trình. Mã chỉ sửa tay được khi sản phẩm chưa có nhập xuất kho và chưa có trong đơn nào (`BR-CAT-02`). Ảnh đã tải lên vẫn nằm ở thư mục cũ.
+
+### 9.8 Mở đường cho ảnh đánh giá của khách
+
+Khách tải ảnh đánh giá thẳng từ trình duyệt lên bucket riêng tư của R2. Hai chỗ phải cho phép: website và bucket. Thiếu một trong hai thì khách vẫn gửi được đánh giá bằng chữ, nhưng đính ảnh sẽ báo lỗi. `setup-host.sh` không sửa file `.env.store` đã có, nên VPS dựng từ trước phải thêm tay.
+
+1. Xem địa chỉ R2 mà API đang dùng:
+
+```bash
+sudo grep '^MediaStorage__Endpoint=' /etc/teapremium/.env.api
+```
+
+2. Mở `sudo nano /etc/teapremium/.env.store`. Thêm dòng `MEDIA_UPLOAD_ORIGIN=` với đúng địa chỉ đó, dạng `https://<mã tài khoản>.r2.cloudflarestorage.com`. Không thêm tên bucket hay đường dẫn phía sau.
+3. Áp dụng: `sudo -u deploy teapremium-release reapply`. Không cần build lại. Nếu còn dòng `WARNING: MEDIA_UPLOAD_ORIGIN...` thì hai địa chỉ chưa giống nhau.
+4. Trong Cloudflare, mở **R2 → bucket riêng tư** (tên ở `MediaStorage__Private__Bucket`) **→ Settings → CORS Policy**. Danh sách `AllowedOrigins` phải có cả website và trang quản trị:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://tratamgiao.vn", "https://admin.tratamgiao.vn"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 600
+  }
+]
+```
+
+Chỉ sửa bucket riêng tư. Không dùng `*`, và không cho `PUT` ở bucket công khai (xem [media-r2.md](../runbooks/media-r2.md)).
+
+5. Thử thật: mở một link đánh giá của đơn thử, đính một ảnh, phải thấy ảnh hiện trong form. Nếu lỗi, bấm F12, thẻ **Console**: dòng có `Content Security Policy` là sai bước 2, dòng có `CORS` là sai bước 4.
+
+Chạy trên VPS và R2 thật: `NOT_RUN`.

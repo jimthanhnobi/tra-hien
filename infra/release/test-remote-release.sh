@@ -348,6 +348,26 @@ expect_alert_warnings 0
 if grep -q synthetic-token "$work/out"; then die 'A token reached the log.'; fi
 echo 'PASS: missing alert channels are reported'
 
+# expect_media_warning <yes or no> <MediaStorage__Endpoint> <line in .env.store>
+expect_media_warning() {
+    printf 'TELEGRAM_BOT_TOKEN=synthetic-token\nMediaStorage__Endpoint=%s\n' "$2" > "$work/etc/.env.api"
+    printf '%s\n' "$3" > "$work/etc/.env.store"
+    code=0
+    sh "$here/remote-release.sh" reapply > "$work/out" 2>&1 || code=$?
+    [ "$code" -eq 0 ] || die 'The review photo check stopped a reapply.'
+    if grep -q '^WARNING: MEDIA_UPLOAD_ORIGIN' "$work/out"; then found=yes; else found=no; fi
+    [ "$found" = "$1" ] || die "Wrong review photo warning for: $3"
+}
+expect_media_warning no '' '# MEDIA_UPLOAD_ORIGIN='
+expect_media_warning yes 'https://r2.private.test' '# MEDIA_UPLOAD_ORIGIN='
+expect_media_warning yes 'https://r2.private.test' 'MEDIA_UPLOAD_ORIGIN=https://other.private.test'
+expect_media_warning no 'https://r2.private.test' 'MEDIA_UPLOAD_ORIGIN=https://r2.private.test'
+expect_media_warning no "'https://r2.private.test/'" 'MEDIA_UPLOAD_ORIGIN="https://r2.private.test"'
+if grep -q 'r2.private.test' "$work/out"; then die 'The storage address reached the log.'; fi
+rm "${work:?}/etc/.env.store"
+printf 'TELEGRAM_BOT_TOKEN=synthetic-token\n' > "$work/etc/.env.api"
+echo 'PASS: a missing review photo address is reported'
+
 : > "$CALLS"
 code=0
 sh "$here/remote-release.sh" restore "$backup" "$work/my key" > "$work/out" 2>&1 || code=$?

@@ -33,6 +33,8 @@ Trên máy vận hành Windows có Docker Desktop Linux containers (diễn tập
 ./infra/release/local-drill.ps1 -LockWaitSeconds 300
 ```
 
+CI cũng chạy `check-golive-repo.sh` ở job `Classify changes and validate docs`, với mọi loại thay đổi.
+
 Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 
 1. **Vệ sinh bí mật/PII/backup trong Git:** 0 tệp `.env` (trừ `.env.example`), `.pem`, `.key`, `.pfx`, `.p12`, `.secret`, `.dump`, `.dump.age`, `.sql.gz`, `.bak`, hoặc đường dẫn `secrets/` được track trong Git.
@@ -45,7 +47,8 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 3. **Compose Production safe-by-default (`infra/compose.prod.yml`):**
    - `caddy` mount mặc định `${TP_CADDY_SHOP_ROBOTS_FILE:-./caddy/shop-robots.noindex.caddy}:/etc/caddy/shop-robots.caddy:ro`.
    - `api` và `store` dùng `SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}` (mặc định an toàn `false`).
-   - `store` nạp runtime `${TP_CONFIG_DIR}/.env.store` (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`).
+   - `store` nạp runtime `${TP_CONFIG_DIR}/.env.store` (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`, `MEDIA_UPLOAD_ORIGIN`).
+   - `postgres` chạy với `jit=off`.
    - Không mở cổng `postgres` hay `api` ra host; bật `cap_drop: [ALL]` và `security_opt: [no-new-privileges:true]`.
 4. **Cơ sở dữ liệu & phân quyền:** Đủ **17** EF Core migrations (tới `202612241300_P1_05_NamedProductSku.cs`) cùng `infra/postgres/{init-roles.sql,init-roles.sh,preflight.sql,protect-credentials.sql}`.
 5. **Bộ script vận hành & cú pháp POSIX:** Đủ `infra/release/{deploy,backup,restore,migrate,smoke,schema-status,test-deploy,check-golive-repo,remote-release,test-remote-release,test-caddy-log,setup-host,edge-firewall}.sh`, `local-drill.ps1`, `build-local.ps1`, `verify-restore.sql`, toàn bộ `*.sh` pass `sh -n`.
@@ -250,6 +253,7 @@ Chạy lại `sudo -u deploy teapremium-release reapply` và xác nhận `curl -
 - [ ] **Nhóm 2 — `G24` & `Q1–Q8` & `O5`:** Đã có xác nhận pháp lý/kế toán/hạ tầng, chốt `Q1–Q8`, và rà soát `O5`.
 - [ ] **Pre-release `P3-16` follow-up (hạ tầng thật):** Đã cấu hình GitHub Actions Repository Variable `MEDIA_PUBLIC_BASE_URL` cho domain thật (wiring build-arg trong repo đã hoàn tất), build/push image `store` đúng SHA và kiểm live `/_next/image` trả HTTP `200` trên ảnh Cloudflare R2 thật.
 - [ ] **Loại ấm trên Production (`GAP-CAT-PREFIX-01`):** Trước khi tạo hoặc import sản phẩm đầu tiên, đã đổi loại `teapot` trong Admin thành tên "Ấm tử sa", tiền tố `ATS` theo [production-deploy.md](production-deploy.md) mục 9.7. `NOT_RUN`.
+- [ ] **Ảnh đánh giá của khách:** `.env.store` có `MEDIA_UPLOAD_ORIGIN` trùng `MediaStorage__Endpoint`, bucket riêng tư của R2 có CORS `PUT` cho `https://tratamgiao.vn`, và đã đính thử một ảnh theo [production-deploy.md](production-deploy.md) mục 9.8. `NOT_RUN`.
 - [ ] **Ủy quyền Cutover:** Owner phê duyệt bật `TP_SITE_INDEXABLE=true` + `shop-robots.indexable.caddy` và mở bán công khai.
 
 - **Người phê duyệt (Owner):** `____________________________` · **Ngày ký:** `____-__-__`

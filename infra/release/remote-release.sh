@@ -70,6 +70,10 @@ disk_check() {
     : > "$marker"
 }
 
+# env_value <name> <file>: the last value, without quotes or a slash at the end.
+env_value() {
+    sed -n "s/^$1=//p" "$2" 2> /dev/null | tail -n 1 | sed "s/^[\"']//; s/[\"']\$//; s|/\$||"
+}
 check_host() {
     if grep -lq 'CHANGE_ME' "$(dirname -- "$TP_COMPOSE_ENV")"/.env.* 2> /dev/null; then
         fail 'Host configuration still contains CHANGE_ME values.'
@@ -90,6 +94,11 @@ check_host() {
     if ! grep -q '^TELEGRAM_BOT_TOKEN=.' "$settings" 2> /dev/null; then
         incomplete=yes
         note 'WARNING: TELEGRAM_BOT_TOKEN is not set in .env.api. The shop gets no alerts, not even when a scheduled job keeps failing.'
+    fi
+    media=$(env_value MediaStorage__Endpoint "$settings")
+    if [ -n "$media" ] && [ "$(env_value MEDIA_UPLOAD_ORIGIN "$settings_dir/.env.store")" != "$media" ]; then
+        incomplete=yes
+        note 'WARNING: MEDIA_UPLOAD_ORIGIN in .env.store does not match MediaStorage__Endpoint in .env.api. Customers cannot attach photos to a review.'
     fi
 }
 

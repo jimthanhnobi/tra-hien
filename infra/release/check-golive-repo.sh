@@ -161,6 +161,7 @@ svc == "postgres" && $1 == "command:" {
     slow_log = $0 ~ /"log_min_duration_statement=500"/
     no_values = $0 ~ /"log_parameter_max_length=0"/ && $0 ~ /"log_parameter_max_length_on_error=0"/
     no_detail = $0 ~ /"log_error_verbosity=terse"/
+    no_jit = $0 ~ /"jit=off"/
     if (match($0, /max_connections=[0-9]+/)) connections = substr($0, RSTART + 16, RLENGTH - 16)
 }
 END {
@@ -173,6 +174,7 @@ END {
     if (!slow_log) { print "postgres must log slow statements" > "/dev/stderr"; exit 1 }
     if (!no_values) { print "postgres must not log parameter values" > "/dev/stderr"; exit 1 }
     if (!no_detail) { print "postgres must not log the DETAIL line of errors" > "/dev/stderr"; exit 1 }
+    if (!no_jit) { print "postgres must run with jit=off" > "/dev/stderr"; exit 1 }
     # 40 for the API, 5 for migrations, 3 reserved for superusers, 10 for backup, health checks and operators.
     if (connections < 58) { print "max_connections is too low for the connection pools" > "/dev/stderr"; exit 1 }
 }
@@ -293,6 +295,13 @@ for doc in docs/operations/production-deploy.md docs/operations/p3-12-golive-che
     grep -F 'GAP-CAT-PREFIX-01' "$root/$doc" | grep -Fq '`ATS`' ||
         fail "$doc must tell the operator to change the teapot type to ATS (GAP-CAT-PREFIX-01)."
 done
+
+# setup-host.sh never rewrites an existing .env.store, so the operator must add this value by hand.
+for doc in docs/operations/production-deploy.md docs/operations/p3-12-golive-checklist.md; do
+    grep -Fq 'MEDIA_UPLOAD_ORIGIN' "$root/$doc" && grep -Fq 'CORS' "$root/$doc" ||
+        fail "$doc must cover MEDIA_UPLOAD_ORIGIN and the CORS rule of the private bucket."
+done
+grep -Fq 'sh infra/release/check-golive-repo.sh' "$ci_yml" || fail 'CI must run check-golive-repo.sh.'
 
 release_web="$root/infra/Dockerfile.release-web"
 grep -Eq '^[[:space:]]*ARG[[:space:]]+MEDIA_PUBLIC_BASE_URL(=|$)' "$release_web" ||
