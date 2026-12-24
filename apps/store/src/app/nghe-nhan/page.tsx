@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { StoreImage } from "@/components/store-image";
-import { getPublicSettings, getStoreArtisans } from "@/lib/server-api";
+import { assertUpstreamAvailable, getPublicSettings, getStoreArtisans } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
@@ -26,6 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function ArtisansListPage() {
   const res = await getStoreArtisans();
+  assertUpstreamAvailable(res, "danh sách nghệ nhân");
   const artisans = res.data ?? [];
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
     { name: "Trang chủ", path: "/" },

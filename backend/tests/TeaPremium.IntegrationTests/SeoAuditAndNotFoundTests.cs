@@ -374,7 +374,8 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
         // AC-P3-15 core assertions
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.DuplicateTitle && i.EntityId == prodAId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.DuplicateTitle && i.EntityId == prodBId);
-        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.MissingCoverAlt && i.EntityId == catVisibleId);
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.MissingCoverAlt && i.EntityId == catVisibleId
+            && i.Detail!.Contains("chưa có ô nhập ALT", StringComparison.Ordinal));
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.RedirectChain && i.Path == "/cu-buoc-1");
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.RedirectLoop && i.Path == "/vong-1");
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.SitemapStatusConflict && i.EntityId == prodBId);

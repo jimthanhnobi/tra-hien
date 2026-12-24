@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import {
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreArticle,
   getStoreArticles,
@@ -8,7 +9,8 @@ import {
   getStoreCollection,
   getStoreMaterials,
   getStoreNavigation,
-  getStoreProducts
+  getStoreProducts,
+  resolveApiInternalBaseUrl
 } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { buildStoreMetadata } from "@/lib/seo/metadata";
@@ -51,6 +53,11 @@ export default async function HomePage() {
       getStoreArtisans(),
       getStoreArticles({ page: 1, pageSize: 3 })
     ]);
+
+  // Without an API address (build and tests) the page still renders its static shell.
+  if (resolveApiInternalBaseUrl()) {
+    assertUpstreamAvailable(newestRes, "sản phẩm mới");
+  }
 
   const brandName = resolveBrandName(settings);
   const siteUrl = resolveSiteUrl();

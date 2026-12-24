@@ -167,6 +167,7 @@ test("BR-FIN-03 & G16 completeness evaluation distinguishes core warning from au
   );
   assert.match(html, /Lãi chưa chính xác/);
   assert.match(html, /G16/);
+  assert.match(html, /chưa tính giá vốn của số hàng này/);
 
   const gateHtml = renderToStaticMarkup(
     <PermissionGateNotice title="Cần quyền giá vốn" requiredPermissions={["finance.read", "costs.read"]} detail="Thiếu quyền" />

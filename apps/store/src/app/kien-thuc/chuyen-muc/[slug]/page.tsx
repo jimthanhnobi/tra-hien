@@ -9,7 +9,7 @@ import {
   getStoreNavigation
 } from "@/lib/server-api";
 import { isValidSlug, resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -22,8 +22,11 @@ import { JsonLdScript } from "@/components/json-ld";
 
 export const dynamic = "force-dynamic";
 
+const PAGE_SIZE = 12;
+
+const NOT_FOUND_TITLE = "Chuyên mục không tồn tại";
 const NOT_FOUND_METADATA: Metadata = {
-  title: "Chuyên mục không tồn tại",
+  title: NOT_FOUND_TITLE,
   robots: { index: false, follow: false }
 };
 
@@ -42,12 +45,13 @@ export async function generateMetadata({
   const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
   const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
   const [res, settings] = await Promise.all([
-    getStoreArticles({ category: slug, page: 1, pageSize: 1 }),
+    // The same read as the page, so both get the same answer.
+    getStoreArticles({ category: slug, page, pageSize: PAGE_SIZE }),
     getPublicSettings()
   ]);
   const category = res.data?.category;
   if (!res.data || !category) {
-    return NOT_FOUND_METADATA;
+    return buildMissingMetadata(res, NOT_FOUND_TITLE);
   }
   const brand = resolveBrandName(settings);
   const description =
@@ -77,10 +81,9 @@ export default async function ArticleCategoryPage({
   const raw = await searchParams;
   const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
   const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
-  const pageSize = 12;
 
   const [res, allArticlesRes, navigation] = await Promise.all([
-    getStoreArticles({ category: slug, page, pageSize }),
+    getStoreArticles({ category: slug, page, pageSize: PAGE_SIZE }),
     getStoreArticles({ page: 1, pageSize: 24 }),
     getStoreNavigation()
   ]);
@@ -90,7 +93,7 @@ export default async function ArticleCategoryPage({
   }
   const items = list.items;
   const totalItems = toNumber(list.totalItems);
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
   if (page > totalPages) {
     notFound();
   }

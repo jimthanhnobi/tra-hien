@@ -121,11 +121,9 @@ export class StoreApiError extends Error {
   }
 }
 
+/** Only a readable refusal is an answer. Anything else (no connection, 5xx, an unreadable body) leaves the result open. */
 export function isUncertainNetworkError(error: unknown): boolean {
-  if (error instanceof StoreApiError) {
-    return error.status >= 500 || error.status === 0;
-  }
-  return error instanceof TypeError || (error instanceof Error && error.name === "AbortError");
+  return !(error instanceof StoreApiError) || error.status >= 500 || error.status === 0;
 }
 
 export function extractPriceChangedQuote(error: unknown): StoreCheckoutQuoteView | null {
@@ -245,7 +243,9 @@ export class StoreBrowserApi {
       },
       body
     });
-    return data!;
+    // Not a StoreApiError: without an order code nobody can tell whether the order exists.
+    if (!data?.orderCode) throw new Error("no order code");
+    return data;
   }
 
   async lookupOrder(code: string, phone: string): Promise<StoreOrderLookupView> {

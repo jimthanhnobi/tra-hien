@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   assertFoundOrThrow,
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreLandingPage,
   getStoreProducts
@@ -13,7 +14,7 @@ import {
   type RawSearchParams
 } from "@/lib/catalog-query";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -38,7 +39,7 @@ export async function generateMetadata({
     getStoreLandingPage(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Chủ đề không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Chủ đề không tồn tại");
   const landing = res.data;
   const brand = resolveBrandName(settings);
   const title = landing.seo.title?.trim() || appendBrandIfFits(landing.title, brand, 60);
@@ -76,6 +77,7 @@ export default async function LandingTopicPage({
   ]);
 
   const landing = assertFoundOrThrow(landingRes, `chủ đề ${slug}`, notFound);
+  assertUpstreamAvailable(productsRes, `sản phẩm của chủ đề ${slug}`);
   const productPage = productsRes.data;
   const totalItems = toNumber(productPage?.totalItems);
   const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;

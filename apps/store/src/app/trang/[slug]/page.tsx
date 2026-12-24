@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { assertFoundOrThrow, getPublicSettings, getStorePage } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { formatDateVn } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -21,7 +21,7 @@ export async function generateMetadata({
     getStorePage(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Trang không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Trang không tồn tại");
   const brand = resolveBrandName(settings);
   return buildStoreMetadata({
     title: res.data.seoTitle?.trim() || appendBrandIfFits(res.data.title, brand, 60),

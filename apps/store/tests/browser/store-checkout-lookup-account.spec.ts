@@ -215,6 +215,34 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await expect(page.getByTestId("referral-stat-cap")).toHaveText("2 / 20");
   });
 
+  test("Google sign-in is offered only when the shop has configured it", async ({ page, request }) => {
+    const setGoogle = async (googleLoginEnabled: boolean) => {
+      await request.post("http://127.0.0.1:3199/__test/seo-control", { data: { googleLoginEnabled } });
+      await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": "test-revalidate-secret-p308" },
+        data: { tags: ["settings"] }
+      });
+    };
+    const google = page.getByRole("link", { name: "Tiếp tục với Google" });
+    try {
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await setGoogle(false);
+        await page.goto("/tai-khoan/dang-nhap");
+        await expect(page.getByRole("link", { name: "Quên mật khẩu?" })).toBeVisible();
+        await expect(google).toHaveCount(0);
+        const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        expect(axe.violations).toEqual([]);
+
+        await setGoogle(true);
+        await page.goto("/tai-khoan/dang-nhap");
+        await expect(google).toHaveAttribute("href", "/api/v1/account/auth/google/start?returnUrl=%2Ftai-khoan");
+      }
+    } finally {
+      await setGoogle(false);
+    }
+  });
+
   test("P5-05: checkout quote applies valid referral code and shows Vietnamese error for invalid code", async ({
     page
   }) => {

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
 test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
@@ -43,6 +44,31 @@ test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
     const jsonLd = JSON.parse(productJsonLdRaw!);
     expect(jsonLd.aggregateRating).toBeUndefined();
     expect(jsonLd.review).toBeUndefined();
+  });
+
+  test("review link that cannot be checked offers a retry instead of saying it expired", async ({ page, request }) => {
+    const outages = ["OutageReviewTok-1"];
+    const control = (data: object) => request.post("http://127.0.0.1:3199/__test/seo-control", { data });
+    try {
+      await control({ startOutages: outages });
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto("/danh-gia/OutageReviewTok-1");
+        await expect(page.getByTestId("review-check-failed")).toBeVisible();
+        await expect(page.getByTestId("review-token-error")).toHaveCount(0);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+        const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        expect(axe.violations).toEqual([]);
+      }
+      await control({ endOutages: outages });
+      const retry = page.getByRole("link", { name: "Thử lại" });
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("review-star-4")).toBeVisible();
+    } finally {
+      await control({ endOutages: outages });
+    }
   });
 
   test("Review form /danh-gia/[token] preserves case-sensitive token, sets noindex, blocks invalid tokens, and submits cleanly", async ({

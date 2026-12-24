@@ -61,7 +61,7 @@ public sealed record FinanceCompletenessState(
 public static class PnlCalculator
 {
     public const string IncompleteProfitWarning = "Lãi chưa chính xác";
-    public const string UnreturnedFailedShipmentsWarning = "Có vận đơn giao thất bại chưa xác nhận hoàn về kho.";
+    public const string UnreturnedFailedShipmentsWarning = "Có vận đơn giao thất bại chưa xác nhận hoàn về kho. Giá vốn số hàng này chưa có trong báo cáo.";
     public const int StaleShippingDaysThreshold = 10;
 
     public static long CalculateNetRevenue(long grossMerchandiseVnd, long shippingFeeRevenueVnd, long refundsVnd) =>

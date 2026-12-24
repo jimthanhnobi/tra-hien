@@ -368,7 +368,13 @@ const seoState = {
   topicFourProducts: false,
   soldUniqueLifecycleArchived: false,
   dynamicRedirects: {} as Record<string, string>,
-  redirectLookups: {} as Record<string, number>
+  redirectLookups: {} as Record<string, number>,
+  // Store reads whose URL contains one of these texts answer 503.
+  outages: [] as string[],
+  // The next store read whose URL matches one of these patterns answers 503, once per pattern.
+  failOnce: [] as string[],
+  embeddedCardPriceVnd: 3500000,
+  googleLoginEnabled: false
 };
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -492,7 +498,8 @@ function buildLookupView(o: OrderRecord) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-  const pathname = url.pathname;
+  // "<slug>-loi-mot-lan" answers like "<slug>", so a one-time failure never hits a page another spec opens.
+  const pathname = url.pathname.replace(/-loi-mot-lan$/, "");
   const method = (req.method ?? "GET").toUpperCase();
   const cookies = parseCookies(req.headers.cookie);
 
@@ -652,6 +659,15 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.soldUniqueLifecycleArchived === "boolean") {
       seoState.soldUniqueLifecycleArchived = body.soldUniqueLifecycleArchived;
     }
+    // Add or remove one text at a time, because spec files run in parallel.
+    if (Array.isArray(body.startOutages)) seoState.outages.push(...body.startOutages.map(String));
+    if (Array.isArray(body.endOutages)) {
+      const ended = body.endOutages.map(String);
+      seoState.outages = seoState.outages.filter((text) => !ended.includes(text));
+    }
+    if (typeof body.failOnce === "string") seoState.failOnce.push(body.failOnce);
+    if (typeof body.googleLoginEnabled === "boolean") seoState.googleLoginEnabled = body.googleLoginEnabled;
+    if (typeof body.embeddedCardPriceVnd === "number") seoState.embeddedCardPriceVnd = body.embeddedCardPriceVnd;
     if (body.resetRedirectLookups === true) seoState.redirectLookups = {};
     if (body.setDynamicRedirect && typeof body.setDynamicRedirect === "object") {
       const { source, target } = body.setDynamicRedirect as { source?: unknown; target?: unknown };
@@ -669,6 +685,18 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/__test/redirect-stats" && method === "GET") {
     sendJson(res, 200, { lookups: { ...seoState.redirectLookups } });
+    return;
+  }
+
+  const failOnceIndex = seoState.failOnce.findIndex((pattern) => new RegExp(pattern).test(req.url ?? ""));
+  if (method === "GET" && failOnceIndex >= 0) {
+    seoState.failOnce.splice(failOnceIndex, 1);
+    sendJson(res, 503, { code: "service_unavailable", status: 503 });
+    return;
+  }
+
+  if (method === "GET" && seoState.outages.some((text) => decodeURIComponent(req.url ?? "").includes(text))) {
+    sendJson(res, 503, { code: "service_unavailable", status: 503 });
     return;
   }
 
@@ -720,7 +748,8 @@ const server = http.createServer(async (req, res) => {
       returnsWindowDays: 7,
       marketing: {
         attributionRequiresCookieConsent: seoState.attributionRequiresCookieConsent
-      }
+      },
+      googleLoginEnabled: seoState.googleLoginEnabled
     });
     return;
   }
@@ -1110,7 +1139,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith("/api/v1/store/reviews/request/") && method === "GET") {
     const token = decodeURIComponent(pathname.slice("/api/v1/store/reviews/request/".length));
-    if (token === "ValidReviewTok-CaseSensitive-1") {
+    if (token === "ValidReviewTok-CaseSensitive-1" || token === "OutageReviewTok-1") {
       sendJson(res, 200, {
         orderLineId: "00000000-0000-7000-8000-00000000ol01",
         orderCode: "TP261201RV01",
@@ -1512,6 +1541,23 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Empty categories for the outage tests: opened before the outage, not opened, and one whose product read fails.
+  if (/^\/api\/v1\/store\/categories\/gian-doan-(da-mo|chua-mo)$|^\/api\/v1\/store\/categories\/hang-tam-loi$/.test(pathname)) {
+    sendJson(res, 200, {
+      slug: pathname.split("/").pop(),
+      name: "Danh mục thử gián đoạn",
+      summary: null,
+      descriptionHtml: null,
+      bodyHtml: null,
+      image: null,
+      kind: null,
+      ancestors: [],
+      relatedArticles: [],
+      seo: { title: null, description: null, indexable: seoState.siteIndexable }
+    });
+    return;
+  }
+
   if (pathname === "/api/v1/store/categories/am-tu-sa") {
     sendJson(res, 200, {
       slug: "am-tu-sa",
@@ -1685,7 +1731,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/v1/store/articles") {
-    const categoryParam = url.searchParams.get("category");
+    const categoryParam = url.searchParams.get("category")?.replace(/-loi-mot-lan$/, "") ?? null;
     const sampleArticle = {
       slug: "cach-khai-am-tu-sa",
       title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
@@ -1737,6 +1783,42 @@ const server = http.createServer(async (req, res) => {
       pageSize: 12,
       totalItems: 1,
       category: null
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/articles/gia-trong-the-nhung") {
+    sendJson(res, 200, {
+      article: {
+        slug: "gia-trong-the-nhung",
+        title: "Bài có thẻ sản phẩm",
+        excerpt: null,
+        publishedAt: "2026-12-01T08:00:00Z",
+        category: null,
+        author: { name: "Minh Trà", slug: "minh-tra" }
+      },
+      coverUrl: null,
+      coverAlt: null,
+      ogUrl: null,
+      canonicalUrl: null,
+      seoTitle: null,
+      seoDescription: null,
+      robotsNoindex: true,
+      indexable: false,
+      updatedAt: "2026-12-02T08:00:00Z",
+      parts: [{ html: null, productId: "22222222-2222-4222-8222-222222222201" }],
+      embeddedProducts: [
+        {
+          productId: "22222222-2222-4222-8222-222222222201",
+          slug: "am-van-lo-chu-ne",
+          name: "Ấm Văn Lộ Chu Nê",
+          subtitle: null,
+          price: { effectivePriceVnd: seoState.embeddedCardPriceVnd, originalPriceVnd: null },
+          availability: "in_stock",
+          lowStock: false,
+          cover: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Văn Lộ Chu Nê", width: 640, height: 480 }
+        }
+      ]
     });
     return;
   }
