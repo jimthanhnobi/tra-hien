@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StoreImage } from "@/components/store-image";
-import { assertFoundOrThrow, getPublicSettings, getStoreArticle } from "@/lib/server-api";
+import { assertFoundOrThrow, getPublicSettings, getStoreArticle, withCurrentStock } from "@/lib/server-api";
 import { resolveSiteUrl } from "@/lib/seo/config";
 import { buildMissingMetadata, buildStoreMetadata, trimWordsToLimit } from "@/lib/seo/metadata";
 import { buildBlogPostingJsonLd, buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
@@ -53,7 +53,8 @@ export default async function ArticleDetailPage({
   ]);
   const data = assertFoundOrThrow(res, `bài viết ${slug}`, notFound);
   const { article } = data;
-  const embeddedById = new Map((data.embeddedProducts ?? []).map((p) => [p.productId, p]));
+  const embeddedProducts = await Promise.all((data.embeddedProducts ?? []).map(withCurrentStock));
+  const embeddedById = new Map(embeddedProducts.map((p) => [p.productId, p]));
   const siteUrl = resolveSiteUrl();
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
     { name: "Trang chủ", path: "/" },

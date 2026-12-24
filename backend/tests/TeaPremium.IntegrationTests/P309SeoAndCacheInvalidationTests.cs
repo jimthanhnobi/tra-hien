@@ -371,7 +371,7 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
             return payloads.Count(p =>
             {
                 var tags = JsonSerializer.Deserialize<StorefrontInvalidate>(p)!.Tags;
-                return tags.Length == 3 && tags.Contains("product:" + product.Slug) && tags.Contains("catalog") && tags.Contains("feed");
+                return tags.Length == 3 && tags.Contains("product:" + product.Slug) && tags.Contains("stock") && tags.Contains("feed");
             });
         }
 
