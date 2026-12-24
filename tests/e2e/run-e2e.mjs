@@ -288,12 +288,14 @@ async function main() {
         ownerPassword: pg.ownerPassword
       },
       owner: seeded.owner,
-      products: seeded.products
+      sales: seeded.sales,
+      products: seeded.products,
+      inventoryProducts: seeded.inventoryProducts
     };
     const runtimeConfigPath = path.join(tempDir, "runtime.json");
     fs.writeFileSync(runtimeConfigPath, JSON.stringify(runtimeConfig, null, 2), "utf8");
 
-    log("7/7 Running Playwright full-stack E2E suite (COD / QR -> auto-confirm / QR expiry)...");
+    log("7/7 Running Playwright full-stack E2E suite (orders + warehouse)...");
     const playwrightExitCode = await new Promise((resolve, reject) => {
       const pw = spawn(
         "corepack",
