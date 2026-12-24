@@ -30,6 +30,7 @@ import { JsonLdScript } from "@/components/json-ld";
 import { PdpContentTabs } from "@/components/pdp-content-tabs";
 import { ProductCard } from "@/components/product-card";
 import { ProductDetailClient } from "@/components/product-detail-client";
+import { PdpAvailabilityBadges, PdpPrice, PdpSkuRow, PdpSpecRows } from "@/components/pdp-variant-parts";
 import { ProductListTracker } from "@/components/product-list-tracker";
 import { ProductReviewsSection } from "@/components/product-reviews-section";
 import { RelatedArticles } from "@/components/related-articles";
@@ -218,6 +219,12 @@ export default async function ProductDetailPage({
     };
   });
 
+  const productSpecAttributes = product.attributes.map((attr) => ({
+    code: attr.code,
+    name: attr.name,
+    formatted: formatAttributeValue(attr)
+  }));
+
   const variantDisplay = Object.fromEntries(
     product.variants.map((variant) => {
       const effective = toNumber(variant.price.effectivePriceVnd);
@@ -227,25 +234,32 @@ export default async function ProductDetailPage({
         variant.id,
         {
           effectivePriceVnd: effective,
-          originalPriceVnd: original,
           effectivePriceFormatted: formatVnd(effective),
-          originalPriceFormatted: original !== null ? formatVnd(original) : null,
           availabilityText: availabilityLabel(variant.availability),
-          attributes: variant.attributes.map((attr) => ({
-            code: attr.code,
-            name: attr.name,
-            formatted: formatAttributeValue(attr)
-          }))
+          badges: (
+            <PdpAvailabilityBadges
+              availability={variant.availability}
+              lowStock={variant.lowStock}
+              fallbackText={availabilityLabel(variant.availability)}
+            />
+          ),
+          price: <PdpPrice effectiveVnd={effective} originalVnd={original} />,
+          skuRow: <PdpSkuRow sku={variant.sku} />,
+          specRows: (
+            <PdpSpecRows
+              variant={variant.attributes.map((attr) => ({
+                code: attr.code,
+                name: attr.name,
+                formatted: formatAttributeValue(attr)
+              }))}
+              product={productSpecAttributes}
+            />
+          )
         }
       ];
     })
   );
 
-  const productSpecAttributes = product.attributes.map((attr) => ({
-    code: attr.code,
-    name: attr.name,
-    formatted: formatAttributeValue(attr)
-  }));
   const reviewCount = reviews ? toNumber(reviews.aggregate.count) : 0;
   const lcpMainProps = initialLcpImageIdx >= 0 ? optimizedGallery[initialLcpImageIdx]?.mainProps : null;
   const staticSpecsSlot = (
@@ -317,7 +331,7 @@ export default async function ProductDetailPage({
           product={pdpProduct}
           gallery={optimizedGallery}
           variantDisplay={variantDisplay}
-          productSpecAttributes={productSpecAttributes}
+          productSpecRows={<PdpSpecRows product={productSpecAttributes} />}
           brandName={brandName}
           initialSku={initialSku}
           zaloUrl={safeZaloUrl}

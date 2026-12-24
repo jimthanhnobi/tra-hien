@@ -18,6 +18,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { FloatingContactDock } from "@/components/floating-contact-dock";
 import { NavigationLoading } from "@/components/navigation-loading";
+import { NAVIGATION_SKELETONS } from "@/components/navigation-skeletons";
 import { ImperialFrameDefs } from "@/components/ui/imperial-frame-defs";
 import { WebVitalsReporter } from "@/components/web-vitals-reporter";
 
@@ -80,7 +81,7 @@ export default async function RootLayout({
               artisans={navArtisans}
             />
             <Suspense fallback={null}>
-              <NavigationLoading />
+              <NavigationLoading skeletons={NAVIGATION_SKELETONS} />
             </Suspense>
             <main
               id="main-content"

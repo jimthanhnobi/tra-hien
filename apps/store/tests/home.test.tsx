@@ -7,7 +7,7 @@ import { CatalogBrowser } from "../src/components/catalog-browser";
 import { MobileCatalogFilterDrawer } from "../src/components/mobile-catalog-filter-drawer";
 import { DropdownFrameOverlay } from "../src/components/ui/dropdown-frame-overlay";
 import { ImperialFrameOverlay } from "../src/components/ui/imperial-frame-overlay";
-import { PdpAvailabilityBadges } from "../src/components/product-detail-client";
+import { PdpAvailabilityBadges } from "../src/components/pdp-variant-parts";
 import { ContactDetails } from "../src/components/contact-details";
 import { SiteFooter } from "../src/components/site-footer";
 import { SiteHeader } from "../src/components/site-header";

@@ -1562,6 +1562,8 @@ summary.th-sidebar-group-title::-webkit-details-marker {
 }
 .th-pdp-qty-btn:hover { background: #F4F4F5; }
 .th-pdp-qty-box { display: inline-flex; flex-shrink: 0; align-items: center; border-radius: 3px; border: 1px solid #D4CFC7; background: #fff; }
+.th-pdp-qty { min-width: 36px; text-align: center; font-size: 14px; line-height: 20px; font-weight: 600; color: #1F1E1C; }
+.th-pdp-var-title { font-size: 12px; line-height: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.025em; color: #0A0A0A; }
 .th-pdp-price { font-size: 17px; font-weight: 700; color: #DF0000; }
 @media (min-width: 640px) { .th-pdp-price { font-size: 18px; } }
 .th-pdp-orig-price { font-size: 13px; color: #63605A; text-decoration: line-through; }
@@ -1792,3 +1794,15 @@ summary.th-sidebar-group-title::-webkit-details-marker {
 [data-image-wait="on"] main img:not([data-loaded]) {
   animation: store-image-wait 1.6s ease-in-out infinite;
 }
+
+/* Error page (app/error.tsx): its code is part of every page, so the looks live here. */
+.th-err-box { margin: 0 auto; max-width: 36rem; border: 1px solid #EAEAEA; background: #fff; padding: 32px; text-align: center; }
+.th-err-kicker { font-size: 12px; line-height: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #8A4B16; }
+.th-err-box h1 { margin-top: 8px; font-size: 24px; line-height: 32px; font-weight: 700; color: #0A0A0A; }
+.th-err-text { margin-top: 12px; font-size: 14px; line-height: 20px; color: #474747; }
+.th-err-actions { margin-top: 24px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.th-err-retry, .th-err-home { border-radius: 2px; padding: 8px 16px; font-size: 14px; line-height: 20px; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease; }
+.th-err-retry { background: #3B1F11; font-weight: 600; color: #fff; }
+.th-err-retry:hover { background: #9E661F; }
+.th-err-home { border: 1px solid #CCCCCC; background: #fff; font-weight: 500; color: #0A0A0A; }
+.th-err-home:hover { border-color: #3B1F11; color: #3B1F11; }

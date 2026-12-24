@@ -1,8 +1,7 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useEffect, useState, type ReactNode } from "react";
 import { loadingKind, NAVIGATE_EVENT, type LoadingKind } from "@/lib/navigation-loading";
 
 /** Pages that answer faster than this show no waiting state, so nothing flickers. */
@@ -10,65 +9,13 @@ const SHOW_AFTER_MS = 180;
 /** If the page never arrives, give the old one back instead of waiting for ever. */
 const GIVE_UP_MS = 15_000;
 
-function CardsSkeleton() {
-  return (
-    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-      {Array.from({ length: 8 }, (_, index) => (
-        <div key={index} className="border border-[#EAEAEA] bg-white">
-          <Skeleton className="aspect-square w-full" />
-          <div className="space-y-2.5 px-3 py-4">
-            <Skeleton className="mx-auto h-3.5 w-4/5" />
-            <Skeleton className="mx-auto h-4 w-2/5" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function PageSkeleton({ kind }: { kind: Exclude<LoadingKind, "grid"> }) {
-  if (kind === "product") {
-    return (
-      <div className="grid gap-8 lg:grid-cols-2">
-        <Skeleton className="aspect-square w-full" />
-        <div className="space-y-4">
-          <Skeleton className="h-8 w-4/5" />
-          <Skeleton className="h-7 w-2/5" />
-          {[0, 1, 2, 3].map((row) => (
-            <Skeleton key={row} className="h-4 w-full" />
-          ))}
-          <Skeleton className="h-12 w-full" />
-        </div>
-      </div>
-    );
-  }
-  return (
-    <>
-      <Skeleton className="h-8 w-72 max-w-full" />
-      <Skeleton className="mb-8 mt-3 h-4 w-[28rem] max-w-full" />
-      {kind === "listing" ? (
-        <div className="grid gap-6 lg:grid-cols-[265px_minmax(0,1fr)]">
-          <Skeleton className="hidden h-[30rem] lg:block" />
-          <CardsSkeleton />
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <Skeleton className="h-56 w-full" />
-          {[0, 1, 2, 3, 4].map((row) => (
-            <Skeleton key={row} className={`h-4 ${row === 4 ? "w-3/5" : "w-full"}`} />
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
 /**
  * One waiting state for the whole shop: a thin bar on top and grey blocks in the shape of the page being opened.
  * It runs in the browser on purpose. A `loading.tsx` would send status 200 before the page is known,
  * so missing pages (404) and moved pages (301) would reach Google with the wrong status.
+ * The blocks are drawn on the server (navigation-skeletons.tsx), so they are not shipped as script on every page.
  */
-export function NavigationLoading() {
+export function NavigationLoading({ skeletons }: { skeletons: Record<Exclude<LoadingKind, "grid">, ReactNode> }) {
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const here = `${pathname}?${query}`;
@@ -162,7 +109,7 @@ export function NavigationLoading() {
         <span className="sr-only">Đang tải trang…</span>
         {waiting.kind === "grid" ? null : (
           <div className="mx-auto w-full max-w-[1170px] px-4 py-8 sm:px-6">
-            <PageSkeleton kind={waiting.kind} />
+            {skeletons[waiting.kind]}
           </div>
         )}
       </div>

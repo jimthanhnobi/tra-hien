@@ -19,38 +19,6 @@ import { galleryMayAdvance, wrapPhotoIndex } from "@/lib/pdp-gallery";
 
 const LazyUnavail = lazy(() => import("@/components/product-unavailable-panel"));
 
-export function PdpAvailabilityBadges({
-  availability,
-  lowStock,
-  fallbackText
-}: {
-  availability: string;
-  lowStock?: boolean;
-  fallbackText: string;
-}) {
-  const m =
-    availability === "in_stock"
-      ? ["in", "ok", "Còn hàng"]
-      : availability === "out_of_stock"
-        ? ["out", "out", "Hết hàng"]
-        : availability === "sold"
-          ? ["sold", "sold", "Đã bán"]
-          : null;
-  return (
-    <>
-      <span data-testid="pdp-availability" className={m ? `th-pdp-badge th-pdp-badge-${m[0]}` : "th-pdp-badge-fallback"}>
-        {m ? <span aria-hidden="true" className={`th-status-dot th-status-dot-${m[1]}`} /> : null}
-        {m ? m[2] : fallbackText}
-      </span>
-      {availability === "in_stock" && lowStock ? (
-        <span className="th-pdp-badge th-pdp-badge-low">
-          <span aria-hidden="true" className="th-status-dot th-status-dot-warn" />Sắp hết hàng
-        </span>
-      ) : null}
-    </>
-  );
-}
-
 export type PdpVariantSummary = {
   id: string;
   sku: string;
@@ -77,11 +45,13 @@ export type OptimizedGalleryItem = {
 
 export type VariantDisplayInfo = {
   effectivePriceVnd: number;
-  originalPriceVnd: number | null;
   effectivePriceFormatted: string;
-  originalPriceFormatted: string | null;
   availabilityText: string;
-  attributes: Array<{ code: string; name: string; formatted: string }>;
+  /** Drawn on the server (pdp-variant-parts.tsx), so they add no script to the page. */
+  badges: ReactNode;
+  price: ReactNode;
+  skuRow: ReactNode;
+  specRows: ReactNode;
 };
 
 const pickVariant = (vs: PdpVariantSummary[], sku?: string) =>
@@ -94,7 +64,7 @@ export function ProductDetailClient({
   product,
   gallery,
   variantDisplay,
-  productSpecAttributes = [],
+  productSpecRows,
   brandName = "Trà Tâm Giao",
   initialSku,
   zaloUrl,
@@ -107,7 +77,8 @@ export function ProductDetailClient({
   product: PdpProductSummary;
   gallery: OptimizedGalleryItem[];
   variantDisplay: Record<string, VariantDisplayInfo>;
-  productSpecAttributes?: Array<{ code: string; name: string; formatted: string }>;
+  /** Rows to show when the product has no variant for sale; otherwise each variant brings its own. */
+  productSpecRows?: ReactNode;
   brandName?: string;
   initialSku?: string;
   zaloUrl?: string | null;
@@ -230,20 +201,9 @@ export function ProductDetailClient({
     }
   }
 
-  const orig = info?.originalPriceVnd ?? null;
   const inStock = variant?.availability === "in_stock";
   const sold = variant?.availability === "sold";
   const oos = variant?.availability === "out_of_stock";
-
-  const badge = variant && info ? (
-    <PdpAvailabilityBadges
-      availability={variant.availability}
-      lowStock={variant.lowStock}
-      fallbackText={info.availabilityText}
-    />
-  ) : null;
-
-  const varCodes = new Set((info?.attributes ?? []).map((a) => a.code));
 
   return (
     <div className="grid gap-6 md:grid-cols-2 md:items-start">
@@ -305,37 +265,29 @@ export function ProductDetailClient({
       <div className="th-pdp-info-col flex flex-col" data-testid="pdp-info-column">
         <div className="th-pdp-head-group flex flex-col">
           {titleSlot ?? <h1>{product.name}</h1>}
-          {badge ? (
+          {info ? (
             <div className="th-pdp-badge-row">
-              {badge}
+              {info.badges}
               {oos || sold ? <Suspense fallback={null}><LazyUnavail mode="contact" isSold={sold} safeZaloUrl={zaloUrl ?? null} safeTelHref={telHref ?? null} /></Suspense> : null}
             </div>
           ) : null}
-          {variant && info ? (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="th-pdp-price" data-testid="pdp-effective-price">{info.effectivePriceFormatted}</span>
-              {price !== null && orig !== null && orig > price && info.originalPriceFormatted ? (
-                <span className="th-pdp-orig-price" data-testid="pdp-original-price">{info.originalPriceFormatted}</span>
-              ) : null}
-            </div>
-          ) : (
+          {info ? info.price : (
             <div className="th-pdp-empty-var">Sản phẩm hiện chưa có phiên bản mở bán.</div>
           )}
         </div>
 
         <section aria-label="Thông số sản phẩm" data-testid="pdp-specs-table">
           <dl className="th-pdp-specs-list">
-            {variant ? <div className="th-pdp-spec-row"><dt>Mã sản phẩm</dt><dd><span className="font-mono text-xs text-[#1F1E1C]" data-testid="pdp-selected-sku">{variant.sku}</span></dd></div> : null}
+            {info?.skuRow}
             {staticSpecsSlot}
-            {(info?.attributes ?? []).map((a) => <div key={`v-${a.code}`} className="th-pdp-spec-row"><dt>{a.name}</dt><dd>{a.formatted}</dd></div>)}
-            {productSpecAttributes.filter((a) => !varCodes.has(a.code)).map((a) => <div key={`p-${a.code}`} className="th-pdp-spec-row"><dt>{a.name}</dt><dd>{a.formatted}</dd></div>)}
+            {info ? info.specRows : productSpecRows}
             {brandRowSlot}
           </dl>
         </section>
 
         {product.variants.length > 1 ? (
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-[#0A0A0A]">Chọn phiên bản / dung tích</p>
+            <p className="th-pdp-var-title">Chọn phiên bản / dung tích</p>
             <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Chọn phiên bản">
               {product.variants.map((v) => {
                 const on = v.id === variant?.id;
@@ -358,7 +310,7 @@ export function ProductDetailClient({
             <div className="flex items-stretch gap-2.5">
               <div className="th-pdp-qty-box" aria-label="Số lượng">
                 <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14" className="h-3.5 w-3.5" /></button>
-                <span className="min-w-9 text-center text-sm font-semibold text-[#1F1E1C]" data-testid="pdp-qty">{qty}</span>
+                <span className="th-pdp-qty" data-testid="pdp-qty">{qty}</span>
                 <button type="button" onClick={() => setQty((q) => Math.min(20, q + 1))} aria-label="Tăng số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14M12 5v14" className="h-3.5 w-3.5" /></button>
               </div>
               <button type="button" disabled={busy !== null} onClick={() => void commit("buy")} data-testid="pdp-buy-now" className="th-pdp-buy-now th-pdp-buy-btn">
