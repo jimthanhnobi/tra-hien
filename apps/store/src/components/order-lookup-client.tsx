@@ -100,7 +100,7 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
               id="lookup-code"
               type="text"
               required
-              placeholder="Ví dụ: TH261205-0001"
+              placeholder="Ví dụ: TP261205K7QM"
               value={code}
               onChange={(e) => setCode(e.target.value)}
               className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 font-mono text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"

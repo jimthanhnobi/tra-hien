@@ -24,7 +24,7 @@ export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
               {item.href && !isLast ? (
                 <Link
                   href={item.href}
-                  className="text-[#474747] transition-colors hover:text-[#8A4B16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
+                  className="inline-flex min-h-6 items-center text-[#474747] transition-colors hover:text-[#8A4B16] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   {item.label}
                 </Link>

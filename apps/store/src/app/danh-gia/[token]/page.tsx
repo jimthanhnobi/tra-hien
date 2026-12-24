@@ -6,7 +6,7 @@ import { ReviewSubmitClient } from "@/components/review-submit-client";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Đánh giá sản phẩm — Trà Tâm Giao",
+  title: "Đánh giá sản phẩm",
   description: "Gửi đánh giá sản phẩm từ người mua thật tại Trà Tâm Giao.",
   robots: {
     index: false,

@@ -143,6 +143,8 @@ export function SiteHeader({
   artisans?: ReadonlyArray<NavTaxonomyItem>;
 }) {
   const brandName = settings?.site?.name?.trim() || "Trà Tâm Giao";
+  // A spoken name must hold the words seen on the logo, whatever name the shop sets (WCAG 2.5.3).
+  const homeLabel = `Trang chủ ${brandName}${brandName.toUpperCase().includes(LOGO_WORDMARK) ? "" : ` ${LOGO_WORDMARK}`}`;
   const categories = navigation?.categories ?? [];
   const collections = navigation?.collections ?? [];
 
@@ -181,7 +183,7 @@ export function SiteHeader({
               </div>
               <Link
                 href="/"
-                aria-label={`Trang chủ ${brandName}`}
+                aria-label={homeLabel}
                 className="group inline-flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 <span className="relative h-[40px] w-[40px] shrink-0 transition-[width,height] duration-200 lg:h-[48px] lg:w-[48px]">

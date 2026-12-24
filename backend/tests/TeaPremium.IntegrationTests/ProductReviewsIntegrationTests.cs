@@ -92,7 +92,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
     }
 
     [Fact]
-    public async Task Migration15_UpDownReUp_GrantsAnd79TablesAcross11Schemas()
+    public async Task Migration15_UpDownReUp_GrantsAnd80TablesAcross11Schemas()
     {
         var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero));
         await using var app = await CreateHarnessAsync(clock);
@@ -101,10 +101,10 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
         {
             Assert.False(db.Database.HasPendingModelChanges());
             var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-            Assert.Equal(15, applied.Length);
-            Assert.Equal(ExpectedMigrationHistory.ProductReviews, applied[^1]);
+            Assert.Equal(ExpectedMigrationHistory.UpToProductReviews, applied.Take(15).ToArray());
+            Assert.Equal(ExpectedMigrationHistory.Latest, applied);
 
-            // Down to Migration #14 and re-apply #15 cleanly.
+            // Down to Migration #14 and re-apply everything after it cleanly.
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync(ExpectedMigrationHistory.MarketingFoundation);
             await using var connDown = new NpgsqlConnection(app.OwnerConnection);
@@ -118,12 +118,12 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             Assert.Equal(ExpectedMigrationHistory.Latest, await db.Database.GetAppliedMigrationsAsync());
         }
 
-        // Verify 79 non-IAM tables (+ 7 IAM tables across 11 schemas) and tp_app / tp_readonly least privilege on product_reviews & review_media.
+        // Verify 80 non-IAM tables (+ 7 IAM tables across 11 schemas) and tp_app / tp_readonly least privilege on product_reviews & review_media.
         await using var ownerConn = new NpgsqlConnection(app.OwnerConnection);
         await ownerConn.OpenAsync();
         await using (var cmd = new NpgsqlCommand("SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance')", ownerConn))
         {
-            Assert.Equal(79, Convert.ToInt32(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(80, Convert.ToInt32(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture));
         }
         await using (var cmd = new NpgsqlCommand("SELECT count(DISTINCT schemaname)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance','iam')", ownerConn))
         {
@@ -193,7 +193,16 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             linkB = (await res.Content.ReadFromJsonAsync<OrderLineReviewLinkView>(WebJson))!;
         }
 
-        // 3. Buyer fetches GET store/reviews/request/{token} (no PII leaked).
+        // 3. Buyer fetches GET store/reviews/request/{token} (no PII leaked), also for a product with a photo while photo storage is down.
+        var coverId = Guid.CreateVersion7();
+        await using (var db = app.OwnerContext())
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO media.assets(id, storage_key, purpose, mime_type, byte_size)
+                VALUES ({coverId}, 'catalog/cover.webp', 'catalog', 'image/webp', 1024);
+                INSERT INTO catalog.product_media(id, product_id, asset_id, alt_text, is_cover)
+                VALUES ({Guid.CreateVersion7()}, {seeded.ProductId}, {coverId}, 'Ảnh bìa', true)
+                """);
+        fakeMedia.Fail = true;
         using var storeClient = CreateStoreClient(app);
         using (var reqRes = await storeClient.GetAsync($"/api/v1/store/reviews/request/{Uri.EscapeDataString(linkA.Token)}"))
         {
@@ -207,6 +216,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             Assert.Equal(3, view.MaxMediaCount);
             Assert.Equal(5 * 1024 * 1024L, view.MaxMediaBytes);
         }
+        fakeMedia.Fail = false;
 
         // 4. CSRF enforced on review upload-intents and submit.
         using (var noCsrf = await storeClient.PostAsJsonAsync("/api/v1/store/reviews/upload-intents", new

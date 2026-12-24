@@ -46,7 +46,7 @@ export default async function SearchPage({
           {filterState.q ? (
             <Link
               href="/tim-kiem"
-              className="text-xs font-semibold text-[var(--tea)] transition-colors hover:text-[var(--primary)]"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-[var(--tea)] transition-colors hover:text-[var(--primary)]"
             >
               Xóa từ khóa
             </Link>
