@@ -40,7 +40,9 @@ import {
   readOrderConfirmationSnapshot,
   saveOrderConfirmationSnapshot
 } from "../src/lib/order-confirmation";
-import { buildStoreContentSecurityPolicy } from "../src/lib/seo/csp";
+import { NextRequest } from "next/server";
+import { proxy } from "../src/proxy";
+import { buildStoreContentSecurityPolicy, parseMediaUploadOrigin } from "../src/lib/seo/csp";
 import type { PublicSettings } from "../src/lib/server-api";
 
 test("BR-SEO-94 tp_consent cookie serializes with 180-day Max-Age, SameSite=Lax, HTTPS Secure, and zero PII", () => {
@@ -284,4 +286,47 @@ test("CSP enforces strict frame-src 'self' without YouTube third-party origins",
   const prodCsp = buildStoreContentSecurityPolicy({ isDev: false });
   assert.match(prodCsp, /(?:^|;\s*)frame-src 'self'(?:;|$)/);
   assert.doesNotMatch(prodCsp, /youtube\.com|youtube-nocookie\.com/i);
+});
+
+test("CSP opens connect-src to exactly the configured R2 upload address, and stays closed without one", () => {
+  const origin = `https://${"0a".repeat(16)}.r2.cloudflarestorage.com`;
+  const connectSrc = (value: string | undefined) =>
+    buildStoreContentSecurityPolicy({ mediaUploadOrigin: parseMediaUploadOrigin(value) })
+      .split("; ")
+      .find((directive) => directive.startsWith("connect-src "))!
+      .split(" ");
+
+  assert.equal(connectSrc(origin).filter((source) => source === origin).length, 1);
+  assert.equal(connectSrc(`${origin}/`).filter((source) => source === origin).length, 1);
+
+  const closed = connectSrc(undefined);
+  for (const refused of [
+    "",
+    "https://*.r2.cloudflarestorage.com",
+    "http://" + origin.slice("https://".length),
+    `${origin}/bucket`,
+    `${origin}; script-src *`,
+    `${origin}.evil.example`,
+    "https://media.example.test"
+  ]) {
+    assert.deepEqual(connectSrc(refused), closed, refused);
+  }
+  assert.ok(closed.every((source) => !source.includes("r2.cloudflarestorage.com")));
+});
+
+test("only the review page may reach R2, with the address read when the server runs", async () => {
+  const origin = `https://${"0a".repeat(16)}.r2.cloudflarestorage.com`;
+  const previous = process.env.MEDIA_UPLOAD_ORIGIN;
+  const policy = async (path: string) =>
+    (await proxy(new NextRequest(`http://localhost${path}`))).headers.get("content-security-policy");
+  try {
+    process.env.MEDIA_UPLOAD_ORIGIN = origin;
+    assert.ok((await policy("/danh-gia/Token-1"))?.includes(` ${origin};`));
+    assert.equal(await policy("/gio-hang"), null);
+    delete process.env.MEDIA_UPLOAD_ORIGIN;
+    assert.equal(await policy("/danh-gia/Token-1"), null);
+  } finally {
+    if (previous === undefined) delete process.env.MEDIA_UPLOAD_ORIGIN;
+    else process.env.MEDIA_UPLOAD_ORIGIN = previous;
+  }
 });
