@@ -38,6 +38,7 @@ export interface InventoryPermissions {
   canIncreaseAdjustment: boolean;
   canUseStocktakes: boolean;
   canApproveStocktake: boolean;
+  canReadOrders: boolean;
 }
 
 // Strict permission checks from user.permissions only; never infer from roles.
@@ -61,7 +62,8 @@ export function inventoryPermissions(permissions: readonly string[]): InventoryP
     canAdjust: canRead && canWrite,
     canIncreaseAdjustment: canRead && canWrite && canApprove,
     canUseStocktakes: canRead && canWrite,
-    canApproveStocktake: canRead && canWrite && canApprove
+    canApproveStocktake: canRead && canWrite && canApprove,
+    canReadOrders: has("orders.read")
   };
 }
 
@@ -79,6 +81,15 @@ export const movementTypeLabels: Record<string, string> = {
   stocktake: "Kiểm kê",
   damage: "Vỡ / hỏng",
   replacement_out: "Xuất đổi hàng"
+};
+
+export const movementRefLabels: Record<string, string> = {
+  receipt: "Phiếu nhập",
+  order: "Đơn hàng",
+  return: "Phiếu đổi trả",
+  adjustment: "Điều chỉnh",
+  stocktake: "Kiểm kê",
+  import: "Nhập tồn đầu kỳ"
 };
 
 export const movementTypes = Object.keys(movementTypeLabels) as Array<keyof typeof movementTypeLabels>;

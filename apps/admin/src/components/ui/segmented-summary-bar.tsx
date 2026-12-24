@@ -10,6 +10,8 @@ export interface SummarySegment {
   readonly tone: SegmentTone;
   readonly active?: boolean;
   readonly title?: string;
+  /** False for a segment that already contains the others, such as "all". */
+  readonly inBar?: boolean;
   readonly onClick?: () => void;
 }
 
@@ -44,7 +46,7 @@ export function SegmentedSummaryBar({
 }: SegmentedSummaryBarProps) {
   const numericSegments = segments.filter(
     (segment): segment is SummarySegment & { value: number } =>
-      typeof segment.value === "number" && segment.value > 0
+      typeof segment.value === "number" && segment.value > 0 && segment.inBar !== false
   );
   const total = numericSegments.reduce((sum, segment) => sum + segment.value, 0);
   const barSummary = segments

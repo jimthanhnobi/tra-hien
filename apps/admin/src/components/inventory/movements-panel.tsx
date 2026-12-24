@@ -18,6 +18,7 @@ import {
   formatSignedDelta,
   formatVnDateTime,
   isUuid,
+  movementRefLabels,
   movementTypeLabels,
   movementTypes,
   shortVariantId,
@@ -119,9 +120,19 @@ function renderReferenceLink(item: MovementRow, perms: InventoryPermissions) {
     );
   }
   if (item.refType && item.refId) {
+    const refLabel = movementRefLabels[item.refType] ?? item.refType;
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-[var(--muted)]">{item.refType}</span>
+        {item.refType === "order" && isUuid(item.refId) && perms.canReadOrders ? (
+          <Link
+            href={`/orders/${item.refId}`}
+            className="text-[12.5px] font-medium text-[var(--primary)] hover:underline"
+          >
+            {refLabel}
+          </Link>
+        ) : (
+          <span className="text-[12.5px] font-medium text-[var(--fg-2)]">{refLabel}</span>
+        )}
         <CopyableText
           variant="code-badge"
           size="xs"
@@ -132,7 +143,7 @@ function renderReferenceLink(item: MovementRow, perms: InventoryPermissions) {
       </div>
     );
   }
-  return <span className="text-xs text-[var(--faint)]">{item.refType || "Không có"}</span>;
+  return <span className="text-xs text-[var(--faint)]">{item.refType ? movementRefLabels[item.refType] ?? item.refType : "Không có"}</span>;
 }
 
 export function MovementsPanel({
@@ -209,7 +220,15 @@ export function MovementsPanel({
                 icon: <ExternalLink size={14} aria-hidden="true" className="opacity-70" />,
                 dividerBefore: true
               }
-            : null;
+            : item.refType === "order" && item.refId && isUuid(item.refId) && perms.canReadOrders
+              ? {
+                  id: "open-order",
+                  label: "Mở đơn hàng",
+                  href: `/orders/${item.refId}`,
+                  icon: <ExternalLink size={14} aria-hidden="true" className="opacity-70" />,
+                  dividerBefore: true
+                }
+              : null;
 
       return {
         title: movementTypeLabels[item.movementType] ?? item.movementType,
@@ -257,7 +276,7 @@ export function MovementsPanel({
         ]
       };
     },
-    [label, perms.canUseReceipts, perms.canUseStocktakes]
+    [label, perms.canReadOrders, perms.canUseReceipts, perms.canUseStocktakes]
   );
 
   const columns = useMemo<ColumnDef<MovementRow>[]>(() => {
@@ -360,6 +379,7 @@ export function MovementsPanel({
     return (
       <EmptyState
         icon={<PackageX size={22} aria-hidden="true" />}
+        headingAs="h1"
         title="Không tìm thấy biến thể"
         description="Biến thể yêu cầu không tồn tại hoặc đã bị gỡ bỏ khỏi danh mục."
         action={

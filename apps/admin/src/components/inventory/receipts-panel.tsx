@@ -83,6 +83,7 @@ const ReceiptSummaryBar = memo(function ReceiptSummaryBar({
         tone: "primary",
         active: activeStatus === "",
         title: "Hiển thị tất cả phiếu nhập kho",
+        inBar: false,
         onClick: () => onSelectStatus("")
       },
       {

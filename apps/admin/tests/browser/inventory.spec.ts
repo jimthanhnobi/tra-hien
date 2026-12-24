@@ -609,8 +609,13 @@ async function setupFixture(
     mutateReceiptRemote(id: string, patch: Partial<ReceiptView["document"]>) {
       receipts[id].document = { ...receipts[id].document, ...patch };
     },
-    mutateStocktakeRemote(id: string, patch: Partial<StocktakeView["document"]>) {
+    mutateStocktakeRemote(id: string, patch: Partial<StocktakeView["document"]>, counted?: Partial<StocktakeView["lines"][number]>) {
       stocktakes[id].document = { ...stocktakes[id].document, ...patch };
+      if (counted) {
+        const lines = stocktakes[id].lines;
+        const base = lines.find(l => l.variantId === counted.variantId) ?? { systemQtyAtCount: 0, countedBy: actorId } as StocktakeView["lines"][number];
+        stocktakes[id].lines = [...lines.filter(l => l.variantId !== counted.variantId), { ...base, ...counted }];
+      }
     }
   };
 }
@@ -1279,8 +1284,17 @@ test("P1-13-B11 409 concurrency_conflict preserves unsaved drafts and recovers v
   await page.getByRole("button", { name: "Chọn biến thể" }).click();
   await getModal(page, "Chọn biến thể kiểm kê").getByRole("listitem").filter({ hasText: "AM-TD-0001" }).getByRole("button", { name: "Chọn", exact: true }).click();
   await page.getByLabel(/Số đếm thực tế/).fill("9");
+  // Someone else counted other goods meanwhile: the count goes through beside theirs.
   fx.mutateStocktakeRemote(stocktakeId, { rowVersion: "st-remote-2" });
+  await page.getByRole("button", { name: "Lưu số đếm" }).click();
+  await expect(page.getByText("Đã lưu số đếm kiểm kê.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Phiên kiểm kê đã thay đổi ở phiên làm việc khác")).toHaveCount(0);
 
+  // Someone else counted the same goods, even with the same number: their system quantity may differ, so ask.
+  await page.getByRole("button", { name: "Chọn biến thể" }).click();
+  await getModal(page, "Chọn biến thể kiểm kê").getByRole("listitem").filter({ hasText: "AM-TD-0001" }).getByRole("button", { name: "Chọn", exact: true }).click();
+  await page.getByLabel(/Số đếm thực tế/).fill("9");
+  fx.mutateStocktakeRemote(stocktakeId, { rowVersion: "st-remote-3" }, { variantId: varA, countedQty: 9, systemQtyAtCount: 9, countedAt: "2026-11-24T09:00:00Z" });
   await page.getByRole("button", { name: "Lưu số đếm" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("xung đột phiên bản");
   await expect(page.getByLabel(/Số đếm thực tế/)).toHaveValue("9");

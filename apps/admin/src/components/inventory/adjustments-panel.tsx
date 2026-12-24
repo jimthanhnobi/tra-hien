@@ -547,7 +547,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
         </SectionCardBody>
       </SectionCard>
 
-      <aside className="space-y-4 xl:sticky xl:top-[76px]">
+      <aside aria-label="Xem trước biến động và quy tắc" className="space-y-4 xl:sticky xl:top-[76px]">
         <SectionCard aria-labelledby="adjustment-preview-heading">
           <SectionCardHeader>
             <h2

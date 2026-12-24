@@ -156,6 +156,7 @@ export function ReceiptDetail({
       return (
         <EmptyState
           icon={<FileX2 size={22} />}
+          headingAs="h1"
           title="Không tìm thấy phiếu nhập"
           description="Phiếu nhập không tồn tại hoặc đường dẫn không hợp lệ."
           action={
@@ -213,6 +214,8 @@ function ReceiptEditorBody({
   const toast = useToast();
 
   const [doc, setDoc] = useState<ReceiptView | undefined>(initialDoc);
+  // Posting answers without the time; the refetch that follows it brings the time in.
+  const postedAt = doc?.document.postedAt ?? initialDoc?.document.postedAt;
   const [baseline, setBaseline] = useState<ReceiptFormDraft>(initialDraft);
   const [draft, setDraft] = useState<ReceiptFormDraft>(initialDraft);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -543,11 +546,11 @@ function ReceiptEditorBody({
               <span className="tabular-nums">
                 Tạo lúc {formatVnDateTime(doc.document.createdAt)}
               </span>
-              {doc.document.postedAt && (
+              {postedAt && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">
-                    Chốt lúc {formatVnDateTime(doc.document.postedAt)}
+                    Chốt lúc {formatVnDateTime(postedAt)}
                   </span>
                 </>
               )}
@@ -953,7 +956,7 @@ function ReceiptEditorBody({
           </SectionCard>
         </div>
 
-        <aside className="space-y-4 xl:sticky xl:top-[76px]">
+        <aside aria-label="Tổng kết và thao tác" className="space-y-4 xl:sticky xl:top-[76px]">
           <SectionCard>
             <SectionCardHeader>
               <h2 className="text-[15px] font-semibold text-[var(--fg)]">
