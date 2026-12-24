@@ -374,6 +374,7 @@ const seoState = {
   // The next store read whose URL matches one of these patterns answers 503, once per pattern.
   failOnce: [] as string[],
   embeddedCardPriceVnd: 3500000,
+  stockTestAvailability: "in_stock",
   googleLoginEnabled: false
 };
 
@@ -668,6 +669,7 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.failOnce === "string") seoState.failOnce.push(body.failOnce);
     if (typeof body.googleLoginEnabled === "boolean") seoState.googleLoginEnabled = body.googleLoginEnabled;
     if (typeof body.embeddedCardPriceVnd === "number") seoState.embeddedCardPriceVnd = body.embeddedCardPriceVnd;
+    if (typeof body.stockTestAvailability === "string") seoState.stockTestAvailability = body.stockTestAvailability;
     if (body.resetRedirectLookups === true) seoState.redirectLookups = {};
     if (body.setDynamicRedirect && typeof body.setDynamicRedirect === "object") {
       const { source, target } = body.setDynamicRedirect as { source?: unknown; target?: unknown };
@@ -1338,9 +1340,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pathname === "/api/v1/store/products/am-cache-revalidate-test") {
+  // The second product is the one inside the article "gia-trong-the-nhung".
+  const inArticle = pathname === "/api/v1/store/products/am-gia-ton-thu";
+  if (inArticle || pathname === "/api/v1/store/products/am-cache-revalidate-test") {
     sendJson(res, 200, {
-      slug: "am-cache-revalidate-test",
+      slug: inArticle ? "am-gia-ton-thu" : "am-cache-revalidate-test",
       name: "Ấm Kiểm Chứng Cache",
       subtitle: "Sản phẩm kiểm thử tag revalidate",
       shortDescription: "Kiểm chứng cập nhật giá sau khi gọi /api/revalidate.",
@@ -1376,9 +1380,11 @@ const server = http.createServer(async (req, res) => {
           id: "11111111-1111-4111-8111-111111111199",
           sku: "ATS-CACHE-01",
           name: "180ml",
-          price: { effectivePriceVnd: seoState.cacheProductPriceVnd, originalPriceVnd: 3000000 },
+          price: inArticle
+            ? { effectivePriceVnd: seoState.embeddedCardPriceVnd, originalPriceVnd: null }
+            : { effectivePriceVnd: seoState.cacheProductPriceVnd, originalPriceVnd: 3000000 },
           saleEndsAt: "2026-12-31T16:59:59Z",
-          availability: "in_stock",
+          availability: inArticle ? seoState.stockTestAvailability : "in_stock",
           lowStock: false,
           attributes: []
         }
@@ -1805,8 +1811,8 @@ const server = http.createServer(async (req, res) => {
       embeddedProducts: [
         {
           productId: "22222222-2222-4222-8222-222222222201",
-          slug: "am-van-lo-chu-ne",
-          name: "Ấm Văn Lộ Chu Nê",
+          slug: "am-gia-ton-thu",
+          name: "Ấm Giá Tồn Thử",
           subtitle: null,
           price: { effectivePriceVnd: seoState.embeddedCardPriceVnd, originalPriceVnd: null },
           availability: "in_stock",

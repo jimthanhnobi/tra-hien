@@ -84,7 +84,11 @@ VALUES ('{Guid.CreateVersion7()}','{order.Id}','order','manual','GHN','created',
         // R-P205-02: even though available stayed 0 -> 0 during confirmed -> shipping, StorefrontInvalidate was emitted!
         var invalidations = await ScalarAsync<string>(app, $"SELECT coalesce(string_agg(payload::text, ' '), '') FROM platform.outbox_messages WHERE type='{StorefrontInvalidate.Message}'");
         Assert.Contains("product:pot-p2-u2", invalidations, StringComparison.Ordinal);
+        Assert.Contains("\"stock\"", invalidations, StringComparison.Ordinal);
         Assert.Contains("sitemap", invalidations, StringComparison.Ordinal);
+        // One sale must not drop the cached menu, taxonomy pages and articles.
+        foreach (var unrelated in new[] { "\"catalog\"", "navigation", "category:", "material:", "artisan:", "article" })
+            Assert.DoesNotContain(unrelated, invalidations, StringComparison.Ordinal);
         Assert.Contains("feed", invalidations, StringComparison.Ordinal);
     }
 

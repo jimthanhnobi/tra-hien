@@ -6,6 +6,7 @@ import {
   normalizeCanonicalPath,
   shouldSkipProxyNormalization
 } from "@/lib/seo/config";
+import { buildStoreContentSecurityPolicy, parseMediaUploadOrigin } from "@/lib/seo/csp";
 import { STORE_REQUEST_PATH_HEADER } from "@/lib/seo/not-found";
 import { getCachedRedirect, getRedirectCacheGeneration, setCachedRedirect } from "@/lib/seo/redirect-cache";
 import { resolveApiInternalBaseUrl } from "@/lib/server-api";
@@ -33,7 +34,16 @@ function nextWithCleanedHeaders(request: NextRequest, normalizedPath?: string): 
   if (normalizedPath) {
     headers.set(STORE_REQUEST_PATH_HEADER, normalizedPath);
   }
-  return NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers } });
+  // Only the review page uploads to R2. The policy in next.config.ts is fixed at build time, this address is not.
+  const mediaUploadOrigin = request.nextUrl.pathname.startsWith("/danh-gia/")
+    ? parseMediaUploadOrigin(process.env.MEDIA_UPLOAD_ORIGIN)
+    : null;
+  if (mediaUploadOrigin) {
+    const isDev = process.env.NODE_ENV === "development";
+    response.headers.set("Content-Security-Policy", buildStoreContentSecurityPolicy({ isDev, mediaUploadOrigin }));
+  }
+  return response;
 }
 
 function redirectTo(targetPath: string, from: URL): NextResponse {

@@ -140,6 +140,8 @@ CONFIG
 REVALIDATE_SECRET=$revalidate
 STORE_INTERNAL_SECRET=$internal
 MEDIA_PUBLIC_BASE_URL=https://media.$domain
+# Same address as MediaStorage__Endpoint in .env.api. Without it customers cannot attach photos to a review:
+# MEDIA_UPLOAD_ORIGIN=
 # GA4_MEASUREMENT_ID=
 CONFIG
     write "$etc/.env.backup" root:deploy 0640 <<CONFIG

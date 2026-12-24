@@ -199,3 +199,11 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-CAT-SKU-01` | `CONFIRMED_CONFLICT` | `04-business-rules.md` (`BR-CAT-14`) sinh mã `AM-TN-0001`, Owner không nhớ được sản phẩm qua mã. | Mã đọc từ tên: `ATS-PHUCVAN-BC-DN-275`; trùng thì thêm `-2`, `-3`. Migration `202612241300_P1_05_NamedProductSku` nới `ck_products_sku_base`; mã đã cấp không đổi. | `OWNER_APPROVED`; bỏ hẳn phần đất/dung tích khi chưa biết là `IMPLEMENTED_BUT_NOT_CONFIRMED` |
 | `GAP-CAT-PREFIX-01` | `DESIGN_RISK` | Loại `teapot` đã seed ở production mang tiền tố `AM`, tên "Ấm". Seed không ghi đè dữ liệu Owner. | Seed mới dùng `ATS`, "Ấm tử sa". Khi đưa lên production, Owner đổi tiền tố và tên loại này trong Admin trước khi nhập sản phẩm. | `OPEN` |
 | `GAP-MEDIA-FOLDER-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-82`) gom mọi ảnh vào `catalog/{slug}`, khó tìm theo loại hàng và theo mã. | `san-pham/{loại}/{mã}/…`, các mục khác có thư mục riêng, file đánh số thứ tự. | `OWNER_APPROVED` |
+
+## Bộ nhớ đệm cửa hàng (`25/12/2026`)
+
+> Chưa sửa `docs/spec/`. Code trên nhánh sửa lỗi đang khác câu chữ của spec và chờ Owner quyết định trước khi vào `main`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CACHE-01` | `CONFIRMED_CONFLICT` | `04-business-rules.md:95` (`BR-INV-12`) yêu cầu khi `available` đổi giữa 0 và > 0 thì phát `StorefrontInvalidate([product:{slug}, catalog])`; `02-architecture.md:173` (§5.8) liệt kê nhãn và không có `stock`. Code phát `product:{slug}`, `stock`, `feed` (thêm `sitemap` khi đồng bộ trạng thái đã bán), vì `catalog` xóa luôn bộ nhớ đệm của menu, danh mục, bài viết và mọi sản phẩm mỗi lần một món bán hết. | A (code đang theo): sửa `BR-INV-12` thành `[product:{slug}, stock, feed]` và thêm `stock` vào danh sách nhãn ở §5.8. B: giữ nguyên spec, trả nhãn `catalog` về ba nơi phát (`InventoryMutation`, `EfInventoryReservationService`, `EfProductSoldOutSync`) và sửa lại test; mỗi lần bán hết lại xóa toàn bộ bộ nhớ đệm sản phẩm. | `PROPOSED` |

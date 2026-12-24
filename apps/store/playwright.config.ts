@@ -4,6 +4,7 @@ const useNextStart = process.env.PW_USE_NEXT_START === "1";
 const workers = Number(process.env.PW_WORKERS) || 4;
 const mockApiUrl = "http://127.0.0.1:3199";
 const revalidateSecret = "test-revalidate-secret-p308";
+const mediaUploadOrigin = `https://${"0a".repeat(16)}.r2.cloudflarestorage.com`;
 const storeInternalSecret = "test-store-internal-secret-p317";
 
 export default defineConfig({
@@ -36,6 +37,7 @@ export default defineConfig({
             API_INTERNAL_URL: mockApiUrl,
             REVALIDATE_SECRET: revalidateSecret,
             STORE_INTERNAL_SECRET: storeInternalSecret,
+            MEDIA_UPLOAD_ORIGIN: mediaUploadOrigin,
             TP_ALLOW_LOCAL_IMAGE_MOCK: "1"
           },
           url: "http://127.0.0.1:3102/api/health",
@@ -49,6 +51,7 @@ export default defineConfig({
             API_INTERNAL_URL: mockApiUrl,
             REVALIDATE_SECRET: revalidateSecret,
             STORE_INTERNAL_SECRET: storeInternalSecret,
+            MEDIA_UPLOAD_ORIGIN: mediaUploadOrigin,
             TP_ALLOW_LOCAL_IMAGE_MOCK: "1"
           },
           url: "http://127.0.0.1:3102/api/health",

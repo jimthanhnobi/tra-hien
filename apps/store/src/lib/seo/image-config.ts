@@ -68,6 +68,14 @@ export function buildStoreImageConfig(
 
   return {
     formats: ["image/avif", "image/webp"],
+    // Every width is one more file for the VPS to encode. Shop photos are 1024 px wide, the home banner 1408 px.
+    deviceSizes: [640, 828, 1080, 1920],
+    imageSizes: [64, 128, 256, 384],
+    // Product photos carry a one-year lifetime from R2 and keep it. A day is for files without one; it must not
+    // grow past the day R2 gives customer review photos, which can be erased on request.
+    minimumCacheTTL: 86_400,
+    // Without a limit Next.js takes half of the free disk, which the database shares.
+    maximumDiskCacheSize: 2_000_000_000,
     dangerouslyAllowSVG: false,
     dangerouslyAllowLocalIP: allowLocalImageMock,
     remotePatterns

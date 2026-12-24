@@ -100,6 +100,11 @@ test("BR-SEO-84 / GAP-P316-03 Next Image config enforces AVIF/WebP, rejects SVG,
   });
   assert.equal("unoptimized" in prodDefault, false);
   assert.deepEqual(prodDefault.formats, ["image/avif", "image/webp"]);
+  // Each photo is encoded on the VPS once per width and format: keep the list short and the disk use bounded.
+  assert.ok([...prodDefault.deviceSizes!, ...prodDefault.imageSizes!].length <= 8);
+  assert.ok(Math.max(...prodDefault.deviceSizes!) >= 1408, "the home banner keeps its full width");
+  assert.equal(prodDefault.minimumCacheTTL, 86_400);
+  assert.equal(prodDefault.maximumDiskCacheSize, 2_000_000_000);
   assert.equal(prodDefault.dangerouslyAllowSVG, false);
   assert.equal(prodDefault.dangerouslyAllowLocalIP, false);
   assert.deepEqual(prodDefault.remotePatterns, [

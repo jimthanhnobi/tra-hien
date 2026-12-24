@@ -103,6 +103,7 @@ export function AccountLoginRegisterClient({
             </label>
             <input
               id="auth-fullname"
+              autoComplete="name"
               type="text"
               required
               value={fullName}
@@ -118,6 +119,7 @@ export function AccountLoginRegisterClient({
           </label>
           <input
             id="auth-phone"
+            autoComplete={mode === "login" ? "username" : "tel"}
             type="tel"
             required
             placeholder="09xxxxxxxx"
@@ -133,6 +135,7 @@ export function AccountLoginRegisterClient({
           </label>
           <input
             id="auth-password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
             type="password"
             required
             minLength={mode === "register" ? 8 : 1}
@@ -149,6 +152,7 @@ export function AccountLoginRegisterClient({
             </label>
             <input
               id="auth-email"
+              autoComplete="email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -232,6 +236,7 @@ export function CompleteProfileClient() {
         </label>
         <input
           id="cp-fullname"
+          autoComplete="name"
           type="text"
           required
           value={fullName}
@@ -245,6 +250,7 @@ export function CompleteProfileClient() {
         </label>
         <input
           id="cp-phone"
+          autoComplete="tel"
           type="tel"
           required
           placeholder="09xxxxxxxx"
@@ -312,6 +318,7 @@ export function ForgotPasswordClient() {
             </label>
             <input
               id="fp-email"
+              autoComplete="email"
               type="email"
               required
               value={email}
@@ -384,6 +391,7 @@ export function ResetPasswordClient({ token }: { token: string }) {
             </label>
             <input
               id="rp-password"
+              autoComplete="new-password"
               type="password"
               required
               minLength={8}

@@ -457,10 +457,11 @@ public sealed class P315MerchantFeedTests(PlatformDatabaseFixture fixture) : ICl
         var invBatch = Assert.Single(invMsgs);
         Assert.InRange(invBatch.Tags.Length, 1, 200);
         Assert.Contains("feed", invBatch.Tags);
-        Assert.Contains("catalog", invBatch.Tags);
+        Assert.Contains("stock", invBatch.Tags);
+        Assert.DoesNotContain("catalog", invBatch.Tags);
         Assert.Contains("product:" + product.Slug, invBatch.Tags);
 
-        // Verify InventoryMutation chunks 250 product slugs into batches <= 200 tags each with "catalog" & "feed".
+        // Verify InventoryMutation chunks 250 product slugs into batches <= 200 tags each with "stock" & "feed".
         var recordingOutbox = new RecordingOutboxWriter();
         var batchMutation = new InventoryMutation(new NoopStockStore(), recordingOutbox, new MutableClock(BaseTime));
         var postings = Enumerable.Range(0, 250).Select(i =>
@@ -479,7 +480,7 @@ public sealed class P315MerchantFeedTests(PlatformDatabaseFixture fixture) : ICl
         Assert.All(stagedBatches, b =>
         {
             Assert.InRange(b.Tags.Length, 1, 200);
-            Assert.Contains("catalog", b.Tags);
+            Assert.Contains("stock", b.Tags);
             Assert.Contains("feed", b.Tags);
         });
         Assert.Equal(250, stagedBatches.SelectMany(b => b.Tags).Count(t => t.StartsWith("product:", StringComparison.Ordinal)));
@@ -518,7 +519,8 @@ public sealed class P315MerchantFeedTests(PlatformDatabaseFixture fixture) : ICl
         var resBatch = Assert.Single(resMsgs);
         Assert.InRange(resBatch.Tags.Length, 1, 200);
         Assert.Contains("feed", resBatch.Tags);
-        Assert.Contains("catalog", resBatch.Tags);
+        Assert.Contains("stock", resBatch.Tags);
+        Assert.DoesNotContain("catalog", resBatch.Tags);
         Assert.Contains("product:" + ready.Slug, resBatch.Tags);
 
         // Point 3: Taxonomy (CatalogHandlers — publish material + save visible category)

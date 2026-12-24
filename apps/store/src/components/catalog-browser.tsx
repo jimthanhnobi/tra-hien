@@ -165,145 +165,128 @@ export function CatalogBrowser({
     );
   }
 
-  function renderFilterBody(idPrefix: string) {
-    return (
-      <>
-        {showClearFiltersLink && idPrefix === "desktop-" ? (
-          <div className="mb-3 flex items-center justify-end border-b border-[#EAEAEA] pb-2.5">
-            <Link
-              href={clearFiltersHref}
-              className="text-xs font-semibold text-[#8A4B16] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
-            >
-              Xóa lọc
-            </Link>
-          </div>
-        ) : null}
+  // The sidebar and the mobile drawer share this one element, so the page data holds the filter once. Keep it free
+  // of ids: both copies are in the document while the drawer is open.
+  const filterBody = (
+    <>
+      <details open className="th-sidebar-group">
+        <summary className="th-sidebar-group-title">
+          <span>Khoảng giá</span>
+          <ChevronDown
+            className="th-sidebar-chevron h-3.5 w-3.5 shrink-0"
+            aria-hidden="true"
+          />
+        </summary>
 
-        <details open className="th-sidebar-group">
+        <div className="mt-2.5 space-y-2.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            {PRICE_PRESETS.map((preset) => {
+              const isActive =
+                filterState.priceMin === preset.priceMin &&
+                filterState.priceMax === preset.priceMax;
+              const presetHref = buildCatalogHref(basePath, {
+                ...filterState,
+                priceMin: isActive ? undefined : preset.priceMin,
+                priceMax: isActive ? undefined : preset.priceMax,
+                page: 1
+              });
+              return (
+                <Link
+                  key={preset.id}
+                  href={presetHref}
+                  className={`th-sidebar-price-chip ${
+                    isActive ? "th-sidebar-price-chip-active" : ""
+                  }`}
+                >
+                  {preset.label}
+                </Link>
+              );
+            })}
+          </div>
+
+          <form action={basePath} method="get">
+            {filterState.q ? <input type="hidden" name="q" value={filterState.q} /> : null}
+            {filterState.category ? (
+              <input type="hidden" name="danh-muc" value={filterState.category} />
+            ) : null}
+            {filterState.collection ? (
+              <input type="hidden" name="bo-suu-tap" value={filterState.collection} />
+            ) : null}
+            {filterState.material ? (
+              <input type="hidden" name="chat-lieu" value={filterState.material} />
+            ) : null}
+            {filterState.artisan ? (
+              <input type="hidden" name="nghe-nhan" value={filterState.artisan} />
+            ) : null}
+            {filterState.type ? <input type="hidden" name="loai" value={filterState.type} /> : null}
+            {filterState.inStock ? <input type="hidden" name="con-hang" value="1" /> : null}
+            {filterState.sort !== "newest" ? (
+              <input type="hidden" name="sap-xep" value={filterState.sort} />
+            ) : null}
+            {Object.entries(filterState.attrs).map(([code, val]) => (
+              <input key={code} type="hidden" name={`attr.${code}`} value={val} />
+            ))}
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5">
+              <label>
+                <span className="sr-only">Giá tối thiểu (VND)</span>
+                <input
+                  name="gia-tu"
+                  type="number"
+                  min={0}
+                  step={50000}
+                  defaultValue={activePricePreset ? "" : (filterState.priceMin ?? "")}
+                  placeholder="Từ"
+                  className="th-sidebar-price-input"
+                />
+              </label>
+              <label>
+                <span className="sr-only">Giá tối đa (VND)</span>
+                <input
+                  name="gia-den"
+                  type="number"
+                  min={0}
+                  step={50000}
+                  defaultValue={activePricePreset ? "" : (filterState.priceMax ?? "")}
+                  placeholder="Đến"
+                  className="th-sidebar-price-input"
+                />
+              </label>
+              <button
+                type="submit"
+                aria-label="Lọc theo khoảng giá"
+                className="th-sidebar-price-btn !w-auto"
+              >
+                Lọc
+              </button>
+            </div>
+          </form>
+        </div>
+      </details>
+
+      {facetGroups.map((group) => (
+        <details key={group.id} open={group.open} className="th-sidebar-group">
           <summary className="th-sidebar-group-title">
-            <span>Khoảng giá</span>
+            <span>{group.title}</span>
             <ChevronDown
               className="th-sidebar-chevron h-3.5 w-3.5 shrink-0"
               aria-hidden="true"
             />
           </summary>
-
-          <div className="mt-2.5 space-y-2.5">
-            <div className="grid grid-cols-2 gap-1.5">
-              {PRICE_PRESETS.map((preset) => {
-                const isActive =
-                  filterState.priceMin === preset.priceMin &&
-                  filterState.priceMax === preset.priceMax;
-                const presetHref = buildCatalogHref(basePath, {
-                  ...filterState,
-                  priceMin: isActive ? undefined : preset.priceMin,
-                  priceMax: isActive ? undefined : preset.priceMax,
-                  page: 1
-                });
-                return (
-                  <Link
-                    key={preset.id}
-                    href={presetHref}
-                    className={`th-sidebar-price-chip ${
-                      isActive ? "th-sidebar-price-chip-active" : ""
-                    }`}
-                  >
-                    {preset.label}
-                  </Link>
-                );
-              })}
-            </div>
-
-            <form action={basePath} method="get">
-              {filterState.q ? <input type="hidden" name="q" value={filterState.q} /> : null}
-              {filterState.category ? (
-                <input type="hidden" name="danh-muc" value={filterState.category} />
-              ) : null}
-              {filterState.collection ? (
-                <input type="hidden" name="bo-suu-tap" value={filterState.collection} />
-              ) : null}
-              {filterState.material ? (
-                <input type="hidden" name="chat-lieu" value={filterState.material} />
-              ) : null}
-              {filterState.artisan ? (
-                <input type="hidden" name="nghe-nhan" value={filterState.artisan} />
-              ) : null}
-              {filterState.type ? <input type="hidden" name="loai" value={filterState.type} /> : null}
-              {filterState.inStock ? <input type="hidden" name="con-hang" value="1" /> : null}
-              {filterState.sort !== "newest" ? (
-                <input type="hidden" name="sap-xep" value={filterState.sort} />
-              ) : null}
-              {Object.entries(filterState.attrs).map(([code, val]) => (
-                <input key={code} type="hidden" name={`attr.${code}`} value={val} />
-              ))}
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5">
-                <div>
-                  <label htmlFor={`${idPrefix}filter-price-min`} className="sr-only">
-                    Giá tối thiểu (VND)
-                  </label>
-                  <input
-                    id={`${idPrefix}filter-price-min`}
-                    name="gia-tu"
-                    type="number"
-                    min={0}
-                    step={50000}
-                    defaultValue={activePricePreset ? "" : (filterState.priceMin ?? "")}
-                    placeholder="Từ"
-                    className="th-sidebar-price-input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor={`${idPrefix}filter-price-max`} className="sr-only">
-                    Giá tối đa (VND)
-                  </label>
-                  <input
-                    id={`${idPrefix}filter-price-max`}
-                    name="gia-den"
-                    type="number"
-                    min={0}
-                    step={50000}
-                    defaultValue={activePricePreset ? "" : (filterState.priceMax ?? "")}
-                    placeholder="Đến"
-                    className="th-sidebar-price-input"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  aria-label="Lọc theo khoảng giá"
-                  className="th-sidebar-price-btn !w-auto"
-                >
-                  Lọc
-                </button>
-              </div>
-            </form>
-          </div>
+          <h3 className="sr-only">{group.title}</h3>
+          <ul className="th-sidebar-list">{group.visible.map(renderFacetOption)}</ul>
+          {group.more.length > 0 ? (
+            <details className="th-sidebar-more">
+              <summary>
+                <span className="th-sidebar-more-open">Xem thêm {group.more.length}</span>
+                <span className="th-sidebar-more-close">Thu gọn</span>
+              </summary>
+              <ul className="th-sidebar-list">{group.more.map(renderFacetOption)}</ul>
+            </details>
+          ) : null}
         </details>
-
-        {facetGroups.map((group) => (
-          <details key={group.id} open={group.open} className="th-sidebar-group">
-            <summary className="th-sidebar-group-title">
-              <span>{group.title}</span>
-              <ChevronDown
-                className="th-sidebar-chevron h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
-              />
-            </summary>
-            <h3 className="sr-only">{group.title}</h3>
-            <ul className="th-sidebar-list">{group.visible.map(renderFacetOption)}</ul>
-            {group.more.length > 0 ? (
-              <details className="th-sidebar-more">
-                <summary>
-                  <span className="th-sidebar-more-open">Xem thêm {group.more.length}</span>
-                  <span className="th-sidebar-more-close">Thu gọn</span>
-                </summary>
-                <ul className="th-sidebar-list">{group.more.map(renderFacetOption)}</ul>
-              </details>
-            ) : null}
-          </details>
-        ))}
-      </>
-    );
-  }
+      ))}
+    </>
+  );
 
   return (
     <div className="space-y-6">
@@ -342,7 +325,19 @@ export function CatalogBrowser({
               <h2>Bộ lọc sản phẩm</h2>
             </div>
 
-            <div className="th-sidebar-body">{renderFilterBody("desktop-")}</div>
+            <div className="th-sidebar-body">
+              {showClearFiltersLink ? (
+                <div className="mb-3 flex items-center justify-end border-b border-[#EAEAEA] pb-2.5">
+                  <Link
+                    href={clearFiltersHref}
+                    className="text-xs font-semibold text-[#8A4B16] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
+                  >
+                    Xóa lọc
+                  </Link>
+                </div>
+              ) : null}
+              {filterBody}
+            </div>
           </div>
         </aside>
 
@@ -356,7 +351,7 @@ export function CatalogBrowser({
             sortLinks={sortLinks}
             showClearFiltersLink={showClearFiltersLink}
             clearFiltersHref={clearFiltersHref}
-            filterContent={renderFilterBody("mobile-")}
+            filterContent={filterBody}
           />
 
           <div className="mb-5 hidden flex-wrap items-center justify-between gap-3 rounded-none border border-[#EAEAEA] bg-white px-4 py-3 lg:flex">

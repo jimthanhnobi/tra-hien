@@ -55,6 +55,11 @@ export type StoreSitemapType = (typeof SITEMAP_TYPES)[number];
 
 export const DEFAULT_STORE_REVALIDATE_SECONDS = 300;
 export const MERCHANT_FEED_REVALIDATE_SECONDS = 3600;
+/**
+ * Sent by the API with `product:{slug}` when a sale or a stock change alters availability. Only reads that list or
+ * count products by stock carry it, so one sale leaves the menu, taxonomy pages and articles cached.
+ */
+export const STOCK_TAG = "stock";
 
 export type ServerFetchResult<T> = {
   status: number;
@@ -195,7 +200,7 @@ export async function getStoreProducts(
   if (options?.noStore) {
     return serverStoreFetch<StoreProductPage>(path, { cache: "no-store" });
   }
-  const tags = ["catalog", ...(options?.extraTags ?? [])];
+  const tags = ["catalog", STOCK_TAG, ...(options?.extraTags ?? [])];
   const category = params.get("category");
   const collection = params.get("collection");
   const material = params.get("material");
@@ -357,11 +362,26 @@ export const getStoreArticle = cache(async (slug: string): Promise<ServerFetchRe
     `/api/v1/store/articles/${encodeURIComponent(slug)}`,
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      // Embedded product cards carry price and stock, which only invalidate "catalog".
+      // Prices of embedded product cards change with "catalog"; their stock comes from withCurrentStock.
       tags: [`article:${slug}`, "articles", "catalog"]
     }
   );
 });
+
+/**
+ * Stock of a product card inside an article, read through the product's own cache entry: a sale refreshes that
+ * product only, not every article. Returns the card unchanged when the product cannot be read.
+ */
+export async function withCurrentStock(card: StoreEmbeddedProductCard): Promise<StoreEmbeddedProductCard> {
+  const variants = (await getStoreProductDetail(card.slug)).data?.variants;
+  if (!variants?.length) return card;
+  // BR-CAT-11: the card shows the lowest effective price among variants in stock, or among all when none is.
+  const inStock = variants.filter((variant) => variant.availability === "in_stock");
+  const shown = (inStock.length > 0 ? inStock : variants).reduce((best, variant) =>
+    Number(variant.price.effectivePriceVnd) < Number(best.price.effectivePriceVnd) ? variant : best
+  );
+  return { ...card, price: shown.price, availability: shown.availability, lowStock: shown.lowStock };
+}
 
 const readStoreAuthor = cache(
   async (slug: string, page: number, pageSize: number): Promise<ServerFetchResult<StoreAuthorDetail>> => {
@@ -398,7 +418,7 @@ export async function getStoreLandingPages(params?: {
   if (params?.page && params.page > 1) search.set("page", String(params.page));
   if (params?.pageSize) search.set("pageSize", String(params.pageSize));
   const qs = search.toString();
-  const tags = ["landing-pages", "catalog"];
+  const tags = ["landing-pages", "catalog", STOCK_TAG];
   if (params?.category) tags.push(`category:${params.category}`);
   if (params?.material) tags.push(`material:${params.material}`);
   return serverStoreFetch<ContentListOfStoreLandingPageSummary>(
@@ -415,7 +435,7 @@ export const getStoreLandingPage = cache(async (slug: string): Promise<ServerFet
     `/api/v1/store/landing-pages/${encodeURIComponent(slug)}`,
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: [`landing:${slug}`, "landing-pages", "catalog"]
+      tags: [`landing:${slug}`, "landing-pages", "catalog", STOCK_TAG]
     }
   );
 });
@@ -437,7 +457,8 @@ export async function getStoreSitemapData(
     `/api/v1/store/sitemap-data?type=${encodeURIComponent(type)}`,
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: ["sitemap", "catalog"],
+      // A topic page can leave the sitemap when its in-stock products run out.
+      tags: type === "landing" ? ["sitemap", "catalog", STOCK_TAG] : ["sitemap", "catalog"],
       signal: AbortSignal.timeout(STORE_EXPORT_TIMEOUT_MS)
     }
   );

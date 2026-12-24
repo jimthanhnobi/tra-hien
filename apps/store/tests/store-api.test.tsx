@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  BROWSER_TIMEOUT_MS,
   CheckoutOrderSubmitter,
   newOrderKey,
+  ORDER_TIMEOUT_MS,
   StoreApiError,
   StoreBrowserApi,
   extractPriceChangedQuote,
@@ -322,4 +324,42 @@ test("account-consents helpers build canonical 4x2 matrix, detect withdrawals, a
   assert.equal(consentSourceLabel("checkout"), "Trang thanh toán");
   assert.equal(consentSourceLabel("account"), "Trang tài khoản");
   assert.equal(consentSourceLabel(null), null);
+});
+
+test("a stalled request ends at its time limit; a stalled order is asked about again, never sent as a new one", async (t) => {
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    limits.push(ms);
+    // The real limit, shortened: only the order itself stalls below.
+    return ms === ORDER_TIMEOUT_MS ? AbortSignal.abort(new DOMException("timed out", "TimeoutError")) : undefined;
+  });
+  const sent: Array<{ key: string | null; mode: string | null; body: string }> = [];
+  let stalled = true;
+  const api = new StoreBrowserApi((async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    if (new URL(request.url).pathname.endsWith("/auth/csrf")) return jsonResponse({ token: "t", actorId: null });
+    sent.push({
+      key: request.headers.get("Idempotency-Key"),
+      mode: request.headers.get("Idempotency-Mode"),
+      body: await request.text()
+    });
+    if (stalled) {
+      init!.signal!.throwIfAborted();
+      assert.fail("the order request carries no time limit");
+    }
+    return jsonResponse({ orderCode: "TH261205-0009" }, 201);
+  }) as typeof fetch, "http://store.test");
+
+  const submitter = new CheckoutOrderSubmitter(api);
+  const order = { customerNote: "first" } as PlaceStoreOrderRequest;
+  await assert.rejects(submitter.submit(order), { name: "TimeoutError" });
+  assert.equal(submitter.getState().phase, "uncertain");
+  assert.deepEqual(limits, [BROWSER_TIMEOUT_MS, ORDER_TIMEOUT_MS]);
+
+  stalled = false;
+  const created = await submitter.submit({ customerNote: "edited" } as PlaceStoreOrderRequest);
+  assert.equal(created.orderCode, "TH261205-0009");
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].mode, null);
+  assert.deepEqual(sent[1], { ...sent[0], mode: "replay-only" });
 });

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement, ReactNode } from "react";
 import HomePage from "../src/app/page";
+import { CatalogBrowser } from "../src/components/catalog-browser";
+import { MobileCatalogFilterDrawer } from "../src/components/mobile-catalog-filter-drawer";
+import { DropdownFrameOverlay } from "../src/components/ui/dropdown-frame-overlay";
+import { ImperialFrameOverlay } from "../src/components/ui/imperial-frame-overlay";
 import { PdpAvailabilityBadges } from "../src/components/product-detail-client";
 import { ContactDetails } from "../src/components/contact-details";
 import { SiteFooter } from "../src/components/site-footer";
@@ -154,4 +159,28 @@ test("header category menu: one column with child flyouts when short, two scroll
   }
   // "Xem tất cả sản phẩm" opens the indexed shop page, not the noindex search page.
   for (const html of [short, long]) assert.match(html, /href="\/cua-hang"/);
+});
+
+test("repeated page parts are one shared element, so the data sent to the browser holds each of them once", () => {
+  // React sends an element object once and refers back to it; two equal copies are sent twice.
+  assert.equal(ImperialFrameOverlay(), ImperialFrameOverlay());
+  assert.equal(DropdownFrameOverlay(), DropdownFrameOverlay());
+
+  const page = CatalogBrowser({
+    basePath: "/danh-muc/am-tu-sa",
+    filterState: { page: 1, pageSize: 20, sort: "newest", inStock: false, attrs: {} },
+    productPage: null
+  });
+  const elements: ReactElement[] = [];
+  const walk = (node: ReactNode): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object" || !("props" in node)) return;
+    elements.push(node as ReactElement);
+    walk((node.props as { children?: ReactNode }).children);
+  };
+  walk(page);
+  const drawer = elements.find((element) => element.type === MobileCatalogFilterDrawer)!;
+  const { filterContent } = drawer.props as { filterContent: ReactElement };
+  assert.ok(elements.includes(filterContent), "the desktop sidebar renders the same element as the drawer");
+  assert.doesNotMatch(renderToStaticMarkup(filterContent), / (id|for)="/);
 });
