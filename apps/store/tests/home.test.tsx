@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement, ReactNode } from "react";
 import HomePage from "../src/app/page";
+import { CatalogBrowser } from "../src/components/catalog-browser";
+import { MobileCatalogFilterDrawer } from "../src/components/mobile-catalog-filter-drawer";
+import { DropdownFrameOverlay } from "../src/components/ui/dropdown-frame-overlay";
+import { ImperialFrameOverlay } from "../src/components/ui/imperial-frame-overlay";
 import { PdpAvailabilityBadges } from "../src/components/product-detail-client";
 import { SiteFooter } from "../src/components/site-footer";
 import {
@@ -85,4 +90,28 @@ test("AC-P3-02 PdpAvailabilityBadges keeps 'Còn hàng' inside pdp-availability 
     <PdpAvailabilityBadges availability="sold" fallbackText="Đã bán" />
   );
   assert.match(soldHtml, /data-testid="pdp-availability"[^>]*>(?:<[^>]+>)*Đã bán<\/span>/);
+});
+
+test("repeated page parts are one shared element, so the data sent to the browser holds each of them once", () => {
+  // React sends an element object once and refers back to it; two equal copies are sent twice.
+  assert.equal(ImperialFrameOverlay(), ImperialFrameOverlay());
+  assert.equal(DropdownFrameOverlay(), DropdownFrameOverlay());
+
+  const page = CatalogBrowser({
+    basePath: "/danh-muc/am-tu-sa",
+    filterState: { page: 1, pageSize: 20, sort: "newest", inStock: false, attrs: {} },
+    productPage: null
+  });
+  const elements: ReactElement[] = [];
+  const walk = (node: ReactNode): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object" || !("props" in node)) return;
+    elements.push(node as ReactElement);
+    walk((node.props as { children?: ReactNode }).children);
+  };
+  walk(page);
+  const drawer = elements.find((element) => element.type === MobileCatalogFilterDrawer)!;
+  const { filterContent } = drawer.props as { filterContent: ReactElement };
+  assert.ok(elements.includes(filterContent), "the desktop sidebar renders the same element as the drawer");
+  assert.doesNotMatch(renderToStaticMarkup(filterContent), / (id|for)="/);
 });
