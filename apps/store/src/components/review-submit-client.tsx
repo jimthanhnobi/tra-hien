@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { storeApi, StoreApiError, type ReviewAssetView } from "@/lib/browser-api";
+import { PHOTO_UPLOAD_TIMEOUT_MS, storeApi, StoreApiError, timeoutSignal, type ReviewAssetView } from "@/lib/browser-api";
 import type { StoreReviewRequestView } from "@/lib/server-api";
 import { toNumber } from "@/lib/format";
 
@@ -74,10 +74,11 @@ export function ReviewSubmitClient({
         headers: putHeaders,
         body: file,
         credentials: "omit",
-        referrerPolicy: "no-referrer"
+        referrerPolicy: "no-referrer",
+        signal: timeoutSignal(PHOTO_UPLOAD_TIMEOUT_MS)
       });
       if (!putRes.ok) {
-        throw new Error("Không thể tải ảnh lên kho lưu trữ. Vui lòng thử lại.");
+        throw new Error("photo upload refused");
       }
 
       const completed = await storeApi.completeReviewUploadIntent(intent.uploadId, token);
@@ -85,10 +86,8 @@ export function ReviewSubmitClient({
     } catch (err) {
       if (err instanceof StoreApiError) {
         setErrorMessage(err.message);
-      } else if (err instanceof Error) {
-        setErrorMessage(err.message);
       } else {
-        setErrorMessage("Không thể tải ảnh lên. Vui lòng thử lại.");
+        setErrorMessage("Không thể tải ảnh lên kho lưu trữ. Vui lòng thử lại.");
       }
     } finally {
       setUploading(false);

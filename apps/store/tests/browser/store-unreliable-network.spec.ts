@@ -345,4 +345,50 @@ test.describe("Đặt hàng và tài khoản khi mạng chập chờn", () => {
       expect(cancels).toHaveLength(1);
     });
   }
+
+  test("nhập thiếu hoặc sai thì con trỏ tới đúng ô, kể cả lỗi do máy chủ trả về", async ({ page }) => {
+    await openCheckout(page);
+    const submit = page.getByTestId("checkout-submit-btn");
+    for (const [field, purpose] of [
+      ["#contact-name", "name"],
+      ["#contact-phone", "tel"],
+      ["#contact-email", "email"],
+      ["#shipping-address", "shipping address-line1"]
+    ]) {
+      await expect(page.locator(field)).toHaveAttribute("autocomplete", purpose);
+    }
+
+    const phone = page.locator("#contact-phone");
+    await phone.fill("0123");
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await submit.click();
+      await expect(phone).toBeFocused();
+      await expect(phone).toHaveAttribute("aria-invalid", "true");
+      await expect(page.locator("#contact-phone-invalid")).toContainText("chưa đúng định dạng");
+    }
+    expect((await new AxeBuilder({ page }).include("form").analyze()).violations).toEqual([]);
+    await phone.fill("0912345678");
+    await expect(page.locator("#contact-phone-invalid")).toHaveCount(0);
+
+    await page.fill("#shipping-address", "88");
+    await submit.click();
+    await expect(page.locator("#shipping-address")).toBeFocused();
+    await page.fill("#shipping-address", "88 Phố Huế");
+
+    await page.uncheck("#checkout-accept-terms");
+    await submit.click();
+    await expect(page.locator("#checkout-accept-terms")).toBeFocused();
+    await page.check("#checkout-accept-terms");
+
+    await page.route(ORDERS, (route) =>
+      route.fulfill({
+        status: 400,
+        json: { code: "validation_failed", status: 400, errors: { "contact.email": ["invalid_email"] } }
+      })
+    );
+    await page.fill("#contact-email", "khong-phai-email");
+    await submit.click();
+    await expect(page.locator("#contact-email")).toBeFocused();
+    await expect(page.locator("#contact-email")).toHaveAttribute("aria-invalid", "true");
+  });
 });

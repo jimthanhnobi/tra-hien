@@ -68,6 +68,23 @@ function cartToGa4Items(cart: StoreCartView | null): Ga4ItemInput[] {
   }));
 }
 
+/** The input to send the customer to for each field name the API refuses. */
+const FIELD_IDS: Record<string, string> = {
+  "contact.name": "contact-name",
+  "contact.phone": "contact-phone",
+  "contact.email": "contact-email",
+  "shipping.receiverName": "receiver-name",
+  "shipping.receiverPhone": "receiver-phone",
+  "shipping.provinceCode": "shipping-province",
+  provinceCode: "shipping-province",
+  "shipping.wardCode": "shipping-ward",
+  "shipping.addressLine": "shipping-address",
+  customerNote: "customer-note",
+  acceptTerms: "checkout-accept-terms",
+  discountCode: "checkout-discount-code",
+  referralCode: "checkout-referral-code"
+};
+
 type OrderAttempt = {
   payload: PlaceStoreOrderRequest;
   lines: StoreCheckoutQuoteView["lines"];
@@ -159,6 +176,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     newTotalVnd: number;
   } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<{ fieldId: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [reconcileRequired, setReconcileRequired] = useState(false);
   // The order whose answer never arrived. Until it is settled the form is locked: the server may have
@@ -392,10 +410,31 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     emitPaymentInfo(method, quote);
   }
 
+  // Runs after the render that shows the message and unlocks the form.
+  useEffect(() => {
+    if (invalid && !submitting) document.getElementById(invalid.fieldId)?.focus();
+  }, [invalid, submitting]);
+
+  function refuse(fieldId: string, message: string) {
+    setSubmitError(message);
+    setInvalid({ fieldId });
+  }
+
+  /** Marks the field at fault for screen readers and shows its message beside it. */
+  const invalidProps = (fieldId: string) =>
+    invalid?.fieldId === fieldId ? { "aria-invalid": true, "aria-describedby": `${fieldId}-invalid` } : {};
+  const fieldError = (fieldId: string) =>
+    invalid?.fieldId === fieldId && submitError ? (
+      <p id={`${fieldId}-invalid`} className="mt-1 text-xs font-medium text-[var(--bad-fg)]">
+        {submitError}
+      </p>
+    ) : null;
+
   async function handlePlaceOrder(event: React.FormEvent) {
     event.preventDefault();
     if (submitting || reconcileRequired || earlierOrder) return;
     setSubmitError(null);
+    setInvalid(null);
 
     if (unsettled) {
       await sendOrder(unsettled);
@@ -409,7 +448,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
 
     const normalizedContactPhone = normalizeVnPhone(contactPhone);
     if (!normalizedContactPhone) {
-      setSubmitError("Số điện thoại liên hệ chưa đúng định dạng di động Việt Nam.");
+      refuse("contact-phone", "Số điện thoại liên hệ chưa đúng định dạng di động Việt Nam.");
       return;
     }
 
@@ -418,23 +457,29 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
     const normalizedReceiverPhone = normalizeVnPhone(effectiveReceiverPhoneRaw);
 
     if (contactName.trim().length < 2 || effectiveReceiverName.length < 2) {
-      setSubmitError("Vui lòng nhập họ tên đầy đủ (tối thiểu 2 ký tự).");
+      refuse(
+        contactName.trim().length < 2 ? "contact-name" : "receiver-name",
+        "Vui lòng nhập họ tên đầy đủ (tối thiểu 2 ký tự)."
+      );
       return;
     }
     if (!normalizedReceiverPhone) {
-      setSubmitError("Số điện thoại người nhận chưa đúng định dạng di động Việt Nam.");
+      refuse("receiver-phone", "Số điện thoại người nhận chưa đúng định dạng di động Việt Nam.");
       return;
     }
     if (!provinceCode || !wardCode || addressLine.trim().length < 5) {
-      setSubmitError("Vui lòng chọn đầy đủ Tỉnh/Thành, Phường/Xã và địa chỉ chi tiết (tối thiểu 5 ký tự).");
+      refuse(
+        !provinceCode ? "shipping-province" : !wardCode ? "shipping-ward" : "shipping-address",
+        "Vui lòng chọn đầy đủ Tỉnh/Thành, Phường/Xã và địa chỉ chi tiết (tối thiểu 5 ký tự)."
+      );
       return;
     }
     if (!acceptTerms) {
-      setSubmitError("Vui lòng đồng ý với điều khoản mua hàng trước khi đặt đơn.");
+      refuse("checkout-accept-terms", "Vui lòng đồng ý với điều khoản mua hàng trước khi đặt đơn.");
       return;
     }
     if (discountCode.trim() && referralCode.trim()) {
-      setSubmitError("Mỗi đơn chỉ sử dụng tối đa 1 mã giảm giá hoặc mã giới thiệu.");
+      refuse("checkout-discount-code", "Mỗi đơn chỉ sử dụng tối đa 1 mã giảm giá hoặc mã giới thiệu.");
       return;
     }
 
@@ -499,6 +544,15 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
       const phase = submitterRef.current.getState().phase;
       setUnsettled(phase === "uncertain" || phase === "reconcile" ? attempt : null);
       if (phase === "idle") clearOrderSent(mark);
+      const refusedField =
+        phase === "idle" && error instanceof StoreApiError
+          ? Object.keys(error.fields).map((name) => FIELD_IDS[name]).find(Boolean)
+          : undefined;
+      if (refusedField) {
+        // The receiver's own fields are hidden while the buyer is the receiver.
+        const shown = document.getElementById(refusedField);
+        setInvalid({ fieldId: shown ? refusedField : refusedField.replace("receiver-", "contact-") });
+      }
       const freshQuote = phase === "idle" ? extractPriceChangedQuote(error) : null;
       if (freshQuote) {
         setQuote(freshQuote);
@@ -607,7 +661,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
   }
 
   return (
-    <form onSubmit={handlePlaceOrder} className="grid gap-8 lg:grid-cols-[1fr_380px] lg:items-start" noValidate>
+    <form
+      onSubmit={handlePlaceOrder}
+      onChange={(event) => {
+        if ((event.target as HTMLElement).id === invalid?.fieldId) setInvalid(null);
+      }}
+      className="grid gap-8 lg:grid-cols-[1fr_380px] lg:items-start"
+      noValidate
+    >
       {/* Hidden honeypot field per BR-CRT-09 */}
       <div className="hidden" aria-hidden="true">
         <label htmlFor="checkout-website">Website</label>
@@ -668,12 +729,15 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <input
                 id="contact-name"
+                autoComplete="name"
                 type="text"
                 required
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("contact-name")}
               />
+              {fieldError("contact-name")}
             </div>
             <div>
               <label htmlFor="contact-phone" className="block text-sm font-medium text-[#0A0A0A]">
@@ -681,13 +745,16 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <input
                 id="contact-phone"
+                autoComplete="tel"
                 type="tel"
                 required
                 placeholder="09xxxxxxxx"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("contact-phone")}
               />
+              {fieldError("contact-phone")}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="contact-email" className="block text-sm font-medium text-[#0A0A0A]">
@@ -695,11 +762,14 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <input
                 id="contact-email"
+                autoComplete="email"
                 type="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("contact-email")}
               />
+              {fieldError("contact-email")}
             </div>
           </div>
         </section>
@@ -752,12 +822,15 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 </label>
                 <input
                   id="receiver-name"
+                  autoComplete="shipping name"
                   type="text"
                   required
                   value={receiverName}
                   onChange={(e) => setReceiverName(e.target.value)}
                   className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                  {...invalidProps("receiver-name")}
                 />
+                {fieldError("receiver-name")}
               </div>
               <div>
                 <label htmlFor="receiver-phone" className="block text-sm font-medium text-[#0A0A0A]">
@@ -765,12 +838,15 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 </label>
                 <input
                   id="receiver-phone"
+                  autoComplete="shipping tel"
                   type="tel"
                   required
                   value={receiverPhone}
                   onChange={(e) => setReceiverPhone(e.target.value)}
                   className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                  {...invalidProps("receiver-phone")}
                 />
+                {fieldError("receiver-phone")}
               </div>
             </div>
           ) : null}
@@ -782,9 +858,11 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <select
                 id="shipping-province"
+                autoComplete="shipping address-level1"
                 required
                 value={provinceCode}
                 onChange={(e) => handleProvinceChange(e.target.value)}
+                {...invalidProps("shipping-province")}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 <option value="">-- Chọn Tỉnh/Thành --</option>
@@ -794,6 +872,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   </option>
                 ))}
               </select>
+              {fieldError("shipping-province")}
             </div>
             <div>
               <label htmlFor="shipping-ward" className="block text-sm font-medium text-[#0A0A0A]">
@@ -806,6 +885,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 aria-describedby={wardsError ? "shipping-ward-error" : undefined}
                 value={wardCode}
                 onChange={(e) => setWardCode(e.target.value)}
+                {...invalidProps("shipping-ward")}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
               >
                 <option value="">-- Chọn Phường/Xã --</option>
@@ -815,6 +895,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                   </option>
                 ))}
               </select>
+              {fieldError("shipping-ward")}
               {wardsError ? (
                 <p id="shipping-ward-error" role="alert" className="mt-1 text-xs text-[var(--bad-fg)]">
                   Không tải được danh sách phường/xã.{" "}
@@ -830,13 +911,16 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               </label>
               <input
                 id="shipping-address"
+                autoComplete="shipping address-line1"
                 type="text"
                 required
                 value={addressLine}
                 onChange={(e) => setAddressLine(e.target.value)}
                 placeholder="Ví dụ: 123 Nguyễn Trãi"
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("shipping-address")}
               />
+              {fieldError("shipping-address")}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="customer-note" className="block text-sm font-medium text-[#0A0A0A]">
@@ -849,7 +933,9 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 value={customerNote}
                 onChange={(e) => setCustomerNote(e.target.value)}
                 className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("customer-note")}
               />
+              {fieldError("customer-note")}
             </div>
           </div>
 
@@ -910,6 +996,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               checked={acceptTerms}
               onChange={(e) => setAcceptTerms(e.target.checked)}
               className="mt-0.5 h-4 w-4 shrink-0 accent-[#3B1F11]"
+              {...invalidProps("checkout-accept-terms")}
             />
             <span>
               Tôi đồng ý với{" "}
@@ -923,6 +1010,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
               của Trà Tâm Giao. *
             </span>
           </label>
+          {fieldError("checkout-accept-terms")}
           <label className="flex items-start gap-2.5 text-sm text-[#474747]">
             <input
               id="checkout-marketing-consent"
@@ -970,11 +1058,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             <div className="mt-1 flex gap-2">
               <input
                 id="checkout-discount-code"
+                autoComplete="off"
                 type="text"
                 value={discountCode}
                 onChange={(e) => setDiscountCode(e.target.value)}
                 placeholder="Nhập mã giảm giá"
                 className="min-w-0 flex-1 rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-1.5 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("checkout-discount-code")}
               />
               <button
                 type="button"
@@ -984,6 +1074,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 Áp dụng
               </button>
             </div>
+            {fieldError("checkout-discount-code")}
           </div>
 
           <div>
@@ -993,11 +1084,13 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
             <div className="mt-1 flex gap-2">
               <input
                 id="checkout-referral-code"
+                autoComplete="off"
                 type="text"
                 value={referralCode}
                 onChange={(e) => setReferralCode(e.target.value)}
                 placeholder="Nhập mã giới thiệu (không bắt buộc)"
                 className="min-w-0 flex-1 rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-1.5 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                {...invalidProps("checkout-referral-code")}
               />
               <button
                 type="button"
@@ -1008,6 +1101,7 @@ export function CheckoutClient({ settings }: { settings: PublicSettings | null }
                 Áp dụng
               </button>
             </div>
+            {fieldError("checkout-referral-code")}
           </div>
 
           {quoteError ? (

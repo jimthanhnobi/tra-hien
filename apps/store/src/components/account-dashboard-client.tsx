@@ -518,6 +518,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="profile-fullname"
+                  autoComplete="name"
                   type="text"
                   required
                   value={fullName}
@@ -538,6 +539,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               </label>
               <input
                 id="profile-email"
+                autoComplete="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -642,6 +644,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="addr-receiver"
+                  autoComplete="name"
                   type="text"
                   required
                   value={addrReceiver}
@@ -655,6 +658,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="addr-phone"
+                  autoComplete="tel"
                   type="tel"
                   required
                   value={addrPhone}
@@ -715,6 +719,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="addr-line"
+                  autoComplete="address-line1"
                   type="text"
                   required
                   value={addrLine}
@@ -1234,6 +1239,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </label>
             <input
               id="sec-current-pw"
+              autoComplete="current-password"
               type="password"
               required
               value={currentPassword}
@@ -1247,6 +1253,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </label>
             <input
               id="sec-new-pw"
+              autoComplete="new-password"
               type="password"
               required
               minLength={8}
