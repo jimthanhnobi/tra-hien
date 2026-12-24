@@ -136,6 +136,7 @@ public sealed class CatalogDeletionTests(PlatformDatabaseFixture fixture) : ICla
         var row = await CreateAsync(h, resource, resource == "materials" ? new { name = "Thủy tinh", kind = "glass" } : (object)new { name = "Mục được nhắc" });
         var author = await CreateAuthorAsync(h);
         var article = await CreateArticleAsync(h, author, "bai-co-link", [new(type, row.Id)]);
+        Assert.Equal(1, (await h.App.Client.GetFromJsonAsync<CatalogUsageView>(Root + resource + "/" + row.Id + "/usage"))!.Usage.ArticleCount);
         using var removed = await DeleteAsync(h, resource, row.Id, new { row.RowVersion });
         Assert.True(removed.StatusCode == HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
 

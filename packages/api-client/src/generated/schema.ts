@@ -23721,6 +23721,8 @@ export interface components {
             /** Format: int32 */
             activeProductCount: number | string;
             /** Format: int32 */
+            articleCount: number | string;
+            /** Format: int32 */
             childCount: number | string;
             /** Format: int32 */
             landingPageCount: number | string;

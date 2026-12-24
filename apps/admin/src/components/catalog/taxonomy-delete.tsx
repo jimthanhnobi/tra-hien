@@ -74,6 +74,7 @@ export function TaxonomyDeleteDialog({ resource, singular, row, tree, onClose, o
   const products = Number(data?.usage.productCount ?? 0);
   const active = Number(data?.usage.activeProductCount ?? 0);
   const primary = Number(data?.usage.primaryProductCount ?? 0);
+  const articles = Number(data?.usage.articleCount ?? 0);
   const name = data?.name ?? row.name;
   const replacements = useMemo(
     () =>
@@ -97,6 +98,7 @@ export function TaxonomyDeleteDialog({ resource, singular, row, tree, onClose, o
         description={
           <>
             Không có sản phẩm nào dùng {singular} này. Xóa xong không lấy lại được.
+            {articles > 0 && ` ${count.format(articles)} bài viết đang gắn mục này sẽ được gỡ liên kết, nội dung bài giữ nguyên.`}
             {row.firstPublishedAt && " Khách hoặc Google mở đường dẫn cũ sẽ được chuyển sang trang phù hợp."}
           </>
         }
@@ -188,6 +190,7 @@ export function TaxonomyDeleteDialog({ resource, singular, row, tree, onClose, o
           <ul className="list-disc space-y-1 pl-4">
             <li>Xóa danh mục <strong>{name}</strong>, không lấy lại được.</li>
             <li>{target ? <>Chuyển {count.format(products)} sản phẩm sang <strong>{target}</strong>.</> : `Gỡ danh mục này khỏi ${count.format(products)} sản phẩm.`}</li>
+            {articles > 0 && <li>{target ? `Chuyển liên kết của ${count.format(articles)} bài viết sang danh mục mới.` : `Gỡ liên kết danh mục này khỏi ${count.format(articles)} bài viết, nội dung bài giữ nguyên.`}</li>}
             {row.firstPublishedAt && <li>Đường dẫn cũ tự chuyển sang trang mới, không bị lỗi 404.</li>}
           </ul>
         }

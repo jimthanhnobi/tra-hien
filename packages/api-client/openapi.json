@@ -5954,6 +5954,14 @@
               "string"
             ]
           },
+          "articleCount": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
           "childCount": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -5999,7 +6007,8 @@
           "productCount",
           "primaryProductCount",
           "activeProductCount",
-          "landingPageCount"
+          "landingPageCount",
+          "articleCount"
         ],
         "type": "object"
       },

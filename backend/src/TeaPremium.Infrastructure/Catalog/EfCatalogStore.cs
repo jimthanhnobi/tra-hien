@@ -212,6 +212,7 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
         };
         // Landing page filters keep ids inside JSON, where no foreign key can protect them. There are only a handful of pages.
         var text = id.ToString();
+        var linkType = kind == CatalogKind.Collection ? null : LinkType(kind); // articles cannot link to a collection
         var filters = await db.Set<LandingPage>().AsNoTracking().Select(x => x.Filter).ToArrayAsync(ct);
         return new(
             kind == CatalogKind.Category ? await db.Set<Category>().CountAsync(x => x.ParentId == id, ct) : 0,
@@ -219,6 +220,7 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
             kind == CatalogKind.Category ? await products.CountAsync(x => x.PrimaryCategoryId == id, ct) : 0,
             await used.CountAsync(x => x.Status == "active", ct),
             filters.Count(x => x.Contains(text, StringComparison.OrdinalIgnoreCase)),
+            await db.Set<ArticleLink>().CountAsync(x => x.TargetType == linkType && x.TargetId == id, ct),
             kind == CatalogKind.Category ? await MainProductTypeAsync(id, ct) : null);
     }
     /// <summary>The product type most products of a category, or of its descendants, belong to.</summary>
@@ -239,6 +241,13 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO catalog.product_categories (product_id, category_id) SELECT product_id, {target} FROM catalog.product_categories WHERE category_id = {categoryId} ON CONFLICT DO NOTHING", ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM catalog.product_categories WHERE category_id = {categoryId}", ct);
     }
+    private static string LinkType(CatalogKind kind) => kind switch
+    {
+        CatalogKind.Category => "category",
+        CatalogKind.Material => "material",
+        CatalogKind.Artisan => "artisan",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
     // The editorial write lock of ContentWriter. Taken before any catalog lock, as an article save takes it first too,
     // so no article can start linking to a row that is being deleted.
     public Task LockArticleLinksAsync(CancellationToken ct)
@@ -246,13 +255,7 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
     public async Task<IReadOnlyList<string>> MoveArticleLinksAsync(CatalogKind kind, Guid id, Guid? replacementId, CancellationToken ct)
     {
         // article_links is polymorphic, so no foreign key clears it when the target goes.
-        var type = kind switch
-        {
-            CatalogKind.Category => "category",
-            CatalogKind.Material => "material",
-            CatalogKind.Artisan => "artisan",
-            _ => throw new ArgumentOutOfRangeException(nameof(kind))
-        };
+        var type = LinkType(kind);
         var slugs = await db.Set<Article>().AsNoTracking()
             .Where(x => x.Status == "published" && db.Set<ArticleLink>().Any(link => link.ArticleId == x.Id && link.TargetType == type && link.TargetId == id))
             .Select(x => x.Slug).ToArrayAsync(ct);

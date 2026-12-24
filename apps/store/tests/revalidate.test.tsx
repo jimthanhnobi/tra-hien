@@ -88,6 +88,7 @@ test("a sale (product, stock, sitemap, feed) refreshes that product and stock-ba
 
   assert.equal(await refreshed(() => serverApi.getStoreProductDetail("am-da-ban")), true);
   assert.equal(await refreshed(() => serverApi.getStoreProducts(new URLSearchParams({ category: "am-tu-sa" }))), true);
+  assert.equal(await refreshed(() => serverApi.getStoreProducts(new URLSearchParams({ page: "1" }))), true, "/cua-hang");
   assert.equal(await refreshed(() => serverApi.getStoreLandingPage("am-duoi-5-trieu")), true);
   assert.equal(await refreshed(() => serverApi.getStoreLandingPages({ category: "am-tu-sa" })), true);
   assert.equal(await refreshed(() => serverApi.getStoreGoogleMerchantFeed()), true);

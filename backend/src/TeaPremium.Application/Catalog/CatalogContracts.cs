@@ -88,7 +88,7 @@ public sealed record SaveCatalog(CatalogKind Kind, Guid? Id, JsonElement Fields,
 public sealed record PublishCatalog(CatalogKind Kind, Guid Id, string RowVersion, CatalogActor Actor) : ICommand<CatalogPublication>;
 public sealed record GetCatalog(CatalogKind Kind, Guid Id) : IQuery<CatalogView>;
 // BR-CAT-06 (Owner 24/12/2026): what stands in the way of deleting one taxonomy row.
-public sealed record CatalogUsage(int ChildCount, int ProductCount, int PrimaryProductCount, int ActiveProductCount, int LandingPageCount, Guid? MainProductTypeId = null);
+public sealed record CatalogUsage(int ChildCount, int ProductCount, int PrimaryProductCount, int ActiveProductCount, int LandingPageCount, int ArticleCount, Guid? MainProductTypeId = null);
 public sealed record CatalogUsageView(Guid Id, string RowVersion, string Name, CatalogUsage Usage, bool RequiresOwner, bool CanDelete, string? BlockedBy);
 public sealed record GetCatalogUsage(CatalogKind Kind, Guid Id) : IQuery<CatalogUsageView>;
 public sealed record DeleteCatalog(CatalogKind Kind, Guid Id, string RowVersion, Guid? ReplacementId, string? ConfirmName, CatalogActor Actor) : ICommand<CatalogDeletion>;

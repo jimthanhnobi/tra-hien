@@ -39,7 +39,7 @@ const productRows: components["schemas"]["ProductData"][] = Array.from({ length:
 }));
 type Call = { method: string; path: string; body: Record<string, unknown> | null; csrf?: string; search: string };
 
-async function backend(page: Page, options: { permissions?: string[]; empty?: boolean; products?: boolean; delay?: number; records?: Partial<Record<string, CatalogRow[]>>; types?: TypeRow[]; usage?: Record<string, number>; mainProductTypeId?: string; roles?: string[] } = {}) {
+async function backend(page: Page, options: { permissions?: string[]; empty?: boolean; products?: boolean; delay?: number; records?: Partial<Record<string, CatalogRow[]>>; types?: TypeRow[]; usage?: Record<string, number>; articles?: number; mainProductTypeId?: string; roles?: string[] } = {}) {
   await page.route("**/synthetic-cover.svg", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="#e4dbcc"/><circle cx="28" cy="28" r="16" fill="#75543c"/></svg>' }));
   const calls: Call[] = []; let csrf = 0; let nextError: { status: number; code: string; method: string } | undefined; let expired = false;
   let putGate: Promise<void> | undefined;
@@ -113,7 +113,7 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
       const row = records[resource].find(x => x.id === entityId); if (!row) return json({ code: "not_found" }, 404);
       const productCount = options.usage?.[row.name] ?? 0, childCount = records[resource].filter(x => x.parentId === row.id).length;
       return json({ id: row.id, name: row.name, rowVersion: row.rowVersion, requiresOwner: productCount > 0, canDelete: childCount === 0, blockedBy: childCount ? "has_children" : null,
-        usage: { childCount, productCount, primaryProductCount: productCount, activeProductCount: productCount, landingPageCount: 0, mainProductTypeId: options.mainProductTypeId ?? null } });
+        usage: { childCount, productCount, primaryProductCount: productCount, activeProductCount: productCount, landingPageCount: 0, articleCount: options.articles ?? 0, mainProductTypeId: options.mainProductTypeId ?? null } });
     }
     if (method === "DELETE") {
       const row = records[resource].find(x => x.id === entityId)!, movedProducts = options.usage?.[row.name] ?? 0;
@@ -340,7 +340,7 @@ test("BR-CAT-06 unused material needs one confirmation", async ({ page }) => {
 });
 
 test("BR-CAT-06 category with products: owner chooses a replacement, types the name and confirms", async ({ page }) => {
-  const api = await backend(page, { usage: { "Ấm nhỏ": 3 } }); await page.goto("/catalog/categories");
+  const api = await backend(page, { usage: { "Ấm nhỏ": 3 }, articles: 2 }); await page.goto("/catalog/categories");
   await page.getByText("Ấm nhỏ", { exact: true }).first().click();
   await page.getByRole("button", { name: "Xóa Ấm nhỏ", exact: true }).click();
   const modal = getModal(page, /Ấm nhỏ/);
@@ -351,6 +351,7 @@ test("BR-CAT-06 category with products: owner chooses a replacement, types the n
   await modal.getByLabel("Tên danh mục cần xóa").fill("Ấm"); await expect(next).toBeDisabled();
   await modal.getByLabel("Tên danh mục cần xóa").fill("Ấm nhỏ"); await next.click();
   expect(api.calls.some(x => x.method === "DELETE")).toBe(false);
+  await expect(page.getByText("Chuyển liên kết của 2 bài viết sang danh mục mới.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Tôi chắc chắn, xóa", exact: true }).click();
   await expect.poll(() => api.calls.filter(x => x.method === "DELETE").length).toBe(1);
   expect(api.calls.find(x => x.method === "DELETE")!.body).toEqual({ rowVersion: version, confirmName: "Ấm nhỏ", replacementId: id });

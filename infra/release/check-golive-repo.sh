@@ -183,7 +183,7 @@ grep -Eq '^[[:space:]]*header @adminNotStatic Cache-Control "no-store"$' "$caddy
 pass '3/7 compose.prod.yml enforces safe-by-default indexable, .env.store, no DB/API ports, cap_drop + no-new-privileges.'
 
 # ---------------------------------------------------------------------------
-# 4. EF Core migrations (16) & PostgreSQL role/preflight SQL
+# 4. EF Core migrations (17) & PostgreSQL role/preflight SQL
 # ---------------------------------------------------------------------------
 mig_dir="$root/backend/src/TeaPremium.Infrastructure/Persistence/Migrations"
 [ -d "$mig_dir" ] || fail 'Missing Migrations directory.'
