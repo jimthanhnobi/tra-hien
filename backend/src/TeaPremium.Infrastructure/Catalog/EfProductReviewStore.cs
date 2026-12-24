@@ -25,6 +25,7 @@ public sealed class EfProductReviewStore(
     IMediaContentValidator mediaValidator,
     IOutboxWriter outbox,
     NotificationOptions notificationOptions,
+    MediaStorageOptions media,
     IClock clock) : IProductReviewStore
 {
     private IMediaStorage Storage => services.GetRequiredService<IMediaStorage>();
@@ -131,23 +132,15 @@ public sealed class EfProductReviewStore(
         var alreadySubmitted = await db.Set<ProductReview>().AsNoTracking()
             .AnyAsync(r => r.OrderLineId == row.Id, ct);
 
-        var coverAsset = await (
+        // The same public address as the product page: a picture never decides whether the customer can write.
+        var coverKey = await (
             from pm in db.Set<ProductMedia>().AsNoTracking()
-            join a in db.Set<MediaAsset>().AsNoTracking() on pm.AssetId equals a.Id
+            join a in EfPublicImageAssets.Query(db) on pm.AssetId equals a.Id
             where pm.ProductId == row.ProductId
             orderby pm.IsCover descending, pm.SortOrder, pm.Id
-            select new { a.StorageKey, a.Purpose })
+            select a.StorageKey)
             .FirstOrDefaultAsync(ct);
-
-        string? productImageUrl = null;
-        if (coverAsset is not null)
-        {
-            productImageUrl = await Storage.AssetUrlAsync(
-                coverAsset.StorageKey,
-                coverAsset.Purpose,
-                clock.UtcNow.AddMinutes(10),
-                ct);
-        }
+        var productImageUrl = coverKey is null ? null : EfPublicImageAssets.PublicUrl(media, coverKey);
 
         return Result.Success(new StoreReviewRequestView(
             row.Id,

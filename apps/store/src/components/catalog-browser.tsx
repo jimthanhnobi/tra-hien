@@ -505,6 +505,7 @@ export function CatalogBrowser({
             </div>
           </div>
 
+          <h2 className="sr-only">Danh sách sản phẩm</h2>
           {items.length > 0 ? (
             <div
               className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4"

@@ -56,6 +56,7 @@ export function sendWebVital(
     keepalive: true,
     credentials: "omit"
   })
-    .then(() => undefined)
+    // A refused sample (429) carries a body; left unread, the browser keeps the request open.
+    .then((response) => response.body?.cancel())
     .catch(() => undefined);
 }

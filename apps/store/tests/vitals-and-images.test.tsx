@@ -85,6 +85,13 @@ test("BR-SEO-88 sendWebVital uses POST application/json with keepalive and crede
     throw new Error("offline");
   }) as unknown as typeof fetch;
   await sendWebVital({ metric: "FCP", value: 500, path: "/", device: "desktop" }, failingFetch);
+
+  // A refused sample must not leave its answer unread
+  let released = false;
+  const refusingFetch = (async () =>
+    new Response(new ReadableStream({ cancel: () => void (released = true) }), { status: 429 })) as typeof fetch;
+  await sendWebVital({ metric: "FCP", value: 500, path: "/", device: "desktop" }, refusingFetch);
+  assert.equal(released, true);
 });
 
 test("BR-SEO-84 / GAP-P316-03 Next Image config enforces AVIF/WebP, rejects SVG, keeps local IP SSRF guard off by default", () => {
