@@ -368,6 +368,14 @@ export const getStoreArticle = cache(async (slug: string): Promise<ServerFetchRe
   );
 });
 
+/** BR-CAT-11: a card shows the lowest effective price among variants in stock, or among all when none is. */
+export function representativeVariant(variants: StoreVariant[]): StoreVariant {
+  const inStock = variants.filter((variant) => variant.availability === "in_stock");
+  return (inStock.length > 0 ? inStock : variants).reduce((best, variant) =>
+    Number(variant.price.effectivePriceVnd) < Number(best.price.effectivePriceVnd) ? variant : best
+  );
+}
+
 /**
  * Stock of a product card inside an article, read through the product's own cache entry: a sale refreshes that
  * product only, not every article. Returns the card unchanged when the product cannot be read.
@@ -375,11 +383,7 @@ export const getStoreArticle = cache(async (slug: string): Promise<ServerFetchRe
 export async function withCurrentStock(card: StoreEmbeddedProductCard): Promise<StoreEmbeddedProductCard> {
   const variants = (await getStoreProductDetail(card.slug)).data?.variants;
   if (!variants?.length) return card;
-  // BR-CAT-11: the card shows the lowest effective price among variants in stock, or among all when none is.
-  const inStock = variants.filter((variant) => variant.availability === "in_stock");
-  const shown = (inStock.length > 0 ? inStock : variants).reduce((best, variant) =>
-    Number(variant.price.effectivePriceVnd) < Number(best.price.effectivePriceVnd) ? variant : best
-  );
+  const shown = representativeVariant(variants);
   return { ...card, price: shown.price, availability: shown.availability, lowStock: shown.lowStock };
 }
 

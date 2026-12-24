@@ -17,9 +17,9 @@ import {
   getPublicSettings,
   getStoreNavigation,
   getStoreProductDetail,
-  getStoreProductReviews,
-  getStoreProducts
+  getStoreProductReviews
 } from "@/lib/server-api";
+import { loadRelatedWorks } from "@/lib/related-works";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { buildMissingMetadata, buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProductJsonLd } from "@/lib/seo/jsonld";
@@ -115,33 +115,7 @@ export default async function ProductDetailPage({
   const safeTelHref = toSafeTelHref(hotline);
   const safeZaloUrl = toSafeHttpsUrl(settings?.site?.zaloUrl);
 
-  // BR-SEO-21: When a unique piece is sold, show up to 8 similar in-stock works right below the hero gallery,
-  // prioritized in strict order: same artisan -> same material -> same product type.
-  const similarWorks = [] as NonNullable<Awaited<ReturnType<typeof getStoreProducts>>["data"]>["items"];
-  if (allSold) {
-    const seen = new Set<string>([product.slug]);
-    const tiers: Array<[string, string]> = [];
-    if (product.artisan?.slug) tiers.push(["artisan", product.artisan.slug]);
-    if (product.material?.slug) tiers.push(["material", product.material.slug]);
-    if (product.type?.slug) tiers.push(["type", product.type.slug]);
-
-    for (const [paramKey, paramValue] of tiers) {
-      if (similarWorks.length >= 8) break;
-      const similarParams = new URLSearchParams({
-        inStock: "true",
-        page: "1",
-        pageSize: "9",
-        [paramKey]: paramValue
-      });
-      const similarRes = await getStoreProducts(similarParams);
-      for (const item of similarRes.data?.items ?? []) {
-        if (similarWorks.length >= 8) break;
-        if (seen.has(item.slug)) continue;
-        seen.add(item.slug);
-        similarWorks.push(item);
-      }
-    }
-  }
+  const { similarWorks, relatedWorks } = await loadRelatedWorks(product, allSold);
 
   const siteUrl = resolveSiteUrl();
   const breadcrumbCategories =
@@ -619,26 +593,34 @@ export default async function ProductDetailPage({
         headingId="pdp-related-articles-heading"
       />
 
-      {product.relatedProducts.length > 0 ? (
-        <section
-          aria-labelledby="pdp-related-heading"
-          className="rounded-none border border-[#EAEAEA] bg-white p-6"
-        >
+      {relatedWorks.length > 0 ? (
+        <section aria-labelledby="pdp-related-heading" data-testid="pdp-related-works" className="space-y-4">
           <h2
             id="pdp-related-heading"
             className="border-b border-[#EAEAEA] pb-3 text-lg font-bold uppercase tracking-wide text-[#3B1F11]"
           >
             Sản phẩm tương tự
           </h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {product.relatedProducts.map((rel) => (
-              <Link
-                key={rel.slug}
-                href={`/san-pham/${rel.slug}`}
-                className="rounded-none border border-[#EAEAEA] bg-[#FAF6F0] p-4 text-sm font-medium text-[#0A0A0A] transition-colors hover:border-[#3B1F11] hover:text-[#3B1F11]"
-              >
-                {rel.name}
-              </Link>
+          <ProductListTracker
+            listId="pdp:related"
+            listName="Sản phẩm tương tự"
+            items={relatedWorks.map((item, index) => ({
+              itemId: item.slug,
+              itemName: item.name,
+              price: toNumber(item.price.effectivePriceVnd),
+              quantity: 1,
+              index
+            }))}
+          />
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {relatedWorks.map((item, index) => (
+              <ProductCard
+                key={item.slug}
+                product={item}
+                listId="pdp:related"
+                listName="Sản phẩm tương tự"
+                index={index}
+              />
             ))}
           </div>
         </section>

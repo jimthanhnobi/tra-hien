@@ -104,6 +104,13 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
     await expect(page.getByTestId("related-articles")).toContainText(
       "Cách khai ấm tử sa đúng chuẩn cho người mới"
     );
+    // BR-SEO-51: the related block shows full cards of other products, never the product itself.
+    const related = page.getByTestId("pdp-related-works");
+    await expect(related.locator("article")).toHaveCount(1);
+    await expect(related).toContainText("Chén Khải Tử Nê 120ml");
+    await expect(related).toContainText("950.000");
+    await expect(related.locator("img").first()).toBeAttached();
+    await expect(related.locator('a[href="/san-pham/am-van-lo-chu-ne"]')).toHaveCount(0);
     await expect(page.getByTestId("pdp-selected-sku")).toContainText("ATS-CN-0001-180ML");
     await expect(page.getByTestId("pdp-effective-price")).toContainText("3.500.000");
 
