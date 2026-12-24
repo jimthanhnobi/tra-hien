@@ -14,7 +14,7 @@
 
 ### 2.1 Khởi tạo thuộc tính Domain
 1. Đăng nhập Google Search Console bằng **tài khoản Google chính của chủ shop** (chủ shop giữ quyền **Owner** cao nhất; nhân sự kỹ thuật hoặc nội dung chỉ được cấp quyền hạn chế khi cần).
-2. Chọn **Add property -> Domain** và nhập tên miền gốc `<domain>` (bao trọn `shop.<domain>` và các subdomain liên quan). Không dùng loại URL-prefix nếu có thể xác minh DNS để đảm bảo bao phủ đầy đủ giao thức/host.
+2. Chọn **Add property -> Domain** và nhập tên miền gốc `<domain>` (bao trọn website ở tên miền gốc và mọi subdomain). Không dùng loại URL-prefix nếu có thể xác minh DNS để đảm bảo bao phủ đầy đủ giao thức/host.
 3. Sao chép bản ghi `TXT` dạng `google-site-verification=...`.
 4. Trên Cloudflare DNS (khu vực quản trị domain của chủ shop):
    - Thêm bản ghi `TXT`, Name `@`, Content = chuỗi `google-site-verification=...`, TTL `Auto`.
@@ -23,20 +23,20 @@
 
 ### 2.2 Kiểm tra `robots.txt` và nộp `/sitemap.xml`
 1. Kiểm tra trực tiếp trước khi nộp:
-   - `https://shop.<domain>/robots.txt`: cho phép crawl công khai, chặn `/gio-hang`, `/thanh-toan`, `/tai-khoan`, `/tra-cuu-don`, `/r/`, `/api/` và khai báo `Sitemap: https://shop.<domain>/sitemap.xml` (`BR-SEO-12`).
+   - `https://<domain>/robots.txt`: cho phép crawl công khai, chặn `/gio-hang`, `/thanh-toan`, `/tai-khoan`, `/tra-cuu-don`, `/r/`, `/api/` và khai báo `Sitemap: https://<domain>/sitemap.xml` (`BR-SEO-12`).
    - `https://admin.<domain>/robots.txt`: trả `Disallow: /` kèm header `X-Robots-Tag: noindex, nofollow` (`BR-SEO-13`).
 2. Trong Google Search Console, mở mục **Indexing -> Sitemaps**, nộp duy nhất sitemap index:
-   - `https://shop.<domain>/sitemap.xml`
+   - `https://<domain>/sitemap.xml`
 3. Xác nhận Google đọc thành công **đủ 9 sitemap con** theo `BR-SEO-77`:
-   - `https://shop.<domain>/sitemap-products.xml` (chứa sản phẩm indexable, đã loại bản nháp/thin `< 150` từ/manual noindex, kèm thẻ `<image:image>`)
-   - `https://shop.<domain>/sitemap-categories.xml`
-   - `https://shop.<domain>/sitemap-collections.xml`
-   - `https://shop.<domain>/sitemap-landing.xml` (chỉ gồm trang chủ đề `published` có `>= 4` sản phẩm khớp theo `BR-SEO-41`)
-   - `https://shop.<domain>/sitemap-materials.xml`
-   - `https://shop.<domain>/sitemap-artisans.xml`
-   - `https://shop.<domain>/sitemap-articles.xml`
-   - `https://shop.<domain>/sitemap-authors.xml`
-   - `https://shop.<domain>/sitemap-pages.xml`
+   - `https://<domain>/sitemap-products.xml` (chứa sản phẩm indexable, đã loại bản nháp/thin `< 150` từ/manual noindex, kèm thẻ `<image:image>`)
+   - `https://<domain>/sitemap-categories.xml`
+   - `https://<domain>/sitemap-collections.xml`
+   - `https://<domain>/sitemap-landing.xml` (chỉ gồm trang chủ đề `published` có `>= 4` sản phẩm khớp theo `BR-SEO-41`)
+   - `https://<domain>/sitemap-materials.xml`
+   - `https://<domain>/sitemap-artisans.xml`
+   - `https://<domain>/sitemap-articles.xml`
+   - `https://<domain>/sitemap-authors.xml`
+   - `https://<domain>/sitemap-pages.xml`
 4. Dùng **URL Inspection** và **Rich Results Test** (`BR-SEO-76`) kiểm tra tối thiểu 1 URL đại diện cho mỗi loại trang (Trang chủ, Danh mục, Sản phẩm 1 biến thể, Sản phẩm nhiều biến thể `ProductGroup`, Sản phẩm độc bản đã bán `SoldOut`, Chủ đề, Chất liệu, Nghệ nhân, Bài viết `BlogPosting`, Tác giả `ProfilePage`).
 
 ---
@@ -44,14 +44,14 @@
 ## 3. Đăng ký Google Merchant Center & Chuẩn bị Feed (`BR-SEO-80`, nối `P3-15`)
 
 1. **Tạo tài khoản Merchant Center:** Dùng tài khoản Google của chủ shop đăng ký Google Merchant Center Next. Khai báo tên cửa hàng, địa chỉ, SĐT, email liên hệ trùng khớp tuyệt đối với chân trang, trang Liên hệ và JSON-LD `Organization`/`Store` (`BR-SEO-97`).
-2. **Xác minh & xác nhận quyền sở hữu website (`https://shop.<domain>`):**
+2. **Xác minh & xác nhận quyền sở hữu website (`https://<domain>`):**
    - Ưu tiên liên kết tự động qua cùng tài khoản Google đã xác minh Domain Property trên Search Console, hoặc xác minh bằng bản ghi DNS `TXT`.
    - **Không** dán thêm thẻ `<script>` bên thứ ba chưa qua consent vào storefront.
 3. **Khai báo vận chuyển & đổi trả khớp cấu hình thực tế:**
    - **Shipping:** Khu vực Việt Nam (`VN`), khớp `shipping.flat_fee_vnd`, `shipping.free_threshold_vnd`, `seo.handling_days` và `seo.transit_days` đã chốt ở `Q1` / Admin Settings.
    - **Returns:** Khớp `returns.window_days` và chính sách đổi trả công khai tại `/trang/chinh-sach-doi-tra` (`DEC-12`: đổi trả cho các trường hợp vỡ/hỏng vận chuyển, lỗi sản phẩm, giao nhầm có bằng chứng ảnh/video).
 4. **Nộp nguồn dữ liệu sản phẩm (`/feeds/google-merchant.xml` — triển khai ở `P3-15`):**
-   - Sau khi `P3-15` hoàn tất và triển khai lên Production, cấu hình **Scheduled Fetch** trỏ tới `https://shop.<domain>/feeds/google-merchant.xml` (định dạng RSS 2.0 namespace `g:`, làm mới mỗi giờ theo `BR-SEO-80`).
+   - Sau khi `P3-15` hoàn tất và triển khai lên Production, cấu hình **Scheduled Fetch** trỏ tới `https://<domain>/feeds/google-merchant.xml` (định dạng RSS 2.0 namespace `g:`, làm mới mỗi giờ theo `BR-SEO-80`).
    - Bật **Free product listings** (hiển thị miễn phí trên Google Shopping, Search, Images).
 5. **Kiểm tra tuân thủ trước khi bật hiển thị:**
    - Xác nhận ảnh bìa sản phẩm không chèn chữ, logo hay watermark (`BR-SEO-80`, `BR-SEO-84`).
@@ -70,7 +70,7 @@ Thực hiện trên cửa sổ trình duyệt ẩn danh (chưa có cookie cũ):
 
 1. **Kiểm tra hard-gate trước khi đồng ý (`BR-SEO-87`, `BR-SEO-94`):**
    - Mở DevTools -> tab **Network** (bật *Preserve log*) và tab **Console**.
-   - Truy cập `https://shop.<domain>/?utm_source=google&utm_medium=cpc&utm_campaign=golive_check`.
+   - Truy cập `https://<domain>/?utm_source=google&utm_medium=cpc&utm_campaign=golive_check`.
    - Xác nhận:
      - Banner cookie hiển thị với **2 nút ngang hàng** (`Từ chối` và `Đồng ý`).
      - Lọc Network theo `google` -> **0 request** tới `googletagmanager.com`, `google-analytics.com`, `analytics.google.com`.

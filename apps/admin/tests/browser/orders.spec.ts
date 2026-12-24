@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { address, customerId, evidenceId, evidencePng, name, nextId, orderId, owner, payment, paymentIds, phone, readOnly,
   returnData, returnId, root, setup, shipment, shipmentId, time, uuid, variantId } from "./orders-fixture";
@@ -339,9 +340,10 @@ test("shipment lifecycle and packing slip follow price visibility and COD", asyn
 });
 
 test("return evidence, approval, receiving and positive owner refund use approved contracts", async ({ page }) => {
+  const checkPolicy = watchContentSecurityPolicy(page);
   const fixture = await setup(page, { permissions: owner, roles: ["owner"],
     order: { status: "delivered", deliveredAt: time, netPaidVnd: 150000, paidVnd: 150000 } });
-  await page.route("https://assets.example.invalid/**", route => route.fulfill({
+  await page.route("https://fixture.r2.cloudflarestorage.com/**", route => route.fulfill({
     headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "PUT, GET", "access-control-allow-headers": "content-type" },
     contentType: "image/png", body: evidencePng
   }));
@@ -374,6 +376,7 @@ test("return evidence, approval, receiving and positive owner refund use approve
   expect(fixture.attempts(root + "/returns", "POST")[0]).toMatchObject({ csrf: "test-csrf", body: { evidenceAssetIds: [evidenceId] } });
   expect(fixture.attempts(root + "/returns/" + returnId + "/approve", "POST")[0].body).toMatchObject({ rowVersion: "r1", resolution: "refund" });
   expect(fixture.attempts(root + "/orders/" + orderId + "/refunds", "POST")[0]).toMatchObject({ body: { kind: "return", returnRequestId: returnId, amountVnd: 50000 } });
+  checkPolicy();
 });
 
 test("zero-value return closes without a positive refund", async ({ page }) => {

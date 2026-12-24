@@ -5,6 +5,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using TeaPremium.Application.Media;
 using TeaPremium.Domain;
+using TeaPremium.Infrastructure.Diagnostics;
 
 namespace TeaPremium.Infrastructure.Media;
 
@@ -125,7 +126,7 @@ public sealed class R2MediaStorage : IMediaStorage, IDisposable
         try { return await operation(); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (DomainException) { throw; }
-        catch (Exception) { throw new MediaStorageException(); } // SDK errors can embed signed URLs/credentials.
+        catch (Exception exception) { throw new MediaStorageException().WithKindOf(exception); } // SDK errors can embed signed URLs/credentials.
     }
     public void Dispose() { _public.Dispose(); _private.Dispose(); }
 }

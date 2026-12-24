@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { StoreImage } from "@/components/store-image";
 import { formatVnd } from "@/lib/format";
@@ -20,9 +21,8 @@ export interface CartToastItem {
 }
 
 export interface StoreCartToastProps {
-  toast: CartToastItem | null;
+  toast: CartToastItem;
   onClose: () => void;
-  onPauseChange?: (paused: boolean) => void;
 }
 
 const TOAST_CORNER_POSITIONS = [
@@ -32,8 +32,15 @@ const TOAST_CORNER_POSITIONS = [
   "bottom-[2px] right-[2px] -scale-x-100 -scale-y-100"
 ] as const;
 
-export function StoreCartToast({ toast, onClose, onPauseChange }: StoreCartToastProps) {
-  if (!toast) return null;
+/** Closes by itself; the countdown restarts when the pointer leaves. Give each message its own `key`. */
+export function StoreCartToast({ toast, onClose }: StoreCartToastProps) {
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = setTimeout(onClose, 4800);
+    return () => clearTimeout(timer);
+  }, [paused, onClose]);
 
   const productHref = toast.productSlug ? `/san-pham/${toast.productSlug}` : null;
 
@@ -56,12 +63,11 @@ export function StoreCartToast({ toast, onClose, onPauseChange }: StoreCartToast
 
   return (
     <div
-      key={toast.id}
       role={toast.kind === "error" ? "alert" : "status"}
       aria-live="polite"
       data-testid="cart-added-toast"
-      onMouseEnter={() => onPauseChange?.(true)}
-      onMouseLeave={() => onPauseChange?.(false)}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
       className="th-cart-toast fixed inset-x-3 top-[68px] z-[80] overflow-hidden sm:inset-x-auto sm:right-5 sm:top-[88px] sm:w-[372px]"
     >
       <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">

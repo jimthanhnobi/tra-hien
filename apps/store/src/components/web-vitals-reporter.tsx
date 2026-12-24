@@ -13,15 +13,13 @@ import { buildWebVitalPayload, sendWebVital } from "@/lib/analytics/vitals";
 export function WebVitalsReporter() {
   useEffect(() => {
     const report = (metric: Metric) => {
-      if (typeof window === "undefined") return;
       const payload = buildWebVitalPayload({
         name: metric.name,
         value: metric.value,
         pathname: window.location.pathname,
         viewportWidth: window.innerWidth
       });
-      if (!payload) return;
-      void sendWebVital(payload);
+      if (payload) void sendWebVital(payload);
     };
 
     onLCP(report);

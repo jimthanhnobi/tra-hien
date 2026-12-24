@@ -11,6 +11,7 @@ import {
 import { resolveGa4MeasurementId } from "@/lib/analytics/ga4";
 import { resolveSiteUrl } from "@/lib/seo/config";
 import { AnalyticsConsentProvider } from "@/components/analytics-consent-provider";
+import { CookieBannerBody } from "@/components/cookie-banner-body";
 import { StoreCartProvider } from "@/components/store-cart-context";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -67,6 +68,7 @@ export default async function RootLayout({
         <AnalyticsConsentProvider
           ga4MeasurementId={ga4MeasurementId}
           attributionRequiresCookieConsent={attributionRequiresCookieConsent}
+          bannerBody={<CookieBannerBody />}
         >
           <StoreCartProvider>
             <SiteHeader

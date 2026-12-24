@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Crm;
 using TeaPremium.Application.Marketing;
+using TeaPremium.Application.Marketing.Contracts;
 using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Pricing;
@@ -343,6 +344,7 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
         }
 
         // Day +7 -> Case D (only overpayment refund) IS REWARDED! Voucher issued via IVoucherIssuancePort, follow-up created with staff_id=Guid.Empty, email queued & sent.
+        await SeedConfirmedAccountAsync(app, referrerId, "hoa.confirmed@example.invalid", clock.UtcNow.UtcDateTime);
         var rewardTimeUtc = clock.UtcNow;
         var rewarded = await CommandAsync<QualifyReferral, QualifyReferralOutcome>(app, new(overpayRefId));
         Assert.Equal(QualifyReferralStatus.Rewarded, rewarded.Status);
@@ -378,7 +380,8 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
         {
             await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(40, default);
         }
-        var rewardMail = Assert.Single(smtp.Sent, m => m.ToEmail == "hoa.ref@example.invalid");
+        var rewardMail = Assert.Single(smtp.Sent, m => m.ToEmail == "hoa.confirmed@example.invalid");
+        Assert.DoesNotContain(smtp.Sent, m => m.ToEmail == "hoa.ref@example.invalid");
         Assert.Contains("Quà cảm ơn giới thiệu bạn bè", rewardMail.Subject, StringComparison.Ordinal);
     }
 
@@ -505,6 +508,134 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
             Assert.Equal(1, issuedVouchers);
         }
     }
+
+    [Theory]
+    [InlineData(true, false, "active")]
+    [InlineData(false, true, "active")]
+    [InlineData(true, true, "locked")]
+    public async Task BR_MKT_07_RewardIsNotEmailedWithoutAConfirmedAddressOnAnOpenAccount(bool emailVerified, bool historyUnlocked, string status)
+    {
+        var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero));
+        await using var app = await CreateHarnessAsync(clock, new CapturingSmtpTransport());
+        var referrerId = await SeedAdditionalCustomerAsync(app, "KH505MAIL", "Người Giới Thiệu", "+84909711111", clock.UtcNow.UtcDateTime, "profile@example.invalid");
+        await SeedConfirmedAccountAsync(app, referrerId, "account@example.invalid", clock.UtcNow.UtcDateTime, emailVerified, historyUnlocked, status);
+        var referralId = await SeedReferralAsync(app, referrerId, "M1", ReferralRules.StatusPending, clock.UtcNow);
+
+        var outcome = await CommandAsync<QualifyReferral, QualifyReferralOutcome>(app, new(referralId));
+
+        Assert.Equal(QualifyReferralStatus.Rewarded, outcome.Status);
+        await using var db = app.OwnerContext();
+        Assert.Empty(await db.OutboxMessages.Where(x => x.Type == NotificationContracts.DeliveryMessageType).ToArrayAsync());
+        Assert.Equal(1, await db.Set<Interaction>().CountAsync(x => x.CustomerId == referrerId && x.Kind == "follow_up"));
+    }
+
+    [Fact]
+    public async Task BR_MKT_08_YearlyCapAndAccountPageCountEveryMergedProfile()
+    {
+        var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero));
+        await using var app = await CreateHarnessAsync(clock);
+        var kept = await SeedAdditionalCustomerAsync(app, "KH505K", "Hồ Sơ Giữ Lại", "+84909811111", clock.UtcNow.UtcDateTime);
+        var firstMerged = await SeedAdditionalCustomerAsync(app, "KH505K1", "Hồ Sơ Gộp Một", "+84909811112", clock.UtcNow.UtcDateTime);
+        var secondMerged = await SeedAdditionalCustomerAsync(app, "KH505K2", "Hồ Sơ Gộp Hai", "+84909811113", clock.UtcNow.UtcDateTime);
+        for (var i = 0; i < 10; i++)
+        {
+            await SeedReferralAsync(app, firstMerged, $"A{i}", ReferralRules.StatusRewarded, clock.UtcNow);
+            await SeedReferralAsync(app, secondMerged, $"B{i}", ReferralRules.StatusRewarded, clock.UtcNow);
+        }
+        var pending = await SeedReferralAsync(app, firstMerged, "C1", ReferralRules.StatusPending, clock.UtcNow);
+        await MergeAsync(app, firstMerged, kept);
+        await MergeAsync(app, secondMerged, firstMerged);
+        var accountId = await SeedConfirmedAccountAsync(app, kept, "kept@example.invalid", clock.UtcNow.UtcDateTime);
+
+        var outcome = await CommandAsync<QualifyReferral, QualifyReferralOutcome>(app, new(pending));
+
+        Assert.Equal(QualifyReferralStatus.QualifiedCapReached, outcome.Status);
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var view = await scope.ServiceProvider.GetRequiredService<IReferralStore>().GetAccountReferralAsync(accountId, clock.UtcNow, default);
+        Assert.True(view.IsSuccess);
+        Assert.Equal(20, view.Value.RewardedThisYearCount);
+        Assert.Equal(21, view.Value.Summary.TotalReferrals);
+    }
+
+    [Fact]
+    public async Task BR_MKT_05_MergedProfilesOfOnePersonAreNotRewardedAndDoNotCountAsANewFriend()
+    {
+        var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero));
+        await using var app = await CreateHarnessAsync(clock);
+        var kept = await SeedAdditionalCustomerAsync(app, "KH505S", "Một Người", "+84909911111", clock.UtcNow.UtcDateTime);
+        var samePerson = await SeedReferralAsync(app, kept, "S1", ReferralRules.StatusPending, clock.UtcNow);
+        var toErased = await SeedAdditionalCustomerAsync(app, "KH505S2", "Đã Gộp", "+84909911112", clock.UtcNow.UtcDateTime);
+        var gone = await SeedReferralAsync(app, toErased, "S2", ReferralRules.StatusPending, clock.UtcNow);
+        var erased = await SeedAdditionalCustomerAsync(app, "KH505S3", "Đã Xóa", "+84909911113", clock.UtcNow.UtcDateTime);
+        await using (var db = app.OwnerContext())
+            await MergeAsync(app, await db.Set<Referral>().Where(x => x.Id == samePerson).Select(x => x.RefereeCustomerId).SingleAsync(), kept);
+        await MergeAsync(app, toErased, erased);
+        await app.ExecuteAsync($"UPDATE crm.customers SET contact_status = 'erased', erased_at = now() WHERE id = '{erased}'");
+
+        var self = await CommandAsync<QualifyReferral, QualifyReferralOutcome>(app, new(samePerson));
+        var orphan = await CommandAsync<QualifyReferral, QualifyReferralOutcome>(app, new(gone));
+
+        Assert.Equal((QualifyReferralStatus.Rejected, ReferralRules.RejectReasonSelfReferral), (self.Status, self.Reason));
+        Assert.Equal((QualifyReferralStatus.Rejected, ReferralRules.RejectReasonReferrerErased), (orphan.Status, orphan.Reason));
+        await using (var db = app.OwnerContext())
+            Assert.Empty(await db.Set<Voucher>().ToArrayAsync());
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        Assert.True(await scope.ServiceProvider.GetRequiredService<IReferralCheckoutPort>().HasExistingReferralForRefereeAsync(kept, default));
+    }
+
+    private static async Task<Guid> SeedConfirmedAccountAsync(
+        P009Harness app, Guid customerId, string email, DateTime nowUtc,
+        bool emailVerified = true, bool historyUnlocked = true, string status = "active")
+    {
+        var id = Guid.CreateVersion7();
+        await using var db = app.OwnerContext();
+        db.Set<CustomerAccount>().Add(new CustomerAccount
+        {
+            Id = id,
+            CustomerId = customerId,
+            LoginPhone = NextPhone(),
+            Email = email,
+            EmailVerifiedAt = emailVerified ? nowUtc : null,
+            HistoryUnlockedAt = historyUnlocked ? nowUtc : null,
+            Status = status,
+            SecurityStamp = id.ToString("N"),
+            CreatedAt = nowUtc
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private static int _lastPhone = 500_000;
+    private static string NextPhone() => $"+84919{Interlocked.Increment(ref _lastPhone):D6}";
+
+    // One referred friend whose first order was delivered ten days ago.
+    private static async Task<Guid> SeedReferralAsync(P009Harness app, Guid referrerId, string suffix, string status, DateTimeOffset now)
+    {
+        var deliveredAt = now.AddDays(-10).UtcDateTime;
+        var refereeId = Guid.CreateVersion7();
+        var orderId = Guid.CreateVersion7();
+        var referralId = Guid.CreateVersion7();
+        var phone = NextPhone();
+        await using var db = app.OwnerContext();
+        db.Set<Customer>().Add(MakeSimpleCustomer(refereeId, "KH505" + suffix + "F", phone, deliveredAt));
+        db.Set<PersistenceOrder>().Add(MakeDeliveredOrder(orderId, "TP261210" + suffix.PadRight(4, 'Z'), refereeId, phone, deliveredAt));
+        db.Set<Referral>().Add(new Referral
+        {
+            Id = referralId,
+            ReferrerCustomerId = referrerId,
+            RefereeCustomerId = refereeId,
+            FirstOrderId = orderId,
+            WelcomeDiscountVnd = 100_000L,
+            Status = status,
+            CreatedAt = deliveredAt,
+            QualifiedAt = status == ReferralRules.StatusRewarded ? now.AddDays(-1).UtcDateTime : null
+        });
+        await db.SaveChangesAsync();
+        return referralId;
+    }
+
+    private static Task MergeAsync(P009Harness app, Guid source, Guid target) =>
+        app.ExecuteAsync($"UPDATE crm.customers SET merged_into_customer_id = '{target}', phone_e164 = NULL WHERE id = '{source}'");
 
     [Fact]
     public async Task BR_MKT_07_QualifyReferralsJob_FiltersActionableInSqlAndNeverStarvesBehindDeferredBatch()

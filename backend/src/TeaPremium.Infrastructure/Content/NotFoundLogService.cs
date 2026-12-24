@@ -26,11 +26,21 @@ public sealed class NotFoundLogService(
                 last_seen_at = @now
             WHERE path = @path
             RETURNING 1
+        ),
+        -- At the cap a new path replaces the least useful open one: fewest visits by people, then fewest visits, then oldest.
+        surplus AS MATERIALIZED (
+            SELECT path FROM content.not_found_logs
+            WHERE NOT resolved AND NOT EXISTS (SELECT 1 FROM existing)
+            ORDER BY hits - bot_hits, hits, last_seen_at
+            LIMIT GREATEST((SELECT COUNT(*) FROM content.not_found_logs WHERE NOT resolved) - @cap + 1, 0)
+            FOR UPDATE SKIP LOCKED
+        ),
+        replaced AS (
+            DELETE FROM content.not_found_logs AS log USING surplus WHERE log.path = surplus.path
         )
         INSERT INTO content.not_found_logs (path, hits, bot_hits, last_referrer_host, first_seen_at, last_seen_at, resolved)
         SELECT @path, 1, @botIncrement, @refHost, @now, @now, false
         WHERE NOT EXISTS (SELECT 1 FROM existing)
-          AND (SELECT COUNT(*) FROM content.not_found_logs WHERE NOT resolved) < @cap
         ON CONFLICT (path) DO UPDATE
         SET hits = content.not_found_logs.hits + 1,
             bot_hits = content.not_found_logs.bot_hits + @botIncrement,

@@ -1336,6 +1336,55 @@ VALUES
         }
     }
 
+    [Fact]
+    public async Task PasswordChangeIsLimitedPerAccountWhateverTheAddress()
+    {
+        await using var app = await CreateHarnessAsync(new MutableTimeProvider(CurrentSecondUtc()));
+        using var client = CreateCustomerClient(app);
+        using (var registered = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/register", await GetAccountCsrfAsync(client),
+            new { phone = "0903777001", fullName = "Khách Đổi Mật Khẩu", password = "OldPassword123!", email = (string?)null }, clientIp: "10.0.9.1"))
+            Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var csrf = await GetAccountCsrfAsync(client);
+
+        for (var i = 0; i < 5; i++)
+        {
+            using var wrong = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/change-password", csrf,
+                new { currentPassword = "WrongCurrent1!", newPassword = "ChangedPassword1!" }, clientIp: $"10.0.9.{i + 10}");
+            await AssertProblemAsync(wrong, HttpStatusCode.BadRequest, "validation_failed");
+        }
+
+        using (var limited = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/change-password", csrf,
+            new { currentPassword = "OldPassword123!", newPassword = "ChangedPassword1!" }, clientIp: "10.0.9.20"))
+        {
+            await AssertProblemAsync(limited, HttpStatusCode.TooManyRequests, "rate_limited");
+            Assert.True(limited.Headers.CacheControl?.NoStore);
+        }
+
+        // The limit is on changing the password, not on the session.
+        using var profile = await client.GetAsync("/api/v1/account/profile");
+        Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
+    }
+
+    [Fact]
+    public async Task CheckoutQuoteIsLimitedPerAddress()
+    {
+        await using var app = await CreateHarnessAsync(new MutableTimeProvider(CurrentSecondUtc()));
+        using var client = CreateCustomerClient(app);
+        var csrf = await GetAccountCsrfAsync(client);
+        var body = new { provinceCode = "79", discountCode = "KHONGCO" };
+
+        for (var i = 0; i < 60; i++)
+        {
+            using var res = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/store/checkout/quote", csrf, body, clientIp: "10.0.10.1");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, res.StatusCode);
+        }
+
+        using (var limited = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/store/checkout/quote", csrf, body, clientIp: "10.0.10.1"))
+            await AssertProblemAsync(limited, HttpStatusCode.TooManyRequests, "rate_limited");
+        using var other = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/store/checkout/quote", csrf, body, clientIp: "10.0.10.2");
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, other.StatusCode);
+    }
+
     // ---- Helpers ----
 
     private Task<P009Harness> CreateHarnessAsync(

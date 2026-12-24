@@ -10,6 +10,7 @@ export COMPOSE_PROJECT_NAME=p310-test TP_COMPOSE_ENV="$work/.env"
 export TP_RELEASE_REPOSITORY=ghcr.io/synthetic/teapremium TP_RELEASE_FILE="$work/release"
 export TP_RELEASE_STATE_DIR="$work/state" TP_SHOP_URL=https://shop.test TP_ADMIN_URL=https://admin.test
 export PROBE_LOG="$work/calls" FIXTURE="$work/fixture"
+export TP_RETRY_SECONDS=0
 export ARGS_LOG="$work/arguments" TP_BACKUP_DIR="$work/back ups" OFFSITE="$work/offsite"
 echo 'TP_DATABASE=shop' > "$TP_COMPOSE_ENV"
 state="$work/state/known-good"
@@ -144,7 +145,10 @@ case "$*" in
     *' migrate list') cat "$FIXTURE/$bundle/list" ;;
     *' --no-deps backup status history') cat "$FIXTURE/applied" ;;
     *' --no-deps backup status') printf '%s:%s\n' "$(hash "$(cat "$FIXTURE/applied")")" "$(cat "$FIXTURE/fingerprint")" ;;
-    *' --no-deps backup') if [ "$FAULT" = backup ]; then exit 32; fi ;;
+    *' --no-deps backup')
+        if [ "$FAULT" = backup ]; then exit 32; fi
+        if [ "$FAULT" = power-cut ]; then kill -KILL "$PPID"; fi
+        ;;
     *' --no-deps migrate')
         if [ "$FAULT" = migrate ]; then exit 33; fi
         if [ "$FAULT" = partial ]; then
@@ -626,4 +630,55 @@ expect_restored 'restore after an unfinished migration' "$base"
 run none
 expect_code 0 'release after an unfinished migration and a restore'
 echo 'Restore clears an unfinished migration.'
+
+# The site answers only after the given number of failed requests.
+slow_site() {
+    echo "$1" > "$FIXTURE/failures"
+    mv "$work/bin/curl" "$work/bin/curl-answer"
+    cat > "$work/bin/curl" <<'STUB'
+#!/bin/sh
+echo request >> "$PROBE_LOG"
+left=$(cat "$FIXTURE/failures")
+if [ "$left" -gt 0 ]; then
+    echo "$((left - 1))" > "$FIXTURE/failures"
+    printf 502
+    exit 0
+fi
+exec curl-answer "$@"
+STUB
+    chmod +x "$work/bin/curl"
+}
+reset "$base"
+slow_site 3
+run none
+expect_code 0 'release on a site that needs a moment'
+[ "$(sed -n 2p "$state")" = "commit=$b" ] || die 'A site that needed a moment was rolled back.'
+mv "$work/bin/curl-answer" "$work/bin/curl"
+reset "$base"
+slow_site 5
+run none
+expect_code 1 'release on a site that stays down'
+expect_unchanged 'release on a site that stays down'
+# Five requests for the new release, then the checks of the restored one.
+[ "$(sed '/^started=old$/,$d' "$PROBE_LOG" | grep -c '^request$')" -eq 5 ] || die 'The retries of the site check are not bounded.'
+mv "$work/bin/curl-answer" "$work/bin/curl"
+echo 'The site check waits briefly for a new release, and only briefly.'
+
+# Power lost while root runs the nightly backup. The deploy account must be able to clean up.
+if [ "$(id -u)" -eq 0 ]; then
+    chmod 755 "$work"
+    reset "$base"
+    chown -R nobody "$work/state"
+    run power-cut backup
+    expect_code 137 'interrupted backup'
+    [ -e "$work/state/.deploy-lock/current" ] || die 'The interrupted backup left no lock to test.'
+    runuser -u nobody -- rm -rf -- "$work/state/.deploy-lock" || die 'The deploy account cannot remove the lock of a root backup.'
+    # The moment before the handover: a directory that still belongs to root.
+    mkdir -m 0700 "$work/state/.deploy-lock"
+    runuser -u nobody -- rm -rf -- "$work/state/.deploy-lock" || die 'The deploy account cannot remove an empty lock of root.'
+    [ ! -e "$work/state/.deploy-lock" ] || die 'The lock of an interrupted backup was kept.'
+    echo 'The deploy account can clean up after an interrupted root backup.'
+else
+    echo 'SKIPPED (needs root): the deploy account cleans up after an interrupted root backup.'
+fi
 echo 'DEPLOY_TESTS=PASS'

@@ -77,7 +77,7 @@ Tạo khóa `age` trên máy cá nhân, không tạo trên VPS. Cất khóa riê
 age-keygen -o teapremium-backup.key
 ```
 
-Mở `/etc/teapremium/.env.backup` trên VPS, thay mọi giá trị `CHANGE_ME`: `AGE_RECIPIENT` là dòng khóa công khai, còn lại là thông tin object storage. VPS từ chối mọi bản phát hành khi còn `CHANGE_ME`. Bỏ dấu `#` và điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: thiếu hai dòng này thì backup lỗi mà không có tin báo.
+Mở `/etc/teapremium/.env.backup` trên VPS, thay mọi giá trị `CHANGE_ME`: `AGE_RECIPIENT` là dòng khóa công khai, còn lại là thông tin object storage. VPS từ chối mọi bản phát hành khi còn `CHANGE_ME`. Bỏ dấu `#` và điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: thiếu hai dòng này thì backup lỗi hoặc ổ đĩa sắp đầy mà không có tin báo.
 
 Chép `/etc/teapremium/iam/active.pfx` và `active.password` ra nơi an toàn, tách khỏi bản backup. Mất hai file này thì backup mở được nhưng API không chạy được với dữ liệu trong đó. Lưu thêm nội dung các file `/etc/teapremium/.env.*` vào trình quản lý mật khẩu, và cập nhật mỗi khi sửa. Mục 7 cần những thứ này khi phải dựng VPS mới.
 
@@ -172,6 +172,21 @@ Chỉ những đơn phát sinh sau mốc này mới có email. Đặt một lầ
 
 Gửi email thật qua SMTP của cửa hàng: `NOT_RUN`.
 
+### Bật cảnh báo qua Telegram
+
+Có hai nơi cấu hình, dùng chung một bot được. Thiếu nơi nào thì loại cảnh báo đó không được gửi.
+
+| Cảnh báo | Cần có |
+|---|---|
+| Backup đêm lỗi, ổ đĩa sắp đầy | `TELEGRAM_BOT_TOKEN` và `TELEGRAM_CHAT_ID` trong `/etc/teapremium/.env.backup` |
+| Đơn mới, tin gửi lỗi, tác vụ định kỳ lỗi liên tiếp | `TELEGRAM_BOT_TOKEN` trong `/etc/teapremium/.env.api`, rồi điền **Mã nhóm Telegram (chat ID)** trong Cài đặt của Admin |
+
+Sửa xong, chạy `sudo -u deploy teapremium-release reapply`. Lệnh này in dòng `WARNING: ... Telegram ...` khi còn thiếu token hoặc chat ID trên VPS. Khi deploy, GitHub chỉ hiện `WARNING: Host settings are incomplete`; tên mục còn thiếu nằm trong log trên VPS. Nếu chưa điền mã nhóm trong Admin, API ghi một dòng cảnh báo vào log khi có tác vụ lỗi liên tiếp mà không báo được cho ai.
+
+Tin không lặp lại liên tục. Tác vụ lỗi từ ba lần liền được báo mỗi ngày một tin cho tới khi chạy lại được. Ổ đĩa được kiểm mỗi giờ, báo một lần khi còn dưới 8 GB và chỉ báo lại sau khi đã có đủ chỗ trống rồi lại đầy.
+
+Tin thật tới Telegram của cửa hàng: `NOT_RUN`.
+
 ## 6. Xử lý sự cố
 
 Các lệnh chạy trên VPS bằng tài khoản `tpadmin`.
@@ -193,11 +208,38 @@ Các lệnh chạy trên VPS bằng tài khoản `tpadmin`.
 - **`The database does not match the finished part of the interrupted migration.`** Lịch sử migration không khớp danh sách đang chạy dở, hoặc chưa có migration mới nào chạy xong nhưng cấu trúc đã đổi. Không sửa file trạng thái cho qua. Tìm phần thay đổi dở dang, hoặc khôi phục backup theo mục 7. Khôi phục xong thì dấu vết migration dở dang cũng được xóa.
 - **`Database drift from the recorded known-good schema.`** Cấu trúc cơ sở dữ liệu bị đổi ngoài quy trình deploy. Tìm ai hoặc lệnh nào đã đổi và trả về như cũ trước khi deploy.
 - **Telegram báo backup đêm không hoàn tất.** Xem `journalctl -u teapremium-backup`, xử lý lỗi rồi chạy backup ngay bằng lệnh ở bảng trên.
+- **Telegram báo ổ đĩa sắp đầy.** Còn dưới 6 GB thì VPS từ chối bản phát hành mới. Xem chỗ nào chiếm nhiều bằng `sudo docker system df` và `sudo du -xh --max-depth=2 /var | sort -h | tail -n 15`. Thường là database cũ còn giữ sau khi khôi phục (mục 7, bước 7) hoặc log khôi phục. Không xóa volume `teapremium_pgdata`. Hết cách thì tăng dung lượng ổ đĩa.
+- **Telegram báo một tác vụ định kỳ lỗi liên tiếp.** Tin ghi tên tác vụ và loại lỗi. Xem `sudo docker logs --since 24h teapremium-api-1 2>&1 | grep 'Periodic job'`. Tác vụ tự chạy lại theo lịch, nên lỗi do database ngừng tạm thời sẽ tự hết. Loại lỗi `PostgresException:<mã>` là mã lỗi của PostgreSQL. Nếu vẫn lỗi, gửi tên tác vụ và loại lỗi cho người lập trình.
 - **`Candidate migrations are not an extension of the applied migrations.`** Bản mới sửa, xóa hoặc chèn một migration đã chạy. Trả migration cũ về nguyên trạng và thêm migration mới.
 - **Lần deploy đầu lỗi sau khi đã chạy migration.** Database không còn trống nên không khởi tạo lại được. Khi chắc chắn chưa có dữ liệu thật, Owner duyệt xóa volume `teapremium_pgdata` rồi làm lại mục 5.
 - **Cloudflare đổi dải IP.** Sửa `infra/caddy/production-servers.caddy` qua PR, deploy, rồi chạy lại `setup-host.sh config` và `sudo teapremium-edge-firewall`.
 - **Docker không khởi động.** Tường lửa chạy trước Docker. Nếu không đặt được luật thì Docker không chạy và website đóng, thay vì mở cho mọi địa chỉ. Chạy `sudo teapremium-edge-firewall` để xem lỗi, sửa rồi `sudo systemctl restart docker`.
-- **Sửa cổng nhận bản phát hành.** `remote-release.sh`, `edge-firewall.sh` và `setup-host.sh` không tự cập nhật theo deploy. Người quản trị xem lại thay đổi rồi chạy lại `setup-host.sh install`. Cấu hình PostgreSQL trong `compose.prod.yml` cũng cần áp dụng bằng tay trong giờ bảo trì.
+- **Sửa cổng nhận bản phát hành.** `remote-release.sh`, `edge-firewall.sh`, `setup-host.sh` và các lịch chạy (backup, kiểm ổ đĩa) không tự cập nhật theo deploy. Người quản trị xem lại thay đổi rồi chạy lại `setup-host.sh install`. Cấu hình PostgreSQL trong `compose.prod.yml` cũng cần áp dụng bằng tay trong giờ bảo trì.
+
+### Cập nhật PostgreSQL và Caddy
+
+VPS ghim đúng một bản của hai image này trong `/etc/teapremium/.env.compose` từ ngày cài, và deploy không tự đổi. Dependabot cũng không thấy hai bản này. Nên cập nhật mỗi tháng một lần, và ngay khi có bản vá bảo mật.
+
+1. Tải bản mới, xem mã đầy đủ và ghi lại hai dòng cũ để quay về khi cần:
+
+```bash
+sudo docker pull caddy:2-alpine
+sudo docker pull postgres:17-alpine
+sudo docker image inspect --format '{{index .RepoDigests 0}}' caddy:2-alpine postgres:17-alpine
+sudo grep -E '^TP_(CADDY|POSTGRES)_IMAGE=' /etc/teapremium/.env.compose
+```
+
+2. Caddy: sửa dòng `TP_CADDY_IMAGE=` thành mã mới, rồi chạy `sudo -u deploy teapremium-release reapply`. Lệnh kiểm cấu hình bằng bản mới trước khi thay. Lỗi thì trả dòng cũ và chạy lại lệnh đó.
+3. PostgreSQL: làm lúc vắng khách, website ngừng khoảng một phút. Chạy `sudo teapremium-release backup` và chờ `Backup complete`. Sửa dòng `TP_POSTGRES_IMAGE=`, rồi chạy:
+
+```bash
+sudo docker compose --env-file /etc/teapremium/.env.compose -p teapremium -f /opt/teapremium/app/infra/compose.prod.yml up -d --no-deps --wait postgres
+sudo -u deploy teapremium-release reapply
+```
+
+Lỗi thì trả dòng cũ và chạy lại hai lệnh trên.
+
+Chỉ đổi trong cùng số lớn `17`. Lên PostgreSQL 18 phải chuyển dữ liệu và đổi cả image backup, migrate, nên là một việc riêng có diễn tập. Quy trình này đã đối chiếu với mã nguồn, chưa chạy trên VPS thật (`NOT_RUN`).
 
 ### Chạy không qua Cloudflare
 
@@ -383,6 +425,6 @@ sudo install -m 0640 -o root -g 1654 active.pfx active.password /etc/teapremium/
 
 ## 8. Giới hạn đã biết
 
-- Tự quay lui chỉ an toàn khi migration là additive: thêm bảng, thêm cột cho phép trống hoặc có mặc định. Hệ thống chặn việc sửa migration đã chạy, kể cả migration của một bản đã quay lui, nhưng không đọc được ý nghĩa của migration mới. Người duyệt PR phải kiểm điều này, tóm tắt deploy có nhắc lại.
+- Tự quay lui chỉ an toàn khi migration là additive: thêm bảng, thêm cột cho phép trống hoặc có mặc định. Hệ thống chặn việc sửa migration đã chạy, kể cả migration của một bản đã quay lui. CI báo đỏ khi migration mới xóa, đổi tên, đổi kiểu hoặc bắt buộc nhập một cột (`MigrationSafetyTests`). Khi thật sự cần, thêm đúng dòng mà test in ra vào danh sách `Acknowledged` kèm lý do, và người duyệt PR xem lý do đó. Test không hiểu hết mọi câu SQL viết tay, nên người duyệt vẫn đọc migration.
 - Website gián đoạn vài giây khi thay ứng dụng, vì chỉ có một VPS.
 - VPS giữ image của hai bản gần nhất và bản backup cục bộ 14 ngày. Hạn giữ dài hơn đặt ở object storage.

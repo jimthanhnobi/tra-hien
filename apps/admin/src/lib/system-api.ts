@@ -58,6 +58,7 @@ const templateLabels: Readonly<Record<string, string>> = {
   inventory_reconciliation_shop: "Báo shop lệch tồn kho",
   outbox_dead_shop: "Báo shop có việc bị lỗi",
   seo_audit_weekly_shop: "Báo cáo SEO hằng tuần",
+  job_failure_shop: "Báo shop có việc chạy nền lỗi liên tục",
   order_placed_customer: "Xác nhận đơn cho khách",
   payment_received_customer: "Báo khách đã nhận tiền",
   order_shipped_customer: "Báo khách đơn đang giao",

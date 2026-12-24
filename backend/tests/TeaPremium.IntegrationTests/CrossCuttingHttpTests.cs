@@ -1,3 +1,6 @@
+using TeaPremium.Infrastructure.Diagnostics;
+using TeaPremium.Application.Media;
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -193,10 +196,37 @@ public sealed class CrossCuttingHttpTests
         Assert.Equal("application/problem+json", context.Response.ContentType);
         Assert.DoesNotContain("0901234567", string.Join(" ", logger.Messages), StringComparison.Ordinal);
         Assert.DoesNotContain("secret@example.com", string.Join(" ", logger.Messages), StringComparison.Ordinal);
+        Assert.Equal("Unhandled request failure (InvalidOperationException); correlation_id correlation-test", Assert.Single(logger.Messages));
         using var body = await ReadBody(context);
         Assert.Equal("internal_error", body.RootElement.GetProperty("code").GetString());
         Assert.DoesNotContain("0901234567", body.RootElement.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("secret@example.com", body.RootElement.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DatabaseFailureLogsItsTypesAndPostgresCodeOnly()
+    {
+        var logger = new CapturingLogger<ProblemExceptionMiddleware>();
+        var database = new Npgsql.PostgresException("duplicate key value 0901234567", "ERROR", "ERROR", "23505", detail: "Key (phone)=(0901234567)");
+        var middleware = new ProblemExceptionMiddleware(_ => throw new DbUpdateException("save 0901234567", database), logger);
+
+        await middleware.InvokeAsync(NewContext());
+
+        Assert.Equal("Unhandled request failure (DbUpdateException > PostgresException:23505); correlation_id correlation-test", Assert.Single(logger.Messages));
+    }
+
+    [Fact]
+    public async Task MediaStorageFailureLogsTheKindOfItsHiddenCause()
+    {
+        var context = NewContext();
+        var logger = new CapturingLogger<ProblemExceptionMiddleware>();
+        var cause = new HttpRequestException("https://private.example.test/?signature=secret");
+        var middleware = new ProblemExceptionMiddleware(_ => throw new MediaStorageException().WithKindOf(cause), logger);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(503, context.Response.StatusCode);
+        Assert.Equal("Media storage unavailable (HttpRequestException); correlation_id correlation-test", Assert.Single(logger.Messages));
     }
 
     private static DefaultHttpContext NewContext()

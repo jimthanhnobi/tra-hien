@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
+using TeaPremium.Api.Middleware;
 using TeaPremium.Api.Store;
 using TeaPremium.Application.Iam;
 using TeaPremium.Application.Time;
@@ -22,6 +23,7 @@ public static class AdminSecurity
     public const string Owner = "StaffOwner";
     public const string SeoReadOrContentWrite = "SeoReadOrContentWrite";
     public const string FinanceWriteOrMarketingSpend = "FinanceWriteOrMarketingSpend";
+    public const string MediaProcessing = "media-processing";
     internal const string Stamp = "staff_stamp";
     internal const string Started = "staff_started";
     internal const string Factor = "staff_factor";
@@ -93,9 +95,15 @@ public static class AdminSecurity
         });
         services.AddRateLimiter(options =>
         {
-            options.AddConcurrencyLimiter("media", policy => { policy.PermitLimit = 2; policy.QueueLimit = 0; });
+            // Finishing an upload reads and decodes the whole file, so only two run at once; the next few wait their turn.
+            options.AddConcurrencyLimiter(MediaProcessing, policy =>
+            {
+                policy.PermitLimit = 2;
+                policy.QueueLimit = 10;
+                policy.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+            });
             options.AddPolicy("staff-login", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+                ClientAddressKey.From(context), _ => new FixedWindowRateLimiterOptions
                 { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
             options.OnRejected = (context, _) =>
             {

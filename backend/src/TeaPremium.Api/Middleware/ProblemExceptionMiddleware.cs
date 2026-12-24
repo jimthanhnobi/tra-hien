@@ -1,5 +1,6 @@
 using TeaPremium.Application.Results;
 using TeaPremium.Domain;
+using TeaPremium.Infrastructure.Diagnostics;
 using System.Text.Json;
 
 namespace TeaPremium.Api.Middleware;
@@ -11,9 +12,12 @@ public sealed class ProblemExceptionMiddleware(RequestDelegate next, ILogger<Pro
     private static readonly Action<ILogger, string, Exception?> DomainRejected =
         LoggerMessage.Define<string>(LogLevel.Warning, new EventId(2, "DomainRejected"),
             "Domain rule rejected request; correlation_id {correlation_id}");
-    private static readonly Action<ILogger, string, Exception?> UnhandledFailure =
-        LoggerMessage.Define<string>(LogLevel.Error, new EventId(3, "UnhandledFailure"),
-            "Unhandled request failure; correlation_id {correlation_id}");
+    private static readonly Action<ILogger, string, string, Exception?> UnhandledFailure =
+        LoggerMessage.Define<string, string>(LogLevel.Error, new EventId(3, "UnhandledFailure"),
+            "Unhandled request failure ({FailureKind}); correlation_id {correlation_id}");
+    private static readonly Action<ILogger, string, string, Exception?> MediaStorageFailure =
+        LoggerMessage.Define<string, string>(LogLevel.Error, new EventId(4, "MediaStorageFailure"),
+            "Media storage unavailable ({FailureKind}); correlation_id {correlation_id}");
 #pragma warning restore CA1727
 
     public async Task InvokeAsync(HttpContext context)
@@ -22,8 +26,9 @@ public sealed class ProblemExceptionMiddleware(RequestDelegate next, ILogger<Pro
         {
             await next(context);
         }
-        catch (TeaPremium.Application.Media.MediaStorageException)
+        catch (TeaPremium.Application.Media.MediaStorageException exception)
         {
+            MediaStorageFailure(logger, FailureKind.Of(exception), context.TraceIdentifier, null);
             await TeaPremium.Api.Iam.AdminSecurity.Problem(context, 503, "media_storage_unavailable").ExecuteAsync(context);
         }
         catch (DomainException exception)
@@ -31,10 +36,10 @@ public sealed class ProblemExceptionMiddleware(RequestDelegate next, ILogger<Pro
             DomainRejected(logger, context.TraceIdentifier, null);
             await Error.BusinessRule(exception.Code, DomainException.PublicMessage).ToProblem(context).ExecuteAsync(context);
         }
-        catch (Exception) when (!context.RequestAborted.IsCancellationRequested)
+        catch (Exception exception) when (!context.RequestAborted.IsCancellationRequested)
         {
-            // Never log exception messages, request bodies, headers or paths: they may contain PII.
-            UnhandledFailure(logger, context.TraceIdentifier, null);
+            // Never log exception messages, request bodies, headers or paths: they may contain PII. The kind cannot.
+            UnhandledFailure(logger, FailureKind.Of(exception), context.TraceIdentifier, null);
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
             context.Response.ContentType = "application/problem+json";
             await context.Response.WriteAsync(JsonSerializer.Serialize(new

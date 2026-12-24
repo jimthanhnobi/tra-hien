@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # The event keeps a manual run on main apart from the run after a merge, which a deploy needs.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 defaults:
@@ -278,36 +279,23 @@ jobs:
           echo "Frontend suite: $SUITE_RESULT (expected $expected)"
           test "$SUITE_RESULT" = "$expected"
 
-  docker:
-    name: Docker regression builds
+  docker-suite:
+    name: Development images and release scripts
     needs: scope
-    if: ${{ always() }}
+    if: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Require valid CI scope
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-          CI_MODE: ${{ needs.scope.outputs.mode }}
-          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
-          RUN_STORE: ${{ needs.scope.outputs.run_store }}
-        run: |
-          test "$SCOPE_RESULT" = "success"
-          case "$CI_MODE" in docs|tooling|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
-          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
-          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
-      - name: Documentation-only or tooling-only status
-        if: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'tooling' }}
-        run: echo "Scope validated by the CI scope job; no image inputs changed, heavy steps skipped."
-      - if: ${{ needs.scope.outputs.mode != 'docs' && needs.scope.outputs.mode != 'tooling' }}
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Test the release scripts
         if: ${{ needs.scope.outputs.mode == 'full' }}
         run: |
           sh infra/release/test-deploy.sh
           sh infra/release/test-remote-release.sh
-      - if: ${{ needs.scope.outputs.mode != 'docs' && needs.scope.outputs.mode != 'tooling' }}
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+          # Backups and restores run as root on the server, so the same tests run once more as root.
+          sudo sh infra/release/test-deploy.sh
+          sudo sh infra/release/test-remote-release.sh
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build API with the real dockerignore context
         if: ${{ needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -343,6 +331,68 @@ jobs:
           tags: tra-hien-admin:ci
           cache-from: type=gha,scope=ci-admin
           cache-to: type=gha,mode=max,scope=ci-admin
+
+  # The Dockerfiles that production uses. The suites already build changes to application code alone, and
+  # "Release images" builds these images after a merge, so only a full pull request needs this check.
+  release-build:
+    name: Production image (${{ matrix.image }})
+    needs: scope
+    if: ${{ needs.scope.outputs.mode == 'full' && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, store, admin, backup]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build without publishing
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          case "$IMAGE" in
+            api)
+              docker build -f infra/Dockerfile.release-api --target api .
+              docker build -f infra/Dockerfile.release-api --target migrate .
+              ;;
+            store) docker build -f infra/Dockerfile.release-web --build-arg APP=store --build-arg MEDIA_PUBLIC_BASE_URL=https://media.example.invalid . ;;
+            admin) docker build -f infra/Dockerfile.release-web --build-arg APP=admin . ;;
+            backup) docker build -f infra/Dockerfile.release-backup . ;;
+          esac
+
+  docker:
+    name: Docker regression builds
+    needs: [scope, docker-suite, release-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require valid CI scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          CI_MODE: ${{ needs.scope.outputs.mode }}
+          RUN_ADMIN: ${{ needs.scope.outputs.run_admin }}
+          RUN_STORE: ${{ needs.scope.outputs.run_store }}
+        run: |
+          test "$SCOPE_RESULT" = "success"
+          case "$CI_MODE" in docs|tooling|frontend|backend|full) ;; *) echo "CI scope unavailable"; exit 1 ;; esac
+          case "$RUN_ADMIN" in true|false) ;; *) echo "Invalid run_admin"; exit 1 ;; esac
+          case "$RUN_STORE" in true|false) ;; *) echo "Invalid run_store"; exit 1 ;; esac
+      - name: Require the image builds
+        env:
+          NEEDED: ${{ (needs.scope.outputs.mode == 'frontend' || needs.scope.outputs.mode == 'backend' || needs.scope.outputs.mode == 'full') }}
+          SUITE_RESULT: ${{ needs.docker-suite.result }}
+          RELEASE_NEEDED: ${{ needs.scope.outputs.mode == 'full' && github.event_name == 'pull_request' }}
+          RELEASE_RESULT: ${{ needs.release-build.result }}
+        run: |
+          if [ "$NEEDED" = "true" ]; then expected=success; else expected=skipped; fi
+          echo "Development images: $SUITE_RESULT (expected $expected)"
+          test "$SUITE_RESULT" = "$expected"
+          if [ "$RELEASE_NEEDED" = "true" ]; then expected=success; else expected=skipped; fi
+          echo "Production images: $RELEASE_RESULT (expected $expected)"
+          test "$RELEASE_RESULT" = "$expected"
 
   e2e:
     name: Full-stack E2E verification
