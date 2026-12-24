@@ -8,6 +8,8 @@ import { resolveStorePublicBaseUrl } from "../src/lib/store-url";
 import { SHELL_NAV_GROUPS } from "../src/components/shell/nav-config";
 import { AdminProvider, createAdminRuntime, authKey } from "../src/components/providers";
 import { DataTable, paginationParams } from "../src/components/data-table";
+import { FormErrorBanner } from "../src/components/ui/index";
+import { fieldMessage, slugProblem } from "../src/components/products/product-fields";
 
 const auth: Auth = { passwordChangeRequired: false, totpRequired: false, user: {
   id: "staff-a", email: "test@example.invalid", displayName: "Nhân viên thử", isActive: true,
@@ -128,4 +130,36 @@ test("the storefront menu entry opens the public shop, not the admin", () => {
   assert.equal(entry?.external, true);
   assert.equal(entry?.href, resolveStorePublicBaseUrl());
   assert.match(entry?.href ?? "", /^https?:\/\//);
+});
+
+test("machine codes in field errors become Vietnamese on screen and stay available to code", () => {
+  const slug = new ApiError(400, { code: "validation_failed", errors: { slug: ["validation_failed"] } });
+  assert.equal(fieldMessage(slug, "slug"), "Thông tin ở mục này chưa hợp lệ.");
+  const errors = [
+    slug,
+    new ApiError(409, { code: "stocktake_lines_invalid", errors: { "lines[a]": ["stocktake_count_stale"], "lines[b]": ["stocktake_count_stale"] } }),
+    new ApiError(422, { code: "variant_requirements_not_met", errors: { attributes: ["variant_axis_missing"] } }),
+    new ApiError(400, { code: "validation_failed", errors: { x: ["some_new_code"], y: ["{\"sku\":\"A\"}"], z: ["Câu của máy chủ."] } })
+  ];
+  const html = errors.map(error => renderToStaticMarkup(<FormErrorBanner error={error} />));
+  for (const text of html) assert.doesNotMatch(text.replace(/<[^>]*>/g, " "), /[a-z]+_[a-z]+|\{/);
+  assert.equal(html[1].match(/<li>/g)?.length, 1);
+  assert.match(html[1], /Số liệu đếm kiểm kê đã lỗi thời/);
+  assert.match(html[2], /Thiếu giá trị trục biến thể/);
+  assert.match(html[3], /Câu của máy chủ\./);
+  assert.deepEqual(errors[1].fields["lines[a]"], ["stocktake_count_stale"]);
+});
+
+test("the shared error banner explains network failures in Vietnamese and keeps our own sentences", () => {
+  const show = (error: unknown) => renderToStaticMarkup(<FormErrorBanner error={error} />);
+  for (const error of [new TypeError("Failed to fetch"), new DOMException("signal timed out", "TimeoutError"), "lost"]) {
+    assert.match(show(error), /Không thể kết nối\. Vui lòng kiểm tra mạng và thử lại\./);
+    assert.doesNotMatch(show(error), /Failed to fetch|timed out/);
+  }
+  assert.match(show(new Error("Nhập số nguyên.")), /Nhập số nguyên\./);
+});
+
+test("slugs are checked with the server rule before saving", () => {
+  for (const slug of ["am-tra-ngon", "a1", "a".repeat(80)]) assert.equal(slugProblem(slug), undefined);
+  for (const slug of ["Am Tra Ngon", "ấm-trà", "am--tra", "-am", "am-", "a".repeat(81)]) assert.match(slugProblem(slug) ?? "", /chữ thường không dấu/);
 });

@@ -44,7 +44,7 @@ import {
   useAttributeReconciliation,
   type AttributeDraftMap
 } from "./product-attributes";
-import { inputError, toggleId } from "./product-fields";
+import { inputError, slugProblem, toggleId } from "./product-fields";
 import {
   ProductClassificationCard,
   ProductInformation,
@@ -367,6 +367,8 @@ export function CreateProduct({ user }: { user: ProductUser }) {
     setError(undefined);
     if (!typeId) return fail(inputError("productTypeId", "Vui lòng chọn loại sản phẩm."), "section-info", "productTypeId");
     if (name.length < 2) return fail(inputError("name", "Tên sản phẩm cần ít nhất 2 ký tự."), "section-info", "name");
+    const slugIssue = draft.slug?.trim() ? slugProblem(draft.slug.trim()) : undefined;
+    if (slugIssue) return fail(inputError("slug", slugIssue), "section-info", "slug");
     if (draft.robotsNoindex && !draft.noindexReason?.trim()) {
       return fail(inputError("noindexReason", "Nhập lý do bật noindex thủ công."), "section-seo", "noindexReason");
     }

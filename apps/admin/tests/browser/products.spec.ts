@@ -438,6 +438,28 @@ test("P1-12 draft create handles duplicate slug without GET new or duplicate wri
   expect(api.calls.some(call => call.path === "products/new")).toBe(false);
 });
 
+test("a badly written slug is explained before anything is sent, on create and on edit", async ({ page }) => {
+  const api = await fixture(page);
+  const slugInput = page.getByRole("textbox", { name: "Slug", exact: true });
+  const reason = page.getByText(/Đường dẫn chỉ gồm chữ thường không dấu/);
+  await page.goto(`${route}/new`);
+  await selectCustomOption(page, "Loại sản phẩm", typeId, { exact: true });
+  await page.getByRole("textbox", { name: "Tên sản phẩm", exact: true }).fill("Ấm mới");
+  await slugInput.fill("Am Tra Ngon");
+  await button(page, "Tạo sản phẩm").first().click();
+  await expect(reason.first()).toBeVisible();
+  await expect(slugInput).toHaveAttribute("aria-invalid", "true");
+
+  await slugInput.fill("");
+  await page.goto(editPage);
+  await slugInput.fill("Am Tra Ngon");
+  await button(page, "Lưu thay đổi").first().click();
+  await expect(reason.first()).toBeVisible();
+  await expect(slugInput).toHaveAttribute("aria-invalid", "true");
+  expect(api.writes()).toHaveLength(0);
+  await expect(page.getByText("validation_failed")).toHaveCount(0);
+});
+
 test("P1-12 edit type confirmation, rich content, references and typed attributes", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(editPage);
@@ -1044,7 +1066,7 @@ test("Product Import: dry-run preview with warning and row errors then confirm a
   await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
     name: "san-pham-dot-1.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("name,product_type_code\nẤm Tây Thi Nhập,am_tra\n", "utf-8")
+    buffer: Buffer.from("name,product_type_code\nẤm Tây Thi Nhập,teapot\n", "utf-8")
   });
 
   await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
@@ -1287,7 +1309,7 @@ test("Product Import: 0 ready groups disables Apply and unknown/notProcessed app
   await fileInput.setInputFiles({
     name: "hai-nhom.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("name,product_type_code\nẤm Một,am_tra\nẤm Hai,am_tra\n", "utf-8")
+    buffer: Buffer.from("name,product_type_code\nẤm Một,teapot\nẤm Hai,teapot\n", "utf-8")
   });
   await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
   await page.getByRole("button", { name: "Nhập chính thức" }).click();
@@ -1296,6 +1318,40 @@ test("Product Import: 0 ready groups disables Apply and unknown/notProcessed app
   const alert = page.getByRole("alert").filter({ hasText: "Cần đối chiếu sản phẩm trước khi chạy lại import" });
   await expect(alert).toBeVisible();
   await expect(alert.getByRole("link", { name: "Mở danh sách sản phẩm" })).toHaveAttribute("href", route);
+});
+
+test("Product Import: a real import without an answer warns about partly created products through the next dry run", async ({ page }) => {
+  await fixture(page);
+  const preview: ProductImportResult = {
+    summary: { groups: 1, rows: 1, ready: 1, committed: 0, failed: 0, unknown: 0, notProcessed: 0 },
+    groups: [{ operation: "createDraft", status: "ready", slug: null, productId: null, name: "Ấm Một", warnings: ["reimport_can_create_duplicate"], rows: [] }],
+    rows: []
+  };
+  let applies = 0;
+  await page.route("**/api/v1/admin/products/import*", async (request) => {
+    if (new URL(request.request().url()).searchParams.get("dryRun") === "true") return request.fulfill({ json: preview });
+    applies++;
+    return request.abort("connectionreset");
+  });
+  await page.goto(`${route}/import`);
+  await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
+    name: "dut-mang.csv", mimeType: "text/csv", buffer: Buffer.from("name,product_type_code\nẤm Một,teapot\n", "utf-8")
+  });
+  const dryRun = page.getByRole("button", { name: "Chạy thử (Dry-run)" });
+  const apply = page.getByRole("button", { name: "Nhập chính thức" });
+  await dryRun.click();
+  await apply.click();
+  await confirmDialog(page, "Nhập chính thức", "Xác nhận nhập sản phẩm chính thức?", { exact: true });
+
+  const warning = page.getByRole("alert").filter({ hasText: "có thể đã tạo một phần sản phẩm" });
+  await expect(warning).toContainText("dut-mang.csv");
+  await expect(warning.getByRole("link", { name: "Mở danh sách sản phẩm" })).toHaveAttribute("href", route);
+  await expect(page.getByText(/Failed to fetch/i)).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+  await dryRun.click();
+  await expect(apply).toBeEnabled();
+  await expect(warning).toBeVisible();
+  expect(applies).toBe(1);
 });
 
 test("Product Import: read-only catalog user hides Import Excel and sees 403 on /catalog/products/import", async ({ page }) => {
@@ -1357,7 +1413,7 @@ test("Product Import: passes WCAG 2.1 AA axe-core scan and has zero horizontal o
   await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
     name: "mobile.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("name,product_type_code\nẤm tử sa,am_tra\n", "utf-8")
+    buffer: Buffer.from("name,product_type_code\nẤm tử sa,teapot\n", "utf-8")
   });
   await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
   await expect(page.getByText("Ấm tử sa kiểm thử di động").first()).toBeVisible();

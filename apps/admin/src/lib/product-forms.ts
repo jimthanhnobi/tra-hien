@@ -1,3 +1,4 @@
+import { issueText } from "./field-texts";
 import type { AttributeRow } from "./catalog-api";
 import type { Product, ProductValue, VariantPatch } from "./products-api";
 
@@ -96,17 +97,6 @@ export function buildAttributes(original: ProductValue[], definitions: Attribute
   }
   return [...values.values()];
 }
-
-const issueText: Record<string, string> = {
-  product_name_missing: "Thiếu tên sản phẩm.", short_description_missing: "Thiếu mô tả ngắn.",
-  description_missing: "Thiếu mô tả chi tiết.", primary_category_invalid: "Danh mục chính phải hiển thị và nằm trong danh mục của sản phẩm.",
-  active_variant_missing: "Cần ít nhất một biến thể hoạt động.", variant_price_missing: "Biến thể hoạt động chưa có giá.",
-  variant_price_invalid: "Giá biến thể nằm ngoài khoảng cho phép.", cover_alt_missing: "Thiếu ảnh bìa có ALT hợp lệ.",
-  required_attribute_missing: "Thiếu giá trị thuộc tính bắt buộc.", variant_axis_missing: "Thiếu giá trị trục biến thể.",
-  variant_axis_duplicate: "Các biến thể hoạt động có tổ hợp trục trùng nhau.",
-  seo_title_invalid: "Tiêu đề SEO cần có nội dung và tối đa 70 ký tự.",
-  seo_description_invalid: "Mô tả SEO cần từ 50 đến 160 ký tự."
-};
 
 export function publishIssues(fields: Record<string, string[]>, product: Product, definitions: AttributeRow[]) {
   return Object.entries(fields).flatMap(([field, codes]) => {

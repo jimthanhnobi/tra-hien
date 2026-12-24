@@ -47,7 +47,7 @@ import {
   useAttributeReconciliation,
   type AttributeDraftMap
 } from "./product-attributes";
-import { inputError, toggleId } from "./product-fields";
+import { inputError, slugProblem, toggleId } from "./product-fields";
 import {
   ProductClassificationCard,
   ProductInformation,
@@ -637,6 +637,12 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
 
     if (patch.slug !== undefined && !patch.slug.trim()) {
       setValidationError(inputError("slug", "Slug không được để trống."));
+      scrollToSection("section-info", "slug");
+      return;
+    }
+    const slugIssue = patch.slug === undefined ? undefined : slugProblem(patch.slug.trim());
+    if (slugIssue) {
+      setValidationError(inputError("slug", slugIssue));
       scrollToSection("section-info", "slug");
       return;
     }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { components } from "@teapremium/api-client";
 import { ApiError, isConcurrencyConflict } from "./api";
+import { fieldText } from "./field-texts";
 
 type Schemas = components["schemas"];
 export type OpeningResult = Schemas["OpeningResult"];
@@ -539,7 +540,7 @@ export function extractLineErrors(error: unknown): Record<string, MappedLineErro
     if (!match) continue;
     const rawId = match[1];
     const key = rawId.toLowerCase();
-    const messages = codes.map(code => lineErrorLabels[code] ?? code);
+    const messages = codes.map(code => lineErrorLabels[code] ?? fieldText(code));
     result[key] = { variantId: rawId, codes, messages };
   }
   return result;

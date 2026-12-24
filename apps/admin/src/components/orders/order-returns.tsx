@@ -14,6 +14,7 @@ import {
   XCircle
 } from "lucide-react";
 import { ApiError } from "../../lib/api";
+import { OFFLINE_MESSAGE } from "../../lib/lost-answer";
 import { cn } from "../../lib/cn";
 import {
   ordersKey,
@@ -546,9 +547,9 @@ function ReturnDetails(props: OrderPanelProps & { id: string }) {
       const message =
         failure instanceof ApiError && orderErrors[failure.code]
           ? orderErrors[failure.code]
-          : failure instanceof Error
+          : failure instanceof ApiError
             ? failure.message
-            : "Thao tác thất bại.";
+            : OFFLINE_MESSAGE;
       toast.error("Không thể thực hiện thao tác", message);
       void refreshReturn().catch(() => {});
     } finally {

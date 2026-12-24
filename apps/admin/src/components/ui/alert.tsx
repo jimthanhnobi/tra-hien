@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
+import { OFFLINE_MESSAGE } from "../../lib/lost-answer";
 import { Button } from "./button";
 
 export type AlertTone = "ok" | "warn" | "bad" | "info" | "neu";
@@ -97,16 +98,15 @@ export function FormErrorBanner({
 }: FormErrorBannerProps) {
   if (!error) return null;
 
+  // The browser reports a dropped connection (TypeError) or a timeout (DOMException) in its own English words.
   const message =
-    error instanceof ApiError
+    error instanceof Error && error.message && !(error instanceof TypeError || error instanceof DOMException)
       ? error.message
-      : error instanceof Error && error.message
-        ? error.message
-        : "Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.";
+      : OFFLINE_MESSAGE;
 
   const fieldMessages =
     error instanceof ApiError
-      ? Object.values(error.fields).flat().filter(Boolean)
+      ? [...new Set(Object.values(error.fieldTexts).flat())].filter((text) => text && text !== message)
       : [];
 
   return (

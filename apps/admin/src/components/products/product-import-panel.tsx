@@ -12,6 +12,7 @@ import {
   Upload
 } from "lucide-react";
 import type { Auth } from "../../lib/api";
+import { isLostAnswer } from "../../lib/lost-answer";
 import {
   PRODUCT_IMPORT_MAX_COLUMNS,
   PRODUCT_IMPORT_MAX_ROWS,
@@ -98,6 +99,8 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
   const [confirmApplyOpen, setConfirmApplyOpen] = useState(false);
   const [pending, setPending] = useState<"dryRun" | "apply" | null>(null);
+  // Name of the file whose real import never answered; kept through later dry runs until an import answers.
+  const [lostImport, setLostImport] = useState<string | null>(null);
   const busy = useRef(false);
 
   const canApply = canApplyProductImport(state);
@@ -174,6 +177,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
     try {
       const result = await api.importProducts(state.file, false);
       setState((prev) => productImportApplyResult(prev, result));
+      setLostImport(null);
       setConfirmApplyOpen(false);
       setPagination((prev) => ({ ...prev, pageIndex: 0 }));
       await queries.invalidateQueries({ queryKey: productsKey });
@@ -205,8 +209,14 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         );
       }
     } catch (error) {
-      setState((prev) => ({ ...prev, previewed: false, error }));
+      const lost = isLostAnswer(error);
+      setState((prev) => ({ ...prev, previewed: false, error: lost ? undefined : error }));
       setConfirmApplyOpen(false);
+      if (lost) {
+        // Groups are saved one by one, so some drafts may already exist.
+        setLostImport(state.file.name);
+        void queries.invalidateQueries({ queryKey: productsKey });
+      }
     } finally {
       busy.current = false;
       setPending(null);
@@ -594,6 +604,23 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
           </FormField>
 
           <FormErrorBanner error={state.error} />
+
+          {lostImport && (
+            <Alert
+              tone="warn"
+              role="alert"
+              title="Chưa rõ kết quả nhập, có thể đã tạo một phần sản phẩm"
+              action={
+                <Link href={productRoute} className={buttonClassName({ variant: "outline", size: "sm" })}>
+                  <Package size={14} aria-hidden="true" />
+                  <span>Mở danh sách sản phẩm</span>
+                </Link>
+              }
+            >
+              Không nhận được kết quả khi đang nhập tệp {lostImport}. Hãy đối chiếu các sản phẩm Chưa bán trong danh sách
+              và bỏ khỏi tệp những dòng đã có trước khi chạy lại, nếu không có thể tạo trùng.
+            </Alert>
+          )}
 
           {summary && !state.applied && readyGroupsCount === 0 && (
             <Alert tone="warn" role="status" title="Không có nhóm sản phẩm hợp lệ để nhập">

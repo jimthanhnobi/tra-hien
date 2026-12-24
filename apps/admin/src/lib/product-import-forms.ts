@@ -171,6 +171,8 @@ export function canApplyProductImport(state: ProductImportState): boolean {
 
 // --- CSV Template Generator ---
 
+// The sample must pass a dry run on a freshly seeded shop: teapot and capacity_ml come from CatalogReferenceDefaults.cs.
+// Categories and materials differ per shop, so their columns stay empty.
 export const PRODUCT_IMPORT_TEMPLATE_HEADERS = [
   "name",
   "product_type_code",
@@ -185,42 +187,45 @@ export const PRODUCT_IMPORT_TEMPLATE_HEADERS = [
   "weight_g",
   "package_l_cm",
   "package_w_cm",
-  "package_h_cm"
+  "package_h_cm",
+  "v.capacity_ml"
 ] as const;
 
 export function buildProductImportTemplateCsv(): string {
   const header = PRODUCT_IMPORT_TEMPLATE_HEADERS.join(",");
   const row1 = [
     "Ấm tử sa Tây Thi (mẫu)",
-    "am_tra",
+    "teapot",
     "am-tu-sa-tay-thi-mau",
     "180 ml",
     "1850000",
     "",
-    "am-tra",
-    "tu-sa",
+    "",
+    "",
     "",
     "Ấm tử sa dáng Tây Thi chế tác thủ công mẫu tham khảo",
     "280",
     "15",
     "12",
-    "10"
+    "10",
+    "180"
   ].join(",");
   const row2 = [
     "Ấm tử sa Tây Thi (mẫu)",
-    "am_tra",
+    "teapot",
     "am-tu-sa-tay-thi-mau",
     "240 ml",
     "2150000",
     "",
-    "am-tra",
-    "tu-sa",
+    "",
+    "",
     "",
     "Ấm tử sa dáng Tây Thi chế tác thủ công mẫu tham khảo",
     "340",
     "16",
     "13",
-    "11"
+    "11",
+    "240"
   ].join(",");
   return `\uFEFF${header}\r\n${row1}\r\n${row2}\r\n`;
 }

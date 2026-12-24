@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { AdminApi } from "../src/lib/api";
 import {
@@ -229,6 +230,24 @@ test("buildProductImportTemplateCsv produces UTF-8 BOM CSV with valid headers an
   for (const cell of [...row1, ...row2]) {
     assert.equal(/^[=+\-@]/.test(cell), false, `Unexpected formula prefix in cell: ${cell}`);
   }
+});
+
+test("the CSV template uses the seeded teapot type, its required variant attribute and no shop-specific slug", () => {
+  const seed = readFileSync(new URL("../../../backend/src/TeaPremium.Infrastructure/Catalog/CatalogReferenceDefaults.cs", import.meta.url), "utf8");
+  const typeCodes = [...seed.slice(seed.indexOf("Types()"), seed.indexOf("Attributes()")).matchAll(/^\s+\("([a-z_]+)", "[A-Z]+"/gm)].map(match => match[1]);
+  const [header, ...rows] = buildProductImportTemplateCsv().slice(1).trim().split(/\r?\n/).map(line => line.split(","));
+  const cells = rows.map(row => Object.fromEntries(header.map((name, index) => [name, row[index]])));
+
+  assert.equal(cells.length, 2);
+  for (const row of cells) {
+    const typeId = typeCodes.indexOf(row.product_type_code) + 1;
+    assert.ok(typeId > 0, `${row.product_type_code} is not a seeded product type`);
+    const required = [...seed.matchAll(new RegExp(`Attr\\(\\d+, ${typeId}, "([a-z_]+)"[^\\n]*?"variant"[^\\n]*?required: true\\)`, "g"))].map(match => match[1]);
+    assert.deepEqual(required, ["capacity_ml"]);
+    for (const code of required) assert.match(row[`v.${code}`], /^\d+$/);
+    for (const column of ["category_slug", "material_slug", "artisan_slug"]) assert.equal(row[column], "");
+  }
+  assert.deepEqual(cells.map(row => row["v.capacity_ml"]), ["180", "240"]);
 });
 
 test("error, warning, status, and operation labels cover P1-07 codes with fallback to server message", () => {

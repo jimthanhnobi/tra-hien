@@ -290,7 +290,7 @@ export function CatalogForm({
                 // Only existing aggregates can recover a stale version by loading a detail.
                 if (isConcurrencyConflict(saveError) && onReload) setConflict(true);
                 for (const f of fields) {
-                  const entry = Object.entries(saveError.fields).find(
+                  const entry = Object.entries(saveError.fieldTexts).find(
                     ([key]) => key.toLowerCase() === f.name.toLowerCase()
                   );
                   if (entry) form.setError(f.name, { message: entry[1].join(" ") });

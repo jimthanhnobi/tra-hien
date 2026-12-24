@@ -61,7 +61,14 @@ export function ProductError({ error }: { error: unknown }) {
 }
 
 export function fieldMessage(error: unknown, field: string) {
-  return error instanceof ApiError ? error.fields[field]?.join(" ") : undefined;
+  return error instanceof ApiError ? error.fieldTexts[field]?.join(" ") : undefined;
+}
+
+/** Same rule as the server (TaxonomyRules.ValidSlug), so staff learn what is wrong before saving. */
+export function slugProblem(slug: string) {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) && slug.length <= 80
+    ? undefined
+    : "Đường dẫn chỉ gồm chữ thường không dấu, số và dấu gạch nối, tối đa 80 ký tự. Ví dụ: am-tra-ngon.";
 }
 
 export function inputError(field: string, message: string) {

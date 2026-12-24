@@ -29,6 +29,7 @@ import {
   XCircle
 } from "lucide-react";
 import type { Auth } from "../../lib/api";
+import { readableError } from "../../lib/lost-answer";
 import { customersRootKey } from "../../lib/customers-api";
 import { inventoryKey } from "../../lib/inventory-api";
 import {
@@ -548,7 +549,8 @@ function OrderContent(
                                   }
                                 }));
                                 toast.success("Đã tạo link đánh giá.");
-                              } catch (err) {
+                              } catch (failure) {
+                                const err = readableError(failure);
                                 const message =
                                   err instanceof Error
                                     ? err.message

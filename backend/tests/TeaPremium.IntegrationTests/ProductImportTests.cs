@@ -81,6 +81,38 @@ public sealed partial class ProductImportTests(PlatformDatabaseFixture fixture) 
         Assert.Empty(storage.Staging);
     }
 
+    // The file staff download is built in apps/admin/src/lib/product-import-forms.ts; read it there so the two cannot drift.
+    [Fact]
+    public async Task AdminCsvTemplatePassesDryRunOnAFreshlySeededCatalog()
+    {
+        await using var h = new ProductHarness { App = await P009Harness.CreateAsync(fixture) };
+        await h.App.LoginAsync();
+        await using (var scope = h.App.Factory.Services.CreateAsyncScope())
+            Assert.True((await scope.ServiceProvider.GetRequiredService<ICatalogReferenceSeed>().SeedAsync(default)).IsSuccess);
+
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(root.FullName, "apps", "admin"))) root = root.Parent!;
+        var source = await File.ReadAllTextAsync(Path.Combine(root.FullName, "apps", "admin", "src", "lib", "product-import-forms.ts"));
+        string Cells(string from, string to)
+        {
+            var start = source.IndexOf(from, StringComparison.Ordinal);
+            var block = source[start..source.IndexOf(to, start, StringComparison.Ordinal)];
+            return string.Join(',', TemplateCell().Matches(block).Select(match => match.Groups[1].Value));
+        }
+        var csv = Cells("PRODUCT_IMPORT_TEMPLATE_HEADERS = [", "] as const")
+            + "\r\n" + Cells("const row1 = [", "].join") + "\r\n" + Cells("const row2 = [", "].join") + "\r\n";
+
+        var plan = await Import(h, csv, true);
+        Assert.Empty(plan.Rows.SelectMany(row => row.Errors));
+        Assert.Equal((1, 0), (plan.Summary.Ready, plan.Summary.Failed));
+        var result = await Import(h, csv, false);
+        var product = await h.Get(Assert.Single(result.Groups).ProductId!.Value);
+        Assert.Equal([180m, 240m], product.Variants.Select(variant => Assert.Single(variant.Attributes).ValueNumber!.Value).Order());
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^\\s+\"([^\"]*)\",?\\r?$", System.Text.RegularExpressions.RegexOptions.Multiline)]
+    private static partial System.Text.RegularExpressions.Regex TemplateCell();
+
     [Fact]
     public async Task GroupRowsInheritProductFieldsAndReplayNeverUpdatesExistingVariants()
     {

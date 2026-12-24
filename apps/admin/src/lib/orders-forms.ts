@@ -1,4 +1,6 @@
 import { ApiError } from "./api";
+import { fieldText } from "./field-texts";
+import { serverNow } from "./server-clock";
 
 export const orderStatuses = {
   pending: "Chờ xác nhận", confirmed: "Đã xác nhận", shipping: "Đang giao",
@@ -70,11 +72,11 @@ export function vietnamTime(raw: string) {
 }
 
 export function transactionTime(raw: string) {
-  return raw ? vietnamTime(raw) : new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().replace("Z", "+07:00");
+  return raw ? vietnamTime(raw) : new Date(serverNow() + 7 * 60 * 60 * 1000).toISOString().replace("Z", "+07:00");
 }
 
 export function vietnamNow() {
-  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  return new Date(serverNow() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16);
 }
 
 export function uncertainWrite(error: unknown) {
@@ -130,7 +132,7 @@ export function orderErrorDetails(error: ApiError): { message: string; details: 
     };
   }
   if (values.some(value => orderFieldCodes[value])) {
-    return { message: error.message, details: values.map(value => orderFieldCodes[value] ?? value) };
+    return { message: error.message, details: values.map(value => orderFieldCodes[value] ?? fieldText(value)) };
   }
   return null;
 }

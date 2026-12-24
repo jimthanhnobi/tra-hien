@@ -171,7 +171,7 @@ function EffectivePermissionsPreview({ roles }: { roles: readonly string[] }) {
 function mapApiFieldErrors(error: unknown): Record<string, string> {
   if (!(error instanceof ApiError)) return {};
   const mapped: Record<string, string> = {};
-  for (const [key, messages] of Object.entries(error.fields)) {
+  for (const [key, messages] of Object.entries(error.fieldTexts)) {
     if (messages.length > 0) {
       mapped[key.toLowerCase()] = messages.join(" ");
     }
