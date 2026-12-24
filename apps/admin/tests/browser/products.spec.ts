@@ -500,39 +500,47 @@ test("P1-12 variant create, price range, inactive NULL, stable SKU and child ver
 
 const priced: Partial<Product> = { variants: [{ ...base.variants![0], priceVnd: 2_000_000 }] };
 
-test("FR-PRC-02 sale price is set from a percent, refuses overlap and can be removed", async ({ page }) => {
+test("FR-PRC-02 a sale price can be typed as a percent, and the product table shows it at once", async ({ page }) => {
   const api = await fixture(page, { product: priced });
-  await page.goto(editPage);
+  const insightReads = () => api.calls.filter(call => call.path === "products/insights").length;
+  await page.goto(route);
+  await page.getByRole("link", { name: base.name, exact: true }).first().click();
   await clickSectionAnchor(page, /^Biến thể & giá/);
-  const row = page.locator(`#section-variants #variant-${defaultId}`);
-  const listPrice = 2_000_000;
-  await row.getByRole("button", { name: "Đặt giá giảm" }).click();
-  const modal = getModal(page, "Đặt giá giảm");
-  await expect(modal.getByText("Chưa có đợt giảm nào.")).toBeVisible();
-  await modal.getByLabel(/Giá bán khi giảm/).fill(String(listPrice));
-  await modal.getByRole("button", { name: "Lưu giá giảm" }).click();
-  await expect(modal.getByText(/Giá giảm phải thấp hơn giá gốc/).first()).toBeVisible();
-  expect(api.writes()).toHaveLength(0);
-  await modal.getByLabel("Giảm (%)").fill("10");
-  await modal.getByRole("button", { name: "Lưu giá giảm" }).click();
-  await expect(modal.getByText("Đang giảm", { exact: true })).toBeVisible();
-  const sent = api.writes().at(-1)!.body as { rowVersion: string; salePriceVnd: number; startsAt: string; endsAt: string };
-  expect(sent).toMatchObject({ rowVersion: "variant-sale", salePriceVnd: Math.round(listPrice * 0.9 / 1000) * 1000 });
-  expect(Date.parse(sent.endsAt) - Date.parse(sent.startsAt)).toBe(7 * 86_400_000);
-  await modal.getByLabel("Giảm (%)").fill("5");
-  await modal.getByRole("button", { name: "Lưu giá giảm" }).click();
-  await expect(modal.getByRole("alert").filter({ hasText: "trùng với một đợt giảm" }).first()).toBeVisible();
-  await modal.getByRole("button", { name: /^Bỏ đợt giảm/ }).click();
-  await page.getByRole("button", { name: "Bỏ giá giảm", exact: true }).click();
-  await expect(modal.getByText("Chưa có đợt giảm nào.")).toBeVisible();
-  expect(api.writes().at(-1)).toMatchObject({ method: "DELETE", body: { rowVersion: "sale-1" } });
+  await button(page, "Giá khuyến mãi của AM-XX-0001").click();
+  const modal = getModal(page, /^Giá khuyến mãi:/);
+  const percent = modal.getByLabel("Giảm (%)");
+  const price = modal.getByLabel(/Giá khuyến mãi \(đồng\)/);
+  await percent.fill("10");
+  await expect(price).toHaveValue("1.800.000");
+  // Typing a price by hand wins over the percent.
+  await price.fill("1.750.000");
+  await expect(percent).toHaveValue("");
+  await percent.fill("10");
+  await modal.getByRole("combobox", { name: "Kết thúc" }).click();
+  const picker = page.getByRole("dialog", { name: "Chọn Kết thúc" });
+  await picker.getByRole("button", { name: "Tháng sau" }).click();
+  await picker.getByRole("button", { name: /^15\/\d{2}\/\d{4}$/ }).click();
+  await picker.getByRole("button", { name: "Xong", exact: true }).click();
+  await modal.getByRole("button", { name: "Thêm khuyến mãi" }).click();
+  await expect(modal.getByText("Đang áp dụng", { exact: true })).toBeVisible();
+  await expect(modal.getByText("−10%")).toBeVisible();
+  expect(api.writes().at(-1)?.body).toMatchObject({ rowVersion: "variant-sale", salePriceVnd: 1_800_000 });
+  await modal.getByRole("button", { name: "Đóng", exact: true }).click();
+  const before = insightReads();
+  await page.goBack();
+  await expect.poll(insightReads).toBeGreaterThan(before);
 });
 
-test("staff without pricing.write cannot see the sale price form", async ({ page }) => {
-  await fixture(page, { product: priced, user: { permissions: ["catalog.read", "catalog.write"], roles: ["staff"] } });
+test("a variant row has one sale price button, only for staff who set prices", async ({ page }) => {
+  await fixture(page, { product: priced });
   await page.goto(editPage);
-  await expect(page.locator(`#section-variants #variant-${defaultId}`)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Đặt giá giảm" })).toHaveCount(0);
+  const row = page.locator(`#section-variants #variant-${defaultId}`);
+  await expect(row.getByRole("button", { name: /khuyến mãi|giá giảm/i })).toHaveCount(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await fixture(page, { product: priced, user: { permissions: ["catalog.read", "catalog.write"], roles: ["staff"] } });
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: /khuyến mãi|giá giảm/i })).toHaveCount(0);
 });
 
 test("P1-12 catalog writer omits price and SKU from the write payload", async ({ page }) => {

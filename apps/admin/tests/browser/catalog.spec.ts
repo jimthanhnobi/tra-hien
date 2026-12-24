@@ -265,11 +265,23 @@ for (const width of [390, 1280]) test(`category page shows only its own product 
   const attributes = page.getByRole("region", { name: "Thuộc tính loại sản phẩm" });
   await expect(attributes.getByText("Thuộc tính: Ấm trà")).toBeVisible();
   await page.getByRole("button", { name: "Khay", exact: true }).click();
-  await expect(attributes.getByText(/Chưa có loại sản phẩm nào trùng tên với danh mục này/)).toBeVisible();
+  await expect(attributes.getByText(/Danh mục này chưa có loại sản phẩm tương ứng/)).toBeVisible();
   await expect(attributes.getByText("Thuộc tính: Trà")).toHaveCount(0);
   await expect(page.getByRole("region", { name: /Trang Nghệ nhân và Chất liệu/ }).getByText("35 cần xem")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+});
+
+test("a category whose name matches no product type shows the type its products really have", async ({ page }) => {
+  await backend(page, {
+    types: [{ ...typeRow, id: "type-tray", code: "khay", name: "Khay trà", skuPrefix: "KH" }, typeRow],
+    records: { categories: [taxonomy("Khay gỗ", { status: "visible" })] },
+    usage: { "Khay gỗ": 4 },
+    mainProductTypeId: "type-tray"
+  });
+  await page.goto("/catalog/categories");
+  await page.getByRole("button", { name: "Khay gỗ", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Thuộc tính loại sản phẩm" }).getByText("Thuộc tính: Khay trà")).toBeVisible();
 });
 
 for (const resource of ["materials", "artisans"] as const) test(`P1-11 ${resource}: form, safe content, publication confirmation and warnings`, async ({ page }) => {
