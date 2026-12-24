@@ -177,6 +177,8 @@ public sealed record ResolveNotFoundResponse(
 
 public interface ISeoAuditService
 {
+    /// <summary>The last finished audit, or null when none ran since the start. Reading it never starts one.</summary>
+    SeoAuditReport? LatestReport { get; }
     Task<Result<SeoAuditReport>> GetAuditAsync(string? level, string? type, CancellationToken ct);
     Task<SeoAuditReport> RunAuditAsync(CancellationToken ct);
     Task<Result<SeoPageCheckResult>> CheckPageAsync(string type, Guid id, CancellationToken ct);

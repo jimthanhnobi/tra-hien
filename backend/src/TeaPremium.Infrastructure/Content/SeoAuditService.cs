@@ -48,6 +48,8 @@ public sealed class SeoAuditService(
         "figure", "figcaption", "br", "section", "article"
     };
 
+    public SeoAuditReport? LatestReport => cache.Current;
+
     public async Task<Result<SeoAuditReport>> GetAuditAsync(string? level, string? type, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(level) && !SeoAuditLevels.IsValid(level))

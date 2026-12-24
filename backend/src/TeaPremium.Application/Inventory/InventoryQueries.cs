@@ -17,7 +17,10 @@ public sealed record InventoryStockView(Guid VariantId, Guid ProductId, Guid Pro
 public sealed record InventoryMovementView(Guid Id, string MovementType, int Quantity, int OnHandAfter,
     string? RefType, Guid? RefId, string? Reason, string ActorType, Guid? ActorId, DateTime OccurredAt, DateTime CreatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CorrectedUnitCostVnd = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CorrectedUnitCostVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sku = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProductName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VariantName = null);
 
 /// <summary>Stock totals. <c>CostValueVnd</c> = Σ on_hand × average cost; <c>ListValueVnd</c> = Σ on_hand × list price, before promotions.</summary>
 [JsonNumberHandling(JsonNumberHandling.Strict)]
@@ -40,7 +43,7 @@ public sealed record InventoryAlertsView(DateTime CheckedAt, long DeadAlertOutbo
     long LowStockTotal, IReadOnlyList<LowStockAlertItem> LowStockItems,
     long MismatchTotal, IReadOnlyList<InventoryMismatchItem> Mismatches);
 
-public sealed record ListInventory(int Page, int PageSize, string? Q, string? Status, Guid? Type, bool Detailed, bool Costs)
+public sealed record ListInventory(int Page, int PageSize, string? Q, string? Status, Guid? Type, bool Detailed, bool Costs, Guid? VariantId = null, Guid? ProductId = null)
     : IQuery<CatalogPage<InventoryStockView>>;
 public sealed record ListMovements(Guid VariantId, int Page, int PageSize, string? Type, DateTime? From, DateTime? To, bool Costs)
     : IQuery<CatalogPage<InventoryMovementView>>;
@@ -72,6 +75,8 @@ public sealed class ListInventoryValidator : AbstractValidator<ListInventory>
         RuleFor(x => x.Q).MaximumLength(200).Must(x => x?.Any(char.IsControl) != true);
         RuleFor(x => x.Status).Must(x => x is null or "in" or "out" or "low");
         RuleFor(x => x.Type).Must(x => x != Guid.Empty);
+        RuleFor(x => x.VariantId).Must(x => x != Guid.Empty);
+        RuleFor(x => x.ProductId).Must(x => x != Guid.Empty);
     }
 }
 

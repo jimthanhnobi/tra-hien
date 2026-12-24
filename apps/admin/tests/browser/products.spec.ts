@@ -106,10 +106,10 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
     }
     if (path === "products/insights") {
       return result({
-        items: query.getAll("ids").map(productId => ({
+        items: query.getAll("ids").map((productId, index) => ({
           productId,
           price: { listPriceVnd: 1000000, salePriceVnd: 800000, discountPercent: 20, saleEndsAt: null, nextSaleStartsAt: null },
-          stock: { onHand: 5, reserved: 2, available: 3, level: "low", lowStockThreshold: 4 },
+          stock: { onHand: 50, reserved: 2, available: index === 0 ? 3 : 40 + index, level: index === 0 ? "low" : "in", lowStockThreshold: 4 },
           seo: { score: 72, grade: "needs_improvement", stale: false, issues: [] }
         })),
         seo: { average: 72, good: 0, needsImprovement: 1, poor: 0, scored: 1, ranAt: stamp }
@@ -468,7 +468,7 @@ test("P1-12 edit type confirmation, rich content, references and typed attribute
 test("P1-12 variant create, price range, inactive NULL, stable SKU and child version", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   const variantsSection = page.locator("#section-variants");
   const defaultRow = variantsSection.locator(`#variant-${defaultId}`);
   await expect(defaultRow).toContainText("AM-XX-0001");
@@ -505,7 +505,7 @@ test("FR-PRC-02 a sale price can be typed as a percent, and the product table sh
   const insightReads = () => api.calls.filter(call => call.path === "products/insights").length;
   await page.goto(route);
   await page.getByRole("link", { name: base.name, exact: true }).first().click();
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   await button(page, "Giá khuyến mãi của AM-XX-0001").click();
   const modal = getModal(page, /^Giá khuyến mãi:/);
   const percent = modal.getByLabel("Giảm (%)");
@@ -546,13 +546,13 @@ test("a variant row has one sale price button, only for staff who set prices", a
 test("P1-12 catalog writer omits price and SKU from the write payload", async ({ page }) => {
   const api = await fixture(page, { user: { permissions: ["catalog.read", "catalog.write"], roles: ["content"] } });
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const editModal = getModal(page, "Chỉnh sửa biến thể");
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const editModal = getModal(page, "Sửa giá và mã");
   await expect(editModal.getByLabel("Giá niêm yết (VND)", { exact: true })).toHaveCount(0);
-  await expect(editModal.getByLabel("SKU biến thể", { exact: true })).toBeDisabled();
-  await editModal.getByLabel("Tên biến thể").fill("Tên không sửa giá");
-  await editModal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await expect(editModal.getByLabel("Mã hàng (SKU)", { exact: true })).toBeDisabled();
+  await editModal.getByLabel("Tên phân loại (không bắt buộc)").fill("Tên không sửa giá");
+  await editModal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(editModal).toBeHidden();
   await expect(page.locator("#section-variants").getByText("Tên không sửa giá", { exact: true })).toBeVisible();
   expect(api.writes().at(-1)?.body).toEqual({ name: "Tên không sửa giá", rowVersion: childVersion });
@@ -605,14 +605,14 @@ test("G4-F1 staff with catalog and inventory permissions can classify an existin
   const permissions = ["catalog.read", "catalog.write", "inventory.read", "inventory.write"];
   const api = await fixture(page, { user: { permissions, roles: ["content", "sales"] } });
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const modal = getModal(page, "Chỉnh sửa biến thể");
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const modal = getModal(page, "Sửa giá và mã");
   const unique = modal.getByRole("switch", { name: "Hàng độc bản", exact: true });
   await expect(unique).toBeEnabled();
   await unique.click();
   await expect(unique).toBeChecked();
-  await modal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await modal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(modal).toBeHidden();
   expect(api.writes().at(-1)?.body).toEqual({ isUniquePiece: true, rowVersion: childVersion });
 });
@@ -621,13 +621,13 @@ test("a switch inside a dialog is easy to tap on a phone and stays level with it
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page, { user: { permissions: ["catalog.read", "catalog.write", "inventory.read", "inventory.write"], roles: ["content", "sales"] } });
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const unique = getModal(page, "Chỉnh sửa biến thể").getByRole("switch", { name: "Hàng độc bản", exact: true });
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const unique = getModal(page, "Sửa giá và mã").getByRole("switch", { name: "Hàng độc bản", exact: true });
   await unique.scrollIntoViewIfNeeded();
   const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
   const track = unique.locator("[data-switch-track]");
-  const label = getModal(page, "Chỉnh sửa biến thể").locator("label", { hasText: /^Hàng độc bản$/ });
+  const label = getModal(page, "Sửa giá và mã").locator("label", { hasText: /^Hàng độc bản$/ });
   await expect.poll(async () => (await unique.boundingBox())?.height).toBe(44);
   expect(await track.boundingBox()).toMatchObject({ width: 36, height: 20 });
   expect(Math.abs(middle(await track.boundingBox()) - middle(await label.boundingBox()))).toBeLessThanOrEqual(2.5);
@@ -639,7 +639,7 @@ test("P1-12 read-only list/editor and direct create or denied routes do not star
   await expect(page.getByRole("link", { name: "Thêm sản phẩm" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Tạo sản phẩm" })).toHaveCount(0);
   await page.getByRole("link", { name: "Ấm tử sa", exact: true }).click();
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   await expect(button(page, "Thêm biến thể")).toHaveCount(0);
   await expect(button(page, "Mở bán")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toHaveCount(0);
@@ -820,20 +820,20 @@ test("P1-12 slow and stale save preserves dirty form, blocks tab, link and repea
 test("P1-12 SKU conflict and permission failure keep the edit usable and missing product is explicit", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const modal = getModal(page, "Chỉnh sửa biến thể");
-  await modal.getByLabel("SKU biến thể", { exact: true }).fill("MANUAL-01");
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const modal = getModal(page, "Sửa giá và mã");
+  await modal.getByLabel("Mã hàng (SKU)", { exact: true }).fill("MANUAL-01");
   api.reject({ status: 409, code: "sku_exists" });
-  await modal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await modal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(modal.getByRole("alert").filter({ hasText: "SKU này đã tồn tại" }).first()).toBeVisible();
-  await expect(modal.getByLabel("SKU biến thể", { exact: true })).toHaveValue("MANUAL-01");
-  await expect(modal.getByRole("button", { name: "Lưu biến thể", exact: true })).toBeEnabled();
+  await expect(modal.getByLabel("Mã hàng (SKU)", { exact: true })).toHaveValue("MANUAL-01");
+  await expect(modal.getByRole("button", { name: "Lưu giá và mã", exact: true })).toBeEnabled();
   api.reject({ status: 403, code: "forbidden" });
-  await modal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await modal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(modal.getByRole("alert")).toContainText("Bạn chưa được cấp quyền");
   expect(api.writes()).toHaveLength(2);
-  await expect(modal.getByLabel("SKU biến thể", { exact: true })).toHaveValue("MANUAL-01");
+  await expect(modal.getByLabel("Mã hàng (SKU)", { exact: true })).toHaveValue("MANUAL-01");
   await modal.getByRole("button", { name: "Hủy", exact: true }).click();
   await expect(modal).toBeHidden();
   await page.goto(`${route}/${uid(999)}`);
@@ -1357,4 +1357,76 @@ test("Product Import: passes WCAG 2.1 AA axe-core scan and has zero horizontal o
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const scan = await new AxeBuilder({ page }).include("main").analyze();
   expect(scan.violations).toEqual([]);
+});
+
+test("the list asks the stock of the products on screen only and shows it on every page", async ({ page }) => {
+  const api = await fixture(page, { user: { permissions: [...perms, "inventory.read", "inventory.write"] } });
+  await page.goto(route);
+  const first = page.getByRole("row").filter({ hasText: "AM-XX-0001" });
+  await expect(first.getByTitle("Sắp hết · bán được 3 · đang giữ cho đơn 2 · báo sắp hết khi còn 4")).toHaveText("3, Sắp hết");
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "AM-XX-12" }).getByTitle(/^Còn hàng · bán được 4\d/)).toBeVisible();
+  const asked = api.calls.filter(call => call.path === "products/insights").map(call => call.query.getAll("ids").length);
+  expect(asked).toEqual([10, 10]);
+  expect(api.calls.some(call => call.path === "inventory")).toBe(false);
+});
+
+test("opening the product list never scores SEO by itself, only the button does", async ({ page }) => {
+  const runs: string[] = [];
+  await fixture(page, { product: { status: "active" } });
+  await page.route("**/api/v1/admin/seo/audit/run", request => {
+    runs.push(request.request().method());
+    return request.fulfill({ json: {} });
+  });
+  let scored = false;
+  await page.route("**/api/v1/admin/products/insights?*", request => {
+    const ids = new URL(request.request().url()).searchParams.getAll("ids");
+    // Right after a server restart nothing has a score; later the scores are out of date.
+    return request.fulfill({ json: {
+      items: ids.map(id => ({ productId: id, price: null, stock: null, seo: scored ? { score: 72, grade: "needs_improvement", stale: true, issues: [] } : null })),
+      seo: scored ? { average: 72, good: 0, needsImprovement: 1, poor: 0, scored: 1, ranAt: stamp } : null
+    } });
+  });
+  await page.goto(route);
+  const row = page.getByRole("row").filter({ hasText: "AM-XX-0001" });
+  await expect(row.getByText("Chưa chấm", { exact: true })).toBeVisible();
+  scored = true;
+  await page.reload();
+  await expect(button(page, "Chấm lại (có sửa mới)")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(runs).toEqual([]);
+  await button(page, "Chấm lại (có sửa mới)").click();
+  await expect.poll(() => runs).toEqual(["POST"]);
+});
+
+test("the editor finds the stock by product, also when the variant code was typed by hand", async ({ page }) => {
+  await fixture(page, {
+    user: { permissions: [...perms, "inventory.read", "inventory.write"] },
+    product: { variants: [{ ...base.variants![0]!, sku: "MANUAL-01" }] }
+  });
+  // Same rule as the server: a text search compares variant codes, so the product code finds nothing here.
+  await page.route("**/api/v1/admin/inventory?*", request => {
+    const found = new URL(request.request().url()).searchParams.get("productId") === productId;
+    return request.fulfill({ json: { page: 1, pageSize: 100, totalItems: found ? 1 : 0, items: found ? [{
+      variantId: defaultId, productId, productTypeId: typeId, productName: "Ấm tử sa", variantName: null, sku: "MANUAL-01",
+      availability: "in_stock", onHand: 5, reserved: 0, available: 5, lowStock: false
+    }] : [] } });
+  });
+  await page.goto(editPage);
+  await expect(page.locator(`#variant-${defaultId}`).getByTitle("Tồn khả dụng: 5 · Thực tế: 5")).toHaveText("5");
+});
+
+test("a product with one variant speaks of price and code, and of variants only once there are two", async ({ page }) => {
+  await fixture(page);
+  await page.goto(editPage);
+  const section = page.locator("#section-variants");
+  await expect(section.getByRole("heading", { name: "Giá và mã", exact: true })).toBeVisible();
+  await expect(section.getByText("Biến thể mặc định")).toHaveCount(0);
+  await expect(section.locator(`#variant-${defaultId}`)).toContainText("Ấm tử sa");
+  await expect(section.getByText("Biến thể / SKU")).toHaveCount(0);
+  await expect(section.getByRole("button", { name: /biến thể/i })).toHaveText(["Thêm biến thể"]);
+  await button(page, "Thêm biến thể").click();
+  await getModal(page, "Thêm biến thể mới").getByRole("button", { name: "Tạo biến thể", exact: true }).click();
+  await expect(section.getByRole("heading", { name: "Biến thể & giá niêm yết", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Điều hướng nhanh các mục" }).getByRole("button", { name: /^Biến thể & giá/ })).toBeVisible();
 });

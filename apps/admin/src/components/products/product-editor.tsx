@@ -162,7 +162,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
   const materials = useTaxonomy("materials");
   const artisans = useTaxonomy("artisans");
   const definitions = useAttributes(baseline?.productTypeId);
-  const stockMapQuery = useProductStockMap(canReadInventory && Boolean(liveProduct?.skuBase), liveProduct?.skuBase);
+  const stockMapQuery = useProductStockMap(canReadInventory && Boolean(liveProduct), id);
 
   const allDefinitions = useMemo(() => definitions.data ?? [], [definitions.data]);
   const productDefinitions = useMemo(
@@ -922,7 +922,9 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
           await syncProductCache(result, {
             resetDraft: false,
             message: editingVariant
-              ? "Đã cập nhật biến thể."
+              ? result.variants?.length === 1
+                ? "Đã cập nhật giá và mã."
+                : "Đã cập nhật biến thể."
               : "Đã thêm biến thể mới."
           });
           setDrawer(null);
@@ -1070,8 +1072,8 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
       },
       {
         id: "section-variants",
-        label: "Biến thể & giá",
-        count: liveProduct.variants?.length ?? 0,
+        label: liveProduct.variants?.length === 1 ? "Giá và mã" : "Biến thể & giá",
+        count: liveProduct.variants?.length === 1 ? undefined : (liveProduct.variants?.length ?? 0),
         statusDot: resolveDot("variants", hasVariantPriceGap)
       },
       {
@@ -1600,6 +1602,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
             if (!open) setDrawer(null);
           }}
           variant={drawer.kind === "variant" ? drawer.row : undefined}
+          single={drawer.kind === "variant" && liveProduct.variants?.length === 1}
           rowVersion={
             drawer.kind === "variant" ? drawer.row.rowVersion! : baseRowVersion
           }

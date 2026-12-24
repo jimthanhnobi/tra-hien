@@ -13,12 +13,12 @@ public sealed record ProductSeoIssue(string Level, string Code, string Label, st
 public sealed record ProductSeoInsight(int Score, string Grade, bool Stale, IReadOnlyList<ProductSeoIssue> Issues);
 public sealed record ProductInsight(Guid ProductId, ProductPriceInsight? Price, ProductStockInsight? Stock, ProductSeoInsight? Seo);
 public sealed record ProductSeoTotals(DateTimeOffset RanAt, int Scored, double Average, int Good, int NeedsImprovement, int Poor);
-public sealed record ProductInsightPage(IReadOnlyList<ProductInsight> Items, ProductSeoTotals Seo);
+public sealed record ProductInsightPage(IReadOnlyList<ProductInsight> Items, ProductSeoTotals? Seo);
 public sealed record ListProductInsights(Guid[] Ids, ProductActor Actor) : IQuery<ProductInsightPage>;
 
 public interface IProductInsightRead
 {
-    Task<ProductInsightPage> ReadAsync(ListProductInsights query, SeoAuditReport audit, CancellationToken ct);
+    Task<ProductInsightPage> ReadAsync(ListProductInsights query, SeoAuditReport? audit, CancellationToken ct);
 }
 public sealed class ListProductInsightsValidator : AbstractValidator<ListProductInsights>
 {
@@ -32,9 +32,9 @@ public sealed class ListProductInsightsHandler(IProductInsightRead read, ISeoAud
 {
     public async Task<Result<ProductInsightPage>> Handle(ListProductInsights query, CancellationToken cancellationToken)
     {
-        // The nightly job keeps this snapshot; it is only computed here after a restart.
-        var report = await audit.GetAuditAsync(null, "product", cancellationToken);
-        return report.IsSuccess ? Result.Success(await read.ReadAsync(query, report.Value, cancellationToken)) : Result.Failure<ProductInsightPage>(report.Error);
+        // Scoring the whole site is slow and can fail, so price and stock never wait for it: until the audit job
+        // (or a staff member) has run it once after a restart, the SEO part is null.
+        return Result.Success(await read.ReadAsync(query, audit.LatestReport, cancellationToken));
     }
 }
 
@@ -43,6 +43,8 @@ public static class ProductInsightRules
     public static int DiscountPercent(long listPriceVnd, long salePriceVnd) =>
         listPriceVnd <= 0 || salePriceVnd >= listPriceVnd ? 0
             : (int)Math.Clamp(Math.Round((listPriceVnd - salePriceVnd) * 100m / listPriceVnd, MidpointRounding.AwayFromZero), 1, 100);
-    public static string StockLevel(int available, int? threshold) =>
-        available <= 0 ? "out" : threshold is { } limit && available <= limit ? "low" : "in";
+    /// <summary>BR-INV-11 sets the low-stock limit per variant; 0 means the variant has no limit.</summary>
+    public static bool IsLow(int available, int threshold) => threshold > 0 && available <= threshold;
+    public static string StockLevel(int available, bool anyVariantLow) =>
+        available <= 0 ? "out" : anyVariantLow ? "low" : "in";
 }

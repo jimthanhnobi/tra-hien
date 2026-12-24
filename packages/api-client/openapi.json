@@ -11887,6 +11887,12 @@
               "string"
             ]
           },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -11914,12 +11920,24 @@
               "string"
             ]
           },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "unitCostVnd": {
             "format": "int64",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
               "integer",
+              "string"
+            ]
+          },
+          "variantName": {
+            "type": [
+              "null",
               "string"
             ]
           }
@@ -15353,7 +15371,14 @@
             "type": "array"
           },
           "seo": {
-            "$ref": "#/components/schemas/ProductSeoTotals"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProductSeoTotals"
+              }
+            ]
           }
         },
         "required": [
@@ -16776,11 +16801,23 @@
               "string"
             ]
           },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": [
+              "null",
               "string"
             ]
           },
@@ -16796,6 +16833,12 @@
           "variantId": {
             "format": "uuid",
             "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -18601,6 +18644,18 @@
               "string"
             ]
           },
+          "productName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "systemQtyAtCount": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -18612,6 +18667,12 @@
           "variantId": {
             "format": "uuid",
             "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -31916,7 +31977,7 @@
     },
     "/api/v1/admin/inventory": {
       "get": {
-        "description": "Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read.",
+        "description": "Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant, productId the variants of that product.",
         "parameters": [
           {
             "in": "query",
@@ -31961,6 +32022,22 @@
           {
             "in": "query",
             "name": "type",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variantId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "productId",
             "schema": {
               "format": "uuid",
               "type": "string"

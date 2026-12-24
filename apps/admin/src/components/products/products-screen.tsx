@@ -966,7 +966,7 @@ function ProductList({
       )}
 
       <SeoLegend
-        totals={insights.data?.seo}
+        totals={insights.data?.seo ?? undefined}
         stale={staleScores}
         rescoring={rescoring}
         onRescore={() => rescore()}

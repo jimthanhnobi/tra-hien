@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QueryClient } from "@tanstack/react-query";
 import { AdminApi, ApiError, isConcurrencyConflict } from "../src/lib/api";
 import {
   InventoryApi,
-  MAX_VARIANT_HYDRATE_PAGES,
-  hydrateVariantLabels
+  lineVariantNames
 } from "../src/lib/inventory-api";
 import {
   buildAdjustmentPayload,
@@ -13,6 +11,7 @@ import {
   buildEditReceiptPayload,
   canApplyOpeningImport,
   countUnicodeRunes,
+  documentLineLimit,
   extractLineErrors,
   formatCostVnd,
   hasStaleStocktakeError,
@@ -289,7 +288,7 @@ test("P1-13-U06 enforces opening-import dry-run -> apply state machine (BR-INV-0
   assert.equal(expired.previewToken, null);
 });
 
-test("P1-13-U07 InventoryApi sends CSRF, multipart preview token, Idempotency-Key and bounds variant hydration", async () => {
+test("P1-13-U07 InventoryApi sends CSRF, multipart preview token, Idempotency-Key and one-variant look-ups", async () => {
   let csrf = 0;
   const calls: Array<{ method: string; url: string; csrf: string | null; preview: string | null; idem: string | null; contentType: string | null }> = [];
   const api = new InventoryApi(new AdminApi((async (request: Request) => {
@@ -347,31 +346,8 @@ test("P1-13-U07 InventoryApi sends CSRF, multipart preview token, Idempotency-Ke
   assert.equal(calls[3].method, "PUT");
   assert.equal(calls[3].csrf, "csrf-4");
 
-  // GAP-P1-13-01 Option A: direct-URL hydration stops early once all requested variantIds are found,
-  // and caps at MAX_VARIANT_HYDRATE_PAGES (5) without fabricating labels when a variant is missing.
-  const queries = new QueryClient();
-  try {
-    const page1Id = "00000000-0000-7000-8000-000000000001";
-    const page2Id = "00000000-0000-7000-8000-000000000002";
-    const beforeEarly = calls.length;
-    const earlyResolved = await hydrateVariantLabels(api, queries, [page1Id, page2Id]);
-    assert.equal(calls.length - beforeEarly, 2);
-    assert.equal(earlyResolved[page1Id]?.sku, "SKU-1");
-    assert.equal(earlyResolved[page2Id]?.sku, "SKU-2");
-
-    // Second call for already-cached IDs fires 0 requests.
-    const beforeCached = calls.length;
-    const cachedResolved = await hydrateVariantLabels(api, queries, [page1Id, page2Id]);
-    assert.equal(calls.length - beforeCached, 0);
-    assert.equal(cachedResolved[page2Id]?.sku, "SKU-2");
-
-    const beforeMissing = calls.length;
-    const resolved = await hydrateVariantLabels(api, queries, [variantB]);
-    assert.equal(calls.length - beforeMissing, MAX_VARIANT_HYDRATE_PAGES);
-    assert.equal(resolved[variantB], undefined);
-  } finally {
-    queries.clear();
-  }
+  await api.listStock({ variantId: variantA, page: 1, pageSize: 1 });
+  assert.equal(calls[4].url, `/api/v1/admin/inventory?variantId=${variantA}&page=1&pageSize=1`);
 });
 
 test("P1-13-U08 preserves Idempotency-Key for same (receiptId, rowVersion) and rotates on version change", () => {
@@ -439,4 +415,22 @@ test("an unanswered write stays unsettled until the operation itself answers", (
     assert.equal(writeUnsettled(new ApiError(status, {}), true), true);
   }
   assert.equal(writeUnsettled(new ApiError(400, { code: "csrf_invalid" }), true), true);
+});
+
+test("document lines name their goods, and a line without names stays unnamed", () => {
+  const names = lineVariantNames([
+    { variantId: variantA.toUpperCase(), sku: "AM-1", productName: "Ấm" },
+    { variantId: variantB }
+  ]);
+  assert.deepEqual(names, { [variantA.toLowerCase()]: { sku: "AM-1", productName: "Ấm", variantName: null } });
+});
+
+test("the 500-line limit is announced from 450 lines and closes the document at 500", () => {
+  assert.equal(documentLineLimit(449, "receipt").warning, null);
+  assert.equal(documentLineLimit(449, "receipt").usage, "Đã dùng 449/500 dòng");
+  assert.match(documentLineLimit(450, "receipt").warning ?? "", /còn thêm được 50 dòng/);
+  const full = documentLineLimit(500, "stocktake");
+  assert.equal(full.full, true);
+  assert.equal(full.remaining, 0);
+  assert.match(full.warning ?? "", /đã đủ 500 dòng/);
 });

@@ -8544,15 +8544,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. */
+        /** @description Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant, productId the variants of that product. */
         get: {
             parameters: {
                 query?: {
                     page?: number | string;
                     pageSize?: number | string;
+                    productId?: string;
                     q?: string;
                     status?: string;
                     type?: string;
+                    variantId?: string;
                 };
                 header?: never;
                 path?: never;
@@ -25217,14 +25219,17 @@ export interface components {
             occurredAt: string;
             /** Format: int32 */
             onHandAfter: number | string;
+            productName?: null | string;
             /** Format: int32 */
             quantity: number | string;
             reason: null | string;
             /** Format: uuid */
             refId: null | string;
             refType: null | string;
+            sku?: null | string;
             /** Format: int64 */
             unitCostVnd?: null | number | string;
+            variantName?: null | string;
         };
         InventoryStockView: {
             availability: string;
@@ -26050,7 +26055,7 @@ export interface components {
         };
         ProductInsightPage: {
             items: components["schemas"]["ProductInsight"][];
-            seo: components["schemas"]["ProductSeoTotals"];
+            seo: null | components["schemas"]["ProductSeoTotals"];
         };
         /** @description Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields. */
         ProductMediaCreate: {
@@ -26403,12 +26408,15 @@ export interface components {
             correctedUnitCostVnd?: null | number | string;
             /** Format: uuid */
             movementId?: null | string;
+            productName?: null | string;
             /** Format: int32 */
             quantity: number | string;
+            sku?: null | string;
             /** Format: int64 */
             unitCostVnd?: null | number | string;
             /** Format: uuid */
             variantId: string;
+            variantName?: null | string;
         };
         ReceiptPosted: {
             /** Format: uuid */
@@ -26865,10 +26873,13 @@ export interface components {
             countedBy: string;
             /** Format: int32 */
             countedQty: number | string;
+            productName?: null | string;
+            sku?: null | string;
             /** Format: int32 */
             systemQtyAtCount: number | string;
             /** Format: uuid */
             variantId: string;
+            variantName?: null | string;
         };
         StocktakeSummary: {
             /** Format: date-time */

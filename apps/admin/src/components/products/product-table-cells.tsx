@@ -90,8 +90,8 @@ export function StockCell({ insight, loading, allowed }: { insight?: ProductInsi
 export function SeoScoreCell({ row, insight, onOpen }: { row: ProductListRow; insight?: ProductInsight; onOpen: (row: ProductListRow, seo: ProductSeoInsight) => void }) {
   const seo = insight?.seo;
   if (!seo) {
-    const label = row.status === "draft" ? "Chưa bán" : row.status === "archived" ? "Ngừng bán" : "…";
-    return <span title={row.status === "active" ? "Đang tải điểm" : "Chỉ chấm sản phẩm đang bán, vì Google không thấy các sản phẩm khác"} className="text-[11.5px] text-[var(--faint)]">{label}</span>;
+    const label = row.status === "draft" ? "Chưa bán" : row.status === "archived" ? "Ngừng bán" : insight ? "Chưa chấm" : "…";
+    return <span title={row.status === "active" ? (insight ? "Chưa có điểm: bấm Chấm lại, hoặc chờ lượt chấm ban đêm" : "Đang tải điểm") : "Chỉ chấm sản phẩm đang bán, vì Google không thấy các sản phẩm khác"} className="text-[11.5px] text-[var(--faint)]">{label}</span>;
   }
   const band = seoBand(seo.grade);
   return (

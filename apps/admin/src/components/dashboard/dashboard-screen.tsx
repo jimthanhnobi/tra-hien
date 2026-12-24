@@ -30,7 +30,7 @@ import {
   Users,
   Warehouse
 } from "lucide-react";
-import type { Auth } from "../../lib/api";
+import { LIVE_REFRESH_MS, type Auth } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import {
   DASHBOARD_GC_TIME_MS,
@@ -885,6 +885,7 @@ export function DashboardScreen({ auth }: { auth: Auth }) {
     queryFn: ({ signal }) => dashboardApi.get(signal),
     staleTime: DASHBOARD_STALE_TIME_MS,
     gcTime: DASHBOARD_GC_TIME_MS,
+    refetchInterval: LIVE_REFRESH_MS,
     refetchOnWindowFocus: false
   });
 

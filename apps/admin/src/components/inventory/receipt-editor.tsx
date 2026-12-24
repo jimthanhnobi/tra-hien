@@ -24,11 +24,15 @@ import {
   inventoryReceiptKey,
   inventoryReceiptsKey,
   inventoryStockKey,
-  type ReceiptView
+  lineVariantNames,
+  toVariantLabel,
+  type ReceiptView,
+  type VariantNames
 } from "../../lib/inventory-api";
 import {
   buildCreateReceiptPayload,
   buildEditReceiptPayload,
+  documentLineLimit,
   extractLineErrors,
   formatCostVnd,
   formatInt,
@@ -72,7 +76,7 @@ import {
   type RowContextMenuItem
 } from "../ui/index";
 import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
-import { VariantIdentity, VariantPicker, useHydratedVariantLabels } from "./variant-picker";
+import { VariantIdentity, VariantPicker, useVariantNames } from "./variant-picker";
 
 function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDraft {
   return {
@@ -252,7 +256,19 @@ function ReceiptEditorBody({
   );
 
   const variantIds = useMemo(() => draft.lines.map((l) => l.variantId), [draft.lines]);
-  const labels = useHydratedVariantLabels(variantIds, perms.canRead);
+  const lineLimit = documentLineLimit(draft.lines.length, "receipt");
+  // Saved lines bring their names, chosen goods keep theirs; only `?variant=` starts with a bare id.
+  const [picked, setPicked] = useState<Record<string, VariantNames>>({});
+  const prefilledId = mode === "create" ? (initialDraft.lines[0]?.variantId ?? "") : "";
+  const prefilled = useVariantNames(prefilledId, perms.canRead);
+  const labels = useMemo<Record<string, VariantNames>>(
+    () => ({
+      ...(prefilled ? { [prefilledId.toLowerCase()]: prefilled } : {}),
+      ...picked,
+      ...lineVariantNames(doc?.lines ?? [])
+    }),
+    [prefilled, prefilledId, picked, doc]
+  );
 
   useProductNavigationGuard(dirty, pendingAction !== null);
 
@@ -707,16 +723,21 @@ function ReceiptEditorBody({
 
           <SectionCard>
             <SectionCardHeader>
-              <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-                Danh sách dòng nhập ({draft.lines.length})
-              </h2>
+              <div>
+                <h2 className="text-[15px] font-semibold text-[var(--fg)]">
+                  Danh sách dòng nhập ({draft.lines.length})
+                </h2>
+                {isDraft && (
+                  <p className="text-[12.5px] tabular-nums text-[var(--muted)]">{lineLimit.usage}</p>
+                )}
+              </div>
 
               {isDraft && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={staleConflict || pendingAction !== null}
+                  disabled={staleConflict || pendingAction !== null || lineLimit.full}
                   onClick={() => setPickerOpen(true)}
                 >
                   <Plus size={14} aria-hidden="true" />
@@ -726,6 +747,11 @@ function ReceiptEditorBody({
             </SectionCardHeader>
 
             <SectionCardBody className="space-y-3">
+              {isDraft && lineLimit.warning && (
+                <Alert tone="warn" role="status">
+                  {lineLimit.warning}
+                </Alert>
+              )}
               {fieldErrors.lines && (
                 <Alert tone="bad" role="alert">
                   {fieldErrors.lines}
@@ -1182,10 +1208,15 @@ function ReceiptEditorBody({
         open={pickerOpen}
         mode="multi"
         excludedIds={variantIds}
+        maxSelectable={lineLimit.remaining}
         canWrite={perms.canWrite}
         title="Thêm biến thể vào phiếu nhập"
         onClose={() => setPickerOpen(false)}
         onSelect={(items) => {
+          setPicked((prev) => ({
+            ...prev,
+            ...Object.fromEntries(items.map((item) => [item.variantId.toLowerCase(), toVariantLabel(item)]))
+          }));
           setDraft((prev) => {
             const existing = new Set(prev.lines.map((l) => l.variantId.toLowerCase()));
             const added = items

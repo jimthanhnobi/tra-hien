@@ -23,7 +23,7 @@ public static class InventoryEndpoints
     {
         var group = endpoints.MapGroup("/api/v1/admin/inventory").WithTags("Inventory").RequireAuthorization(AdminSecurity.Ready);
         group.MapGet("", ListAsync).RequireAuthorization("inventory.read")
-            .WithDescription("Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read.")
+            .WithDescription("Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read. variantId returns that one variant, productId the variants of that product.")
             .Produces<CatalogPage<InventoryStockView>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         group.MapGet("/summary", SummaryAsync).RequireAuthorization("inventory.read", "inventory.write")
             .WithDescription("Stock totals for the same q, status and type filters as the stock list. Money fields require costs.read. Variants without a known cost or price are counted, not valued.")
@@ -72,9 +72,9 @@ public static class InventoryEndpoints
     }
 
     private static async Task<IResult> ListAsync(HttpContext http, IQueryHandler<ListInventory, CatalogPage<InventoryStockView>> handler,
-        CancellationToken ct, int page = 1, int pageSize = 20, string? q = null, string? status = null, Guid? type = null)
+        CancellationToken ct, int page = 1, int pageSize = 20, string? q = null, string? status = null, Guid? type = null, Guid? variantId = null, Guid? productId = null)
     {
-        var result = await handler.Handle(new(page, pageSize, q, status, type, Has(http, "inventory.write"), Has(http, "costs.read")), ct);
+        var result = await handler.Handle(new(page, pageSize, q, status, type, Has(http, "inventory.write"), Has(http, "costs.read"), variantId, productId), ct);
         return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
     }
 

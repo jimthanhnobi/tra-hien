@@ -71,6 +71,8 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
     public async Task<CatalogPage<InventoryStockView>> ListAsync(ListInventory query, CancellationToken ct)
     {
         var rows = await FilterAsync(query.Q, query.Status, query.Type, ct);
+        if (query.VariantId is { } variantId) rows = rows.Where(x => x.Variant.Id == variantId);
+        if (query.ProductId is { } productId) rows = rows.Where(x => x.Variant.ProductId == productId);
         var total = await rows.LongCountAsync(ct);
         var detailed = query.Detailed;
         var costs = detailed && query.Costs;
@@ -87,7 +89,11 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
 
     public async Task<CatalogPage<InventoryMovementView>?> MovementsAsync(ListMovements query, CancellationToken ct)
     {
-        if (!await db.Set<Variant>().AnyAsync(x => x.Id == query.VariantId, ct)) return null;
+        var label = await (from variant in db.Set<Variant>()
+                           join product in db.Set<Product>() on variant.ProductId equals product.Id
+                           where variant.Id == query.VariantId
+                           select new { variant.Sku, ProductName = product.Name, VariantName = variant.Name }).SingleOrDefaultAsync(ct);
+        if (label is null) return null;
         var rows = db.Set<StockMovement>().Where(x => x.VariantId == query.VariantId);
         if (query.Type is { } type) rows = rows.Where(x => x.MovementType == type);
         if (query.From is { } from) rows = rows.Where(x => x.OccurredAt >= from);
@@ -101,7 +107,7 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
                 costs
                     ? db.Set<CostCorrection>().Where(c => c.MovementId == x.Id).OrderByDescending(c => c.OccurredAt).ThenByDescending(c => c.Id)
                         .Select(c => (long?)c.NewUnitCostVnd).FirstOrDefault()
-                    : null)).ToArrayAsync(ct);
+                    : null, label.Sku, label.ProductName, label.VariantName)).ToArrayAsync(ct);
         return new(items, query.Page, query.PageSize, total);
     }
 

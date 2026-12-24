@@ -37,6 +37,7 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
                 .Select(x => new { Row = x, Lines = lines.ToArray() }).AsSingleQuery().SingleOrDefaultAsync(ct);
             if (found is null) return null;
             var document = Map(found.Row, found.Lines);
+            document.Labels = await LabelsAsync(found.Lines.Select(x => x.VariantId), ct);
             if (document.Status == "posted")
             {
                 document.PostedCosts = await db.Set<StockMovement>().AsNoTracking()
@@ -55,24 +56,42 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
         }
         var rows = await db.Set<Receipt>().FromSqlInterpolated(
             $"SELECT *, xmin FROM inventory.receipts WHERE id={id} FOR UPDATE").ToArrayAsync(ct);
-        var row = rows.SingleOrDefault();
-        return row is null ? null : Map(row, await lines.ToArrayAsync(ct));
+        if (rows.SingleOrDefault() is not { } row) return null;
+        var current = Map(row, await lines.ToArrayAsync(ct));
+        current.Labels = await LabelsAsync(current.Lines.Select(x => x.VariantId), ct);
+        return current;
     }
 
     public async Task<StocktakeDocument?> StocktakeAsync(Guid id, bool locked, CancellationToken ct)
     {
         var lines = db.Set<StocktakeLine>().Where(x => x.StocktakeId == id).OrderBy(x => x.VariantId)
-            .Select(x => new StocktakeLineView(x.VariantId, x.CountedQty, x.SystemQtyAtCount, x.CountedAt, x.CountedBy));
+            .Select(x => new StocktakeLineView(x.VariantId, x.CountedQty, x.SystemQtyAtCount, x.CountedAt, x.CountedBy, null, null, null));
         if (!locked)
         {
             var found = await db.Set<Stocktake>().AsNoTracking().Where(x => x.Id == id)
                 .Select(x => new { Row = x, Lines = lines.ToArray() }).AsSingleQuery().SingleOrDefaultAsync(ct);
-            return found is null ? null : Map(found.Row, found.Lines);
+            if (found is null) return null;
+            var document = Map(found.Row, found.Lines);
+            document.Labels = await LabelsAsync(found.Lines.Select(x => x.VariantId), ct);
+            return document;
         }
         var rows = await db.Set<Stocktake>().FromSqlInterpolated(
             $"SELECT *, xmin FROM inventory.stocktakes WHERE id={id} FOR UPDATE").ToArrayAsync(ct);
-        var row = rows.SingleOrDefault();
-        return row is null ? null : Map(row, await lines.ToArrayAsync(ct));
+        if (rows.SingleOrDefault() is not { } row) return null;
+        var current = Map(row, await lines.ToArrayAsync(ct));
+        current.Labels = await LabelsAsync(current.Lines.Select(x => x.VariantId), ct);
+        return current;
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, VariantLabel>> LabelsAsync(IEnumerable<Guid> variantIds, CancellationToken ct)
+    {
+        var ids = variantIds.ToArray();
+        if (ids.Length == 0) return new Dictionary<Guid, VariantLabel>();
+        return await (from variant in db.Set<Variant>()
+                      join product in db.Set<Product>() on variant.ProductId equals product.Id
+                      where ids.Contains(variant.Id)
+                      select new { variant.Id, variant.Sku, ProductName = product.Name, VariantName = variant.Name })
+            .ToDictionaryAsync(x => x.Id, x => new VariantLabel(x.Sku, x.ProductName, x.VariantName), ct);
     }
 
     public async Task<string?> AllocateCodeAsync(bool receipt, DateOnly day, CancellationToken ct)
@@ -126,6 +145,7 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
             }
             db.RemoveRange(current.Values);
             if (!create) db.Entry(row).Property(x => x.Status).IsModified = true;
+            document.Labels = await LabelsAsync(document.Lines.Select(x => x.VariantId), ct);
         }
         await db.SaveChangesAsync(ct);
         document.Version = row.Version;
@@ -155,6 +175,8 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
             line.CountedAt = count.CountedAt;
             line.CountedBy = count.CountedBy;
             db.Entry(row).Property(x => x.Status).IsModified = true;
+            if (!document.Labels.ContainsKey(count.VariantId))
+                document.Labels = await LabelsAsync(document.Lines.Select(x => x.VariantId), ct);
             // The line has a composite key; use the document UUID and allowlisted count data.
             db.AuditLogs.Add(new AuditLog
             {

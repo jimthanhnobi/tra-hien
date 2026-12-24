@@ -16,7 +16,7 @@ import {
   Truck,
   X
 } from "lucide-react";
-import type { Auth } from "../../lib/api";
+import { LIVE_REFRESH_MS, type Auth } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { isUuid } from "../../lib/inventory-forms";
 import {
@@ -362,6 +362,8 @@ function OrdersList({
     placeholderData: keepPreviousData,
     staleTime: 15_000,
     gcTime: 5 * 60_000,
+    // New web orders appear by themselves; the timer rests while the window is hidden.
+    refetchInterval: LIVE_REFRESH_MS,
     refetchOnWindowFocus: false
   });
 
