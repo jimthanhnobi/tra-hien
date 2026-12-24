@@ -28,9 +28,9 @@ import {
 } from "../ui/index";
 
 const PRODUCT_PICKER_STATUSES: Record<ProductStatus, StatusMeta> = {
-  draft: { label: "Bản nháp", tone: "warn" },
+  draft: { label: "Chưa bán", tone: "warn" },
   active: { label: "Đang bán", tone: "ok" },
-  archived: { label: "Đã lưu trữ", tone: "neu" }
+  archived: { label: "Ngừng bán", tone: "neu" }
 };
 
 function isSafeImageUrl(url?: string | null): url is string {

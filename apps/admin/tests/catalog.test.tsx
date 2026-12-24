@@ -6,6 +6,8 @@ import { AdminApi, ApiError, isConcurrencyConflict } from "../src/lib/api";
 import { CatalogApi, productDetailOptions, productSearchOptions, type CatalogRow, type TypeRow } from "../src/lib/catalog-api";
 import { defaults, formSchema, referenceFields, taxonomyFields, validParent, paragraphHtml, plainText, categoryPath } from "../src/lib/catalog-forms";
 
+import { matchProductTypeByName } from "../src/components/catalog/category-tree-view";
+
 const NativeRequest = globalThis.Request;
 globalThis.Request = class extends NativeRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) { super(typeof input === "string" ? new URL(input, "https://admin.example.invalid") : input, init); }
@@ -197,4 +199,14 @@ test("P1-11 plain editor escapes markup; detached parsing excludes scripts/style
   const dom = new JSDOM(); const old = globalThis.DOMParser; globalThis.DOMParser = dom.window.DOMParser;
   try { assert.equal(plainText("<p>Một &amp; hai</p><script>evil</script><style>css</style><p>Ba</p>"), "Một & hai\nBa"); }
   finally { if (old) globalThis.DOMParser = old; else Reflect.deleteProperty(globalThis, "DOMParser"); dom.window.close(); }
+});
+
+test("Category hub picks the matching product type and never guesses an unrelated one", () => {
+  const types = ["Ấm tử sa", "Ấm gang", "Trầm", "Chén"].map((name) => ({ name }));
+  assert.equal(matchProductTypeByName(types, "Ấm Gang")?.name, "Ấm gang");
+  assert.equal(matchProductTypeByName(types, "Ấm Tử Sa 135")?.name, "Ấm tử sa");
+  assert.equal(matchProductTypeByName(types, "Trầm")?.name, "Trầm");
+  assert.equal(matchProductTypeByName(types, "Xông Trầm"), null);
+  assert.equal(matchProductTypeByName(types, "Bình Bông"), null);
+  assert.equal(matchProductTypeByName(types, ""), null);
 });

@@ -1,9 +1,16 @@
 "use client";
 // Temporary Owner preview studio — optimized lazy-mounted tab panels (0 hidden thumbnails, 0 page re-renders)
 
+import { getServerCatGapSnapshot, readCatGapXSnapshot, readCatGapYSnapshot, subStudio } from "@/lib/preview-runtime";
 import Image from "next/image";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 type StudioIconProps = { className?: string; "aria-hidden"?: boolean | "true" | "false" };
+const HERO_PRESETS_TEAPOT_FIRST = [
+  ...HERO_BG_PRESETS.filter((item) => item.id.startsWith("hero-tra-")),
+  ...HERO_BG_PRESETS.filter((item) => item.id.startsWith("hero-am-")),
+  ...HERO_BG_PRESETS.filter((item) => !/^hero-(tra|am)-/.test(item.id))
+];
+
 function mkIcon(d: string) {
   return function Icon({ className }: StudioIconProps) {
     return (
@@ -55,6 +62,7 @@ import {
 import { CategoryTriggerIcon } from "@/components/header-nav-tree";
 import {
   CAT_BTN_ICON_PRESETS,
+  CAT_MENU_STYLE_PRESETS,
   CAT_BTN_STYLE_PRESETS,
   CAT_HOVER_PRESETS,
   FONT_PRESET_OPTIONS,
@@ -106,6 +114,8 @@ import {
   getServerCardShineSnapshot,
   getServerCardSwapImgSnapshot,
   getServerCatBtnIconSnapshot,
+  CAT_GAP_PRESETS,
+  getServerCatMenuStyleSnapshot,
   getServerCatBtnStyleSnapshot,
   getServerCatHoverSnapshot,
   getServerFontPresetSnapshot,
@@ -149,6 +159,7 @@ import {
   readCardShineSnapshot,
   readCardSwapImgSnapshot,
   readCatBtnIconSnapshot,
+  readCatMenuStyleSnapshot,
   readCatBtnStyleSnapshot,
   readCatHoverSnapshot,
   readFontPresetSnapshot,
@@ -189,6 +200,7 @@ import {
   subscribeCardShine,
   subscribeCardSwapImg,
   subscribeCatBtnIcon,
+  subscribeCatMenuStyle,
   subscribeCatBtnStyle,
   subscribeCatHover,
   subscribeFontPreset,
@@ -228,6 +240,9 @@ import {
   writeCardShine,
   writeCardSwapImg,
   writeCatBtnIcon,
+  writeCatMenuStyle,
+  writeCatGapX,
+  writeCatGapY,
   writeCatBtnStyle,
   writeCatHover,
   writeFontPreset,
@@ -1237,9 +1252,11 @@ function HeroTabPanel() {
         </button>
       </div>
 
-      <p className="text-[11px] text-[#63605A]">Chọn ảnh nền Hero trên trang chủ (8 ảnh):</p>
+      <p className="text-[11px] text-[#63605A]">
+        Chọn ảnh nền Hero trên trang chủ ({HERO_BG_PRESETS.length} ảnh: ảnh trên mạng, ảnh ấm của shop, ảnh cũ):
+      </p>
       <div className="grid grid-cols-2 gap-2">
-        {HERO_BG_PRESETS.map((item) => {
+        {HERO_PRESETS_TEAPOT_FIRST.map((item) => {
           const isActive = item.id === heroId;
           return (
             <button
@@ -1662,6 +1679,13 @@ function FrameTabPanel({
     readCatBtnIconSnapshot,
     getServerCatBtnIconSnapshot
   );
+  const catGapX = useSyncExternalStore(subStudio, readCatGapXSnapshot, getServerCatGapSnapshot);
+  const catGapY = useSyncExternalStore(subStudio, readCatGapYSnapshot, getServerCatGapSnapshot);
+  const catMenuStyle = useSyncExternalStore(
+    subscribeCatMenuStyle,
+    readCatMenuStyleSnapshot,
+    getServerCatMenuStyleSnapshot
+  );
   const catHover = useSyncExternalStore(
     subscribeCatHover,
     readCatHoverSnapshot,
@@ -1782,6 +1806,64 @@ function FrameTabPanel({
 
       {frameSubTab === "category" ? (
         <div className="space-y-2.5">
+          <div className="rounded-[3px] border border-[#E5E0D7] bg-[#FAF8F4] p-2">
+            <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#3B1F11]">
+              Mẫu menu danh mục (9 mẫu)
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {CAT_MENU_STYLE_PRESETS.map((item) => {
+                const isActive = item.id === catMenuStyle;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`cat-menu-style-${item.id}`}
+                    aria-pressed={isActive}
+                    title={item.desc}
+                    onClick={() => writeCatMenuStyle(item.id)}
+                    className={`cursor-pointer rounded-[2px] border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                      isActive
+                        ? "border-[#3B1F11] bg-[#3B1F11] text-[#FAF3E6]"
+                        : "border-[#E3DDD2] bg-white text-[#5A5853] hover:border-[#3B1F11]"
+                    }`}
+                  >
+                    {item.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {catMenuStyle.startsWith("children") ? (
+              <div className="mt-2 space-y-1.5 border-t border-[#E5E0D7] pt-2">
+                {(
+                  [
+                    { axis: "x", label: "Giãn cách ngang", value: catGapX, write: writeCatGapX },
+                    { axis: "y", label: "Giãn cách dọc", value: catGapY, write: writeCatGapY }
+                  ] as const
+                ).map((row) => (
+                  <div key={row.axis} role="group" aria-label={row.label} className="flex items-center gap-1">
+                    <span className="w-[98px] shrink-0 text-[10.5px] font-semibold text-[#5A5853]">{row.label}</span>
+                    {CAT_GAP_PRESETS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`cat-gap-${row.axis}-${item.id}`}
+                        aria-pressed={item.id === row.value}
+                        onClick={() => row.write(item.id)}
+                        className={`flex-1 cursor-pointer rounded-[2px] border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                          item.id === row.value
+                            ? "border-[#3B1F11] bg-[#3B1F11] text-[#FAF3E6]"
+                            : "border-[#E3DDD2] bg-white text-[#5A5853] hover:border-[#3B1F11]"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
           <div className="rounded-[3px] border border-[#E5E0D7] bg-[#FAF8F4] p-2">
             <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.05em] text-[#3B1F11]">
               Kiểu nút &ldquo;Danh mục sản phẩm&rdquo; (5 mẫu)

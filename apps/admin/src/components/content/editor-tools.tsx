@@ -56,12 +56,20 @@ function isId(value: string) {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value.trim());
 }
 
-function useUpload(onSuccess: (asset: Asset) => void) {
+/** Mục và đường dẫn của nội dung đang soạn, để ảnh tải lên nằm đúng thư mục trên kho. */
+export type UploadPlace = { folder: "bai-viet" | "trang" | "tac-gia" | "chu-de"; slug: string };
+
+function uploadTarget(place?: UploadPlace) {
+  const slug = place?.slug.trim() ?? "";
+  return place && slug.length <= 80 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ? { folder: place.folder, slugHint: slug } : {};
+}
+
+function useUpload(onSuccess: (asset: Asset) => void, place?: UploadPlace) {
   const { api } = useAdmin();
   const toast = useToast();
   return useMutation({
     mutationFn: (file: File) =>
-      new ProductsApi(api).upload(file, undefined, fetch, "content"),
+      new ProductsApi(api).upload(file, uploadTarget(place), fetch, "content"),
     onSuccess: (asset) => {
       toast.success("Đã tải ảnh lên thư viện.");
       onSuccess(asset);
@@ -74,16 +82,18 @@ export function AssetField({
   value,
   onChange,
   canReadCatalog,
+  uploadTo,
   disabled = false
 }: {
   title: string;
   value: string;
   onChange: (id: string, alt?: string) => void;
   canReadCatalog: boolean;
+  uploadTo?: UploadPlace;
   disabled?: boolean;
 }) {
   const inputId = useId();
-  const upload = useUpload((asset) => onChange(asset.id, asset.defaultAlt ?? undefined));
+  const upload = useUpload((asset) => onChange(asset.id, asset.defaultAlt ?? undefined), uploadTo);
 
   return (
     <section aria-label={title} className="min-w-0 space-y-2.5">
@@ -157,11 +167,13 @@ export function AssetField({
 export function RichTools({
   editor,
   cards,
-  canReadCatalog
+  canReadCatalog,
+  uploadTo
 }: {
   editor: Editor;
   cards: boolean;
   canReadCatalog: boolean;
+  uploadTo?: UploadPlace;
 }) {
   const { api } = useAdmin();
   const toast = useToast();
@@ -171,7 +183,7 @@ export function RichTools({
   const [href, setHref] = useState("");
   const [alt, setAlt] = useState("");
   const [media, setMedia] = useState<Asset>();
-  const upload = useUpload(setMedia);
+  const upload = useUpload(setMedia, uploadTo);
 
   const products = useQuery({
     queryKey: ["content", "product-options", search],

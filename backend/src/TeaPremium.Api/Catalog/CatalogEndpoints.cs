@@ -50,6 +50,8 @@ public sealed record ArtisanWriteRequest : CatalogWriteRequest
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CatalogPublishRequest(string RowVersion);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CatalogDeleteRequest(string RowVersion, Guid? ReplacementId = null, string? ConfirmName = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CollectionProductsRequest(string RowVersion, IReadOnlyList<CollectionProductView> Items);
 
 public static class CatalogEndpoints
@@ -95,6 +97,17 @@ public static class CatalogEndpoints
             if (!body.IsSuccess) return body.Error.ToProblem(http);
             var result = await handler.Handle(new(kind, id, body.Value, Actor(http)), ct); return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
         }).Accepts<TWrite>("application/json").RequireAuthorization("catalog.write").Produces<CatalogView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        if (kind != CatalogKind.Collection)
+        {
+            group.MapGet("/{id:guid}/usage", async (Guid id, HttpContext http, IQueryHandler<GetCatalogUsage, CatalogUsageView> handler, CancellationToken ct) =>
+            {
+                var result = await handler.Handle(new(kind, id), ct); return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+            }).RequireAuthorization("catalog.read").Produces<CatalogUsageView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404);
+            group.MapDelete("/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] CatalogDeleteRequest request, HttpContext http, ICommandHandler<DeleteCatalog, CatalogDeletion> handler, CancellationToken ct) =>
+            {
+                var result = await handler.Handle(new(kind, id, request.RowVersion, request.ReplacementId, request.ConfirmName, Actor(http)), ct); return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+            }).RequireAuthorization("catalog.write").Produces<CatalogDeletion>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        }
         if (kind is CatalogKind.Material or CatalogKind.Artisan)
             group.MapPost("/{id:guid}/publish", async (Guid id, CatalogPublishRequest request, HttpContext http, ICommandHandler<PublishCatalog, CatalogPublication> handler, CancellationToken ct) =>
             {
@@ -111,7 +124,7 @@ public static class CatalogEndpoints
         }
         catch (JsonException) { return Result.Failure<JsonElement>(new("validation_failed", "JSON không hợp lệ.", ErrorType.Validation)); }
     }
-    private static CatalogActor Actor(HttpContext http) => new(Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!), http.User.FindAll("permission").Select(x => x.Value).ToArray());
+    private static CatalogActor Actor(HttpContext http) => new(Guid.Parse(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!), http.User.FindAll("permission").Select(x => x.Value).ToArray(), http.User.IsInRole("owner"));
 
     private const string Root = "/api/v1/admin/product-types";
     public static void MapCatalogReference(this IEndpointRouteBuilder endpoints)

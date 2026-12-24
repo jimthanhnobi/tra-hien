@@ -20,6 +20,7 @@ import {
   type FinancePeriod,
   type FinancePermissions
 } from "../../lib/finance-utils";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Alert,
   Badge,
@@ -64,6 +65,7 @@ export function ChannelsCashflowTab({
     queryFn: ({ signal }) =>
       api.getChannels({ from: period.from, to: period.to, by: dimension, includeBackfilled }, signal),
     enabled: permissions.canViewCostReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -72,6 +74,7 @@ export function ChannelsCashflowTab({
     queryKey: financeQueryKeys.cashflow(period.from, period.to),
     queryFn: ({ signal }) => api.getCashflow({ from: period.from, to: period.to }, signal),
     enabled: permissions.canViewReadReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });

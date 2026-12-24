@@ -13,6 +13,7 @@ import {
   type FinancePeriod,
   type FinancePermissions
 } from "../../lib/finance-utils";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Badge,
   Button,
@@ -47,6 +48,7 @@ export function PnlTab({
     queryFn: ({ signal }) =>
       api.getPnl({ from: period.from, to: period.to, includeBackfilled }, signal),
     enabled: permissions.canViewCostReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });

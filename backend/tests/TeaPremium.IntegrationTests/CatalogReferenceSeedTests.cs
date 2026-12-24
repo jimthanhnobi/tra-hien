@@ -23,7 +23,7 @@ public sealed class CatalogReferenceSeedTests(PlatformDatabaseFixture fixture) :
         Assert.Equal(9, await db.Set<ProductType>().CountAsync()); Assert.Equal(23, await db.Set<AttributeDefinition>().CountAsync());
         Assert.Equal(14, await db.Set<AttributeOption>().CountAsync()); Assert.Equal(13, await db.Set<Material>().CountAsync());
         var types = await db.Set<ProductType>().OrderBy(x => x.Id).ToArrayAsync();
-        Assert.Equal("teapot:AM,cup:CH,pitcher:TO,tea_tray:KH,tea_caddy:HU,vase:BB,incense:XT,wine_set:RU,accessory:PK", string.Join(',', types.Select(x => x.Code + ":" + x.SkuPrefix)));
+        Assert.Equal("teapot:ATS,cup:CH,pitcher:TO,tea_tray:KH,tea_caddy:HU,vase:BB,incense:XT,wine_set:RU,accessory:PK", string.Join(',', types.Select(x => x.Code + ":" + x.SkuPrefix)));
         var attributes = await db.Set<AttributeDefinition>().ToArrayAsync();
         Assert.Single(attributes, x => x.IsRequiredForPublish); Assert.Equal(2, attributes.Count(x => x.IsVariantAxis)); Assert.Equal(4, attributes.Count(x => x.IsFilterable));
         Assert.Equal(9, attributes.Count(x => x.DataType == "dimensions" && x.Unit == "cm"));

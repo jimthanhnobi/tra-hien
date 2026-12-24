@@ -196,7 +196,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
       } else if (committed > 0) {
         toast.success(
           `Đã tạo ${formatImportInt(committed)} sản phẩm nháp`,
-          "Các sản phẩm mới đang ở trạng thái Bản nháp (draft) và chưa có tồn kho."
+          "Các sản phẩm mới đang ở trạng thái Chưa bán và chưa có tồn kho."
         );
       } else {
         toast.error(
@@ -324,7 +324,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
                     href={`${productRoute}/${item.productId}`}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--primary)] hover:underline"
                   >
-                    <span>Mở bản nháp</span>
+                    <span>Mở sản phẩm</span>
                     <ExternalLink size={11} aria-hidden="true" />
                   </Link>
                 )}
@@ -472,7 +472,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
     <section className="min-w-0 space-y-4" aria-label="Import sản phẩm">
       <PageHeader
         title="Import sản phẩm"
-        description="Nhập hàng loạt bản nháp sản phẩm từ tệp CSV (UTF-8) hoặc Excel (.xlsx) theo từng nhóm product_slug."
+        description="Nhập hàng loạt sản phẩm (ở trạng thái Chưa bán) từ tệp CSV (UTF-8) hoặc Excel (.xlsx) theo từng nhóm product_slug."
         backHref={productRoute}
         backLabel="Về danh sách sản phẩm"
         actions={
@@ -512,8 +512,8 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
               Hệ thống chặn công thức Excel và macro.
             </li>
             <li>
-              <strong className="text-[var(--fg)]">Chỉ tạo mới ở trạng thái Bản nháp (draft):</strong>{" "}
-              không tự công khai sản phẩm và không tạo tồn kho ban đầu.
+              <strong className="text-[var(--fg)]">Chỉ tạo mới ở trạng thái Chưa bán:</strong>{" "}
+              không tự mở bán sản phẩm và không tạo tồn kho ban đầu.
             </li>
             <li>
               <strong className="text-[var(--fg)]">Gom nhóm biến thể theo product_slug:</strong>{" "}
@@ -752,7 +752,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
               Có{" "}
               <strong>{formatImportInt(unknownGroupsCount)} nhóm chưa rõ kết quả ghi</strong> và{" "}
               <strong>{formatImportInt(notProcessedGroupsCount)} nhóm chưa được xử lý</strong>. Hệ
-              thống đã chủ động dừng để tránh ghi trùng; hãy kiểm tra các bản nháp trong danh sách
+              thống đã chủ động dừng để tránh ghi trùng; hãy kiểm tra các sản phẩm Chưa bán trong danh sách
               sản phẩm trước khi tải tệp chạy lại.
             </Alert>
           )}
@@ -914,7 +914,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
           <>
             Hệ thống sẽ tạo mới{" "}
             <strong className="text-[var(--fg)]">{formatImportInt(readyGroupsCount)}</strong> nhóm
-            sản phẩm hợp lệ dưới dạng <strong className="text-[var(--fg)]">Bản nháp (draft)</strong>{" "}
+            sản phẩm hợp lệ ở trạng thái <strong className="text-[var(--fg)]">Chưa bán</strong>{" "}
             từ tệp <strong className="text-[var(--fg)]">{state.file?.name}</strong> (không tự công
             khai, không tạo tồn kho).
             {failedGroupsCount > 0 ? (

@@ -67,7 +67,7 @@ const gradeLabels: Record<string, { label: string; badgeTone: BadgeTone }> = {
 };
 
 function isSafeImageUrl(url: string | null | undefined): url is string {
-  return Boolean(url && !url.includes("\\") && (/^https:\/\//i.test(url) || /^\/(?!\/)/.test(url)));
+  return Boolean(url && !url.includes("\\") && (/^(?:https:\/\/|blob:)/i.test(url) || /^\/(?!\/)/.test(url)));
 }
 
 export function SeoPageCheckPanel({

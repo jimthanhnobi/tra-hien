@@ -11,7 +11,7 @@ import {
   Button,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   Modal,
   Select,
@@ -113,7 +113,7 @@ export function AuthorPanel({
         size="xl"
         title={id === "new" ? "Tạo tác giả mới" : "Đang tải hồ sơ tác giả"}
       >
-        <InlineLoading label="Đang tải thông tin tác giả…" className="py-10" />
+        <PanelLoading label="Đang tải thông tin tác giả…" rows={6} />
       </Modal>
     );
   }
@@ -411,6 +411,7 @@ function AuthorForm({
               markDirty(true);
             }}
             canReadCatalog={canReadCatalog}
+            uploadTo={{ folder: "tac-gia", slug }}
           />
 
           <ProductRichText
@@ -427,7 +428,7 @@ function AuthorForm({
                   }
             }
             contentTools={(editor) => (
-              <RichTools editor={editor} cards={false} canReadCatalog={canReadCatalog} />
+              <RichTools editor={editor} cards={false} canReadCatalog={canReadCatalog} uploadTo={{ folder: "tac-gia", slug }} />
             )}
           />
         </form>

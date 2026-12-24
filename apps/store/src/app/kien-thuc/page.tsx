@@ -18,6 +18,7 @@ import {
   type EditorialArticleCardItem
 } from "@/components/editorial-article-card";
 import { JsonLdScript } from "@/components/json-ld";
+import { Pagination } from "@/components/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -205,24 +206,12 @@ export default async function ArticlesListPage({
             </div>
           )}
 
-          {totalPages > 1 ? (
-            <nav aria-label="Phân trang bài viết" className="flex flex-wrap justify-center gap-2">
-              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((p) => (
-                <Link
-                  key={p}
-                  href={p === 1 ? "/kien-thuc" : `/kien-thuc?trang=${p}`}
-                  aria-current={p === page ? "page" : undefined}
-                  className={`rounded-[2px] px-3.5 py-2 text-sm font-medium transition-colors ${
-                    p === page
-                      ? "bg-[#3B1F11] text-white"
-                      : "border border-[#EAEAEA] bg-white text-[#0A0A0A] hover:border-[#3B1F11] hover:text-[#3B1F11]"
-                  }`}
-                >
-                  {p}
-                </Link>
-              ))}
-            </nav>
-          ) : null}
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            hrefFor={(p) => (p === 1 ? "/kien-thuc" : `/kien-thuc?trang=${p}`)}
+            label="Phân trang bài viết"
+          />
         </div>
 
         <aside aria-label="Chuyên mục bài viết" className="hidden min-w-0 space-y-5 lg:block">

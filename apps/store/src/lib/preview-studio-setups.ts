@@ -1,13 +1,17 @@
 // Durable localStorage Studio Setup Slots engine for Trà Tâm Giao preview studio
 
+import { DEFAULT_CAT_GAP, readCatGapXSnapshot, readCatGapYSnapshot, type CatGapId } from "./preview-runtime";
 import {
   CAT_BTN_ICON_PRESETS,
+  CAT_MENU_STYLE_PRESETS,
+  CAT_GAP_PRESETS,
   CAT_BTN_STYLE_PRESETS,
   CAT_HOVER_PRESETS,
   DEFAULT_BRAND_STACK,
   DEFAULT_CARD_SHINE,
   DEFAULT_CARD_SWAP_IMG,
   DEFAULT_CAT_BTN_ICON,
+  DEFAULT_CAT_MENU_STYLE,
   DEFAULT_CAT_BTN_STYLE,
   DEFAULT_CAT_HOVER,
   DEFAULT_FONT_PRESET,
@@ -72,6 +76,7 @@ import {
   UI_THEME_PRESETS,
   WIDGET_THEME_PRESETS,
   getCatBtnIconPreset,
+  getCatMenuStylePreset,
   getFontPresetOption,
   getHeaderFramePreset,
   getHeaderHeightPreset,
@@ -92,6 +97,7 @@ import {
   readCardShineSnapshot,
   readCardSwapImgSnapshot,
   readCatBtnIconSnapshot,
+  readCatMenuStyleSnapshot,
   readCatBtnStyleSnapshot,
   readCatHoverSnapshot,
   readFontPresetSnapshot,
@@ -131,6 +137,9 @@ import {
   writeCardShine,
   writeCardSwapImg,
   writeCatBtnIcon,
+  writeCatMenuStyle,
+  writeCatGapX,
+  writeCatGapY,
   writeCatBtnStyle,
   writeCatHover,
   writeFontPreset,
@@ -170,6 +179,7 @@ import {
   type CardShineMode,
   type CardSwapImgMode,
   type CatBtnIconId,
+  type CatMenuStyleId,
   type CatBtnStyleId,
   type CatHoverId,
   type FontPresetId,
@@ -228,6 +238,9 @@ export interface StudioConfigSnapshot {
   navSpacing: NavSpacingId;
   catBtnStyle: CatBtnStyleId;
   catBtnIcon: CatBtnIconId;
+  catMenuStyle: CatMenuStyleId;
+  catGapX: CatGapId;
+  catGapY: CatGapId;
   widgetTheme: WidgetThemeId;
   fontPreset: FontPresetId;
   oosStyle: OosStyleId;
@@ -319,6 +332,8 @@ const VALID_HEADER_FRAME_BOUNDS = new Set<string>(
 const VALID_NAV_ALIGNS = new Set<string>(NAV_ALIGN_PRESETS.map((item) => item.id));
 const VALID_NAV_SPACINGS = new Set<string>(NAV_SPACING_PRESETS.map((item) => item.id));
 const VALID_CAT_BTN_STYLES = new Set<string>(CAT_BTN_STYLE_PRESETS.map((item) => item.id));
+const VALID_CAT_MENU_STYLES = new Set<string>(CAT_MENU_STYLE_PRESETS.map((item) => item.id));
+const VALID_CAT_GAPS = new Set<string>(CAT_GAP_PRESETS.map((item) => item.id));
 const VALID_CAT_BTN_ICONS = new Set<string>(CAT_BTN_ICON_PRESETS.map((item) => item.id));
 const VALID_WIDGET_THEMES = new Set<string>(WIDGET_THEME_PRESETS.map((item) => item.id));
 const VALID_FONT_PRESETS = new Set<string>(FONT_PRESET_OPTIONS.map((item) => item.id));
@@ -444,6 +459,13 @@ function extractValidPartialConfig(raw: Record<string, unknown>): Partial<Studio
   const catBtnIcon = readValidEnum<CatBtnIconId>(raw.catBtnIcon, VALID_CAT_BTN_ICONS);
   if (catBtnIcon !== undefined) result.catBtnIcon = catBtnIcon;
 
+  const catMenuStyle = readValidEnum<CatMenuStyleId>(raw.catMenuStyle, VALID_CAT_MENU_STYLES);
+  if (catMenuStyle !== undefined) result.catMenuStyle = catMenuStyle;
+  const catGapX = readValidEnum<CatGapId>(raw.catGapX, VALID_CAT_GAPS);
+  if (catGapX !== undefined) result.catGapX = catGapX;
+  const catGapY = readValidEnum<CatGapId>(raw.catGapY, VALID_CAT_GAPS);
+  if (catGapY !== undefined) result.catGapY = catGapY;
+
   const widgetTheme = readValidEnum<WidgetThemeId>(raw.widgetTheme, VALID_WIDGET_THEMES);
   if (widgetTheme !== undefined) result.widgetTheme = widgetTheme;
 
@@ -534,6 +556,9 @@ function hydratePartialWithDefaults(partial: Partial<StudioConfigSnapshot>): Stu
     navSpacing: partial.navSpacing ?? DEFAULT_NAV_SPACING,
     catBtnStyle: partial.catBtnStyle ?? DEFAULT_CAT_BTN_STYLE,
     catBtnIcon: partial.catBtnIcon ?? DEFAULT_CAT_BTN_ICON,
+    catMenuStyle: partial.catMenuStyle ?? DEFAULT_CAT_MENU_STYLE,
+    catGapX: partial.catGapX ?? DEFAULT_CAT_GAP,
+    catGapY: partial.catGapY ?? DEFAULT_CAT_GAP,
     widgetTheme: partial.widgetTheme ?? DEFAULT_WIDGET_THEME,
     fontPreset: partial.fontPreset ?? DEFAULT_FONT_PRESET,
     oosStyle: partial.oosStyle ?? DEFAULT_OOS_STYLE,
@@ -756,6 +781,9 @@ export function captureCurrentStudioConfig(imgHover: string): StudioConfigSnapsh
     navSpacing: readNavSpacingSnapshot(),
     catBtnStyle: readCatBtnStyleSnapshot(),
     catBtnIcon: readCatBtnIconSnapshot(),
+    catMenuStyle: readCatMenuStyleSnapshot(),
+    catGapX: readCatGapXSnapshot(),
+    catGapY: readCatGapYSnapshot(),
     widgetTheme: readWidgetThemeSnapshot(),
     fontPreset: readFontPresetSnapshot(),
     oosStyle: readOosStyleSnapshot(),
@@ -817,6 +845,9 @@ export function applyStudioConfigSnapshot(
   if (valid.navSpacing !== undefined) writeNavSpacing(valid.navSpacing);
   if (valid.catBtnStyle !== undefined) writeCatBtnStyle(valid.catBtnStyle);
   if (valid.catBtnIcon !== undefined) writeCatBtnIcon(valid.catBtnIcon);
+  if (valid.catMenuStyle !== undefined) writeCatMenuStyle(valid.catMenuStyle);
+  if (valid.catGapX !== undefined) writeCatGapX(valid.catGapX);
+  if (valid.catGapY !== undefined) writeCatGapY(valid.catGapY);
   if (valid.widgetTheme !== undefined) writeWidgetTheme(valid.widgetTheme);
   if (valid.fontPreset !== undefined) writeFontPreset(valid.fontPreset);
   if (valid.oosStyle !== undefined) writeOosStyle(valid.oosStyle);
@@ -1074,7 +1105,7 @@ export function formatSetupForHandoff(slot: StudioSetupSlot): string {
   lines.push(
     `- Theme màu: ${theme.label} (${cfg.uiThemeScope === "full" ? "Toàn trang" : "Chỉ Header"}) | Nền trang: ${pageBg.label}`,
     `- Font chữ: ${font.label} (${font.pairLabel})`,
-    `- Header: ${headerLayout.label} · Cao ${headerHeight.shortPx} · Rộng ${headerWidth.shortPx} · Khung ${headerFrame.shortLabel} · Icon danh mục ${catBtnIcon.shortLabel}`,
+    `- Header: ${headerLayout.label} · Cao ${headerHeight.shortPx} · Rộng ${headerWidth.shortPx} · Khung ${headerFrame.shortLabel} · Icon danh mục ${catBtnIcon.shortLabel} · Menu danh mục ${getCatMenuStylePreset(cfg.catMenuStyle).shortLabel}`,
     `- Hero: ${heroBg.shortLabel} · Bố cục ${heroLayout.label} (${heroLayout.shortPx}) · Chữ Hero ${cfg.heroCaption === "show" ? "Hiện" : "Ẩn"}`,
     `- Widget & Sidebar: ${widgetTheme.label} · ${sidebarStyle.shortLabel}`,
     `- Thẻ SP: Hover ${cfg.imgHover} · Hết hàng ${oosStyle.shortLabel} · Khuyến mãi ${cfg.promoRibbon === "on" ? promoStyle.shortLabel : "Tắt"}`,

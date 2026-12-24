@@ -53,13 +53,24 @@ export function paginationParams(pagination: PaginationState) {
   return { page: pagination.pageIndex + 1, pageSize: pagination.pageSize };
 }
 
+export type DataTableDensity = "compact" | "normal" | "roomy";
+
+/** Cell padding and row height per density; tables that do not ask for one keep the roomy default. */
+const DENSITY_CLASSES: Readonly<Record<DataTableDensity, { cell: string; row: string }>> = {
+  compact: { cell: "px-1.5 py-1 first:pl-3 last:pr-3", row: "h-[44px]" },
+  normal: { cell: "px-2 py-1.5 first:pl-3 last:pr-3", row: "h-[52px]" },
+  roomy: { cell: "px-2.5 py-2 first:pl-4 last:pr-4", row: "h-[57px]" }
+};
+
 interface DataTableHeaderProps<T> {
   headerGroups: HeaderGroup<T>[];
+  cellClassName: string;
   enableSorting: boolean;
 }
 
 function DataTableHeaderInner<T>({
   headerGroups,
+  cellClassName,
   enableSorting
 }: DataTableHeaderProps<T>) {
   return (
@@ -80,7 +91,8 @@ function DataTableHeaderInner<T>({
                 key={header.id}
                 scope="col"
                 className={cn(
-                  "px-2.5 py-2 text-[13px] font-medium text-[var(--fg)] whitespace-nowrap first:pl-4 last:pr-4",
+                  "text-[13px] font-medium text-[var(--fg)] whitespace-nowrap",
+                  cellClassName,
                   meta?.align === "right" && "text-right",
                   meta?.align === "center" && "text-center",
                   meta?.headerClassName
@@ -165,6 +177,10 @@ export interface DataTableProps<T> {
   enableColumnVisibility?: boolean;
   initialColumnVisibility?: VisibilityState;
   columnLabels?: Readonly<Record<string, string>>;
+  /** Screen-owned layout: replaces the built-in column menu when given. */
+  columnVisibility?: VisibilityState;
+  columnOrder?: readonly string[];
+  density?: DataTableDensity;
 
   /** Row numbering & row context menu */
   showRowNumbers?: boolean;
@@ -251,6 +267,9 @@ export function DataTable<T>({
   enableColumnVisibility = false,
   initialColumnVisibility,
   columnLabels,
+  columnVisibility: controlledVisibility,
+  columnOrder,
+  density = "roomy",
   showRowNumbers = true,
   showMobileRowNumber,
   rowNumberHeader = "STT",
@@ -267,9 +286,11 @@ export function DataTable<T>({
   className
 }: DataTableProps<T>) {
   const [internalSelection, setInternalSelection] = useState<RowSelectionState>({});
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
+  const [internalVisibility, setColumnVisibility] = useState<VisibilityState>(
     initialColumnVisibility ?? {}
   );
+  const columnVisibility = controlledVisibility ?? internalVisibility;
+  const spacing = DENSITY_CLASSES[density];
   const [sorting, setSorting] = useState<SortingState>([]);
   const contextMenu = useRowContextMenu<T>();
   const isDesktop = useIsDesktop();
@@ -381,6 +402,7 @@ export function DataTable<T>({
     state: {
       pagination,
       columnVisibility,
+      ...(columnOrder ? { columnOrder: ["_select", "_rowNumber", ...columnOrder] } : {}),
       rowSelection,
       ...(enableSorting ? { sorting } : {})
     },
@@ -619,24 +641,25 @@ export function DataTable<T>({
             <caption className="sr-only">{caption}</caption>
             <DataTableHeader
               headerGroups={table.getHeaderGroups()}
+              cellClassName={spacing.cell}
               enableSorting={enableSorting}
             />
             <tbody
               className={cn(
                 "transition-opacity duration-150",
-                isUpdatingInPlace && "opacity-55"
+                isUpdatingInPlace && "opacity-55 delay-200"
               )}
             >
               {isInitialSkeleton ? (
                 Array.from({ length: Math.min(pagination.pageSize, 6) }).map((_, rowIdx) => (
                   <tr
                     key={`skeleton-${rowIdx}`}
-                    className="h-[57px] border-b border-[var(--border-soft)] last:border-b-0"
+                    className={cn("border-b border-[var(--border-soft)] last:border-b-0", spacing.row)}
                   >
                     {Array.from({ length: visibleColumnCount }).map((__, colIdx) => (
                       <td
                         key={`skeleton-cell-${rowIdx}-${colIdx}`}
-                        className="px-2.5 py-3 first:pl-4 last:pr-4"
+                        className={spacing.cell}
                       >
                         <div className="h-4 w-full max-w-[150px] animate-pulse rounded bg-[var(--accent)]" />
                       </td>
@@ -658,7 +681,8 @@ export function DataTable<T>({
                         : undefined
                     }
                     className={cn(
-                      "group/row h-[57px] border-b border-[var(--border-soft)] last:border-b-0 transition-colors hover:bg-[var(--canvas)]",
+                      "group/row border-b border-[var(--border-soft)] last:border-b-0 transition-colors hover:bg-[var(--canvas)]",
+                      spacing.row,
                       row.getIsSelected() && "bg-[var(--primary-soft)]/45"
                     )}
                   >
@@ -670,7 +694,8 @@ export function DataTable<T>({
                         <td
                           key={cell.id}
                           className={cn(
-                            "px-2.5 py-2 align-middle first:pl-4 last:pr-4",
+                            "align-middle",
+                            spacing.cell,
                             meta?.align === "right" && "text-right",
                             meta?.align === "center" && "text-center",
                             meta?.cellClassName
@@ -703,7 +728,7 @@ export function DataTable<T>({
           aria-busy={isBusy || undefined}
           className={cn(
             "divide-y divide-[var(--border-soft)] transition-opacity duration-150",
-            isUpdatingInPlace && "opacity-55"
+            isUpdatingInPlace && "opacity-55 delay-200"
           )}
         >
           {isInitialSkeleton ? (

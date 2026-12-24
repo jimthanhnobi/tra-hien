@@ -48,7 +48,7 @@ import {
   EmptyState,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   PageHeader,
   RowContextMenu,
@@ -96,7 +96,7 @@ export function StocktakeDetail({
   });
 
   if (query.isPending) {
-    return <InlineLoading label="Đang tải phiên kiểm kê…" />;
+    return <PanelLoading label="Đang tải phiên kiểm kê…" rows={6} />;
   }
 
   if (query.isError) {

@@ -44,7 +44,7 @@ export default async function ArtisansListPage() {
         />
         <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">Nghệ nhân chế tác</h1>
         <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
-          Các nghệ nhân và xưởng thủ công hợp tác cùng Trà Tâm Giao, cùng tuyển tập tác phẩm tiêu biểu.
+          Tiểu sử và tác phẩm của các nghệ nhân tử sa, từ những bậc thầy đời trước đến người làm nghề hôm nay.
         </p>
       </div>
 
@@ -89,7 +89,7 @@ export default async function ArtisansListPage() {
                 href={`/nghe-nhan/${artisan.slug}`}
                 className="mt-auto pt-4 text-sm font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
               >
-                Xem hồ sơ &amp; tác phẩm của {artisan.name} →
+                Xem hồ sơ {artisan.name} →
               </Link>
             </article>
           ))}

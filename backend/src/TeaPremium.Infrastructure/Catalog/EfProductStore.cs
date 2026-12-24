@@ -26,13 +26,29 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         var attributes = await db.Set<AttributeDefinition>().AsNoTracking().Where(x => x.ProductTypeId == type).ToArrayAsync(ct);
         var ids = attributes.Select(x => x.Id).ToArray();
         var options = await db.Set<AttributeOption>().AsNoTracking().Where(x => ids.Contains(x.AttributeId)).Select(x => new TypedAttributeOption(x.Id, x.AttributeId, x.IsActive)).ToArrayAsync(ct);
-        var code = material is null ? null : await db.Set<Material>().Where(x => x.Id == material).Select(x => x.SkuCode).SingleOrDefaultAsync(ct);
-        return new(type, t.SkuPrefix, t.IsActive, code, attributes.Select(EfCatalogReference.View).ToArray(), options);
+        var clay = material is null ? null : await db.Set<Material>().Where(x => x.Id == material).Select(x => new { x.SkuCode, x.Name }).SingleOrDefaultAsync(ct);
+        return new(type, t.SkuPrefix, t.IsActive, clay?.SkuCode, attributes.Select(EfCatalogReference.View).ToArray(), options, t.Name, clay?.Name);
     }
-    public async Task<string> AllocateBaseAsync(ProductReference reference, bool hasMaterial, CancellationToken ct)
+    public async Task<string> AllocateBaseAsync(ProductReference reference, ProductData product, IReadOnlySet<string>? reservedSkus, CancellationToken ct)
     {
-        var number = await db.Database.SqlQueryRaw<long>("SELECT nextval('catalog.sku_number_seq') AS \"Value\"").SingleAsync(ct);
-        return reference.Prefix + "-" + (hasMaterial ? reference.MaterialCode : "XX") + "-" + number.ToString("D4", CultureInfo.InvariantCulture);
+        var stem = ProductSkuName.Stem(reference, product);
+        if (stem is null)
+        {
+            var number = await db.Database.SqlQueryRaw<long>("SELECT nextval('catalog.sku_number_seq') AS \"Value\"").SingleAsync(ct);
+            stem = reference.Prefix + "-" + number.ToString("D4", CultureInfo.InvariantCulture) + ProductSkuName.Tail(reference, product);
+        }
+        // Names repeat, so choosing the next free number must be serialized until this product commits.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8104, 102)", ct);
+        const int batch = 50;
+        for (var first = 1; first <= ProductSkuName.MaxClashNumber; first += batch)
+        {
+            var candidates = Enumerable.Range(first, Math.Min(batch, ProductSkuName.MaxClashNumber - first + 1))
+                .Select(x => ProductSkuName.Numbered(stem, x)).ToArray();
+            var taken = (await db.Set<Product>().Where(x => candidates.Contains(x.SkuBase)).Select(x => x.SkuBase)
+                .Union(db.Set<Variant>().Where(x => candidates.Contains(x.Sku)).Select(x => x.Sku)).ToArrayAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            if (candidates.FirstOrDefault(x => !taken.Contains(x) && reservedSkus?.Contains(x) != true) is { } free) return free;
+        }
+        throw Rejected("sku_allocation_exhausted");
     }
     public Task<bool> SlugExistsAsync(string slug, Guid id, CancellationToken ct) => db.Set<Product>().AnyAsync(x => x.Slug == slug && x.Id != id, ct);
     public async Task<bool> ReferencesExistAsync(ProductData p, CancellationToken ct)

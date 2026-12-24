@@ -26,6 +26,7 @@ import {
   type VoucherStatus,
   type VoucherView
 } from "../../lib/marketing-api";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Alert,
   Badge,
@@ -162,6 +163,7 @@ export function VouchersTab({ marketingApi }: { marketingApi: MarketingApi }) {
         },
         signal
       ),
+    ...keepListWarm,
     staleTime: 15_000,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false

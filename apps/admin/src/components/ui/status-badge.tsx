@@ -9,8 +9,8 @@ export interface StatusMeta {
 
 export const PRODUCT_STATUS_BADGE: Readonly<Record<string, StatusMeta>> = {
   active: { label: "Đang bán", tone: "ok" },
-  draft: { label: "Nháp", tone: "warn" },
-  archived: { label: "Lưu trữ", tone: "neu" }
+  draft: { label: "Chưa bán", tone: "warn" },
+  archived: { label: "Ngừng bán", tone: "neu" }
 };
 
 export const CATALOG_STATUS_BADGE: Readonly<Record<string, StatusMeta>> = {

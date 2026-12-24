@@ -196,6 +196,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     expect(pagesXml).toContain("<loc>https://tratamgiao.vn/chat-lieu</loc></url>");
     expect(pagesXml).toContain("<loc>https://tratamgiao.vn/nghe-nhan</loc></url>");
     expect(pagesXml).toContain("<loc>https://tratamgiao.vn/kien-thuc</loc></url>");
+    expect(pagesXml).toContain("<loc>https://tratamgiao.vn/cua-hang</loc></url>");
     expect(pagesXml).toContain("/trang/chinh-sach-doi-tra");
 
     // 5. Static brand site icons (>= 48x48) return HTTP 200 with valid binary headers & exact dimensions
@@ -550,7 +551,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
         const feedItem = parsed.items.find((i) => i.id === sku)!;
         expect(feedItem).toBeTruthy();
         expect(feedItem.itemGroupId).toBeTruthy();
-        expect(feedItem.brand).toBe("Trà Tâm Giao");
+        expect(feedItem.brand).toBeNull();
         expect(feedItem.identifierExists).toBe("no");
         expect(feedItem.condition).toBe("new");
 

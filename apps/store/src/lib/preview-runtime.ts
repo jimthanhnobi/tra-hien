@@ -6,6 +6,8 @@ export type HeaderLayoutId = "single-row" | "two-tier-left" | "two-tier-center" 
 export type BrandStackMode = "inline" | "stacked";
 export type HeaderFrameBoundsId = "full-bar" | "content-fit" | "nav-tight";
 export type CatBtnIconId = "grid-4" | "none" | "bars-3" | "bars-stagger" | "diamond-compass" | "seal-square" | "tea-leaf";
+export type CatMenuStyleId = "plain" | "icons" | "tiles" | "lacquer" | "photo" | "children" | "children-columns" | "children-rows" | "flyout";
+export type CatGapId = "tight" | "snug" | "normal" | "wide";
 export type PdpBadgePosId = "below-title" | "above-title" | "inline-after-title" | "beside-price" | "gallery-corner";
 export type PdpAutoplayId = "on" | "off";
 export type PdpThumbTriggerId = "click" | "hover";
@@ -17,7 +19,35 @@ export type HeroBgId =
   | "hero-gaiwan-ash"
   | "hero-gongfu-classic"
   | "hero-dark-pavilion"
-  | "hero-shan-mist";
+  | "hero-shan-mist"
+  | "hero-am-rot-tra-den"
+  | "hero-am-rot-tra-toi"
+  | "hero-am-rot-tra-nau"
+  | "hero-am-rot-tra-kem"
+  | "hero-am-rot-tra-reu"
+  | "hero-am-tia-nang"
+  | "hero-am-tren-da"
+  | "hero-am-qua-bi"
+  | "hero-am-dau-rong"
+  | "hero-am-mai-tim"
+  | "hero-am-dot-truc"
+  | "hero-am-son-thuy"
+  | "hero-am-nen-xanh"
+  | "hero-am-ban-go-sang"
+  | "hero-tra-khay-go-den"
+  | "hero-tra-chen-va-am"
+  | "hero-tra-tay-rot"
+  | "hero-tra-do-cam"
+  | "hero-tra-do-cam-chen"
+  | "hero-tra-nui-xanh"
+  | "hero-tra-do-ban-go"
+  | "hero-tra-khac-chu"
+  | "hero-tra-khay-tre"
+  | "hero-tra-hoa-sen"
+  | "hero-tra-tay-cam-ngang"
+  | "hero-tra-bay-chen"
+  | "hero-tra-am-gang-rot-nuoc"
+  | "hero-tra-am-do-khoi-tra";
 
 export const STUDIO_VISIBLE_STORAGE_KEY = "tra_tam_giao_studio_visible_v1";
 
@@ -81,4 +111,10 @@ export const readHeaderOverrideSnapshot = (): boolean =>
   rStudio("trahien_hdr_layout_preset", "two-tier-editorial") !== "two-tier-editorial" ||
   rStudio("trahien_brand_stack_mode", "inline") !== "inline" ||
   rStudio("trahien_hdr_bounds_preset", "full-bar") !== "full-bar" ||
-  rStudio("trahien_cat_btn_icon_preset", "bars-stagger") !== "bars-stagger";
+  rStudio("trahien_cat_btn_icon_preset", "bars-stagger") !== "bars-stagger" ||
+  rStudio("trahien_cat_menu_style", "plain") !== "plain";
+
+export const DEFAULT_CAT_GAP: CatGapId = "snug";
+export const getServerCatGapSnapshot = (): CatGapId => DEFAULT_CAT_GAP;
+export const readCatGapXSnapshot = (): CatGapId => rStudio("trahien_cat_gap_x", DEFAULT_CAT_GAP);
+export const readCatGapYSnapshot = (): CatGapId => rStudio("trahien_cat_gap_y", DEFAULT_CAT_GAP);

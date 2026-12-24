@@ -1,10 +1,14 @@
 // Temporary Owner preview configuration & external store — lock final choices before G4 freeze
+import { STOCK_TEA_HERO_PRESETS, TEAPOT_HERO_PRESETS } from "./hero-teapot-presets";
 import {
   rStudio,
   subStudio,
   wStudio,
   type BrandStackMode,
   type CatBtnIconId,
+  DEFAULT_CAT_GAP,
+  type CatGapId,
+  type CatMenuStyleId,
   type HeaderFrameBoundsId,
   type HeaderLayoutId,
   type HeroBgId,
@@ -18,6 +22,7 @@ export const DEFAULT_HEADER_LAYOUT: HeaderLayoutId = "two-tier-editorial";
 export const DEFAULT_BRAND_STACK: BrandStackMode = "inline";
 export const DEFAULT_HEADER_FRAME_BOUNDS: HeaderFrameBoundsId = "full-bar";
 export const DEFAULT_CAT_BTN_ICON: CatBtnIconId = "bars-stagger";
+export const DEFAULT_CAT_MENU_STYLE: CatMenuStyleId = "plain";
 export const DEFAULT_PDP_BADGE_POS: PdpBadgePosId = "below-title";
 export const DEFAULT_PDP_AUTOPLAY: PdpAutoplayId = "on";
 export const DEFAULT_PDP_THUMB_TRIGGER: PdpThumbTriggerId = "hover";
@@ -47,6 +52,13 @@ export const getServerCatBtnIconSnapshot = (): CatBtnIconId => DEFAULT_CAT_BTN_I
 export const subscribeCatBtnIcon = subStudio;
 export const writeCatBtnIcon = (v: CatBtnIconId) => wStudio("trahien_cat_btn_icon_preset", v, "catBtnIcon");
 
+export const readCatMenuStyleSnapshot = (): CatMenuStyleId => rStudio("trahien_cat_menu_style", DEFAULT_CAT_MENU_STYLE);
+export const getServerCatMenuStyleSnapshot = (): CatMenuStyleId => DEFAULT_CAT_MENU_STYLE;
+export const subscribeCatMenuStyle = subStudio;
+export const writeCatMenuStyle = (v: CatMenuStyleId) => wStudio("trahien_cat_menu_style", v);
+export const writeCatGapX = (v: CatGapId) => wStudio("trahien_cat_gap_x", v);
+export const writeCatGapY = (v: CatGapId) => wStudio("trahien_cat_gap_y", v);
+
 export const readPdpBadgePosSnapshot = (): PdpBadgePosId => rStudio("trahien_pdp_badge_pos", DEFAULT_PDP_BADGE_POS);
 export const getServerPdpBadgePosSnapshot = (): PdpBadgePosId => DEFAULT_PDP_BADGE_POS;
 export const subscribePdpBadgePos = subStudio;
@@ -65,6 +77,7 @@ export const writePdpThumbTrigger = (v: PdpThumbTriggerId) => wStudio("trahien_p
 export {
   type BrandStackMode,
   type CatBtnIconId,
+  type CatMenuStyleId,
   type HeaderFrameBoundsId,
   type HeaderLayoutId,
   type HeroBgId,
@@ -909,6 +922,25 @@ export const CAT_BTN_STYLE_PRESETS: ReadonlyArray<OrnamentPreset<CatBtnStyleId>>
   }
 ];
 
+export const CAT_MENU_STYLE_PRESETS: ReadonlyArray<OrnamentPreset<CatMenuStyleId>> = [
+  { id: "plain", label: "1. Gọn (Mặc định)", shortLabel: "1. Gọn", desc: "Hai cột, chỉ có chữ" },
+  { id: "icons", label: "2. Có hình vẽ", shortLabel: "2. Có hình vẽ", desc: "Hình vẽ nhỏ cạnh tên danh mục" },
+  { id: "tiles", label: "3. Ô thẻ", shortLabel: "3. Ô thẻ", desc: "Mỗi danh mục một ô bo góc, có hình vẽ" },
+  { id: "lacquer", label: "4. Nâu sơn mài", shortLabel: "4. Nâu sơn mài", desc: "Nền nâu, chữ vàng, có hình vẽ" },
+  { id: "photo", label: "5. Kèm ảnh", shortLabel: "5. Kèm ảnh", desc: "Hai cột chữ, bên phải kèm một ảnh" },
+  { id: "children", label: "6. Ô đều", shortLabel: "6. Ô đều", desc: "Ba mục cha một hàng, mục con chia hai cột thẳng hàng" },
+  { id: "children-columns", label: "7. Cột dọc", shortLabel: "7. Cột dọc", desc: "Năm mục cha một hàng, mục con xếp dọc từng dòng" },
+  { id: "children-rows", label: "8. Hàng ngang", shortLabel: "8. Hàng ngang", desc: "Mục cha bên trái, mục con dàn đều bốn cột bên phải" },
+  { id: "flyout", label: "9. Rê hiện mục con", shortLabel: "9. Rê hiện mục con", desc: "Hai cột mục cha, rê chuột vào mục nào thì mục con mở ra bên cạnh" }
+];
+
+export const CAT_GAP_PRESETS: ReadonlyArray<{ id: CatGapId; label: string }> = [
+  { id: "tight", label: "Sát" },
+  { id: "snug", label: "Gọn" },
+  { id: "normal", label: "Vừa" },
+  { id: "wide", label: "Rộng" }
+];
+
 export const CAT_BTN_ICON_PRESETS: ReadonlyArray<OrnamentPreset<CatBtnIconId>> = [
   {
     id: "grid-4",
@@ -1079,7 +1111,7 @@ export const HEADER_FRAME_PRESETS: ReadonlyArray<OrnamentPreset<HeaderFrameId>> 
     id: "phoenix-lace",
     label: "6. Phượng Vũ Liên Hoa",
     shortLabel: "Phượng Vũ",
-    desc: "Hoa văn cánh phượng & đài sen ở góc + vạch ánh kim mềm mại"
+    desc: "Hoa văn cánh phượng & đài sen ở góc + chấm kim cương vàng khi rê chuột"
   },
   {
     id: "lacquer-box",
@@ -1354,7 +1386,9 @@ export const HERO_BG_PRESETS: ReadonlyArray<HeroBgPreset> = [
     overlayCss:
       "linear-gradient(180deg, rgba(16,28,22,0.14) 0%, rgba(16,28,22,0) 24%, rgba(16,28,22,0.14) 58%, rgba(12,22,17,0.60) 100%)",
     pairedThemes: ["shan-forest", "paper-warm"]
-  }
+  },
+  ...TEAPOT_HERO_PRESETS,
+  ...STOCK_TEA_HERO_PRESETS
 ];
 
 const THEME_STORAGE_KEY = "trahien_ui_theme_preset";
@@ -1693,6 +1727,10 @@ export function getHeaderFramePreset(id: HeaderFrameId): OrnamentPreset<HeaderFr
 
 export function getCatHoverPreset(id: CatHoverId): OrnamentPreset<CatHoverId> {
   return CAT_HOVER_PRESETS.find((item) => item.id === id) ?? CAT_HOVER_PRESETS[1];
+}
+
+export function getCatMenuStylePreset(id: CatMenuStyleId): OrnamentPreset<CatMenuStyleId> {
+  return CAT_MENU_STYLE_PRESETS.find((item) => item.id === id) ?? CAT_MENU_STYLE_PRESETS[0];
 }
 
 export function getCatBtnIconPreset(id: CatBtnIconId): OrnamentPreset<CatBtnIconId> {
@@ -3023,6 +3061,9 @@ export function resetPreviewStudioDefaults(): void {
   writeNavSpacing(DEFAULT_NAV_SPACING);
   writeCatBtnStyle(DEFAULT_CAT_BTN_STYLE);
   writeCatBtnIcon(DEFAULT_CAT_BTN_ICON);
+  writeCatMenuStyle(DEFAULT_CAT_MENU_STYLE);
+  writeCatGapX(DEFAULT_CAT_GAP);
+  writeCatGapY(DEFAULT_CAT_GAP);
   writeWidgetTheme(DEFAULT_WIDGET_THEME);
   writeFontPreset(DEFAULT_FONT_PRESET);
   writeOosStyle(DEFAULT_OOS_STYLE);

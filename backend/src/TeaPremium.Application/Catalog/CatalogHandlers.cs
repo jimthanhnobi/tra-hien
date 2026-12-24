@@ -140,6 +140,74 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         catch (ArgumentException) { return Result.Failure<CatalogPublication>(Bad("content")); }
         catch (JsonException) { return Result.Failure<CatalogPublication>(Bad("content")); }
     }
+    // BR-CAT-06 (Owner 24/12/2026): products are never deleted here. An empty category, material or artisan may go;
+    // a category that still holds products needs the shop owner, the typed name and a new home for those products.
+    public static string? BlockedBy(CatalogKind kind, CatalogUsage usage) =>
+        usage.ChildCount > 0 ? "has_children"
+        : usage.LandingPageCount > 0 ? "used_by_landing_page"
+        : kind != CatalogKind.Category && usage.ProductCount > 0 ? "has_products" : null;
+    public async Task<Result<CatalogUsageView>> UsageAsync(GetCatalogUsage query, CancellationToken ct)
+    {
+        var entry = await store.LoadAsync(query.Kind, query.Id, false, ct);
+        if (entry is null) return Result.Failure<CatalogUsageView>(Missing);
+        var usage = await store.UsageAsync(query.Kind, query.Id, ct);
+        var blocked = BlockedBy(query.Kind, usage);
+        return Result.Success(new CatalogUsageView(entry.Id, CatalogVersions.Encode(entry.Version), entry.Name, usage,
+            usage.ProductCount > 0, blocked is null, blocked));
+    }
+    public async Task<Result<CatalogDeletion>> DeleteAsync(DeleteCatalog command, CancellationToken ct)
+    {
+        if (!command.Actor.Has("catalog.write") || command.Kind == CatalogKind.Collection) return Result.Failure<CatalogDeletion>(Forbidden);
+        await store.PrepareWriteAsync(command.Kind, ct);
+        await store.LockNamespaceAsync(command.Kind, ct);
+        await store.LockProductsAsync(command.Kind, command.Id, ct);
+        var entry = await store.LoadAsync(command.Kind, command.Id, true, ct);
+        if (entry is null) return Result.Failure<CatalogDeletion>(Missing);
+        if (!CatalogVersions.TryDecode(command.RowVersion, out var version)) return Result.Failure<CatalogDeletion>(Bad("rowVersion"));
+        if (entry.Version != version) return Result.Failure<CatalogDeletion>(Stale);
+        var usage = await store.UsageAsync(command.Kind, command.Id, ct);
+        if (BlockedBy(command.Kind, usage) is { } reason)
+            return Result.Failure<CatalogDeletion>(new("catalog_" + reason, reason switch
+            {
+                "has_children" => "Danh mục còn danh mục con, cần chuyển hoặc xóa danh mục con trước.",
+                "used_by_landing_page" => "Mục này đang được một trang chủ đề sử dụng.",
+                _ => "Vẫn còn sản phẩm dùng mục này nên chưa xóa được."
+            }, ErrorType.Conflict));
+        CatalogEntry? replacement = null;
+        if (command.ReplacementId is { } target)
+        {
+            replacement = await store.LoadAsync(CatalogKind.Category, target, false, ct);
+            if (replacement is null) return Result.Failure<CatalogDeletion>(Bad("replacementId"));
+        }
+        if (usage.ProductCount > 0)
+        {
+            if (!command.Actor.IsOwner)
+                return Result.Failure<CatalogDeletion>(new("owner_required", "Danh mục còn sản phẩm, chỉ chủ cửa hàng mới được xóa.", ErrorType.Forbidden));
+            if (!string.Equals(command.ConfirmName?.Trim(), entry.Name.Trim(), StringComparison.Ordinal)) return Result.Failure<CatalogDeletion>(Bad("confirmName"));
+            // An active product must keep a visible primary category (BR-CAT-05).
+            if (usage.PrimaryProductCount > 0 && (replacement is null || usage.ActiveProductCount > 0 && replacement.Status != "visible"))
+                return Result.Failure<CatalogDeletion>(Bad("replacementId"));
+        }
+        try
+        {
+            string? redirectTo = null;
+            if (entry.FirstPublishedAt is not null)
+            {
+                var prefix = TaxonomyRules.Prefix(command.Kind);
+                var heir = replacement ?? (entry.ParentId is { } parent ? await store.LoadAsync(CatalogKind.Category, parent, false, ct) : null);
+                redirectTo = heir is { FirstPublishedAt: not null } && TaxonomyRules.IsPublic(heir.Status) ? prefix + heir.Slug
+                    : command.Kind == CatalogKind.Category ? "/cua-hang" : prefix.TrimEnd('/');
+                var before = await store.RedirectsAsync(ct);
+                await store.SaveRedirectsAsync(before, TaxonomyRules.Redirects(before, prefix + entry.Slug, redirectTo), ct);
+                EnqueueTaxonomyInvalidation(command.Kind, entry.Slug, replacement?.Slug, "redirects");
+            }
+            if (usage.ProductCount > 0) await store.MoveProductsAsync(entry.Id, replacement?.Id, ct);
+            store.Remove(command.Kind, entry, replacement?.Id, usage.ProductCount);
+            await store.FlushAsync(ct);
+            return Result.Success(new CatalogDeletion(entry.Id, entry.Name, usage.ProductCount, redirectTo));
+        }
+        catch (CatalogPersistenceException exception) { return Result.Failure<CatalogDeletion>(exception.Error); }
+    }
     private void Sanitize(CatalogEntry entry)
     {
         if (entry.DescriptionJson is not null || entry.DescriptionHtml is not null)
@@ -246,7 +314,7 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         if (fields.TryGetProperty("bodyHtml", out _) && !fields.TryGetProperty("bodyJson", out _)) entry.BodyJson = null;
         return true;
     }
-    private void EnqueueTaxonomyInvalidation(CatalogKind kind, string slug, string? oldSlug)
+    private void EnqueueTaxonomyInvalidation(CatalogKind kind, string slug, string? oldSlug, string? extraTag = null)
     {
         var prefix = kind switch
         {
@@ -261,6 +329,7 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
             tags.Add(prefix + oldSlug);
         if (kind is CatalogKind.Category or CatalogKind.Collection)
             tags.Add("navigation");
+        if (extraTag is not null) tags.Add(extraTag);
         var distinct = tags.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         foreach (var batch in distinct.Chunk(200))
             outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate(batch)));
@@ -273,6 +342,10 @@ public sealed class SaveCatalogHandler(CatalogWorkflow flow) : ICommandHandler<S
 { public Task<Result<CatalogView>> Handle(SaveCatalog command, CancellationToken cancellationToken) => flow.SaveAsync(command, cancellationToken); }
 public sealed class PublishCatalogHandler(CatalogWorkflow flow) : ICommandHandler<PublishCatalog, CatalogPublication>
 { public Task<Result<CatalogPublication>> Handle(PublishCatalog command, CancellationToken cancellationToken) => flow.PublishAsync(command, cancellationToken); }
+public sealed class DeleteCatalogHandler(CatalogWorkflow flow) : ICommandHandler<DeleteCatalog, CatalogDeletion>
+{ public Task<Result<CatalogDeletion>> Handle(DeleteCatalog command, CancellationToken cancellationToken) => flow.DeleteAsync(command, cancellationToken); }
+public sealed class GetCatalogUsageHandler(CatalogWorkflow flow) : IQueryHandler<GetCatalogUsage, CatalogUsageView>
+{ public Task<Result<CatalogUsageView>> Handle(GetCatalogUsage query, CancellationToken cancellationToken) => flow.UsageAsync(query, cancellationToken); }
 public sealed class PutCollectionProductsHandler(CatalogWorkflow flow) : ICommandHandler<PutCollectionProducts, CollectionProductList>
 { public Task<Result<CollectionProductList>> Handle(PutCollectionProducts command, CancellationToken cancellationToken) => flow.PutProductsAsync(command, cancellationToken); }
 public sealed class GetCatalogHandler(ICatalogStore store, CatalogWorkflow flow) : IQueryHandler<GetCatalog, CatalogView>

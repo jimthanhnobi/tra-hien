@@ -10,6 +10,7 @@ public sealed class OpenApiCatalogInventoryContractTests
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/summary", out _));
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/alerts", out var alertsPath));
         Assert.True(paths.TryGetProperty("/api/v1/admin/inventory/opening-import", out _));
 

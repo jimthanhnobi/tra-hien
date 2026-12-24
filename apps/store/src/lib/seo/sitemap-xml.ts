@@ -1,6 +1,7 @@
 import {
   getPublicSettings,
   getStoreSitemapData,
+  hasVisibleStoreProducts,
   SITEMAP_TYPES,
   type StoreSitemapEntry,
   type StoreSitemapType
@@ -111,7 +112,10 @@ export async function renderSitemapIndexResponse(): Promise<Response> {
 export async function renderChildSitemapResponse(type: StoreSitemapType): Promise<Response> {
   const settings = await getPublicSettings();
   const siteIndexable = isSiteIndexable(settings);
-  const entries = siteIndexable ? (await getStoreSitemapData(type)).data ?? [] : [];
+  let entries = siteIndexable ? (await getStoreSitemapData(type)).data ?? [] : [];
+  if (siteIndexable && type === "pages" && (await hasVisibleStoreProducts())) {
+    entries = [{ path: "/cua-hang", lastModified: "", images: [] }, ...entries];
+  }
   const xml = renderChildSitemapXml(resolveSiteUrl(), type, entries, siteIndexable);
   return new Response(xml, {
     status: 200,

@@ -97,8 +97,8 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
         {
             Assert.False(db.Database.HasPendingModelChanges());
             var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-            Assert.Equal(15, applied.Length);
-            Assert.Equal(ExpectedMigrationHistory.ProductReviews, applied[^1]);
+            Assert.Equal(ExpectedMigrationHistory.Latest, applied);
+            Assert.Equal(ExpectedMigrationHistory.ProductReviews, applied[14]);
 
             // Down to Migration #14 and re-apply #15 cleanly.
             var migrator = db.GetService<IMigrator>();

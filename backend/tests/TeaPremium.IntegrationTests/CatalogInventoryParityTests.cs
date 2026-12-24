@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using static TeaPremium.IntegrationTests.CatalogInventoryFixture;
 
@@ -9,6 +12,28 @@ public sealed class CatalogInventoryParityTests(CatalogInventoryFixture fixture)
     private const string Scope = "('media','catalog','inventory','pricing','content')";
 
     private const string P1Head = "202611191437_P1_04_TaxonomyPublicationHistory";
+
+    // schema.sql describes the latest shape. BR-CAT-14 widened this one check after the P1 milestone compared here.
+    private const string NamedSkuBase = "sku_base ~ '^[A-Z0-9][A-Z0-9-]{1,39}$'";
+    private const string NumberedSkuBase = "sku_base ~ '^[A-Z]{2,4}-[A-Z]{2,3}-[0-9]{4,}$' AND length(sku_base) <= 40";
+
+    [Fact]
+    public async Task NamedSkuMigrationMatchesApprovedDdlAndDownRefusesToDiscardNamedSkus()
+    {
+        const string check = "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='ck_products_sku_base'";
+        Assert.Single(Regex.Matches(await DdlAsync(), Regex.Escape(NamedSkuBase)));
+        var connection = await fixture.DatabaseAsync();
+        await ExecuteAsync(connection, "CREATE TABLE public.ddl_check(sku_base text CONSTRAINT ck_ddl CHECK (" + NamedSkuBase + "))");
+        Assert.Equal(await ScalarAsync<string>(connection, check.Replace("ck_products_sku_base", "ck_ddl", StringComparison.Ordinal)), await ScalarAsync<string>(connection, check));
+        await ExecuteAsync(connection, "INSERT INTO catalog.product_types(id,code,name) VALUES (gen_random_uuid(),'named','Named'); INSERT INTO catalog.products(id,product_type_id,sku_base,slug,name) SELECT gen_random_uuid(),id,'ATS-TAYTHI-LN-200','named','Named' FROM catalog.product_types WHERE code='named'");
+        await using var db = Context(connection);
+        await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(ExpectedMigrationHistory.ProductReviews));
+        Assert.Equal("ATS-TAYTHI-LN-200", await ScalarAsync<string>(connection, "SELECT sku_base FROM catalog.products WHERE slug='named'"));
+        await ExecuteAsync(connection, "DELETE FROM catalog.products WHERE slug='named'");
+        await db.GetService<IMigrator>().MigrateAsync(ExpectedMigrationHistory.ProductReviews);
+        await db.Database.MigrateAsync();
+        Assert.Equal(await ScalarAsync<string>(connection, check.Replace("ck_products_sku_base", "ck_ddl", StringComparison.Ordinal)), await ScalarAsync<string>(connection, check));
+    }
 
     [Fact]
     public async Task EveryColumnConstraintIndexForeignKeyAndSequenceMatchesApprovedDdl()
@@ -47,7 +72,7 @@ public sealed class CatalogInventoryParityTests(CatalogInventoryFixture fixture)
     private async Task<string> ReferenceAsync()
     {
         var c = await fixture.DatabaseAsync(migrate: false);
-        var ddl = await DdlAsync();
+        var ddl = (await DdlAsync()).Replace(NamedSkuBase, NumberedSkuBase, StringComparison.Ordinal);
         await ExecuteAsync(c, "CREATE EXTENSION IF NOT EXISTS unaccent; CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS btree_gist; CREATE SCHEMA media; CREATE SCHEMA catalog; CREATE SCHEMA inventory; CREATE SCHEMA pricing; CREATE SCHEMA content;");
         // Parse only statement boundaries from the committed DDL, never EF/model SQL.
         var statements = Regex.Matches(Regex.Replace(ddl, @"--[^\n]*", ""), @"CREATE (?:TABLE|(?:UNIQUE )?INDEX|SEQUENCE)\s+.*?;", RegexOptions.Singleline)

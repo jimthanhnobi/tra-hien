@@ -80,13 +80,19 @@ public sealed class CatalogEntry : ITaxonomyRecord
     public string? BodyHtml { get; set; }
     public string? BodyJson { get; set; }
 }
-public sealed record CatalogActor(Guid Id, string[] Permissions)
+public sealed record CatalogActor(Guid Id, string[] Permissions, bool IsOwner = false)
 {
     public bool Has(string value) => Permissions.Contains(value, StringComparer.Ordinal);
 }
 public sealed record SaveCatalog(CatalogKind Kind, Guid? Id, JsonElement Fields, CatalogActor Actor) : ICommand<CatalogView>;
 public sealed record PublishCatalog(CatalogKind Kind, Guid Id, string RowVersion, CatalogActor Actor) : ICommand<CatalogPublication>;
 public sealed record GetCatalog(CatalogKind Kind, Guid Id) : IQuery<CatalogView>;
+// BR-CAT-06 (Owner 24/12/2026): what stands in the way of deleting one taxonomy row.
+public sealed record CatalogUsage(int ChildCount, int ProductCount, int PrimaryProductCount, int ActiveProductCount, int LandingPageCount, Guid? MainProductTypeId = null);
+public sealed record CatalogUsageView(Guid Id, string RowVersion, string Name, CatalogUsage Usage, bool RequiresOwner, bool CanDelete, string? BlockedBy);
+public sealed record GetCatalogUsage(CatalogKind Kind, Guid Id) : IQuery<CatalogUsageView>;
+public sealed record DeleteCatalog(CatalogKind Kind, Guid Id, string RowVersion, Guid? ReplacementId, string? ConfirmName, CatalogActor Actor) : ICommand<CatalogDeletion>;
+public sealed record CatalogDeletion(Guid Id, string Name, int MovedProducts, string? RedirectTo);
 public sealed record ListCatalog(CatalogKind Kind, int Page, int PageSize, string? Q, string? Status) : IQuery<CatalogPage>;
 public sealed record CollectionProductView(Guid ProductId, int SortOrder);
 public sealed record CollectionProductList(Guid Id, string RowVersion, IReadOnlyList<CollectionProductView> Items);
@@ -139,6 +145,10 @@ public interface ICatalogStore
     Task ReplaceProductsAsync(Guid id, IReadOnlyList<CollectionProductView> items, CancellationToken ct);
     Task<IReadOnlyList<Guid>> ReferencingProductsAsync(CatalogKind kind, Guid id, CancellationToken ct);
     void NoindexReason(Guid id, CatalogKind kind, string reason);
+    Task LockProductsAsync(CatalogKind kind, Guid id, CancellationToken ct);
+    Task<CatalogUsage> UsageAsync(CatalogKind kind, Guid id, CancellationToken ct);
+    Task MoveProductsAsync(Guid categoryId, Guid? replacementId, CancellationToken ct);
+    void Remove(CatalogKind kind, CatalogEntry entry, Guid? replacementId, int movedProducts);
     Task FlushAsync(CancellationToken ct);
 }
 
@@ -152,6 +162,16 @@ public static class CatalogVersions
         if (text is null || !Convert.TryFromBase64String(text, bytes, out var written) || written != 4) return false;
         version = BitConverter.ToUInt32(bytes);
         return version != 0;
+    }
+}
+public sealed class DeleteCatalogValidator : AbstractValidator<DeleteCatalog>
+{
+    public DeleteCatalogValidator()
+    {
+        RuleFor(x => x.Kind).IsInEnum(); RuleFor(x => x.Id).NotEmpty(); RuleFor(x => x.Actor.Id).NotEmpty();
+        RuleFor(x => x.RowVersion).Must(x => CatalogVersions.TryDecode(x, out _));
+        RuleFor(x => x.ReplacementId).Must((x, value) => value is null || value != Guid.Empty && value != x.Id && x.Kind == CatalogKind.Category);
+        RuleFor(x => x.ConfirmName).MaximumLength(300).Must(CatalogInput.WithoutNul);
     }
 }
 public sealed class SaveCatalogValidator : AbstractValidator<SaveCatalog>

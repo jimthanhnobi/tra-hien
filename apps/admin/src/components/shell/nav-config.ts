@@ -146,6 +146,15 @@ export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
         keywords: ["tồn kho", "nhập kho", "phiếu nhập", "kiểm kê", "điều chỉnh kho", "tồn đầu kỳ"]
       },
       {
+        id: "reports",
+        label: "Báo cáo",
+        icon: "reports",
+        href: "/finance",
+        permission: ["finance.read", "finance.write", "marketing.spend"],
+        activePrefixes: ["/finance"],
+        keywords: ["tài chính", "doanh thu", "p&l", "chi phí"]
+      },
+      {
         id: "customers",
         label: "Khách hàng",
         icon: "customers",
@@ -221,15 +230,6 @@ export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
         keywords: ["chiến dịch zalo", "voucher", "giới thiệu"]
       },
       {
-        id: "reports",
-        label: "Báo cáo",
-        icon: "reports",
-        href: "/finance",
-        permission: ["finance.read", "finance.write", "marketing.spend"],
-        activePrefixes: ["/finance"],
-        keywords: ["tài chính", "doanh thu", "p&l", "chi phí"]
-      },
-      {
         id: "settings",
         label: "Cài đặt",
         icon: "settings",
@@ -242,7 +242,7 @@ export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
             href: "/settings",
             permission: "settings.write",
             activePrefixes: ["/settings"],
-            keywords: ["cài đặt", "cấu hình hệ thống"]
+            keywords: ["cài đặt", "thông tin cửa hàng", "số điện thoại", "địa chỉ", "zalo", "chân trang"]
           },
           {
             id: "settings-staff",
@@ -381,7 +381,7 @@ export function getCommandNavItems(
     entries.push({
       id: "action-new-product",
       label: "Thêm sản phẩm mới",
-      subtitle: "Tạo bản nháp sản phẩm trong catalog",
+      subtitle: "Thêm sản phẩm mới, chưa bán ngay",
       href: "/catalog/products/new",
       group: "Thao tác nhanh",
       keywords: ["them san pham moi", "tao ban nhap", "catalog", "product", "new"]

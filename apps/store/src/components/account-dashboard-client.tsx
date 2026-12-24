@@ -18,6 +18,7 @@ const LogOut = mkIcon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 
 const ShieldAlert = mkIcon("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1ZM12 8v4m0 4h.01");
 const SlidersHorizontal = mkIcon("M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4");
 const Trash2 = mkIcon("M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6h10ZM10 11v6M14 11v6");
+import { PanelSkeleton } from "@/components/ui/skeleton";
 import {
   StoreApiError,
   storeApi,
@@ -358,11 +359,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   }
 
   if (loading) {
-    return (
-      <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
-        Đang tải thông tin tài khoản...
-      </div>
-    );
+    return <PanelSkeleton label="Đang tải thông tin tài khoản..." />;
   }
 
   if (!profile) {

@@ -213,6 +213,26 @@
     margin-inline: auto;
   }
 
+  .prose-store .rich-image {
+    display: block;
+    margin: 1.5rem 0;
+  }
+
+  .prose-store .rich-image img {
+    display: block;
+    margin-inline: auto;
+  }
+
+  .prose-store .rich-image-caption {
+    display: block;
+    margin-top: 0.625rem;
+    text-align: center;
+    font-size: 0.8125rem;
+    font-style: italic;
+    line-height: 1.5;
+    color: var(--s-muted);
+  }
+
   .prose-store figcaption {
     margin-top: 0.75rem;
     padding-top: 0.625rem;
@@ -990,21 +1010,23 @@
   transform: scaleX(1);
 }
 
-/* Preset 5 (royal-crest): centered diamond jewel + subtle golden glow underline */
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item::before {
+/* Preset 5 (royal-crest) + 6 (phoenix-lace): chấm kim cương gắn trên viền vàng + vạch sáng mảnh, chỉ dưới mục đang rê chuột */
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) :is(.store-hdr-nav-item, .store-nav-trigger[data-cat-primary="true"])::before {
   content: "";
   position: absolute;
   left: 50%;
   bottom: 3px;
+  z-index: 1;
   width: 5px;
   height: 5px;
   background: #FCE186;
   border: 1px solid #A86D18;
+  pointer-events: none;
   transform: translateX(-50%) rotate(45deg) scale(0);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item::after {
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) :is(.store-hdr-nav-item, .store-nav-trigger[data-cat-primary="true"])::after {
   content: "";
   position: absolute;
   left: 12%;
@@ -1012,40 +1034,27 @@
   bottom: 5px;
   height: 1px;
   background: linear-gradient(90deg, transparent, #D9A441, transparent);
+  pointer-events: none;
   opacity: 0;
   transition: opacity 220ms ease;
 }
 
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item:hover::before,
-:root[data-hdr-frame="royal-crest"] .store-nav-trigger:hover > .store-hdr-nav-item::before,
-:root[data-hdr-frame="royal-crest"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::before {
+/* Nút Danh mục rộng hơn các mục khác: giữ vạch ngắn ngay dưới chữ */
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-nav-trigger[data-cat-primary="true"]::after {
+  left: calc(50% - 32px);
+  right: calc(50% - 32px);
+}
+
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-hdr-nav-item:is(:hover, :focus-visible)::before,
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-nav-trigger:hover > .store-hdr-nav-item::before,
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-nav-trigger[data-cat-primary="true"]:is(:hover, [data-menu-open="true"])::before {
   transform: translateX(-50%) rotate(45deg) scale(1);
 }
 
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="royal-crest"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="royal-crest"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-hdr-nav-item:is(:hover, :focus-visible)::after,
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-nav-trigger:hover > .store-hdr-nav-item::after,
+:root:is([data-hdr-frame="royal-crest"], [data-hdr-frame="phoenix-lace"]) .store-nav-trigger[data-cat-primary="true"]:is(:hover, [data-menu-open="true"])::after {
   opacity: 1;
-}
-
-/* Preset 6 (phoenix-lace): soft arched gold leaf underline + side shimmer */
-:root[data-hdr-frame="phoenix-lace"] .store-hdr-nav-item::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 5px;
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #FCE186 35%, #FFF6C4 50%, #E5B647 65%, transparent);
-  transform: scaleX(0);
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-hdr-frame="phoenix-lace"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="phoenix-lace"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="phoenix-lace"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
-  transform: scaleX(1);
 }
 
 /* Preset 7 (lacquer-box): crisp stepped double pill outline around hovered nav item */
@@ -2480,6 +2489,28 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   color: #FCE8BE;
 }
 
+.th-sidebar-more > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.4rem 0.625rem 0.1rem;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #8A4B16;
+}
+
+.th-sidebar-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.th-sidebar-more > summary:hover {
+  text-decoration: underline;
+}
+
+.th-sidebar-more[open] .th-sidebar-more-open,
+.th-sidebar-more:not([open]) .th-sidebar-more-close {
+  display: none;
+}
+
 .th-sidebar-price-chip {
   display: inline-flex;
   align-items: center;
@@ -3370,4 +3401,362 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   padding: 0 6px;
   font-weight: 500;
   transition: color 150ms ease;
+}
+
+/* Mẫu menu danh mục 2 cột (Studio: Khung > Danh mục > Mẫu menu 2 cột) */
+:root .store-nav-menu[data-cat-menu="photo"] {
+  width: 800px;
+}
+
+:root .store-nav-menu .store-cat-row:has(> .store-cat-menu-icon) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.store-cat-menu-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: #C7922E;
+}
+
+:root .store-nav-menu[data-cat-menu="tiles"] .store-cat-menu-list {
+  columns: auto;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px 10px 8px;
+}
+
+:root .store-nav-menu[data-cat-menu="tiles"] .store-cat-menu-list > li {
+  overflow: hidden;
+  border: 1px solid #EADFC8;
+  border-radius: 8px;
+  background: #FBF7EE;
+}
+
+:root .store-nav-menu[data-cat-menu="tiles"] .store-cat-menu-list > li:hover {
+  border-color: #C7922E;
+}
+
+:root .store-nav-menu[data-cat-menu="tiles"] .store-cat-menu-icon {
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border: 1px solid #EADFC8;
+  border-radius: 50%;
+  background: #FFFFFF;
+  color: #6B3F1D;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] {
+  background-color: #2B1A10;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] li,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-divider {
+  border-color: rgba(252, 224, 132, 0.18);
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-row {
+  color: #F5ECE0;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-row:hover,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-row:focus-visible {
+  background: rgba(252, 224, 132, 0.12);
+  color: #FFF1B8;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-menu-icon,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-section-label {
+  color: #E5C17B;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="lacquer"] .store-cat-cta-btn {
+  background: linear-gradient(90deg, #B67A1C 0%, #DFAD45 50%, #B67A1C 100%);
+  color: #1F1209;
+}
+
+/* Mẫu 6-8: có mục con. Cột ôm sát chữ và thẳng hàng nhờ subgrid; độ giãn cách do data-cat-gap-x / -y quyết định.
+   Menu mở từ mép trái của nút; fitCategoryMenu (header-nav-tree.tsx) giữ menu không tràn màn hình. */
+:root .store-nav-menu[data-cat-menu^="children"] {
+  --cat-gap-child: 22px;
+  --cat-gap-parent: 18px;
+  --cat-gap-y: 3px;
+  width: max-content;
+  max-width: calc(100vw - 48px);
+}
+
+:root .store-nav-menu[data-cat-gap-x="tight"] {
+  --cat-gap-child: 14px;
+  --cat-gap-parent: 10px;
+}
+
+:root .store-nav-menu[data-cat-gap-x="normal"] {
+  --cat-gap-child: 32px;
+  --cat-gap-parent: 28px;
+}
+
+:root .store-nav-menu[data-cat-gap-x="wide"] {
+  --cat-gap-child: 44px;
+  --cat-gap-parent: 40px;
+}
+
+:root .store-nav-menu[data-cat-gap-y="tight"] {
+  --cat-gap-y: 2px;
+}
+
+:root .store-nav-menu[data-cat-gap-y="normal"] {
+  --cat-gap-y: 5px;
+}
+
+:root .store-nav-menu[data-cat-gap-y="wide"] {
+  --cat-gap-y: 8px;
+}
+
+[data-cat-menu^="children"] .overflow-y-auto {
+  scrollbar-gutter: stable;
+}
+
+:root .store-nav-menu[data-cat-menu^="children"] .store-cat-menu-list {
+  columns: auto;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, max-content));
+  justify-content: space-between;
+  gap: 0;
+  padding: 0 4px 0 18px;
+}
+
+[data-cat-menu^="children"] .store-cat-menu-list > li {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
+  align-content: start;
+  padding: calc(var(--cat-gap-y) + 2px) var(--cat-gap-parent) calc(var(--cat-gap-y) + 4px) 0;
+}
+
+[data-cat-menu^="children"] .store-cat-menu-list > li > * {
+  grid-column: 1 / -1;
+}
+
+.store-cat-children {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+:root .store-nav-menu[data-cat-menu="children-columns"] .store-cat-menu-list {
+  grid-template-columns: repeat(5, minmax(0, max-content));
+}
+
+[data-cat-menu="children-columns"] .store-cat-menu-list > li {
+  grid-column: span 1;
+}
+
+:root .store-nav-menu[data-cat-menu="children-rows"] .store-cat-menu-list {
+  grid-template-columns: repeat(5, minmax(0, max-content));
+}
+
+[data-cat-menu="children-rows"] .store-cat-menu-list > li {
+  grid-column: 1 / -1;
+  align-items: baseline;
+  padding: 2px 0;
+}
+
+[data-cat-menu="children-rows"] .store-cat-menu-list > li > .store-cat-row {
+  grid-column: 1;
+}
+
+[data-cat-menu="children-rows"] .store-cat-menu-list > li > .store-cat-children {
+  grid-column: 2 / -1;
+}
+
+/* Hàng cuối không cần đường kẻ vì đã có đường của nút "Xem tất cả sản phẩm" */
+[data-cat-menu="children"] .store-cat-menu-list > li:nth-child(3n + 1):nth-last-child(-n + 3),
+[data-cat-menu="children"] .store-cat-menu-list > li:nth-child(3n + 1):nth-last-child(-n + 3) ~ li,
+[data-cat-menu="children-columns"] .store-cat-menu-list > li:nth-child(5n + 1):nth-last-child(-n + 5),
+[data-cat-menu="children-columns"] .store-cat-menu-list > li:nth-child(5n + 1):nth-last-child(-n + 5) ~ li,
+[data-cat-menu="children-rows"] .store-cat-menu-list > li:last-child {
+  border-bottom-width: 0;
+}
+
+:root .store-nav-menu .store-cat-children,
+:root .store-nav-menu .store-cat-child {
+  padding: 0;
+}
+
+:root .store-nav-menu .store-cat-child {
+  padding: var(--cat-gap-y) var(--cat-gap-child) var(--cat-gap-y) 0;
+}
+
+.store-cat-line {
+  padding-bottom: 3px;
+  background: linear-gradient(#6B3F1D, #6B3F1D) no-repeat left bottom / 0% 1.5px;
+  transition: background-size 450ms ease-in-out;
+}
+
+:is(.store-cat-row, .store-cat-child):is(:hover, :focus-visible) > .store-cat-line {
+  background-size: 100% 1.5px;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] :is(.store-cat-row, .store-cat-child),
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] :is(.store-cat-row, .store-cat-child):is(:hover, :focus-visible) {
+  background: none;
+  text-decoration: none;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] :is(.store-cat-row, .store-cat-child):is(:hover, :focus-visible) {
+  color: #3B1F11;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] .store-cat-row,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] .store-cat-row:is(:hover, :focus-visible) {
+  border-width: 0;
+  padding: calc(var(--cat-gap-y) + 1px) var(--cat-gap-child) calc(var(--cat-gap-y) + 1px) 0;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] .store-cat-row::before,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu^="children"] .store-cat-row::after {
+  content: none;
+}
+
+/* Mẫu 9: hai cột mục cha, rê vào thì mục con mở ra bên cạnh; cột trái mở sang trái để không che cột phải */
+:root .store-nav-menu[data-cat-menu="flyout"] {
+  width: 460px;
+}
+
+/* Bảng mục con nằm trên viền trang trí của khung menu */
+[data-cat-menu="flyout"] > .relative {
+  z-index: 20;
+}
+
+[data-cat-menu="flyout"] [data-side="left"]:has(+ [data-side="right"]) {
+  border-bottom-width: 0;
+}
+
+[data-cat-menu="flyout"] .store-tree-submenu {
+  width: max-content;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="flyout"] .store-cat-row,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="flyout"] .store-cat-row:is(:hover, :focus-visible) {
+  border-color: transparent;
+  background: none;
+  padding-inline: 14px;
+  text-decoration: none;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="flyout"] .store-cat-row::before,
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="flyout"] .store-cat-row::after {
+  content: none;
+}
+
+[data-cat-menu="flyout"] .store-tree-node:hover > .store-cat-row > .truncate > .store-cat-line,
+[data-cat-menu="flyout"] .store-cat-row:focus-visible > .truncate > .store-cat-line {
+  background-size: 100% 1.5px;
+}
+
+[data-cat-menu="flyout"]:not([data-flyout="right"]) [data-side="left"] .store-tree-submenu {
+  left: auto;
+  right: calc(100% + 12px);
+}
+
+:root[data-cat-hover]:not([data-cat-hover="clean"]) [data-cat-menu="flyout"]:not([data-flyout="right"]) [data-side="left"] .store-tree-submenu {
+  left: auto;
+  right: calc(100% + 22px);
+}
+
+[data-cat-menu="flyout"]:not([data-flyout="right"]) [data-side="left"] .store-tree-submenu::before {
+  left: auto;
+  right: -28px;
+}
+
+/* Mũi tên của cột trái nằm bên trái, chỉ sang trái */
+[data-cat-menu="flyout"]:not([data-flyout="right"]) [data-side="left"] > .store-cat-row {
+  justify-content: flex-start;
+}
+
+[data-cat-menu="flyout"]:not([data-flyout="right"]) [data-side="left"] > .store-cat-row > svg {
+  order: -1;
+  rotate: 180deg;
+}
+
+:root[data-cat-hover] .store-nav-menu[data-cat-menu="flyout"]:not([data-flyout="right"]) [data-side="left"] > .store-cat-row:not(:has(> svg)) {
+  padding-left: 36px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-cat-line {
+    transition: none;
+  }
+}
+
+/* ---- Trạng thái chờ tải dùng chung cho cả cửa hàng (cùng kiểu với admin) ---- */
+@keyframes store-wait-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes store-image-wait {
+  0%,
+  100% {
+    background-color: #eceae4;
+  }
+  50% {
+    background-color: #f7f5f0;
+  }
+}
+
+@keyframes store-nav-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.store-skeleton {
+  background: #eceae4;
+  animation: store-wait-pulse 1.6s ease-in-out infinite;
+}
+
+/* Nằm dưới header (z 40), phủ lên trang cũ; không đổi vị trí cuộn nên bấm Quay lại vẫn về đúng chỗ */
+.store-nav-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  overflow: hidden;
+  background: var(--bg, #fff);
+}
+
+.store-nav-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 95;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.store-nav-bar > span {
+  display: block;
+  width: 33.4%;
+  height: 100%;
+  background: var(--primary);
+  animation: store-nav-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Lọc, sắp xếp, sang trang: giữ nguyên trang, chỉ lưới sản phẩm chuyển sang chờ */
+[data-nav-loading="grid"] ~ main [data-testid="catalog-product-grid"] {
+  pointer-events: none;
+  animation: store-wait-pulse 1.2s ease-in-out infinite;
+}
+
+/* Ảnh chưa về: nền xám nhấp nháy, tắt ngay khi ảnh hiện */
+[data-image-wait="on"] main img:not([data-loaded]) {
+  animation: store-image-wait 1.6s ease-in-out infinite;
 }

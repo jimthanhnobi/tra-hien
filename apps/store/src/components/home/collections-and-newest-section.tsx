@@ -41,7 +41,7 @@ export function CollectionsAndNewestSection({
           <SectionHeading
             id="home-newest-heading"
             title="Sản phẩm nổi bật"
-            actionHref="/tim-kiem?sort=newest"
+            actionHref="/cua-hang"
             align="center"
           />
 
@@ -83,7 +83,7 @@ export function CollectionsAndNewestSection({
             <SectionHeading
               id="home-collections-heading"
               title="Bộ sưu tập"
-              actionHref="/tim-kiem"
+              actionHref="/cua-hang"
               align="center"
             />
             <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

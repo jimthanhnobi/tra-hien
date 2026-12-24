@@ -16,11 +16,11 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-7 px-2.5 text-xs font-medium gap-1.5 rounded-[var(--radius-md)]",
-  md: "h-8 px-3 text-[13px] font-medium gap-1.5 rounded-[var(--radius)]",
-  lg: "h-9 px-3.5 text-sm font-medium gap-2 rounded-[var(--radius)]",
-  icon: "h-8 w-8 p-0 rounded-[var(--radius)]",
-  "icon-sm": "h-7 w-7 p-0 rounded-[var(--radius-md)]"
+  sm: "h-7 max-md:h-10 px-2.5 text-xs font-medium gap-1.5 rounded-[var(--radius-md)]",
+  md: "h-8 max-md:h-10 px-3 text-[13px] font-medium gap-1.5 rounded-[var(--radius)]",
+  lg: "h-9 max-md:h-10 px-3.5 text-sm font-medium gap-2 rounded-[var(--radius)]",
+  icon: "h-8 w-8 max-md:h-10 max-md:w-10 p-0 rounded-[var(--radius)]",
+  "icon-sm": "h-7 w-7 max-md:h-10 max-md:w-10 p-0 rounded-[var(--radius-md)]"
 };
 
 export function buttonClassName({

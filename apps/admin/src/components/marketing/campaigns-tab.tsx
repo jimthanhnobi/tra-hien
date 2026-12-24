@@ -34,6 +34,7 @@ import {
 } from "../../lib/marketing-api";
 import { ProductsApi } from "../../lib/products-api";
 import { CustomersApi, customerTagsKey } from "../../lib/customers-api";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -48,6 +49,7 @@ import {
   FormErrorBanner,
   FormField,
   InlineLoading,
+  PanelLoading,
   Input,
   Modal,
   paginationParams,
@@ -226,6 +228,7 @@ export function CampaignsTab({
         },
         signal
       ),
+    ...keepListWarm,
     staleTime: 15_000,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false
@@ -682,7 +685,7 @@ export function CampaignsTab({
       aria-label="Chiến dịch tiếp thị"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1 max-sm:basis-full">
           <h2 className="text-[16px] font-semibold text-[var(--fg)]">
             Chiến dịch tiếp thị &amp; Consent Gate
           </h2>
@@ -845,7 +848,7 @@ export function CampaignsTab({
           {detailQuery.isPending ? (
             <SectionCard>
               <SectionCardBody>
-                <InlineLoading label="Đang tải chi tiết chiến dịch…" />
+                <PanelLoading label="Đang tải chi tiết chiến dịch…" rows={5} />
               </SectionCardBody>
             </SectionCard>
           ) : detailQuery.isError || !activeDetail ? (

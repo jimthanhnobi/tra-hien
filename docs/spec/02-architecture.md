@@ -184,7 +184,7 @@ Sinh payload EMVCo theo chuẩn VietQR (NAPAS) **tại server** từ cấu hình
 ### 5.10 Upload ảnh và evidence
 - Upload intent kiểm whitelist ảnh jpeg/png/webp/avif ≤15 MiB; chỉ purpose=evidence thêm mp4/quicktime ≤50 MiB, giới hạn bytes đúng schema.sql. Ảnh evidence vẫn ≤15 MiB. R2 bucket/token tách dev/prod, token theo bucket/quyền object tối thiểu; không key toàn quyền trong app (D6).
 - PUT presigned R2 hết hạn 10 phút; complete kiểm object thực bằng HEAD và nội dung/MIME, kích thước đúng intent; đọc width/height cho ảnh. Không tin đuôi file/Content-Type client, sai không tạo asset công khai. Evidence bucket private, chỉ ký GET sau kiểm quyền/đối tượng, hết hạn ≤10 phút; không domain public.
-- Intent nhận slugHint? theo BR-SEO-82, validate/sanitize; fallback evidence/branding không chứa PII và không lấy email/tên khách làm key. Purpose phải khớp permission (05 §4.2).
+- Intent nhận `productId?` hoặc `folder?` + `slugHint?` theo BR-SEO-82, validate/sanitize; thư mục sản phẩm chỉ do server ghép từ sản phẩm có thật; fallback evidence/branding không chứa PII và không lấy email/tên khách làm key. Purpose phải khớp permission (05 §4.2).
 - Biến thể ảnh dùng Cloudflare Image Resizing hoặc Next Image loader; DB lưu bản gốc. Kiểm provider/permissions thực tế tại P1-02, không suy từ owner có tài khoản.
 
 ## 6. Xác thực

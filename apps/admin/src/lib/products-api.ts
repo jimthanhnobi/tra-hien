@@ -6,7 +6,9 @@ export type Product = Schemas["ProductData"];
 export type Variant = Schemas["VariantData"];
 export type ProductImage = Schemas["ProductImage"];
 export type ProductPatch = Schemas["ProductPatch"];
+export type ProductCreateBody = Schemas["ProductCreate"];
 export type VariantPatch = Schemas["VariantPatch"];
+export type SalePrice = Schemas["SalePriceView"];
 export type ProductValue = Schemas["ProductValue"];
 export type ProductImportResult = Schemas["ProductImportResult"];
 export type ProductImportSummary = Schemas["ProductImportSummary"];
@@ -55,6 +57,9 @@ function productWritePath(id: string, childId?: string) {
     pathSerializer: (path: string) => path.replace("{id}", id).replace("{childId}", childId ?? "")
   };
 }
+
+/** Nơi cất ảnh trên kho (BR-SEO-82): ảnh sản phẩm theo mã, ảnh nội dung theo mục và đường dẫn. */
+export type UploadTarget = Pick<Schemas["UploadIntentRequest"], "productId" | "folder" | "slugHint">;
 
 export class ProductsApi {
   constructor(private readonly admin: AdminApi) {}
@@ -129,7 +134,7 @@ export class ProductsApi {
     return required((await this.admin.client.GET("/api/v1/admin/products/{id}", { params: { path: { id } }, signal })).data);
   }
 
-  async create(body: Schemas["ProductCreate"]) {
+  async create(body: ProductCreateBody) {
     return required((await this.admin.client.POST("/api/v1/admin/products", { body })).data);
   }
 
@@ -145,6 +150,21 @@ export class ProductsApi {
     return required(childId
       ? (await this.admin.client.PATCH("/api/v1/admin/products/{id}/variants/{childId}", { ...productWritePath(id, childId), body })).data
       : (await this.admin.client.POST("/api/v1/admin/products/{id}/variants", { ...productWritePath(id), body })).data);
+  }
+
+  async salePrices(variantId: string, signal?: AbortSignal) {
+    return required((await this.admin.client.GET("/api/v1/admin/variants/{id}/sale-prices", { params: { path: { id: variantId } }, signal })).data);
+  }
+
+  async addSalePrice(variantId: string, body: Schemas["CreateSalePriceRequest"]) {
+    return required((await this.admin.client.POST("/api/v1/admin/variants/{id}/sale-prices", { params: { path: { id: variantId } }, body })).data);
+  }
+
+  async removeSalePrice(variantId: string, salePriceId: string, rowVersion: string) {
+    await this.admin.client.DELETE("/api/v1/admin/variants/{id}/sale-prices/{salePriceId}", {
+      params: { path: { id: variantId, salePriceId } },
+      body: { rowVersion }
+    });
   }
 
   async attach(id: string, body: Schemas["ProductMediaCreate"]) {
@@ -171,12 +191,12 @@ export class ProductsApi {
     return required((await this.admin.client.POST(`/api/v1/admin/products/{id}/${action}`, { ...productWritePath(id), body })).data);
   }
 
-  async upload(file: File, slug?: string, send = fetch, purpose: "catalog" | "content" = "catalog") {
+  async upload(file: File, target: UploadTarget = {}, send = fetch, purpose: "catalog" | "content" = "catalog") {
     if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type) || file.size === 0 || file.size > 15 * 1024 * 1024) {
       throw new ProductUploadError("Chọn ảnh JPEG, PNG, WebP hoặc AVIF có dung lượng từ 1 byte đến 15 MiB.");
     }
     const intent = required((await this.admin.client.POST("/api/v1/admin/media/upload-intents", {
-      body: { fileName: file.name, mimeType: file.type, byteSize: file.size, purpose, slugHint: slug }
+      body: { fileName: file.name, mimeType: file.type, byteSize: file.size, purpose, ...target }
     })).data);
     const url = URL.canParse(intent.putUrl) ? new URL(intent.putUrl) : null;
     const remaining = Date.parse(intent.expiresAt) - Date.now();

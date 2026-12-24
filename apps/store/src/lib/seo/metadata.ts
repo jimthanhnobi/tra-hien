@@ -182,7 +182,8 @@ export function buildStoreMetadata(input: BuildStoreMetadataInput): Metadata {
       ? resolveAbsoluteCanonicalUrl(siteUrl, input.canonicalPath, input.explicitCanonical)
       : undefined;
   } else {
-    robots = { index: true, follow: true };
+    // Lets Google show the full-size product photo instead of a thumbnail.
+    robots = { index: true, follow: true, "max-image-preview": "large" };
     const paginatedPath =
       page > 1 ? `${input.canonicalPath}?trang=${page}` : input.canonicalPath;
     canonicalUrl = resolveAbsoluteCanonicalUrl(

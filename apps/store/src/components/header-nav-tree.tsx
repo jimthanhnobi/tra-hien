@@ -21,8 +21,16 @@ function TreeIcon({ d, className = "h-3.5 w-3.5 shrink-0" }: { d: string; classN
     </svg>
   );
 }
+import {
+  CategoryMenuColumns,
+  categoryMenuScrollClass,
+  categoryMenuWidthClass,
+  usesCategoryColumns
+} from "@/components/category-menu-columns";
 import { DropdownFrameOverlay } from "@/components/ui/dropdown-frame-overlay";
-import { rStudio, subStudio, type CatBtnIconId } from "@/lib/preview-runtime";
+import { getServerCatGapSnapshot, readCatGapXSnapshot, readCatGapYSnapshot, rStudio, subStudio, type CatBtnIconId, type CatMenuStyleId } from "@/lib/preview-runtime";
+const readCatMenuStyleSnapshot = (): CatMenuStyleId => rStudio("trahien_cat_menu_style", "plain");
+const getServerCatMenuStyleSnapshot = (): CatMenuStyleId => "plain";
 const readCatBtnIconSnapshot = (): CatBtnIconId => rStudio("trahien_cat_btn_icon_preset", "bars-stagger");
 const getServerCatBtnIconSnapshot = (): CatBtnIconId => "bars-stagger";
 const subscribeCatBtnIcon = subStudio;
@@ -91,24 +99,26 @@ export function CategoryTriggerIcon({
 function CategoryTreeBranch({
   node,
   depth = 0,
+  side,
   onNavigateClick
 }: {
   node: StoreCategoryNode;
   depth?: number;
+  side?: "left" | "right";
   onNavigateClick?: (event: ReactMouseEvent<HTMLAnchorElement>) => void;
 }) {
   const children = node.children ?? [];
   const hasChildren = children.length > 0 && depth < 3;
 
   return (
-    <li className="store-tree-node border-b border-[#EFECE5] last:border-b-0">
+    <li data-side={side} className="store-tree-node border-b border-[#EFECE5] last:border-b-0">
       <Link
         href={`/danh-muc/${node.slug}`}
         prefetch={false}
         onClick={onNavigateClick}
         className="store-cat-row flex items-center justify-between gap-2 px-4 py-2.5 text-[13.5px] font-medium text-[#232220] transition-colors hover:bg-[#F6F5F1] hover:text-[#3B1F11] focus-visible:bg-[#F6F5F1] focus-visible:text-[#3B1F11] focus-visible:outline-none"
       >
-        <span className="truncate">{node.name}</span>
+        <span className="truncate"><span className="store-cat-line">{node.name}</span></span>
         {hasChildren ? (
           <TreeIcon
             d="m9 18 6-6-6-6"
@@ -136,6 +146,31 @@ function CategoryTreeBranch({
   );
 }
 
+const SCREEN_EDGE = 24;
+const MAX_FLYOUT_SHIFT = 90;
+
+/** Giữ menu ngay dưới nút mà không tràn màn hình. Mẫu 1-5 đủ hẹp nên không cần chỉnh. */
+function fitCategoryMenu(trigger: HTMLElement) {
+  const menu = trigger.querySelector<HTMLElement>("[data-cat-menu]");
+  if (!menu) return;
+  menu.style.removeProperty("margin-left");
+
+  if (menu.dataset.catMenu?.startsWith("children")) {
+    const room = document.documentElement.clientWidth - SCREEN_EDGE - trigger.getBoundingClientRect().left;
+    if (menu.offsetWidth > room) menu.style.marginLeft = `${Math.floor(room - menu.offsetWidth)}px`;
+    return;
+  }
+
+  // Mẫu 9: cột trái mở mục con sang trái. Thiếu chỗ thì dịch menu sang phải một chút; vẫn thiếu thì mở đè sang phải.
+  const row = menu.querySelector<HTMLElement>('[data-side="left"]');
+  if (menu.dataset.catMenu !== "flyout" || !row) return;
+  menu.dataset.flyout = "left";
+  const widths = [...menu.querySelectorAll<HTMLElement>('[data-side="left"] > .store-tree-submenu')].map((el) => el.offsetWidth);
+  const missing = Math.ceil(Math.max(0, ...widths) + 32 - row.getBoundingClientRect().left);
+  if (missing > MAX_FLYOUT_SHIFT) menu.dataset.flyout = "right";
+  else if (missing > 0) menu.style.marginLeft = `${missing}px`;
+}
+
 export const CategoryDropdownButton = memo(function CategoryDropdownButton({
   navigation,
   isOpen = false,
@@ -160,14 +195,32 @@ export const CategoryDropdownButton = memo(function CategoryDropdownButton({
   );
 
   const categories = navigation?.categories ?? [];
+  const chosenMenuStyle = useSyncExternalStore(
+    subStudio,
+    readCatMenuStyleSnapshot,
+    getServerCatMenuStyleSnapshot
+  );
+  const gapX = useSyncExternalStore(subStudio, readCatGapXSnapshot, getServerCatGapSnapshot);
+  const gapY = useSyncExternalStore(subStudio, readCatGapYSnapshot, getServerCatGapSnapshot);
+  const menuStyle = usesCategoryColumns(categories) ? chosenMenuStyle : "plain";
   const collections = navigation?.collections ?? [];
+  const triggerRef = useRef<HTMLDivElement>(null);
+  // Bảng điều chỉnh có thể ghim menu mở sẵn, lúc đó đổi mẫu mà không có lần rê chuột nào.
+  useEffect(() => {
+    if (triggerRef.current) fitCategoryMenu(triggerRef.current);
+  }, [menuStyle, gapX, gapY, categories.length]);
 
   return (
     <div
+      ref={triggerRef}
       data-cat-primary="true"
       data-menu-open={isOpen ? "true" : undefined}
       data-hover-suppressed={isHoverSuppressed ? "true" : undefined}
-      onPointerEnter={onTriggerPointerEnter}
+      onPointerEnter={(event) => {
+        fitCategoryMenu(event.currentTarget);
+        onTriggerPointerEnter?.(event);
+      }}
+      onFocus={(event) => fitCategoryMenu(event.currentTarget)}
       onPointerLeave={onTriggerPointerLeave}
       className="store-nav-trigger relative flex h-full shrink-0 items-center"
     >
@@ -189,57 +242,79 @@ export const CategoryDropdownButton = memo(function CategoryDropdownButton({
 
       <div
         data-testid="header-category-menu"
-        className="store-nav-menu z-[50] w-[280px] rounded-none border border-[#DFDCD4] bg-white py-1 shadow-xl"
+        data-cat-menu={menuStyle}
+        data-cat-gap-x={gapX}
+        data-cat-gap-y={gapY}
+        className={`store-nav-menu z-[50] rounded-none border border-[#DFDCD4] bg-white py-1 shadow-xl ${categoryMenuWidthClass(categories)}`}
       >
         <DropdownFrameOverlay />
 
         <div className="relative z-[2]">
-          {categories.length > 0 ? (
-            <ul>
-              {categories.map((cat) => (
-                <CategoryTreeBranch
-                  key={cat.slug}
-                  node={cat}
-                  onNavigateClick={onNavigateClick}
-                />
-              ))}
-            </ul>
-          ) : null}
-
-          {collections.length > 0 ? (
-            <div
-              className={
-                categories.length > 0
-                  ? "store-cat-divider mt-1 border-t border-[#DFDCD4] pt-1"
-                  : undefined
-              }
-            >
-              <p className="store-cat-section-label px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#63605A]">
-                Bộ sưu tập
-              </p>
-              <ul>
-                {collections.map((col) => (
-                  <li
-                    key={col.slug}
-                    className="store-cat-col-item border-b border-[#EFECE5] last:border-b-0"
-                  >
-                    <Link
-                      href={`/bo-suu-tap/${col.slug}`}
-                      prefetch={false}
-                      onClick={onNavigateClick}
-                      className="store-cat-row block truncate px-4 py-2 text-[13.5px] text-[#3E3C38] transition-colors hover:bg-[#F6F5F1] hover:text-[#3B1F11] focus-visible:bg-[#F6F5F1] focus-visible:text-[#3B1F11] focus-visible:outline-none"
-                    >
-                      {col.name}
-                    </Link>
-                  </li>
+          <div className={menuStyle === "flyout" ? undefined : categoryMenuScrollClass(categories)}>
+            {menuStyle === "flyout" ? (
+              <ul
+                data-testid="header-category-flyouts"
+                className="store-cat-flyout-list grid grid-flow-col grid-cols-2 gap-x-3"
+                style={{ gridTemplateRows: `repeat(${Math.ceil(categories.length / 2)}, auto)` }}
+              >
+                {categories.map((cat, index) => (
+                  <CategoryTreeBranch
+                    key={cat.slug}
+                    node={cat}
+                    side={index < Math.ceil(categories.length / 2) ? "left" : "right"}
+                    onNavigateClick={onNavigateClick}
+                  />
                 ))}
               </ul>
-            </div>
-          ) : null}
+            ) : usesCategoryColumns(categories) ? (
+              <CategoryMenuColumns categories={categories} menuStyle={menuStyle} onNavigateClick={onNavigateClick} />
+            ) : categories.length > 0 ? (
+              <ul>
+                {categories.map((cat) => (
+                  <CategoryTreeBranch
+                    key={cat.slug}
+                    node={cat}
+                    onNavigateClick={onNavigateClick}
+                  />
+                ))}
+              </ul>
+            ) : null}
+
+            {collections.length > 0 ? (
+              <div
+                className={
+                  categories.length > 0
+                    ? "store-cat-divider mt-1 border-t border-[#DFDCD4] pt-1"
+                    : undefined
+                }
+              >
+                <p className="store-cat-section-label px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#63605A]">
+                  Bộ sưu tập
+                </p>
+                <ul>
+                  {collections.map((col) => (
+                    <li
+                      key={col.slug}
+                      className="store-cat-col-item border-b border-[#EFECE5] last:border-b-0"
+                    >
+                      <Link
+                        href={`/bo-suu-tap/${col.slug}`}
+                        prefetch={false}
+                        onClick={onNavigateClick}
+                        className="store-cat-row block truncate px-4 py-2 text-[13.5px] text-[#3E3C38] transition-colors hover:bg-[#F6F5F1] hover:text-[#3B1F11] focus-visible:bg-[#F6F5F1] focus-visible:text-[#3B1F11] focus-visible:outline-none"
+                      >
+                        {col.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
 
           <div className="store-cat-divider mt-1 border-t border-[#DFDCD4] px-2 pb-1.5 pt-2">
             <Link
-              href="/tim-kiem"
+              href="/cua-hang"
               prefetch={false}
               onClick={onNavigateClick}
               className="store-cat-cta-btn flex items-center justify-between bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"

@@ -26,6 +26,7 @@ import {
   FormErrorBanner,
   FormField,
   InlineLoading,
+  PanelLoading,
   Input,
   Modal,
   SectionCard,
@@ -152,7 +153,7 @@ export function LandingPagePanel({
   }
 
   if ((id !== "new" && !query.data) || (canReadCatalog && !catalogOptions.data)) {
-    return <InlineLoading label="Đang tải trình biên tập trang chủ đề…" className="py-12" />;
+    return <PanelLoading label="Đang tải trình biên tập trang chủ đề…" rows={6} />;
   }
 
   return (
@@ -519,6 +520,7 @@ function LandingPageForm({
                   markChanged(true);
                 }}
                 canReadCatalog={canReadCatalog}
+                uploadTo={{ folder: "chu-de", slug }}
               />
             </SectionCardBody>
           </SectionCard>
@@ -559,7 +561,7 @@ function LandingPageForm({
                       }
                 }
                 contentTools={(editor) => (
-                  <RichTools editor={editor} cards={false} canReadCatalog={canReadCatalog} />
+                  <RichTools editor={editor} cards={false} canReadCatalog={canReadCatalog} uploadTo={{ folder: "chu-de", slug }} />
                 )}
               />
 
@@ -596,7 +598,7 @@ function LandingPageForm({
                         }
                   }
                   contentTools={(editor) => (
-                    <RichTools editor={editor} cards={false} canReadCatalog={canReadCatalog} />
+                    <RichTools editor={editor} cards={false} canReadCatalog={canReadCatalog} uploadTo={{ folder: "chu-de", slug }} />
                   )}
                 />
               )}

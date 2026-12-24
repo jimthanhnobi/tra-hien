@@ -256,7 +256,7 @@ test("AC-P3-10, AC-P3-14, BR-SEO-31 metadata index matrix, pagination canonical,
     page: 2,
     settings: SAMPLE_SETTINGS
   });
-  assert.deepEqual(catPage2.robots, { index: true, follow: true });
+  assert.deepEqual(catPage2.robots, { index: true, follow: true, "max-image-preview": "large" });
   assert.equal(catPage2.alternates?.canonical, `${SITE_URL}/danh-muc/am-tu-sa?trang=2`);
   assert.deepEqual(catPage2.title, { absolute: "Ấm tử sa | Trà Tâm Giao – Trang 2" });
 
@@ -724,7 +724,6 @@ test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed r
         salePriceStartsAt: "2026-12-01T00:00:00Z",
         salePriceEndsAt: "2026-12-31T16:59:59Z",
         condition: "new",
-        brand: "Trà Tâm Giao & Art",
         identifierExists: false,
         googleProductCategory: "Home & Garden > Kitchen & Dining > Teapots",
         productType: "Trà cụ > Ấm tử sa",
@@ -748,7 +747,6 @@ test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed r
         salePriceStartsAt: null,
         salePriceEndsAt: null,
         condition: "new",
-        brand: "Trà Tâm Giao & Art",
         identifierExists: false,
         googleProductCategory: null,
         productType: "Trà cụ > Ấm tử sa",
@@ -769,7 +767,7 @@ test("BR-SEO-80, BR-SEO-81, AC-P3-11, GAP-P315-01..02 Google Merchant XML feed r
   assert.match(xml, /<g:price>3800000 VND<\/g:price>/);
   assert.match(xml, /<g:sale_price>3500000 VND<\/g:sale_price>/);
   assert.match(xml, /<g:sale_price_effective_date>2026-12-01T00:00:00Z\/2026-12-31T16:59:59Z<\/g:sale_price_effective_date>/);
-  assert.match(xml, /<g:brand>Trà Tâm Giao &amp; Art<\/g:brand>/);
+  assert.doesNotMatch(xml, /<g:brand>/);
   assert.match(xml, /<g:identifier_exists>no<\/g:identifier_exists>/);
   assert.match(xml, /<g:condition>new<\/g:condition>/);
   assert.match(xml, /<g:google_product_category>Home &amp; Garden &gt; Kitchen &amp; Dining &gt; Teapots<\/g:google_product_category>/);

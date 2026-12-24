@@ -34,10 +34,50 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
     );
   });
 
-  test("search page supports category/collection facets and numeric attr range with type disambiguation", async ({
+  for (const [path, alt] of [
+    ["/danh-muc/am-tu-sa", "Ấm tử sa Chu Nê trên bàn trà"],
+    ["/bo-suu-tap/qua-tang-cao-cap", "Hộp quà ấm tử sa"]
+  ] as const) {
+    test(`${path} shows its picture beside the title on phone and desktop`, async ({ page }) => {
+      await page.goto(path);
+      const cover = page.getByRole("img", { name: alt });
+      for (const [width, side] of [[390, 104], [1280, 270]] as const) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect.poll(async () => Math.round((await cover.boundingBox())?.width ?? 0)).toBeGreaterThan(side - 4);
+        const box = (await cover.boundingBox())!;
+        const title = (await page.locator("h1").boundingBox())!;
+        expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1);
+        expect(box.x).toBeGreaterThan(title.x);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      }
+    });
+  }
+
+  test("shop page replaces the keyword-less search page", async ({ page }) => {
+    await page.goto("/cua-hang");
+    await expect(page.locator("h1")).toHaveText("Cửa hàng");
+    const robots = page.locator('meta[name="robots"]');
+    const canonical = page.locator('link[rel="canonical"]');
+    await expect(robots).toHaveAttribute("content", /^index, follow/);
+    await expect(canonical).toHaveAttribute("href", /\/cua-hang$/);
+    await expect(page.getByTestId("desktop-filter-sidebar")).not.toContainText("capacity_ml");
+
+    await page.goto("/tim-kiem?chat-lieu=chu-ne");
+    await expect(page).toHaveURL(/\/cua-hang\?chat-lieu=chu-ne$/);
+    await expect(robots).toHaveAttribute("content", "noindex, follow");
+    await expect(canonical).toHaveCount(0);
+
+    await page.goto("/san-pham?chat-lieu=chu-ne");
+    await expect(page).toHaveURL(/\/cua-hang\?chat-lieu=chu-ne$/);
+
+    const res = await page.goto("/cua-hang?trang=99");
+    expect(res?.status()).toBe(404);
+  });
+
+  test("shop page supports category/collection facets and numeric attr range with type disambiguation", async ({
     page
   }) => {
-    await page.goto("/tim-kiem");
+    await page.goto("/cua-hang");
     await expect(page.getByRole("heading", { name: "Danh mục", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Bộ sưu tập", exact: true })).toBeVisible();
 
@@ -46,7 +86,7 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
     await expect(page.getByTestId("catalog-product-grid")).toContainText("Chén Khải Tử Nê 120ml");
     await expect(page.getByTestId("catalog-product-grid")).not.toContainText("Ấm Văn Lộ Chu Nê");
 
-    await page.goto("/tim-kiem");
+    await page.goto("/cua-hang");
     await page.getByTestId("facet-attr.capacity_ml-am_tu_sa-180").click();
     await expect(page).toHaveURL(/loai=am_tu_sa/);
     await expect(page).toHaveURL(/attr\.capacity_ml=180-180/);
@@ -137,6 +177,13 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
 
     await page.goto("/trang/chinh-sach-doi-tra");
     await expect(page.locator("h1")).toContainText("Chính sách đổi trả");
+
+    await page.goto("/trang/cau-hoi-thuong-gap");
+    await expect(page.locator("h1")).toHaveText("Câu hỏi thường gặp");
+    const answer = page.getByText("Đơn từ 1.000.000 đồng: miễn phí.");
+    await expect(answer).toBeHidden();
+    await page.getByRole("heading", { name: "Phí giao hàng bao nhiêu?" }).click();
+    await expect(answer).toBeVisible();
 
     const notFoundRes = await page.goto("/san-pham/khong-ton-tai-404");
     expect(notFoundRes?.status()).toBe(404);

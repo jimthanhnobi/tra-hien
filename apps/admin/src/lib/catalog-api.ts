@@ -4,6 +4,8 @@ import { AdminApi, ApiError } from "./api";
 
 type Schemas = components["schemas"];
 export type CatalogResource = "categories" | "collections" | "materials" | "artisans";
+/** Collections are emptied and hidden, never deleted. */
+export type DeletableResource = Exclude<CatalogResource, "collections">;
 export type CatalogRow = Schemas["CatalogView"];
 export type ProductRow = Schemas["ProductData"];
 export type ProductDisplay = Pick<ProductRow, "id" | "name" | "skuBase" | "status"> & {
@@ -78,6 +80,12 @@ export class CatalogApi {
   async publish(resource: "materials" | "artisans", id: string, rowVersion: string) {
     return required((await this.api.client.POST(`/api/v1/admin/${resource}/{id}/publish`, { params: { path: { id } }, body: { rowVersion } })).data);
   }
+  async usage(resource: DeletableResource, id: string, signal?: AbortSignal) {
+    return required((await this.api.client.GET(`/api/v1/admin/${resource}/{id}/usage`, { params: { path: { id } }, signal })).data);
+  }
+  async remove(resource: DeletableResource, id: string, body: Schemas["CatalogDeleteRequest"]) {
+    return required((await this.api.client.DELETE(`/api/v1/admin/${resource}/{id}`, { params: { path: { id } }, body })).data);
+  }
   async products(id: string, signal?: AbortSignal) {
     return required((await this.api.client.GET("/api/v1/admin/collections/{id}/products", { params: { path: { id } }, signal })).data);
   }
@@ -91,10 +99,13 @@ export class CatalogApi {
   async orderProducts(id: string, rowVersion: string, items: Schemas["CollectionProductView"][]) {
     return required((await this.api.client.PUT("/api/v1/admin/collections/{id}/products", { params: { path: { id } }, body: { rowVersion, items } })).data);
   }
-  async media(page: number, q: string, signal?: AbortSignal, pageSize = 20, purpose?: string) {
+  async describeMedia(id: string, defaultAlt: string | null) {
+    return required((await this.api.client.PATCH("/api/v1/admin/media/{id}", { params: { path: { id } }, body: { defaultAlt } })).data);
+  }
+  async media(page: number, q: string, signal?: AbortSignal, pageSize = 20, purpose?: string, covers = false) {
     return required(
       (await this.api.client.GET("/api/v1/admin/media", {
-        params: { query: { page, pageSize, ...(q ? { q } : {}), ...(purpose ? { purpose } : {}) } },
+        params: { query: { page, pageSize, ...(q ? { q } : {}), ...(purpose ? { purpose } : {}), ...(covers ? { covers } : {}) } },
         signal
       })).data
     );

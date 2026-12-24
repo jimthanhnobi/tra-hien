@@ -205,3 +205,25 @@ export function InlineLoading({
     </div>
   );
 }
+
+export interface PanelLoadingProps {
+  label?: string;
+  /** How many grey rows stand for the content; pick about the height of what is coming. */
+  rows?: number;
+  className?: string;
+}
+
+/** Waiting state of a whole panel or form: the same grey blocks as the page and table skeletons. */
+export function PanelLoading({ label = "Đang tải dữ liệu…", rows = 4, className }: PanelLoadingProps) {
+  return (
+    <div role="status" aria-busy="true" className={cn("min-w-0 space-y-4 py-2", className)}>
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }).map((_, index) => (
+        <div key={index} className="space-y-2">
+          <div className="h-3 w-24 animate-pulse rounded bg-[var(--border-soft)]" />
+          <div className="h-9 w-full animate-pulse rounded-[var(--radius)] bg-[var(--accent)]" />
+        </div>
+      ))}
+    </div>
+  );
+}

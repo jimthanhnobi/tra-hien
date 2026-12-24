@@ -25,6 +25,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   X
 } from "lucide-react";
 import {
@@ -314,39 +315,16 @@ function applyExpandedOverrides(
   return changed ? next : ids;
 }
 
-function matchProductTypeForRoot(
-  types: readonly TypeRow[],
-  rootName: string
-): TypeRow | null {
-  if (types.length === 0) return null;
-  const normalizedRoot = normalizeSearchText(rootName);
-
-  if (normalizedRoot) {
-    const exact = types.find(
-      (item) => normalizeSearchText(item.name) === normalizedRoot
-    );
-    if (exact) return exact;
-
-    const contains = types.find((item) => {
-      const normalizedType = normalizeSearchText(item.name);
-      return (
-        normalizedType.includes(normalizedRoot) ||
-        normalizedRoot.includes(normalizedType)
-      );
-    });
-    if (contains) return contains;
-
-    const rootTokens = normalizedRoot.split(/\s+/).filter((token) => token.length >= 2);
-    if (rootTokens.length > 0) {
-      const tokenMatch = types.find((item) => {
-        const typeTokens = normalizeSearchText(item.name).split(/\s+/);
-        return rootTokens.some((token) => typeTokens.includes(token));
-      });
-      if (tokenMatch) return tokenMatch;
-    }
-  }
-
-  return types.find((item) => item.isActive) ?? types[0] ?? null;
+/** The type named like the root category: "Chén" is "Chén/Ly", "Ấm Tử Sa 135" is "Ấm tử sa", but "Trầm" is not "Xông trầm". */
+export function matchProductTypeByName<T extends { name: string }>(types: readonly T[], rootName: string): T | null {
+  const words = (value: string) => `${normalizeSearchText(value).replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const root = words(rootName);
+  if (root === " ") return null;
+  return (
+    types.find((item) => words(item.name) === root) ??
+    types.find((item) => root.startsWith(words(item.name)) || words(item.name).startsWith(root)) ??
+    null
+  );
 }
 
 function formatAttributeDataType(attribute: AttributeRow): string {
@@ -614,6 +592,7 @@ const CategoryDirectoryRow = memo(function CategoryDirectoryRow({
 });
 
 interface CategoryContextAttributesCardProps {
+  readonly onDelete: (row: CatalogRow) => void;
   readonly selectedMeta: CategoryNodeMeta | null;
   readonly selectedMedia?: CatalogMediaThumb;
   readonly writable: boolean;
@@ -626,7 +605,8 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
   selectedMedia,
   writable,
   onEdit,
-  onAddChild
+  onAddChild,
+  onDelete
 }: CategoryContextAttributesCardProps) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new CatalogApi(admin), [admin]);
@@ -644,9 +624,22 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
     [typesQuery.data?.items]
   );
 
+  const selectedId = selectedMeta?.row.id ?? "";
+  const usage = useQuery({
+    queryKey: ["catalog", "categories", selectedId, "usage"],
+    enabled: Boolean(selectedId),
+    queryFn: ({ signal }) => api.usage("categories", selectedId, signal),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false
+  }).data?.usage;
+
+  // By name first; otherwise the type that the products in this category really have.
   const matchedType = useMemo(
-    () => matchProductTypeForRoot(types, selectedMeta?.rootName ?? ""),
-    [types, selectedMeta?.rootName]
+    () =>
+      matchProductTypeByName(types, selectedMeta?.rootName ?? "") ??
+      types.find((item) => item.id === usage?.mainProductTypeId) ??
+      null,
+    [types, selectedMeta?.rootName, usage?.mainProductTypeId]
   );
 
   const attrsQuery = useQuery({
@@ -716,6 +709,11 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
                 <span className="shrink-0 rounded bg-[var(--accent)] px-1.5 py-px text-[10.5px] font-medium text-[var(--fg-2)]">
                   Cấp {selectedMeta.depth}
                 </span>
+                {usage && (
+                  <span className="shrink-0 text-[11px] text-[var(--muted)] tabular-nums">
+                    {Number(usage.productCount)} sản phẩm
+                  </span>
+                )}
               </div>
               <p
                 title={selectedMeta.breadcrumb}
@@ -773,6 +771,19 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
                 <span>Thêm con</span>
               </Button>
             )}
+
+            {writable && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Xóa ${selectedRow.name}`}
+                onClick={() => onDelete(selectedRow)}
+                className="text-[var(--muted)] hover:text-[var(--bad-fg)]"
+              >
+                <Trash2 size={12} aria-hidden="true" />
+                <span>Xóa</span>
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -795,7 +806,8 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
           </p>
         ) : !matchedType ? (
           <p className="text-[12.5px] text-[var(--muted)]">
-            Chưa có loại sản phẩm nào. Tạo mới tại mục{" "}
+            {types.length === 0 ? "Chưa có loại sản phẩm nào." : "Danh mục này chưa có loại sản phẩm tương ứng, nên chưa có bộ thuộc tính riêng."}{" "}
+            Tạo mới tại mục{" "}
             <Link href="/catalog/product-types" className="font-medium text-[var(--primary)] hover:underline">
               Loại SP & Thuộc tính
             </Link>
@@ -1139,6 +1151,7 @@ export interface CategoryTreeViewProps {
   readonly onRetry: () => void;
   readonly onEdit: (id: string) => void;
   readonly onAddChild: (parent: CatalogRow) => void;
+  readonly onDelete: (row: CatalogRow) => void;
   readonly onCreateRoot: () => void;
 }
 
@@ -1154,6 +1167,7 @@ export function CategoryTreeView({
   onRetry,
   onEdit,
   onAddChild,
+  onDelete,
   onCreateRoot
 }: CategoryTreeViewProps) {
   const [searchInput, setSearchInput] = useState("");
@@ -1221,9 +1235,19 @@ export function CategoryTreeView({
         ),
         dividerBefore: !canAddChild,
         onSelect: () => onEdit(row.id)
-      }
+      },
+      ...(writable
+        ? [
+            {
+              id: "delete",
+              label: "Xóa danh mục",
+              icon: <Trash2 size={14} aria-hidden="true" />,
+              onSelect: () => onDelete(row)
+            }
+          ]
+        : [])
     ];
-  }, [contextMenu.state, writable, onAddChild, onEdit]);
+  }, [contextMenu.state, writable, onAddChild, onEdit, onDelete]);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -1559,6 +1583,7 @@ export function CategoryTreeView({
           writable={writable}
           onEdit={onEdit}
           onAddChild={onAddChild}
+          onDelete={onDelete}
         />
 
         <EditorialHealthCard mediaMap={mediaMap} />

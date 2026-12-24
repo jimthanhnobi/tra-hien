@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { StoreImage } from "@/components/store-image";
 import { notFound } from "next/navigation";
 import {
@@ -20,6 +19,7 @@ import {
 } from "@/components/editorial-article-card";
 import { JsonLdScript } from "@/components/json-ld";
 import { RichHtml } from "@/components/rich-html";
+import { Pagination } from "@/components/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -183,24 +183,13 @@ export default async function AuthorDetailPage({
           <p className="text-sm text-[#474747]">Chưa có bài viết đã xuất bản.</p>
         )}
 
-        {totalPages > 1 ? (
-          <nav aria-label="Phân trang bài viết tác giả" className="flex flex-wrap justify-center gap-2 pt-4">
-            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((p) => (
-              <Link
-                key={p}
-                href={p === 1 ? `/tac-gia/${slug}` : `/tac-gia/${slug}?trang=${p}`}
-                aria-current={p === page ? "page" : undefined}
-                className={`rounded-[2px] px-3.5 py-2 text-sm font-medium transition-colors ${
-                  p === page
-                    ? "bg-[#3B1F11] text-white"
-                    : "border border-[#EAEAEA] bg-white text-[#0A0A0A] hover:border-[#3B1F11] hover:text-[#3B1F11]"
-                }`}
-              >
-                {p}
-              </Link>
-            ))}
-          </nav>
-        ) : null}
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          hrefFor={(p) => (p === 1 ? `/tac-gia/${slug}` : `/tac-gia/${slug}?trang=${p}`)}
+          label="Phân trang bài viết tác giả"
+          className="pt-4"
+        />
       </section>
     </div>
   );

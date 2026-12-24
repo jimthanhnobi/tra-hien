@@ -37,6 +37,7 @@ import {
   type CustomerPermissions,
   type CustomerSort
 } from "../../lib/customers-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -121,6 +122,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
     queryKey: customerTagsKey,
     queryFn: ({ signal }) => api.listTags(signal),
     enabled: perms.canManageTags,
+    ...keepListWarm,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
@@ -190,6 +192,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
         : api.listCustomers(queryParams, signal),
     enabled: !hasFilterError,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });

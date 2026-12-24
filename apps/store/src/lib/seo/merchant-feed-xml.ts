@@ -40,7 +40,8 @@ function resolveAbsoluteItemUrl(cleanOrigin: string, path: string): string {
  * - Omits optional tags (item_group_id, image_link, additional_image_link, sale_price,
  *   sale_price_effective_date, google_product_category, product_type, shipping_weight,
  *   material, size) when null/empty/non-positive while keeping the item in the feed.
- * - Always emits <g:brand>, <g:condition>new</g:condition>, and <g:identifier_exists>no</g:identifier_exists>.
+ * - Always emits <g:condition>new</g:condition> and <g:identifier_exists>no</g:identifier_exists>.
+ * - Never emits <g:brand>: the shop resells the products and is not their manufacturer.
  */
 export function renderGoogleMerchantFeedXml(
   siteUrl: string,
@@ -103,8 +104,6 @@ export function renderGoogleMerchantFeedXml(
     }
 
     lines.push(`      <g:condition>${safeXmlText(item.condition?.trim() || "new")}</g:condition>`);
-    const itemBrand = item.brand?.trim() || channelBrand;
-    lines.push(`      <g:brand>${safeXmlText(itemBrand)}</g:brand>`);
     lines.push(`      <g:identifier_exists>${item.identifierExists ? "yes" : "no"}</g:identifier_exists>`);
 
     if (item.googleProductCategory?.trim()) {

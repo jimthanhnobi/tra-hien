@@ -84,7 +84,7 @@ export async function startEphemeralPostgres(repoRoot) {
     let ready = false;
     while (Date.now() < readyDeadline) {
       try {
-        execCmd("docker", ["exec", containerName, "pg_isready", "-U", "postgres", "-q"]);
+        execCmd("docker", ["exec", containerName, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-q"]);
         ready = true;
         break;
       } catch {

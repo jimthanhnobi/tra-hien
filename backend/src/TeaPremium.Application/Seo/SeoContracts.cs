@@ -90,7 +90,7 @@ public static class SeoAuditCodes
         TitleLengthOutOfRange => "Độ dài tiêu đề ngoài khuyến nghị (10–60 ký tự)",
         DescriptionLengthOutOfRange => "Độ dài mô tả ngoài khuyến nghị (50–160 ký tự)",
         FewProductImages => "Sản phẩm có ít hơn 3 ảnh",
-        CoverImageTooSmall => "Ảnh bìa cạnh ngắn dưới 1200 px",
+        CoverImageTooSmall => "Ảnh bìa cạnh ngắn dưới 500 px",
         OrphanPage => "Trang mồ côi (thiếu liên kết nội bộ)",
         LandingBelowMinimumProducts => "Trang chủ đề dưới 4 sản phẩm khớp",
         SoldUniqueExpiringSoon => "Hàng độc bản đã bán sắp hết hạn giữ (<=30 ngày)",

@@ -829,7 +829,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: "2026-12-01T00:00:00Z",
               salePriceEndsAt: "2026-12-31T16:59:59Z",
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -853,7 +852,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -877,7 +875,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -901,7 +898,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: null,
               productType: "Chén trà",
@@ -925,7 +921,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: cacheHasSale ? "2026-12-01T00:00:00Z" : null,
               salePriceEndsAt: cacheHasSale ? "2026-12-31T16:59:59Z" : null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Ấm tử sa",
@@ -1030,7 +1025,7 @@ const server = http.createServer(async (req, res) => {
       facets: [
         { key: "category", value: "am-tu-sa", label: "Ấm tử sa", productCount: 2, type: null },
         { key: "category", value: "chen-tra", label: "Chén trà", productCount: 1, type: null },
-        { key: "collection", value: "qua-tang-cao-cap", label: "Quà tặng cao cấp", productCount: 3, type: null },
+        { key: "collection", value: "qua-tang-cao-cap", label: "Quà tặng cao cấp", productCount: 2, type: null },
         { key: "type", value: "am_tu_sa", label: "Ấm tử sa", productCount: 2, type: null },
         { key: "type", value: "chen_tra", label: "Chén trà", productCount: 1, type: null },
         { key: "material", value: "chu-ne", label: "Chu Nê", productCount: 2, type: null },
@@ -1515,7 +1510,7 @@ const server = http.createServer(async (req, res) => {
       summary: "Tuyển chọn ấm tử sa Nghi Hưng nguyên khoáng.",
       descriptionHtml: "<p>Khám phá các dòng ấm tử sa chu nê, tử nê và đoạn nê tuyển chọn tại Trà Tâm Giao.</p>",
       bodyHtml: "<h2>Hướng dẫn chọn ấm tử sa</h2><p>Chọn dung tích theo số người thưởng trà và chất đất theo dòng trà yêu thích.</p>",
-      image: null,
+      image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm tử sa Chu Nê trên bàn trà", width: 800, height: 600 },
       kind: null,
       ancestors: [{ name: "Trà cụ", slug: "tra-cu" }],
       relatedArticles: [
@@ -1539,7 +1534,7 @@ const server = http.createServer(async (req, res) => {
       summary: "Bộ trà cụ biếu tặng sang trọng và tinh tế.",
       descriptionHtml: "<p>Quà tặng trà cụ kèm hộp gỗ chỉn chu.</p>",
       bodyHtml: null,
-      image: null,
+      image: { url: `${imgBase}/teapot-2.webp`, alt: "Hộp quà ấm tử sa", width: 800, height: 600 },
       kind: null,
       ancestors: [],
       relatedArticles: [],
@@ -1812,6 +1807,20 @@ const server = http.createServer(async (req, res) => {
       contentHtml: "<p>Trà Tâm Giao hỗ trợ đổi mới hoặc hoàn tiền trong 7 ngày nếu trà cụ bị vỡ, nứt hoặc lỗi do vận chuyển có video mở hộp.</p>",
       seoTitle: "Chính sách đổi trả",
       seoDescription: "Chính sách đổi trả tại Trà Tâm Giao",
+      updatedAt: "2026-12-01T00:00:00Z"
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/pages/cau-hoi-thuong-gap") {
+    sendJson(res, 200, {
+      slug: "cau-hoi-thuong-gap",
+      title: "Câu hỏi thường gặp",
+      kind: "custom",
+      contentHtml:
+        "<h2>Giao hàng</h2><h3>Phí giao hàng bao nhiêu?</h3><p>Đơn từ 1.000.000 đồng: miễn phí.</p><h2>Đổi hàng</h2><h3>Báo lỗi trong bao lâu?</h3><p>Trong vòng 7 ngày.</p>",
+      seoTitle: "Câu hỏi thường gặp",
+      seoDescription: "Giải đáp khi mua ấm tử sa",
       updatedAt: "2026-12-01T00:00:00Z"
     });
     return;

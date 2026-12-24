@@ -193,6 +193,15 @@ export async function getStoreProducts(
   });
 }
 
+/**
+ * `/cua-hang` follows the category rule of 09-seo.md §2: noindex and out of the sitemap while the shop is empty.
+ * An upstream failure counts as "has products" so a short outage never drops the page from Google.
+ */
+export async function hasVisibleStoreProducts(): Promise<boolean> {
+  const { data } = await getStoreProducts(new URLSearchParams({ page: "1", pageSize: "1" }));
+  return !data || Number(data.totalItems) > 0;
+}
+
 export async function getStoreProductDetail(slug: string): Promise<ServerFetchResult<StoreProductDetail>> {
   return serverStoreFetch<StoreProductDetail>(
     `/api/v1/store/products/${encodeURIComponent(slug)}`,

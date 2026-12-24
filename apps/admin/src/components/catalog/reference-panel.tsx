@@ -40,7 +40,7 @@ import {
   CopyableText,
   EmptyState,
   FormErrorBanner,
-  InlineLoading,
+  PanelLoading,
   Input,
   Modal,
   PageHeader,
@@ -1275,7 +1275,7 @@ function ReferenceEditorDrawer({
         }
       >
       {id !== "new" && query.isPending ? (
-        <InlineLoading label="Đang tải thông tin…" />
+        <PanelLoading label="Đang tải thông tin…" rows={5} />
       ) : id !== "new" && query.isError && !query.data ? (
         <div className="space-y-3">
           <FormErrorBanner

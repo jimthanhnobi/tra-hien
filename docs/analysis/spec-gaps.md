@@ -164,3 +164,28 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-DEPLOY-03` | `DESIGN_RISK` | `06-infrastructure.md` §7 bước 7 dựa vào migration additive nhưng không có kiểm tra tự động cho tính chất này. | A (đang dùng): chặn sửa migration cũ, liệt kê migration mới trong tóm tắt trước khi duyệt, người review PR kiểm additive. B: thêm bộ kiểm SQL phá hủy vào CI ở chore riêng. | `PROPOSED` |
 | `GAP-DEPLOY-04` | `CONFIRMED_CONFLICT` | `09-seo.md:189` (`BR-SEO-85`) và `07-roadmap.md:152` (`AC-P3-08`) yêu cầu Lighthouse Performance ≥ 85 ở cả trang sản phẩm. Trên GitHub Actions của PR deploy, trung vị trang sản phẩm là 80 và 83. | A (đang dùng): tạm hạ riêng trang sản phẩm xuống 75, ba trang còn lại giữ 85. Trả về 85 cùng đợt tối ưu tốc độ sau khi Owner sửa xong giao diện. B: tối ưu trước khi deploy. | A: `OWNER_APPROVED` tạm thời (`22/12/2026`). `AC-P3-08` chưa đạt cho trang sản phẩm tới khi trả về 85. |
 | `GAP-DEPLOY-05` | `MISSING_CONTRACT` | `06-infrastructure.md:8,23,244` chỉ mô tả website đứng sau Cloudflare, cổng 80/443 chỉ mở cho dải IP Cloudflare. Owner muốn có đường chạy dự phòng khi Cloudflare gặp sự cố. | A (đang dùng): mặc định vẫn đúng spec, thêm lệnh `teapremium-release edge direct` để mở cổng và tự cấp chứng chỉ khi cần. B: không có dự phòng. | `OWNER_APPROVED` về yêu cầu dự phòng (`22/12/2026`). Sửa câu chữ spec: `PROPOSED`. |
+
+## SEO sản phẩm và thông tin cửa hàng (`23/12/2026`)
+
+> Owner duyệt sửa cả code và `docs/spec/` trong phiên `23/12/2026`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-SEO-COVER-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-84`, `BR-SEO-60`) cảnh báo ảnh bìa dưới 1200 px, trong khi ảnh nhà cung cấp phần lớn là 800×800. | Cảnh báo khi cạnh ngắn dưới 500 px. Mức 1200 px chỉ còn là khuyến nghị, không cảnh báo. | `OWNER_APPROVED` |
+| `GAP-SEO-BRAND-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-80`) gửi tên shop làm `g:brand`, nhưng shop bán lại và không sản xuất ấm. | Bỏ `g:brand` khỏi feed và bỏ `brand` khỏi `StoreMerchantFeedItem`. Tên kênh feed giữ nguyên. | `OWNER_APPROVED` |
+| `GAP-SEO-PREVIEW-01` | `MISSING_CONTRACT` | `09-seo.md` §2 chưa có quy định về ảnh lớn trên Google. | Trang được index kèm `max-image-preview:large`. | `OWNER_APPROVED` |
+| `GAP-SEO-EMPTYCAT-01` | `MISSING_CONTRACT` | `09-seo.md` §2 cho index mọi danh mục visible, kể cả danh mục chưa có sản phẩm. | Danh mục chưa có sản phẩm hiển thị: `noindex,follow` và không vào sitemap. Danh mục vẫn hiện trong menu và tự được index khi có sản phẩm. | `OWNER_APPROVED` |
+| `GAP-SEO-ALLPRODUCTS-01` | `MISSING_CONTRACT` | `09-seo.md` §1 và §2 không có trang liệt kê toàn bộ sản phẩm. Các nút "Xem tất cả sản phẩm" phải trỏ tạm vào `/tim-kiem` (noindex). | Thêm trang Cửa hàng `/cua-hang`: index theo cùng luật với danh mục, có trong `sitemap-pages.xml`; URL có bộ lọc/sắp xếp vẫn `noindex,follow`. `/tim-kiem` không có từ khóa và `/san-pham` không có slug chuyển về `/cua-hang`. | `OWNER_APPROVED` (`24/12/2026`) |
+| `GAP-SETTINGS-SITE-01` | `MISSING_CONTRACT` | API `settings/site` đã có, nhưng Admin chưa có màn hình nhập và API từ chối giá trị trống. | Thêm màn hình `/settings`. Các mục `site.*` nhận `null` để xóa, riêng `site.name` thì không. | `OWNER_APPROVED` về màn hình nhập; cách xóa bằng `null` là `IMPLEMENTED_BUT_NOT_CONFIRMED` |
+| `GAP-MEDIA-READ-01` | `CONFIRMED_CONFLICT` | `docs/plans/p1-02-implementation.md` giới hạn 2 lượt đồng thời cho mọi đường dẫn `admin/media`, nên danh sách ảnh trả `429` khi mở vài trang cùng lúc. | Tải ảnh lên giữ giới hạn 2. `GET admin/media` chỉ đọc DB nên dùng giới hạn riêng: 8 lượt đồng thời, chờ tối đa 32 lượt. | `PROPOSED` |
+| `GAP-INV-SUMMARY-01` | `MISSING_CONTRACT` | `05-api.md` §4.3 chỉ trả tồn từng biến thể. Owner cần xem tổng số lượng và tổng tiền hàng tồn ngay tại màn hình Tồn kho. | Thêm `GET admin/inventory/summary?q=&status=&type=` (`inventory.read` + `inventory.write`), cùng bộ lọc với danh sách. Tiền theo giá vốn bình quân và theo giá niêm yết chỉ trả khi có `costs.read`. Biến thể thiếu giá được đếm riêng, không tính vào tiền. | Yêu cầu hiển thị tổng: `OWNER_APPROVED`. Dòng tiền theo giá niêm yết: `IMPLEMENTED_BUT_NOT_CONFIRMED`. Bổ sung `05-api.md`: `PROPOSED`. |
+
+## Mã sản phẩm và thư mục ảnh (`24/12/2026`)
+
+> Owner duyệt sửa cả code và `docs/spec/` trong phiên `24/12/2026`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CAT-SKU-01` | `CONFIRMED_CONFLICT` | `04-business-rules.md` (`BR-CAT-14`) sinh mã `AM-TN-0001`, Owner không nhớ được sản phẩm qua mã. | Mã đọc từ tên: `ATS-PHUCVAN-BC-DN-275`; trùng thì thêm `-2`, `-3`. Migration `202612240900_P1_05_NamedProductSku` nới `ck_products_sku_base`; mã đã cấp không đổi. | `OWNER_APPROVED`; bỏ hẳn phần đất/dung tích khi chưa biết là `IMPLEMENTED_BUT_NOT_CONFIRMED` |
+| `GAP-CAT-PREFIX-01` | `DESIGN_RISK` | Loại `teapot` đã seed ở production mang tiền tố `AM`, tên "Ấm". Seed không ghi đè dữ liệu Owner. | Seed mới dùng `ATS`, "Ấm tử sa". Khi đưa lên production, Owner đổi tiền tố và tên loại này trong Admin trước khi nhập sản phẩm. | `OPEN` |
+| `GAP-MEDIA-FOLDER-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-82`) gom mọi ảnh vào `catalog/{slug}`, khó tìm theo loại hàng và theo mã. | `san-pham/{loại}/{mã}/…`, các mục khác có thư mục riêng, file đánh số thứ tự. | `OWNER_APPROVED` |

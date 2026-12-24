@@ -31,6 +31,7 @@ import {
   type FinancePeriod,
   type FinancePermissions
 } from "../../lib/finance-utils";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Alert,
   Badge,
@@ -191,6 +192,7 @@ export function ExpensesTab({
       ),
     enabled: permissions.canReadFinance,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
@@ -199,6 +201,7 @@ export function ExpensesTab({
     queryKey: marketingQueryKeys.campaignOptions,
     queryFn: ({ signal }) => marketingApi.listCampaigns({ page: 1, pageSize: 100 }, signal),
     enabled: permissions.canWriteMarketingCampaigns && permissions.canSpendMarketing,
+    ...keepListWarm,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });

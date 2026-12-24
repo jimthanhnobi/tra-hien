@@ -15,7 +15,7 @@ public sealed class ContentRouting(AppDbContext db, ICatalogStore graphStore, IU
     IClock clock, IAuditContext actor, RedirectLookupCache cache, RedirectHits hits)
 {
     private static readonly HashSet<string> LiveRoots = new(StringComparer.Ordinal)
-        { "/", "/kien-thuc", "/tim-kiem", "/gio-hang", "/thanh-toan", "/tai-khoan", "/tra-cuu-don" };
+        { "/", "/cua-hang", "/chat-lieu", "/nghe-nhan", "/kien-thuc", "/tim-kiem", "/gio-hang", "/thanh-toan", "/tai-khoan", "/tra-cuu-don" };
 
     public static bool CanonicalPath(string? path)
     {

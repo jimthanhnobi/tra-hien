@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getPublicSettings, getStoreProducts } from "@/lib/server-api";
 import { buildNoIndexMetadata } from "@/lib/seo/metadata";
 import {
   buildBackendProductQuery,
+  buildCatalogHref,
   parseCatalogSearchParams,
   type RawSearchParams
 } from "@/lib/catalog-query";
@@ -25,6 +27,9 @@ export default async function SearchPage({
 }) {
   const raw = await searchParams;
   const filterState = parseCatalogSearchParams(raw);
+  // Không có từ khóa thì đây là xem hàng, không phải tìm kiếm.
+  if (!filterState.q) redirect(buildCatalogHref("/cua-hang", filterState));
+
   const productsRes = await getStoreProducts(buildBackendProductQuery(filterState), {
     noStore: true
   });
@@ -40,19 +45,17 @@ export default async function SearchPage({
         />
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h1 className="text-2xl font-bold text-[var(--primary)] sm:text-3xl">
-            {filterState.q ? `Kết quả tìm kiếm cho “${filterState.q}”` : "Tìm kiếm trà cụ"}
+            {`Kết quả tìm kiếm cho “${filterState.q}”`}
           </h1>
-          {filterState.q ? (
-            <Link
-              href="/tim-kiem"
-              className="text-xs font-semibold text-[var(--tea)] transition-colors hover:text-[var(--primary)]"
-            >
-              Xóa từ khóa
-            </Link>
-          ) : null}
+          <Link
+            href="/cua-hang"
+            className="text-xs font-semibold text-[var(--tea)] transition-colors hover:text-[var(--primary)]"
+          >
+            Xóa từ khóa
+          </Link>
         </div>
 
-        <MobileSearchForm initialQuery={filterState.q ?? ""} />
+        <MobileSearchForm initialQuery={filterState.q} />
       </div>
 
       <CatalogBrowser

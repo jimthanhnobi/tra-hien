@@ -216,7 +216,7 @@ internal static class CatalogInventoryModel
         {
             b.ToTable("products", "catalog", t =>
             {
-                t.HasCheckConstraint("ck_products_sku_base", "sku_base ~ '^[A-Z]{2,4}-[A-Z]{2,3}-[0-9]{4,}$' AND length(sku_base) <= 40");
+                t.HasCheckConstraint("ck_products_sku_base", "sku_base ~ '^[A-Z0-9][A-Z0-9-]{1,39}$'");
                 t.HasCheckConstraint("ck_products_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
                 t.HasCheckConstraint("ck_products_name", "length(name) BETWEEN 2 AND 200");
                 t.HasCheckConstraint("ck_products_word_count", "description_word_count >= 0");

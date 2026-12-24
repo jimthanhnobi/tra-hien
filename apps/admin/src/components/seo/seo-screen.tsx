@@ -30,6 +30,7 @@ import {
   type SelectOption,
   type SummarySegment
 } from "../ui/index";
+import { keepListWarm } from "../../lib/query-cache";
 
 type Schema = components["schemas"];
 type SeoAuditReport = Schema["SeoAuditReport"];
@@ -119,6 +120,7 @@ function SeoAuditTab() {
 
   const auditQuery = useQuery<SeoAuditReport>({
     queryKey: ["seo", "audit", level, type],
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -455,6 +457,7 @@ function NotFoundLogsTab() {
 
   const listQuery = useQuery<NotFoundLogList>({
     queryKey: ["seo", "not-found", resolved, pagination],
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,

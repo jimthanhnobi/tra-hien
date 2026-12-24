@@ -53,7 +53,7 @@ import {
   EmptyState,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   PageHeader,
   RECEIPT_STATUS_BADGE,
@@ -144,7 +144,7 @@ export function ReceiptDetail({
   });
 
   if (query.isPending) {
-    return <InlineLoading label="Đang tải phiếu nhập…" />;
+    return <PanelLoading label="Đang tải phiếu nhập…" rows={6} />;
   }
 
   if (query.isError) {

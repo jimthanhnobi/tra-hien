@@ -24,7 +24,7 @@ export function ThinDescriptionNote({ product }: { product: Product }) {
   if (!thinDescription(product)) return null;
   return (
     <Alert tone="warn" role="status">
-      Mô tả đã lưu có <strong>{product.descriptionWordCount ?? "dưới 150"} từ</strong>. Bạn vẫn
+      Mô tả chi tiết có <strong>{product.descriptionWordCount ?? "dưới 150"} từ</strong>. Bạn vẫn
       có thể công khai nếu đủ điều kiện. Hệ thống tự áp dụng noindex cho đến khi mô tả có ít nhất
       150 từ. Cờ noindex thủ công được giữ riêng.
     </Alert>

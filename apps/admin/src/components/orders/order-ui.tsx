@@ -26,7 +26,7 @@ import {
   DateTimePicker,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   Select,
   StatusBadge,
@@ -421,7 +421,7 @@ export function OrderLoad({
   loadingLabel?: string;
   children: ReactNode;
 }) {
-  if (pending) return <InlineLoading label={loadingLabel} />;
+  if (pending) return <PanelLoading label={loadingLabel} rows={5} />;
   if (error) {
     return (
       <div className="space-y-3 py-2">

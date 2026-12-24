@@ -16,6 +16,8 @@ using TeaPremium.Infrastructure.Persistence;
 namespace TeaPremium.IntegrationTests;
 
 // P1-02: real restricted tp_app login + real PG17 + real IAM/CSRF and decoder; only R2 is fake.
+// Shares the admin media limiter (2 permits, no queue) on the shared host; never run these classes in parallel.
+[Collection("AdminMediaUploads")]
 public sealed class MediaApiTests(PlatformDatabaseFixture fixture) : IClassFixture<PlatformDatabaseFixture>
 {
     private const string Root = "/api/v1/admin/media";
@@ -85,6 +87,82 @@ public sealed class MediaApiTests(PlatformDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(1, await db.Set<MediaAsset>().CountAsync()); Assert.Single(h.Storage.Assets);
         Assert.False(db.Database.HasPendingModelChanges());
         foreach (var response in results) response.Dispose();
+    }
+
+    [Fact]
+    public async Task CoverDescriptionIsTrimmedClearedLimitedAndNeverAcceptedForPrivateFiles()
+    {
+        await using var h = await Harness.CreateAsync(fixture);
+        var intent = await h.IntentAsync(); await h.StageAsync(intent.UploadId);
+        using (var done = await h.CompleteAsync(intent.UploadId)) Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        var path = $"{Root}/{intent.UploadId}";
+        using (var saved = await h.App.MutateAsync(HttpMethod.Patch, path, new { defaultAlt = "  Ấm tử sa dáng Tây Thi  " }))
+        {
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.Equal("Ấm tử sa dáng Tây Thi", (await saved.Content.ReadFromJsonAsync<AssetView>())!.DefaultAlt);
+        }
+        using (var tooLong = await h.App.MutateAsync(HttpMethod.Patch, path, new { defaultAlt = new string('a', 126) })) Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        using (var missing = await h.App.MutateAsync(HttpMethod.Patch, $"{Root}/{Guid.NewGuid()}", new { defaultAlt = "x" })) Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using (var cleared = await h.App.MutateAsync(HttpMethod.Patch, path, new { defaultAlt = " " })) Assert.Null((await cleared.Content.ReadFromJsonAsync<AssetView>())!.DefaultAlt);
+        await using (var db = h.App.OwnerContext())
+        { await db.Set<MediaAsset>().Where(x => x.Id == intent.UploadId).ExecuteUpdateAsync(x => x.SetProperty(a => a.Purpose, "evidence")); }
+        using (var hidden = await h.App.MutateAsync(HttpMethod.Patch, path, new { defaultAlt = "x" })) Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        var content = await h.CreateStaffAsync("sales"); await h.App.LoginAsync(content, P009Harness.Password + "-Changed");
+        await using (var db = h.App.OwnerContext())
+        { await db.Set<MediaAsset>().Where(x => x.Id == intent.UploadId).ExecuteUpdateAsync(x => x.SetProperty(a => a.Purpose, "catalog")); }
+        using var denied = await h.App.MutateAsync(HttpMethod.Patch, path, new { defaultAlt = "x" }); Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+    [Fact]
+    public async Task CoversFilterReturnsOnlyPicturesThatStandForACatalogEntry()
+    {
+        await using var h = await Harness.CreateAsync(fixture);
+        var cover = await h.IntentAsync(); await h.StageAsync(cover.UploadId); using (var done = await h.CompleteAsync(cover.UploadId)) done.EnsureSuccessStatusCode();
+        var other = await h.IntentAsync(); await h.StageAsync(other.UploadId); using (var done = await h.CompleteAsync(other.UploadId)) done.EnsureSuccessStatusCode();
+        await using (var db = h.App.OwnerContext())
+        {
+            db.Add(new Category { Id = Guid.CreateVersion7(), Name = "Ấm có ảnh", Slug = "am-co-anh-" + cover.UploadId.ToString("N"), Status = "hidden", CoverMediaId = cover.UploadId });
+            await db.SaveChangesAsync();
+        }
+        var page = (await h.App.Client.GetFromJsonAsync<MediaPage>($"{Root}?purpose=catalog&covers=true&pageSize=100"))!;
+        Assert.Contains(page.Items, x => x.Id == cover.UploadId); Assert.DoesNotContain(page.Items, x => x.Id == other.UploadId);
+    }
+    [Fact]
+    public async Task ProductPhotosAreNumberedInsideTheirTypeAndSkuFolderAndContentPhotosInsideTheirSection()
+    {
+        await using var h = await Harness.CreateAsync(fixture);
+        var type = Guid.CreateVersion7(); var product = Guid.CreateVersion7();
+        await h.App.ExecuteAsync($"""
+INSERT INTO catalog.product_types(id,code,name,sku_prefix) VALUES ('{type}','folder_teapot','Ấm tử sa','ATS');
+INSERT INTO catalog.products(id,product_type_id,sku_base,slug,name) VALUES ('{product}','{type}','ATS-TAYTHI-LN-200','am-tu-sa-tay-thi','Ấm tử sa Tây Thi');
+""");
+        async Task<HttpResponseMessage> Send(object target) => await h.App.MutateAsync(HttpMethod.Post, Root + "/upload-intents",
+            System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(target))!.AsObject()
+                .Concat(new Dictionary<string, System.Text.Json.Nodes.JsonNode?> { ["fileName"] = "private-filename.png", ["mimeType"] = "image/png", ["byteSize"] = 127 })
+                .ToDictionary(x => x.Key, x => x.Value?.DeepClone()));
+        async Task<string> Key(object target)
+        {
+            using var response = await Send(target); Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var id = (await response.Content.ReadFromJsonAsync<UploadIntent>())!.UploadId;
+            await using var db = h.App.OwnerContext(); return (await db.Set<UploadSession>().SingleAsync(x => x.Id == id)).StorageKey;
+        }
+        Assert.Equal("san-pham/am-tu-sa/ats-taythi-ln-200/am-tu-sa-tay-thi-1.png", await Key(new { purpose = "catalog", productId = product }));
+        // A renamed product keeps its folder and its numbering.
+        await h.App.ExecuteAsync($"UPDATE catalog.products SET slug='tay-thi-moi' WHERE id='{product}'");
+        Assert.Equal("san-pham/am-tu-sa/ats-taythi-ln-200/tay-thi-moi-2.png", await Key(new { purpose = "catalog", productId = product }));
+        Assert.Equal("bai-viet/cach-pha-tra/cach-pha-tra-1.png", await Key(new { purpose = "content", folder = "bai-viet", slugHint = "cach-pha-tra" }));
+        Assert.Equal("bai-viet/cach-pha/cach-pha-1.png", await Key(new { purpose = "content", folder = "bai-viet", slugHint = "cach-pha" }));
+        Assert.Equal("bai-viet/cach-pha-tra/cach-pha-tra-2.png", await Key(new { purpose = "content", folder = "bai-viet", slugHint = "cach-pha-tra" }));
+        foreach (var (target, status) in new (object, HttpStatusCode)[]
+        {
+            (new { purpose = "catalog", folder = "san-pham", slugHint = "x" }, HttpStatusCode.BadRequest),
+            (new { purpose = "catalog", folder = "../x", slugHint = "x" }, HttpStatusCode.BadRequest),
+            (new { purpose = "content", folder = "bai-viet" }, HttpStatusCode.BadRequest),
+            (new { purpose = "evidence", folder = "bai-viet", slugHint = "x" }, HttpStatusCode.BadRequest),
+            (new { purpose = "evidence", productId = product }, HttpStatusCode.BadRequest),
+            (new { purpose = "catalog", folder = "danh-muc", slugHint = "x", productId = product }, HttpStatusCode.BadRequest),
+            (new { purpose = "catalog", productId = Guid.CreateVersion7() }, HttpStatusCode.UnprocessableEntity)
+        })
+        { using var rejected = await Send(target); Assert.Equal(status, rejected.StatusCode); }
     }
 
     [Theory]
@@ -238,16 +316,17 @@ public sealed class MediaApiTests(PlatformDatabaseFixture fixture) : IClassFixtu
         await using var db = h.App.OwnerContext(); Assert.Empty(await db.Set<UploadSession>().ToArrayAsync());
     }
     [Fact]
-    public async Task OpenApiDocumentsExactlyTheThreeMediaEndpointsAndTypedContracts()
+    public async Task OpenApiDocumentsExactlyTheFourMediaEndpointsAndTypedContracts()
     {
         await using var factory = new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseEnvironment(builder, "CI").UseSetting("ConnectionStrings:Default", ""));
         using var client = factory.CreateClient(); using var doc = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
         var paths = doc.RootElement.GetProperty("paths");
-        Assert.Equal(3, paths.EnumerateObject().Count(x => x.Name.StartsWith(Root, StringComparison.Ordinal)));
+        Assert.Equal(4, paths.EnumerateObject().Count(x => x.Name.StartsWith(Root, StringComparison.Ordinal)));
         Assert.True(paths.GetProperty(Root + "/upload-intents").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty(Root + "/upload-intents/{id}/complete").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty(Root).TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty(Root + "/{id}").TryGetProperty("patch", out _));
     }
     private static object Body(string purpose = "catalog", long size = 127, string mime = "image/png", string? slug = "fixture-pot")
         => new { fileName = "private-filename@example.test.png", mimeType = mime, byteSize = size, purpose, slugHint = slug };

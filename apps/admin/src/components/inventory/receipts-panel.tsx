@@ -16,6 +16,7 @@ import {
   receiptStatusLabels,
   shortVariantId
 } from "../../lib/inventory-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Button,
@@ -154,6 +155,7 @@ export function ReceiptsPanel() {
     queryKey: [...inventoryReceiptsKey, "list", params],
     queryFn: ({ signal }) => api.listReceipts(params, signal),
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });

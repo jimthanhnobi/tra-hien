@@ -1,6 +1,7 @@
 import { getImageProps } from "next/image";
 import Link from "next/link";
 import { toNumber } from "@/lib/format";
+import { STOCK_TEA_HERO_PRESETS, TEAPOT_HERO_PRESETS } from "@/lib/hero-teapot-presets";
 import type { HeroBgId } from "@/lib/preview-runtime";
 import { HeroBackgroundClient, type HeroSlideMap } from "@/components/home/hero-background-client";
 import type {
@@ -81,7 +82,9 @@ const HERO_PRESETS: ReadonlyArray<{
     objectPosition: "54% 48%",
     overlayCss:
       "linear-gradient(180deg, rgba(16,28,22,0.14) 0%, rgba(16,28,22,0) 24%, rgba(16,28,22,0.14) 58%, rgba(12,22,17,0.60) 100%)"
-  }
+  },
+  ...TEAPOT_HERO_PRESETS,
+  ...STOCK_TEA_HERO_PRESETS
 ];
 
 export interface ResolvedHeroImage {
@@ -187,7 +190,7 @@ export function HeroSection({ brandName }: HeroSectionProps) {
 
               <div className="mt-5">
                 <Link
-                  href="/tim-kiem"
+                  href="/cua-hang"
                   className="inline-flex items-center border-b border-[#FAF9F6]/85 pb-1.5 text-[14.5px] font-medium text-[#FAF9F6] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FAF9F6]"
                 >
                   Xem tất cả

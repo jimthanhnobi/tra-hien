@@ -4260,7 +4260,7 @@ namespace TeaPremium.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_products_published", "status <> 'active' OR published_at IS NOT NULL");
 
-                            t.HasCheckConstraint("ck_products_sku_base", "sku_base ~ '^[A-Z]{2,4}-[A-Z]{2,3}-[0-9]{4,}$' AND length(sku_base) <= 40");
+                            t.HasCheckConstraint("ck_products_sku_base", "sku_base ~ '^[A-Z0-9][A-Z0-9-]{1,39}$'");
 
                             t.HasCheckConstraint("ck_products_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
 

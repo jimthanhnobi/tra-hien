@@ -97,7 +97,7 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
       {/* Mobile Navigation Drawer (< 768px) */}
       <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-[#15271e]/45 md:hidden" />
+          <Dialog.Overlay className="ui-overlay fixed inset-0 z-40 bg-[#15271e]/45 md:hidden" />
           <Dialog.Content
             onCloseAutoFocus={(event) => {
               if (mobileDrawerTriggerRef.current) {
@@ -105,7 +105,7 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
                 mobileDrawerTriggerRef.current.focus();
               }
             }}
-            className="fixed inset-y-0 left-0 z-50 flex w-[min(272px,calc(100vw-40px))] flex-col bg-[var(--sidebar)] shadow-[var(--shadow-dialog)] focus:outline-none md:hidden"
+            className="ui-drawer fixed inset-y-0 left-0 z-50 flex w-[min(272px,calc(100vw-40px))] flex-col bg-[var(--sidebar)] shadow-[var(--shadow-dialog)] focus:outline-none md:hidden"
           >
             <Dialog.Title className="sr-only">Điều hướng quản trị Trà Tâm Giao</Dialog.Title>
             <Dialog.Description className="sr-only">

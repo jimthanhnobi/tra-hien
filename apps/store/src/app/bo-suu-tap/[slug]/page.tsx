@@ -20,7 +20,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
 import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
-import { RichHtml } from "@/components/rich-html";
+import { ListingHeader } from "@/components/listing-header";
 
 export const dynamic = "force-dynamic";
 
@@ -93,24 +93,19 @@ export default async function CollectionPage({
   return (
     <div className="space-y-6">
       <JsonLdScript id="jsonld-breadcrumb" data={breadcrumbJsonLd} />
-      <div className="border-b border-[#EAEAEA] pb-5">
+      <div>
         <Breadcrumbs
           items={[
             { label: "Trang chủ", href: "/" },
             { label: collection.name }
           ]}
         />
-        <h1 className="text-2xl font-bold text-[#3B1F11] sm:text-3xl">{collection.name}</h1>
-        {collection.summary ? (
-          <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-[#474747]">
-            {collection.summary}
-          </p>
-        ) : null}
-        {collection.descriptionHtml ? (
-          <div className="mt-4 max-w-3xl">
-            <RichHtml html={collection.descriptionHtml} />
-          </div>
-        ) : null}
+        <ListingHeader
+          name={collection.name}
+          summary={collection.summary}
+          descriptionHtml={collection.descriptionHtml}
+          image={collection.image}
+        />
       </div>
 
       <CatalogBrowser

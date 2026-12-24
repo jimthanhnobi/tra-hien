@@ -32,11 +32,12 @@ public sealed class SeoAuditService(
     private const int MinRecommendedDescriptionLength = 50;
     private const int MaxRecommendedDescriptionLength = 160;
     private const int MinRecommendedProductImages = 3;
-    private const int MinCoverShortEdgePx = 1200;
+    private const int MinCoverShortEdgePx = 500;
     private const int MinLandingProducts = 4;
     private const int MinRecommendedTaxonomyWords = SeoAuditRules.MinRecommendedTaxonomyWords;
     private const int SoldUniqueExpiringWindowDays = 30;
     private const int MinDescriptionCharsForSimilarity = 20;
+    private const double DuplicateDescriptionThreshold = 0.8;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -146,6 +147,7 @@ public sealed class SeoAuditService(
 
     private sealed record AssetSnapshot(Guid Id, string StorageKey, int? Width, int? Height, string? DefaultAlt);
     private sealed record DuplicateDescriptionRow(Guid FirstId, Guid SecondId, float Score);
+    private sealed record DescriptionTrigramRow(Guid Id, string[] Trigrams);
     private sealed record UnaccentedKeywordRow(int Index, string Normalized);
 
     private static async Task<EvaluationOutput> EvaluateFromContextAsync(
@@ -557,6 +559,9 @@ public sealed class SeoAuditService(
 
         // 3b. Categories
         var targetCategoryId = target?.Type == SeoPageTypes.Category ? target.Value.Id : (Guid?)null;
+        var listedCategoryIds = StoreCategoryListings.WithAncestors(
+            await StoreCategoryListings.Direct(db).Distinct().ToArrayAsync(ct),
+            allCategories.Where(c => visibleChainCategoryIds.Contains(c.Id)).ToDictionary(c => c.Id, c => c.ParentId));
         foreach (var c in allCategories)
         {
             var isVisible = c.Status == "visible";
@@ -565,7 +570,7 @@ public sealed class SeoAuditService(
             if (!isVisible && !isTarget) continue;
 
             var isTargetOnly = isTarget && !inVisibleChain;
-            var isIndexable = inVisibleChain && !c.RobotsNoindex;
+            var isIndexable = inVisibleChain && !c.RobotsNoindex && listedCategoryIds.Contains(c.Id);
             var effectiveTitle = ResolveSimpleTitle(c.SeoTitle, c.Name, brandName);
             var effectiveDesc = ResolveFirstNonEmpty(
                 c.SeoDescription,
@@ -1265,20 +1270,22 @@ public sealed class SeoAuditService(
             {
                 var descIds = eligibleDescProducts.Select(p => p.Id).ToArray();
                 var descTexts = eligibleDescProducts.Select(p => productPlainDescriptions[p.Id]).ToArray();
-                pairs = await db.Database.SqlQueryRaw<DuplicateDescriptionRow>(
+                // PostgreSQL extracts each trigram set once; comparing the sets here keeps similarity() semantics
+                // without recomputing trigrams for every one of the N*(N-1)/2 pairs.
+                var trigramRows = await db.Database.SqlQueryRaw<DescriptionTrigramRow>(
                     """
-                    WITH docs AS (
-                        SELECT id, plain_text
-                        FROM unnest(@ids, @texts) AS t(id, plain_text)
-                    )
-                    SELECT a.id AS "FirstId", b.id AS "SecondId", similarity(a.plain_text, b.plain_text) AS "Score"
-                    FROM docs a
-                    JOIN docs b ON a.id < b.id
-                    WHERE similarity(a.plain_text, b.plain_text) > 0.8
+                    SELECT t.id AS "Id", show_trgm(t.plain_text) AS "Trigrams"
+                    FROM unnest(@ids, @texts) AS t(id, plain_text)
                     """,
                     new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = descIds },
                     new NpgsqlParameter("texts", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = descTexts })
                     .ToArrayAsync(ct);
+                pairs = DescriptionSimilarity.FindPairs(
+                        trigramRows.Select(row => (row.Id, row.Trigrams)).ToArray(),
+                        DuplicateDescriptionThreshold,
+                        ct)
+                    .Select(pair => new DuplicateDescriptionRow(pair.FirstId, pair.SecondId, pair.Score))
+                    .ToArray();
             }
 
             if (pairs.Length > 0)

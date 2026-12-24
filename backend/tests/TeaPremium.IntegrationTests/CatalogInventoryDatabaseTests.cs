@@ -153,7 +153,7 @@ SELECT string_agg(name||':'||data,E'\n' ORDER BY name) FROM (
     [InlineData("UPDATE catalog.products SET description_word_count=-1", "ck_products_word_count")]
     [InlineData("UPDATE catalog.products SET status='active'", "ck_products_published")]
     [InlineData("UPDATE catalog.products SET slug='Bad Slug'", "ck_products_slug")]
-    [InlineData("UPDATE catalog.products SET sku_base='AM-XX-123'", "ck_products_sku_base")]
+    [InlineData("UPDATE catalog.products SET sku_base='am-xx-123'", "ck_products_sku_base")]
     [InlineData("UPDATE catalog.variants SET sku='bad sku'", "ck_variants_sku")]
     [InlineData("INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) SELECT id,1,2 FROM catalog.variants", "ck_stock_reserved")]
     [InlineData("INSERT INTO inventory.stock_movements(id,variant_id,movement_type,quantity,on_hand_after,actor_type,occurred_at) SELECT gen_random_uuid(),id,'sale',1,1,'staff',now() FROM catalog.variants", "ck_mv_direction")]

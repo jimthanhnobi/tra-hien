@@ -1,5 +1,5 @@
 export const RECOMMENDED_ALT_MAX = 125;
-export const COVER_MIN_SHORT_EDGE_PX = 1200;
+export const COVER_MIN_SHORT_EDGE_PX = 500;
 
 export function toPositiveDim(value: number | string | null | undefined): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
@@ -35,7 +35,7 @@ export function getProductImageWarnings(
   const height = toPositiveDim(image.height);
   if (image.isCover && width !== null && height !== null && Math.min(width, height) < COVER_MIN_SHORT_EDGE_PX) {
     warnings.push(
-      `Ảnh bìa có cạnh ngắn ${Math.min(width, height)} px (< ${COVER_MIN_SHORT_EDGE_PX} px khuyến nghị theo BR-SEO-84).`
+      `Ảnh bìa có cạnh ngắn ${Math.min(width, height)} px (< ${COVER_MIN_SHORT_EDGE_PX} px tối thiểu theo BR-SEO-84).`
     );
   }
   const alt = (image.altText ?? "").trim();

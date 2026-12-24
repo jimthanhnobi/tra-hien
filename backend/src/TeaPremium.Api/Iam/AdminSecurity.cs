@@ -94,6 +94,8 @@ public static class AdminSecurity
         services.AddRateLimiter(options =>
         {
             options.AddConcurrencyLimiter("media", policy => { policy.PermitLimit = 2; policy.QueueLimit = 0; });
+            // Listing only reads the database; brief queueing keeps thumbnails from failing when pages open together.
+            options.AddConcurrencyLimiter("media-read", policy => { policy.PermitLimit = 8; policy.QueueLimit = 32; });
             options.AddPolicy("staff-login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
                 { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));

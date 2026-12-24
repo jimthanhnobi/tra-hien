@@ -25,6 +25,9 @@ public static class InventoryEndpoints
         group.MapGet("", ListAsync).RequireAuthorization("inventory.read")
             .WithDescription("Restricted readers receive only binary availability and cannot use status=low. Cost fields require costs.read.")
             .Produces<CatalogPage<InventoryStockView>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+        group.MapGet("/summary", SummaryAsync).RequireAuthorization("inventory.read", "inventory.write")
+            .WithDescription("Stock totals for the same q, status and type filters as the stock list. Money fields require costs.read. Variants without a known cost or price are counted, not valued.")
+            .Produces<InventorySummaryView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         group.MapGet("/alerts", AlertsAsync).RequireAuthorization("inventory.read", "inventory.write")
             .WithDescription("Current low-stock variants, ledger reconciliation mismatches, and dead InventoryAlert outbox count. Never includes cost fields.")
             .Produces<InventoryAlertsView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
@@ -72,6 +75,13 @@ public static class InventoryEndpoints
         CancellationToken ct, int page = 1, int pageSize = 20, string? q = null, string? status = null, Guid? type = null)
     {
         var result = await handler.Handle(new(page, pageSize, q, status, type, Has(http, "inventory.write"), Has(http, "costs.read")), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+    }
+
+    private static async Task<IResult> SummaryAsync(HttpContext http, IQueryHandler<GetInventorySummary, InventorySummaryView> handler,
+        CancellationToken ct, string? q = null, string? status = null, Guid? type = null)
+    {
+        var result = await handler.Handle(new(q, status, type, Has(http, "costs.read")), ct);
         return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
     }
 

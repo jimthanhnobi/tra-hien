@@ -6,6 +6,7 @@ import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import type { components } from "@teapremium/api-client";
 import { ArrowRightLeft, Copy, Loader2, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { type AdminApi } from "../../lib/api";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Badge,
@@ -15,7 +16,7 @@ import {
   DataTable,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   Modal,
   PageHeader,
@@ -173,6 +174,7 @@ function ContentSection({
 
   const query = useQuery({
     queryKey: ["content", section, pagination],
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -833,7 +835,7 @@ function DocumentPanel({
     );
   }
   if ((id !== "new" && !item) || (article && !options.data)) {
-    return <InlineLoading label="Đang tải trình soạn thảo…" className="py-12" />;
+    return <PanelLoading label="Đang tải trình soạn thảo…" rows={6} />;
   }
 
   return (
@@ -917,7 +919,7 @@ function CategoryPanel({
         size="lg"
         title="Đang tải chuyên mục"
       >
-        <InlineLoading label="Đang tải thông tin chuyên mục…" className="py-10" />
+        <PanelLoading label="Đang tải thông tin chuyên mục…" rows={5} />
       </Modal>
     );
   }

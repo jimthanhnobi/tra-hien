@@ -47,7 +47,8 @@ public sealed class TaxonomyApiTests(PlatformDatabaseFixture fixture) : IClassFi
         using var invalid = await h.PatchResponseAsync(resource, patched, new { name = "", unknown = "field" }); Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var crossEntity = await h.App.MutateAsync(HttpMethod.Patch, Root + (resource == "artisans" ? "materials" : "artisans") + "/" + created.Id, new { rowVersion = patched.RowVersion, name = "Wrong entity" });
         Assert.Equal(HttpStatusCode.NotFound, crossEntity.StatusCode);
-        using var deletion = await h.App.MutateAsync(HttpMethod.Delete, Root + resource + "/" + created.Id, new { }); Assert.Equal(HttpStatusCode.MethodNotAllowed, deletion.StatusCode);
+        using var deletion = await h.App.MutateAsync(HttpMethod.Delete, Root + resource + "/" + created.Id, new { });
+        Assert.Equal(resource == "collections" ? HttpStatusCode.MethodNotAllowed : HttpStatusCode.BadRequest, deletion.StatusCode);
     }
 
     [Fact]
@@ -375,13 +376,13 @@ CREATE TRIGGER reject_rebuild_fixture BEFORE INSERT ON platform.outbox_messages 
     }
 
     [Fact]
-    public async Task OpenApiHasTwentyTaxonomyOperationsAndTypedWriteAndWarningContracts()
+    public async Task OpenApiHasTwentySixTaxonomyOperationsAndTypedWriteAndWarningContracts()
     {
         using var doc = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = doc.RootElement.GetProperty("paths");
         var count = paths.EnumerateObject().Where(p => Resources.Any(r => p.Name.StartsWith(Root + r, StringComparison.Ordinal)))
-            .Sum(p => p.Value.EnumerateObject().Count(x => x.Name is "get" or "post" or "patch" or "put"));
-        Assert.Equal(20, count);
+            .Sum(p => p.Value.EnumerateObject().Count(x => x.Name is "get" or "post" or "patch" or "put" or "delete"));
+        Assert.Equal(26, count);
         Assert.Contains("MaterialWriteRequest", paths.GetProperty(Root + "materials").GetProperty("post").GetProperty("requestBody").GetRawText(), StringComparison.Ordinal);
         var schemas = doc.RootElement.GetProperty("components").GetProperty("schemas"); Assert.True(schemas.TryGetProperty("ContentWarning", out _)); Assert.True(schemas.TryGetProperty("CatalogPublication", out _));
     }

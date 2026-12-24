@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StoreImage } from "@/components/store-image";
 import {
@@ -19,6 +20,7 @@ import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld"
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CatalogBrowser } from "@/components/catalog-browser";
+import { RichHtml } from "@/components/rich-html";
 import { CollapsibleRichContent } from "@/components/collapsible-rich-content";
 import { JsonLdScript } from "@/components/json-ld";
 import { RelatedArticles } from "@/components/related-articles";
@@ -85,6 +87,10 @@ export default async function ArtisanDetailPage({
   if (filterState.page > totalPages) {
     notFound();
   }
+  const bioHtml = artisan.descriptionHtml || artisan.bodyHtml;
+  // Chưa có tác phẩm nào đang bán: hiện trọn tiểu sử, không hiện bộ lọc rỗng.
+  const hasNoWorks =
+    productPage !== null && productPage !== undefined && totalItems === 0 && !hasActiveCatalogFilters(filterState);
   const siteUrl = resolveSiteUrl();
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(siteUrl, [
     { name: "Trang chủ", path: "/" },
@@ -138,21 +144,33 @@ export default async function ArtisanDetailPage({
         </div>
       </div>
 
-      <CatalogBrowser
-        basePath={`/nghe-nhan/${slug}`}
-        filterState={filterState}
-        productPage={productsRes.data}
-        listName={artisan.name}
-        hideArtisanFacet
-        afterProducts={
-          artisan.descriptionHtml || artisan.bodyHtml ? (
-            <CollapsibleRichContent
-              html={artisan.descriptionHtml || artisan.bodyHtml}
-              ariaLabel={`Tiểu sử nghệ nhân ${artisan.name}`}
-            />
-          ) : null
-        }
-      />
+      {hasNoWorks ? (
+        <>
+          <RichHtml html={bioHtml} imageCaptions className="border border-[#EAEAEA] bg-white px-5 py-6 sm:px-8 sm:py-7" />
+          <p className="text-[15px] leading-relaxed text-[#474747]">
+            Cửa hàng hiện chưa có tác phẩm của {artisan.name}.{" "}
+            <Link href="/cua-hang" className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
+              Xem các tác phẩm đang có →
+            </Link>
+          </p>
+        </>
+      ) : (
+        <CatalogBrowser
+          basePath={`/nghe-nhan/${slug}`}
+          filterState={filterState}
+          productPage={productsRes.data}
+          listName={artisan.name}
+          hideArtisanFacet
+          afterProducts={
+            bioHtml ? (
+              <CollapsibleRichContent
+                html={bioHtml}
+                ariaLabel={`Tiểu sử nghệ nhân ${artisan.name}`}
+              />
+            ) : null
+          }
+        />
+      )}
 
       <RelatedArticles
         articles={artisan.relatedArticles}
