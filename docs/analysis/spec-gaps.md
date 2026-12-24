@@ -174,3 +174,11 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-OPS-01` | `MISSING_CONTRACT` | `04-business-rules.md` §11 (`BR-MKT-07`) ghi gửi email `referral_reward_customer` “nếu có email”, chưa nói email đó có cần được khách xác nhận hay không. | A (đang dùng): chỉ gửi tới email đã xác nhận của tài khoản đang hoạt động và đã được mở lịch sử mua hàng (`BR-IAM-04`). Voucher vẫn được phát và lịch hẹn chăm sóc vẫn được tạo, nên nhân viên báo cho khách chưa xác nhận email. B: gửi tới mọi email có trong hồ sơ khách. | `PROPOSED` |
 | `GAP-OPS-02` | `MISSING_CONTRACT` | `02-architecture.md:202–203` (§6) có giới hạn cho đăng nhập, đặt đơn, tra đơn và đăng ký, chưa có cho tính thử giá đơn, đổi mật khẩu và hoàn tất tải ảnh. | A (đang dùng): tính thử giá 60/phút/IP; đổi mật khẩu 5/15 phút/tài khoản; hoàn tất tải ảnh xử lý 2 ảnh cùng lúc, 10 ảnh xếp hàng, xem thư viện ảnh không giới hạn. B: Owner chọn con số khác. | `PROPOSED` |
 | `GAP-OPS-03` | `MISSING_CONTRACT` | `02-architecture.md:202–203` (§6) đếm “theo IP” nhưng không nói rõ với IPv6, nơi một thuê bao thường có cả dải `/64`. | A (đang dùng): IPv4 đếm theo từng địa chỉ, IPv6 đếm theo dải `/64`. B: IPv6 cũng đếm theo từng địa chỉ. | `PROPOSED` |
+
+## Bộ nhớ đệm cửa hàng (`25/12/2026`)
+
+> Chưa sửa `docs/spec/`. Code trên nhánh sửa lỗi đang khác câu chữ của spec và chờ Owner quyết định trước khi vào `main`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CACHE-01` | `CONFIRMED_CONFLICT` | `04-business-rules.md:95` (`BR-INV-12`) yêu cầu khi `available` đổi giữa 0 và > 0 thì phát `StorefrontInvalidate([product:{slug}, catalog])`; `02-architecture.md:173` (§5.8) liệt kê nhãn và không có `stock`. Code phát `product:{slug}`, `stock`, `feed` (thêm `sitemap` khi đồng bộ trạng thái đã bán), vì `catalog` xóa luôn bộ nhớ đệm của menu, danh mục, bài viết và mọi sản phẩm mỗi lần một món bán hết. | A (code đang theo): sửa `BR-INV-12` thành `[product:{slug}, stock, feed]` và thêm `stock` vào danh sách nhãn ở §5.8. B: giữ nguyên spec, trả nhãn `catalog` về ba nơi phát (`InventoryMutation`, `EfInventoryReservationService`, `EfProductSoldOutSync`) và sửa lại test; mỗi lần bán hết lại xóa toàn bộ bộ nhớ đệm sản phẩm. | `PROPOSED` |
