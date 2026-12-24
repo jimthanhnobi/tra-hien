@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
@@ -38,7 +38,7 @@ import {
   type CustomerPermissions,
   type CustomerSort
 } from "../../lib/customers-forms";
-import { customersAddress, useAddressDraft, useListAddress } from "../../lib/list-address";
+import { customersAddress, useAddressDraft, useExistingPage, useListAddress, useSearchSettling } from "../../lib/list-address";
 import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
@@ -60,8 +60,6 @@ import {
   type SelectOption
 } from "../ui/index";
 import { ContactStatusBadge, CustomerGroupBadge, TagChip } from "./customer-badges";
-
-const SEARCH_DEBOUNCE_MS = 450;
 
 const CUSTOMER_COLUMN_LABELS: Readonly<Record<string, string>> = {
   customer: "Khách hàng",
@@ -148,15 +146,14 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
 
   const trimmedSearch = search.trim();
   const searchPending = trimmedSearch !== term.text;
-  useEffect(() => {
-    if (!searchPending) return;
-    const delay = trimmedSearch === "" ? 0 : SEARCH_DEBOUNCE_MS;
-    const timer = window.setTimeout(() => {
-      setTerm((previous) => ({ text: trimmedSearch, revision: previous.revision + 1 }));
+  const applySearch = useCallback(
+    (text: string) => {
+      setTerm((previous) => ({ text, revision: previous.revision + 1 }));
       changeAddress({});
-    }, delay);
-    return () => window.clearTimeout(timer);
-  }, [trimmedSearch, searchPending, changeAddress]);
+    },
+    [changeAddress]
+  );
+  useSearchSettling(trimmedSearch, searchPending, applySearch);
 
   // GAP-P202-02 = B (`IMPLEMENTED_BUT_NOT_CONFIRMED` per ADR-P2-01):
   // `GET /api/v1/admin/tags` requires `customers.write`. Never fire it for `customers.read`-only users.
@@ -238,6 +235,14 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
+
+  useExistingPage(
+    pagination,
+    customersQuery.data && !customersQuery.isPlaceholderData
+      ? Number(customersQuery.data.totalItems ?? 0)
+      : undefined,
+    changeAddress
+  );
 
   const advancedFilterCount = useMemo(() => {
     let count = 0;

@@ -3,7 +3,7 @@ import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { address, customerId, evidenceId, evidencePng, name, nextId, orderId, owner, payment, paymentIds, phone, readOnly,
   returnData, returnId, root, setup, shipment, shipmentId, time, uuid, variantId } from "./orders-fixture";
-import { closeModal, clickSegmentedTab, getModal, selectCustomOption } from "./ui-helpers";
+import { closeModal, clickSegmentedTab, getModal, selectCustomOption, slowNavigation } from "./ui-helpers";
 
 async function selectDateTime(page: Page, label: string, isoDateTime: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(isoDateTime);
@@ -1245,6 +1245,24 @@ test("order filters and page stay in the address, the searched person never does
   // The menu link shows the whole list again.
   await page.getByRole("button", { name: "Tất cả", exact: true }).click();
   await expect(page).toHaveURL(/\/orders$/);
+});
+
+test("opening an order from page 2 while a search is being typed is not cancelled", async ({ page }) => {
+  await setup(page);
+  await slowNavigation(page, `/orders/${nextId}`);
+  await page.goto("/orders?page=2");
+  const link = page.locator(`a[href="/orders/${nextId}"]:visible`).first();
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox").fill("Lan");
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/orders/${nextId}$`));
+});
+
+test("a page number past the end of the order list shows the last page", async ({ page }) => {
+  await setup(page);
+  await page.goto("/orders?status=pending&page=9");
+  await expect(page).toHaveURL(/\/orders\?status=pending&page=2$/);
+  await expect(page.getByText("Trang 2 / 2", { exact: true })).toBeVisible();
 });
 
 test("an order waiting for COD money warns before a payment is typed in and does not fill the amount", async ({ page }) => {

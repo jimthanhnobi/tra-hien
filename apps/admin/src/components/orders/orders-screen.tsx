@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { memo, useCallback, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
@@ -19,7 +19,7 @@ import {
 import { LIVE_REFRESH_MS, type Auth } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { isUuid } from "../../lib/inventory-forms";
-import { ordersAddress, useListAddress } from "../../lib/list-address";
+import { ordersAddress, useExistingPage, useListAddress, useSearchSettling } from "../../lib/list-address";
 import {
   OrdersApi,
   ordersKey,
@@ -328,19 +328,16 @@ function OrdersList({
   const [term, setTerm] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const searchPending = draft.trim() !== term;
-  useEffect(() => {
-    if (!searchPending) return;
-    const trimmed = draft.trim();
-    const timer = window.setTimeout(
-      () => {
-        setTerm(trimmed);
-        changeAddress({});
-      },
-      trimmed ? 450 : 0
-    );
-    return () => window.clearTimeout(timer);
-  }, [draft, searchPending, changeAddress]);
+  const trimmedDraft = draft.trim();
+  const searchPending = trimmedDraft !== term;
+  const applySearch = useCallback(
+    (text: string) => {
+      setTerm(text);
+      changeAddress({});
+    },
+    [changeAddress]
+  );
+  useSearchSettling(trimmedDraft, searchPending, applySearch);
 
   const list = useQuery({
     queryKey: [...ordersKey, "list", query, term],
@@ -392,6 +389,11 @@ function OrdersList({
       pageSize: query.pageSize ?? 20
     }),
     [query.page, query.pageSize]
+  );
+  useExistingPage(
+    pagination,
+    list.data && !list.isPlaceholderData ? Number(list.data.totalItems ?? 0) : undefined,
+    changeAddress
   );
 
   const handlePaginationChange = useCallback(

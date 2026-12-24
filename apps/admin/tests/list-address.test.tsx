@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { JSDOM } from "jsdom";
 import {
   customersAddress,
   followAddress,
+  lastPageOf,
+  leavesPage,
   ordersAddress,
   productsAddress,
   readListAddress,
@@ -48,4 +51,29 @@ test("typing goes on while our own address change lands, and a change from elsew
   assert.deepEqual(followAddress(typing, "ấm t"), { text: "ấm tử", seen: "ấm t", sent: [] });
   assert.deepEqual(followAddress(typing, "chén"), { text: "chén", seen: "chén", sent: [] });
   assert.equal(followAddress(typing, ""), typing);
+});
+
+test("only a plain click on a link to another page counts as leaving the list", () => {
+  const dom = new JSDOM(`<a id="other" href="/orders/1"><b>DH-001</b></a><a id="same" href="/orders">x</a><a id="hash" href="#main">x</a>
+    <a id="tab" href="/orders/1" target="_blank">x</a><a id="file" href="/x.csv" download>x</a><a id="phone" href="tel:0912345678">x</a>
+    <a id="site" href="https://zalo.example/1">x</a><button id="button">x</button>`, { url: "https://admin.example.invalid/orders?page=2" });
+  const { document, MouseEvent } = dom.window;
+  const leaves = (selector: string, init: MouseEventInit = {}) => {
+    let result: boolean | undefined;
+    const listen = (event: Event) => { result = leavesPage(event as MouseEvent); event.preventDefault(); };
+    document.addEventListener("click", listen, { capture: true, once: true });
+    document.querySelector(selector)!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+    return result;
+  };
+  assert.equal(leaves("#other"), true);
+  assert.equal(leaves("#other b"), true);
+  assert.equal(leaves("#site"), true);
+  for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+    assert.equal(leaves("#other", init), false, JSON.stringify(init));
+  }
+  for (const selector of ["#same", "#hash", "#tab", "#file", "#phone", "#button"]) assert.equal(leaves(selector), false, selector);
+});
+
+test("the last page of a list is at least page 1", () => {
+  assert.deepEqual([[0, 20], [20, 20], [21, 20], [41, 10]].map(([total, size]) => lastPageOf(total, size)), [1, 1, 2, 5]);
 });

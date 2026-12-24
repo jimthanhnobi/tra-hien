@@ -1534,6 +1534,28 @@ test("leaving the list while a search is still being typed opens the page that w
   await expect(page.locator("#section-variants")).toBeVisible();
 });
 
+test("opening a product in a new tab while typing still applies the search", async ({ page }) => {
+  await fixture(page, { product: priced });
+  await page.goto(route);
+  const link = page.getByRole("link", { name: base.name, exact: true }).first();
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox", { name: "Tìm tên sản phẩm, SKU hoặc slug" }).fill("ấm");
+  const opened = page.context().waitForEvent("page");
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  await (await opened).close();
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("ấm");
+});
+
+test("a page number past the end of the product list shows the last page", async ({ page }) => {
+  await fixture(page, { product: priced });
+  await page.goto(`${route}?page=2`);
+  await expect(page.getByRole("button", { name: "Trang trước" })).toBeEnabled();
+  await expect(page).toHaveURL(/\/catalog\/products\?page=2$/);
+  await page.goto(`${route}?page=9`);
+  await expect(page).toHaveURL(/\/catalog\/products\?page=3$/);
+  await expect(page.getByText("Trang 3 / 3", { exact: true })).toBeVisible();
+});
+
 test("the product list has no button or tick box without a use, and offers low stock only to stock keepers", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(`${route}?stock=low`);

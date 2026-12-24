@@ -1325,6 +1325,14 @@ for (const width of [390, 1280]) {
   });
 }
 
+test("staff without the catalog see plain words, not a permission code, on a campaign without products", async ({ page }) => {
+  await mockMarketingBackend(page, makeAuth(STAFF_MARKETING_ID, "Hải Đăng", ["marketing.write"]));
+  await page.goto("/marketing");
+  await page.getByRole("button", { name: "Quản lý" }).click();
+  await expect(page.getByText("Chưa gắn sản phẩm nào (bạn chưa có quyền xem danh mục sản phẩm).")).toBeVisible();
+  await expect(page.getByText("catalog.read")).toHaveCount(0);
+});
+
 test("date and time picker in a dialog works by keyboard alone", async ({ page }) => {
   await mockMarketingBackend(page, ownerMarketingAuth);
   await page.goto("/marketing");

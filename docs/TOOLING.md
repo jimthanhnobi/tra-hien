@@ -90,6 +90,7 @@ Luôn kiểm tra đồng thời 4 trường: **`RESULT`**, **`coverage`**, **`ma
 
 - **Allowlist docs-only duy nhất:** `README.md` và `docs/**/*.md` (đường dẫn POSIX an toàn, không phải secret, trạng thái `A`/`M`/`D`, không symlink `120000` hay gitlink `160000`).
 - **Allowlist `tooling` (chỉ chạy `-Mode tooling`, không cần `full`):** `AGENTS.md`, `.agents/**`, `.codex/**`, `.claude/**`, `scripts/{candidate-manifest,new-task-worktree,prepare-g4-handoff,task-integrate,test-agent-tooling,verify-evidence-audit}.ps1`, `scripts/test-ci-fastpath.py`. File Markdown trong allowlist docs được đi kèm. Trộn với backend, frontend hay file khác thì thành `full`.
+- **Tệp frontend mà test backend đọc** (`_BACKEND_READS`, hiện là `apps/admin/src/lib/product-import-forms.ts`): luôn là `full`, để cả backend và frontend đều chạy.
 - **Vẫn là `full` (nếu không thuần `.cs` backend hay `apps/{admin,store}/{src,tests,public}`):** các script thực sự chạy hoặc quyết định build/CI/migration (`verify-linux.ps1`, `verify-linux.sh`, `ci-fastpath.py`, `check-test-results.ps1`, `migrations.ps1`, `dev-migrate.ps1`), script mới chưa có trong allowlist, `.github/**`, `docs/spec/schema.sql`, `infra/**`, `packages/**`, lockfiles.
 - **Dùng `-Mode docs` đúng cách:** chỉ chạy `./scripts/verify-linux.ps1 -Mode docs -Manifest <manifest>` khi toàn bộ candidate nằm trong allowlist `README.md` / `docs/**/*.md`. Không sửa classifier để ép docs fast-path cho thay đổi governance/scripts/workflows.
 - **Lệnh kiểm chứng docs cục bộ trực tiếp (bổ trợ):**

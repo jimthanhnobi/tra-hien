@@ -241,7 +241,7 @@ test("P1-13-U06 enforces opening-import dry-run -> apply state machine (BR-INV-0
   let state = openingImportInitialState();
   assert.equal(canApplyOpeningImport(state, now), false);
 
-  state = openingSelectFile(file1);
+  state = openingSelectFile(state, file1);
   // Dry-run with invalid rows keeps apply locked.
   state = openingDryRunSuccess(state, {
     dryRun: true,
@@ -267,7 +267,7 @@ test("P1-13-U06 enforces opening-import dry-run -> apply state machine (BR-INV-0
   assert.equal(canApplyOpeningImport(state, now + 30 * 60_000), false);
 
   // Selecting another file immediately discards previewToken and locks apply.
-  const switched = openingSelectFile(file2);
+  const switched = openingSelectFile(state, file2);
   assert.equal(switched.previewToken, null);
   assert.equal(canApplyOpeningImport(switched, now), false);
 
@@ -439,7 +439,7 @@ test("the 500-line limit is announced from 450 lines and closes the document at 
 test("an opening import that lost its answer is recognised when every row turns out to be recorded", () => {
   const recorded = { row: 2, sku: "A", variantId: variantA, errors: [{ column: "sku", code: "opening_already_recorded", message: "Đã có" }] };
   const refused = { dryRun: false, committed: false, validRows: 0, invalidRows: 1, rows: [recorded] };
-  const ready = openingDryRunSuccess(openingSelectFile(new File(["x"], "a.csv")), {
+  const ready = openingDryRunSuccess(openingSelectFile(openingImportInitialState(), new File(["x"], "a.csv")), {
     dryRun: true, committed: false, validRows: 1, invalidRows: 0, previewToken: "tok", rows: [{ ...recorded, errors: [] }]
   });
 
@@ -457,6 +457,11 @@ test("an opening import that lost its answer is recognised when every row turns 
     // The preview ran out in the meantime and the file is checked again.
     const expired = openingApplyError(waiting, new ApiError(400, { code: "opening_preview_invalid" }));
     assert.equal(openingLikelyRecorded(openingDryRunSuccess(expired, { ...refused, dryRun: true })), true);
+    // Choosing the file again is no answer either, and the refused rows still explain themselves.
+    const again = openingSelectFile(openingSelectFile(waiting, null), new File(["x"], "a.csv"));
+    assert.equal(again.previewToken, null);
+    assert.equal(openingLikelyRecorded(again), false);
+    assert.equal(openingLikelyRecorded(openingDryRunSuccess(again, { ...refused, dryRun: true })), true);
     // Rows that can still be recorded settle it: nothing was written.
     assert.equal(openingDryRunSuccess(expired, { dryRun: true, committed: false, validRows: 1, invalidRows: 0, previewToken: "t2", rows: [] }).unanswered, false);
   }

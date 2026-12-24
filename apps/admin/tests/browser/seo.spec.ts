@@ -266,7 +266,7 @@ test("GAP-P317-05: sales (catalog.read only) sees /seo Audit tab, runs & filters
   await expect(page.getByRole("tab", { name: "Lỗi 404" })).toHaveCount(0);
   await expect(page.getByText(/so với \/san-pham\/am-van-lo-[bc]\./)).toHaveCount(2);
   await expect(page.getByText(/Google được phép tìm thấy web/)).toBeVisible();
-  // React reports two rows with one key in the console (development build only).
+  // React reports two rows with one key in the console (development build only; seo.test.tsx checks the keys themselves).
   expect(errors.filter(text => text.includes("same key"))).toEqual([]);
   expect(mock.getNotFoundCalls()).toBe(0);
 

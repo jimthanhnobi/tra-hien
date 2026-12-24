@@ -20,6 +20,7 @@ import {
   getCustomSelectTrigger,
   getModal,
   selectCustomOption,
+  slowNavigation,
   type UiScope
 } from "./ui-helpers";
 
@@ -120,6 +121,8 @@ async function setupCrmFixture(
     hasWebAccount?: boolean;
     accountPhoneVerified?: boolean;
     accountHistoryUnlocked?: boolean;
+    /** Customers the list says there are, to get more than one page. */
+    listTotal?: number;
   } = {}
 ) {
   const perms = options.permissions ?? ownerPerms;
@@ -760,7 +763,7 @@ async function setupCrmFixture(
         .filter(d => beforeMs === null || (d.stats.lastDeliveredAt !== null && Date.parse(d.stats.lastDeliveredAt) < beforeMs))
         .map(toSummary);
 
-      return respond({ items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return respond({ items: list, page: 1, pageSize: 20, totalItems: options.listTotal ?? list.length });
     }
     if (path === "customers") {
       if (method === "POST") {
@@ -1359,6 +1362,24 @@ test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plu
   await expect(
     page.locator('[data-ui-toast="ok"]').filter({ hasText: "Đã cập nhật nhãn khách hàng" })
   ).toContainText("Sưu tầm cao cấp");
+});
+
+test("opening a customer from page 2 while a search is being typed is not cancelled", async ({ page }) => {
+  await setupCrmFixture(page, { listTotal: 25 });
+  await slowNavigation(page, `/customers/${custA}`);
+  await page.goto("/customers?page=2");
+  const link = page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true });
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox").fill("Lan");
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/customers/${custA}$`));
+});
+
+test("a page number past the end of the customer list shows the last page", async ({ page }) => {
+  await setupCrmFixture(page, { listTotal: 25 });
+  await page.goto("/customers?group=retail&page=9");
+  await expect(page).toHaveURL(/\/customers\?group=retail&page=2$/);
+  await expect(page.getByText("Trang 2 / 2", { exact: true })).toBeVisible();
 });
 
 test("a failed background refresh keeps the profile edits being typed", async ({ page }) => {

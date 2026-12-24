@@ -219,6 +219,9 @@ class CiScopeTests(unittest.TestCase):
             ([("M", "backend/tests/TeaPremium.UnitTests/ProductsTests.cs"), ("M", "docs/spec/05-api.md")], "backend"),
             ([("M", "backend/src/TeaPremium.Infrastructure/Persistence/Migrations/Example.cs")], "backend"),
             ([("M", "apps/admin/src/app/page.tsx"), ("M", "backend/src/App.cs")], "full"),
+            # ProductImportTests.cs reads this file, so the backend suite must run too.
+            ([("M", "apps/admin/src/lib/product-import-forms.ts")], "full"),
+            ([("M", "apps/admin/src/lib/product-forms.ts")], "frontend"),
             ([("M", "packages/api-client/src/generated/schema.ts")], "full"),
             ([("M", "apps/admin/package.json")], "full"),
             ([("M", "apps/admin/next.config.ts")], "full"),
@@ -257,6 +260,16 @@ class CiScopeTests(unittest.TestCase):
         for changes, expected in cases:
             with self.subTest(changes=changes):
                 self.assertEqual(module.classify_scope(changes), expected)
+
+    def test_frontend_files_read_by_backend_tests_run_the_backend(self):
+        root = Path(__file__).parents[1]
+        read = set()
+        for source in (root / "backend/tests").rglob("*.cs"):
+            for parts in re.findall(r'"apps"((?:,\s*"[^"]+")+)', source.read_text(encoding="utf-8-sig")):
+                path = "/".join(["apps", *re.findall(r'"([^"]+)"', parts)])
+                if (root / path).is_file():
+                    read.add(path)
+        self.assertEqual(read, set(module._BACKEND_READS))
 
     def test_ci_workflow_accepts_every_scope(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")

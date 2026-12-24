@@ -568,8 +568,9 @@ export function openingImportInitialState(): OpeningImportState {
   return { file: null, previewToken: null, previewExpiresAt: null, result: null, applied: false, unanswered: false, error: undefined };
 }
 
-export function openingSelectFile(file: File | null): OpeningImportState {
-  return { file, previewToken: null, previewExpiresAt: null, result: null, applied: false, unanswered: false, error: undefined };
+/** Choosing a file, even the same one again, does not answer an earlier apply that is still unanswered. */
+export function openingSelectFile(state: OpeningImportState, file: File | null): OpeningImportState {
+  return { ...openingImportInitialState(), file, unanswered: state.unanswered };
 }
 
 export function openingDryRunSuccess(state: OpeningImportState, result: OpeningResult, nowMs = Date.now()): OpeningImportState {

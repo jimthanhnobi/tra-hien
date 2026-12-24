@@ -267,7 +267,7 @@ export function OpeningImportPanel() {
                   disabled={pending !== null}
                   onChange={(event) => {
                     const selected = event.target.files?.[0] ?? null;
-                    setState(openingSelectFile(selected));
+                    setState((prev) => openingSelectFile(prev, selected));
                   }}
                   className="block w-full cursor-pointer text-[13px] text-[var(--fg-2)] file:mr-3 file:cursor-pointer file:rounded-[var(--radius-md)] file:border file:border-[var(--border)] file:bg-[var(--bg)] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--fg)] file:transition-colors hover:file:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55"
                 />

@@ -1,7 +1,7 @@
 "use client";
 
 import { ProductQrButton } from "./product-qr";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -24,7 +24,7 @@ import {
 import type { Auth } from "../../lib/api";
 import { categoryPath } from "../../lib/catalog-forms";
 import { cn } from "../../lib/cn";
-import { productsAddress, useAddressDraft, useListAddress } from "../../lib/list-address";
+import { productsAddress, useAddressDraft, useExistingPage, useListAddress, useSearchSettling } from "../../lib/list-address";
 import {
   ProductsApi,
   productIdPattern,
@@ -520,27 +520,16 @@ function ProductList({
     [changeAddress]
   );
 
-  const searchPending = search.trim() !== settledSearch;
-  useEffect(() => {
-    if (!searchPending) return;
-    const trimmed = search.trim();
-    const timer = window.setTimeout(
-      () => {
-        settleSearch(trimmed);
-        changeAddress({ q: trimmed || undefined });
-      },
-      trimmed ? 450 : 0
-    );
-    // A late address change would cancel a page that is already opening.
-    const leaving = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest("a[href]")) window.clearTimeout(timer);
-    };
-    document.addEventListener("click", leaving, true);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("click", leaving, true);
-    };
-  }, [search, searchPending, settleSearch, changeAddress]);
+  const trimmedSearch = search.trim();
+  const searchPending = trimmedSearch !== settledSearch;
+  const applySearch = useCallback(
+    (text: string) => {
+      settleSearch(text);
+      changeAddress({ q: text || undefined });
+    },
+    [settleSearch, changeAddress]
+  );
+  useSearchSettling(trimmedSearch, searchPending, applySearch);
 
   const params = useMemo(
     () => ({ ...paginationParams(pagination), ...filters, q: q || undefined }),
@@ -555,6 +544,12 @@ function ProductList({
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
+
+  useExistingPage(
+    pagination,
+    products.data && !products.isPlaceholderData ? Number(products.data.totalItems ?? 0) : undefined,
+    changeAddress
+  );
 
   // Discount, stock and SEO score of the rows on screen, in one request.
   const rowIds = useMemo(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { contactStatusLabels, customerGroups, customerSortOptions, isValidVnDate } from "./customers-forms";
 import { isUuid } from "./inventory-forms";
@@ -97,6 +97,48 @@ export function useListAddress<K extends string>(rules: Rules<K>) {
     window.history.replaceState(null, "", pathname + (query ? `?${query}` : "") + hash);
   }, [rules]);
   return [values, change] as const;
+}
+
+/** A click that opens another page in this tab. New tabs, downloads and links within the page do not count. */
+export function leavesPage(event: MouseEvent): boolean {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
+  const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
+  if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return false;
+  const here = link.ownerDocument.location;
+  const to = new URL(link.href, here.href);
+  return /^https?:$/.test(to.protocol) && (to.origin !== here.origin || to.pathname !== here.pathname);
+}
+
+/** Runs `settle` once typing in a search box rests; an emptied box settles at once. `settle` must be stable. */
+export function useSearchSettling(text: string, pending: boolean, settle: (text: string) => void) {
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => settle(text), text ? 450 : 0);
+    // A late address change would cancel a page that is already opening.
+    const leaving = (event: MouseEvent) => {
+      if (leavesPage(event)) window.clearTimeout(timer);
+    };
+    document.addEventListener("click", leaving, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("click", leaving, true);
+    };
+  }, [text, pending, settle]);
+}
+
+export const lastPageOf = (totalItems: number, pageSize: number) => Math.max(1, Math.ceil(totalItems / pageSize));
+
+/** An old link or a list that got shorter may name a page that no longer exists: show the last one instead. */
+export function useExistingPage(
+  { pageIndex, pageSize }: { pageIndex: number; pageSize: number },
+  /** Total of the list on screen; undefined while it is loading or belongs to other filters. */
+  totalItems: number | undefined,
+  change: (next: (current: { page?: string }) => { page?: string }) => void
+) {
+  const last = totalItems === undefined ? undefined : lastPageOf(totalItems, pageSize);
+  useEffect(() => {
+    if (last !== undefined && pageIndex + 1 > last) change(current => ({ ...current, page: String(last) }));
+  }, [last, pageIndex, change]);
 }
 
 export interface AddressDraft { text: string; seen: string; sent: readonly string[] }

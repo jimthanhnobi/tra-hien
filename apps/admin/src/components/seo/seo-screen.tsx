@@ -38,6 +38,10 @@ type SeoAuditIssue = Schema["SeoAuditIssue"];
 type NotFoundLogEntry = Schema["NotFoundLogEntry"];
 type NotFoundLogList = Schema["NotFoundLogList"];
 
+/** One page can have the same problem several times, for example near copies of two other products. */
+export const seoIssueKey = (item: Pick<SeoAuditIssue, "code" | "entityType" | "path" | "detail">) =>
+  `${item.code}-${item.entityType}-${item.path}-${item.detail}`;
+
 const numberFormat = new Intl.NumberFormat("vi-VN");
 
 const entityTypeLabels: Record<string, string> = {
@@ -337,7 +341,7 @@ function SeoAuditTab() {
         onRefresh={() => {
           void auditQuery.refetch();
         }}
-        getRowId={(item) => `${item.code}-${item.entityType}-${item.path}-${item.detail}`}
+        getRowId={seoIssueKey}
         getRowContextMenu={getRowContextMenu}
         itemUnitLabel="vấn đề"
         emptyMessage="Không phát hiện lỗi hay cảnh báo SEO nào trong bộ lọc hiện tại."

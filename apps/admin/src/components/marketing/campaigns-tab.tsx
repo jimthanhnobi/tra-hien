@@ -1065,8 +1065,7 @@ export function CampaignsTab({
                     />
                   ) : activeDetail.products.length === 0 ? (
                     <p className="text-xs text-[var(--muted)]">
-                      Chưa gắn sản phẩm nào (cần quyền{" "}
-                      <code className="font-mono">catalog.read</code> để duyệt danh mục sản phẩm).
+                      Chưa gắn sản phẩm nào (bạn chưa có quyền xem danh mục sản phẩm).
                     </p>
                   ) : (
                     <ul className="flex flex-wrap gap-1.5">
