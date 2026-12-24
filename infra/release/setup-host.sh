@@ -108,7 +108,7 @@ CONFIG
 PGPASSWORD=$owner
 CONFIG
     write "$etc/.env.api" root:deploy 0640 <<CONFIG
-ConnectionStrings__Default=Host=postgres;Port=5432;Database=teapremium;Username=tp_app;Password=$runtime
+ConnectionStrings__Default=Host=postgres;Port=5432;Database=teapremium;Username=tp_app;Password=$runtime;Maximum Pool Size=40
 REVALIDATE_SECRET=$revalidate
 STORE_INTERNAL_SECRET=$internal
 # Email (STARTTLS, port 587). Fill in and uncomment all lines together:

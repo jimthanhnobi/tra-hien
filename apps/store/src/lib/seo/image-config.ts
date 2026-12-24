@@ -68,6 +68,8 @@ export function buildStoreImageConfig(
 
   return {
     formats: ["image/avif", "image/webp"],
+    // The resized images outlive a release, and the default is half of the free disk space.
+    maximumDiskCacheSize: 5 * 1024 ** 3,
     dangerouslyAllowSVG: false,
     dangerouslyAllowLocalIP: allowLocalImageMock,
     remotePatterns

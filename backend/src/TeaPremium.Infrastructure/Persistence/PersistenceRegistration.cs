@@ -8,7 +8,6 @@ using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Infrastructure.Audit;
 using TeaPremium.Infrastructure.Outbox;
-using Npgsql;
 using TeaPremium.Infrastructure.Content;
 
 namespace TeaPremium.Infrastructure.Persistence;
@@ -29,16 +28,9 @@ public static class PersistenceRegistration
             if (string.IsNullOrWhiteSpace(connectionString))
                 throw new InvalidOperationException("ConnectionStrings:Default must be configured before database access.");
             if (production)
-            {
-                connectionString = new NpgsqlConnectionStringBuilder(connectionString)
-                {
-                    Multiplexing = false,
-                    NoResetOnClose = false
-                }.ConnectionString;
                 options.AddInterceptors(provider.GetRequiredService<RuntimeDatabaseRoleGuard>());
-            }
 
-            options.UseNpgsql(connectionString);
+            options.UseNpgsql(RuntimeConnectionString.Create(connectionString, production));
             options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>(),
                 provider.GetRequiredService<RedirectCacheTransactionInterceptor>());
         });

@@ -202,6 +202,8 @@ sudo -u deploy teapremium-release reapply
 
 Lệnh kiểm cấu hình Caddy trước, tạo lại container Caddy, tạo lại `api` và `store` vì biến môi trường đã đổi, rồi tự chạy smoke test. Cấu hình Caddy sai thì lệnh dừng, chưa thay container nào.
 
+Sau đó vào Cloudflare, **Caching → Configuration → Purge Everything**: ảnh lưu ở Cloudflare từ trước cutover còn mang `X-Robots-Tag: noindex`.
+
 3. Kiểm tra hậu cutover:
 
 ```bash

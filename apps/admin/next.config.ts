@@ -8,13 +8,18 @@ const nextConfig: NextConfig = {
   distDir: process.env.ADMIN_TEST_DIST_DIR ?? ".next",
   allowedDevOrigins: ["admin.localhost"],
   async headers() {
-    return [{ source: "/:path*", headers: [
-      { key: "Cache-Control", value: "private, no-store, max-age=0" },
-      { key: "X-Robots-Tag", value: "noindex, nofollow" },
-      { key: "Referrer-Policy", value: "no-referrer" },
-      { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" }
-    ] }];
+    return [
+      // Next.js itself marks the hashed files under /_next/static as immutable.
+      { source: "/((?!_next/static/).*)", headers: [
+        { key: "Cache-Control", value: "private, no-store, max-age=0" }
+      ] },
+      { source: "/:path*", headers: [
+        { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "X-Frame-Options", value: "DENY" }
+      ] }
+    ];
   }
 };
 

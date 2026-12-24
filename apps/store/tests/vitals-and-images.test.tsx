@@ -100,6 +100,7 @@ test("BR-SEO-84 / GAP-P316-03 Next Image config enforces AVIF/WebP, rejects SVG,
   });
   assert.equal("unoptimized" in prodDefault, false);
   assert.deepEqual(prodDefault.formats, ["image/avif", "image/webp"]);
+  assert.equal(prodDefault.maximumDiskCacheSize, 5 * 1024 ** 3);
   assert.equal(prodDefault.dangerouslyAllowSVG, false);
   assert.equal(prodDefault.dangerouslyAllowLocalIP, false);
   assert.deepEqual(prodDefault.remotePatterns, [
