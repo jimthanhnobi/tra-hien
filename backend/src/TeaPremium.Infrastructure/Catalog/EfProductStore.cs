@@ -171,7 +171,14 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         }
         if (query.Status is not null) rows = rows.Where(x => x.Status == query.Status);
         if (query.Type is { } type) rows = rows.Where(x => x.ProductTypeId == type);
-        if (query.Category is { } category) rows = rows.Where(x => db.Set<ProductCategory>().Any(c => c.ProductId == x.Id && c.CategoryId == category));
+        if (query.Category is { } category)
+        {
+            // Like the storefront, a category includes its descendants. BR-CAT-09 allows three levels at most.
+            var categories = db.Set<Category>();
+            var branch = categories.Where(c => c.Id == category || c.ParentId == category
+                || categories.Any(parent => parent.Id == c.ParentId && parent.ParentId == category)).Select(c => c.Id);
+            rows = rows.Where(x => db.Set<ProductCategory>().Any(c => c.ProductId == x.Id && branch.Contains(c.CategoryId)));
+        }
         if (query.Material is { } material) rows = rows.Where(x => x.MaterialId == material);
         if (query.Artisan is { } artisan) rows = rows.Where(x => x.ArtisanId == artisan);
         if (query.Stock is not null)

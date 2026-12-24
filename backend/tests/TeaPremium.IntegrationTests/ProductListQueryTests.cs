@@ -51,6 +51,39 @@ public sealed class ProductListQueryTests(PlatformDatabaseFixture fixture) : ICl
     }
 
     [Fact]
+    public async Task ListFilteredByCategoryIncludesProductsOfItsDescendants()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var (child, grandchild, other) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await h.App.ExecuteAsync($"""
+INSERT INTO catalog.categories(id,parent_id,slug,name,status) VALUES
+ ('{child}','{h.Category}','p105-chen','Chén','visible'),
+ ('{grandchild}','{child}','p105-chen-an','Chén ẩn','hidden'),
+ ('{other}',NULL,'p105-khac','Khác','visible');
+""");
+        async Task<Guid> InAsync(string name, params Guid[] categories)
+        {
+            var product = await h.Create(name);
+            await h.Patch(product, new { categoryIds = categories, primaryCategoryId = categories[0] });
+            return product.Id;
+        }
+        var direct = await InAsync("Ấm trực tiếp", h.Category, child);
+        var inChild = await InAsync("Chén con", child);
+        var inGrandchild = await InAsync("Chén cháu", grandchild);
+        await InAsync("Ấm khác", other);
+
+        async Task AssertFilterAsync(Guid category, params Guid[] expected)
+        {
+            var page = await h.App.Client.GetFromJsonAsync<JsonElement>(ProductApiTests.Root + "?pageSize=100&category=" + category);
+            Assert.Equal(expected.Order(), page.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("id").GetGuid()).Order());
+            Assert.Equal(expected.Length, page.GetProperty("totalItems").GetInt32());
+        }
+        await AssertFilterAsync(h.Category, direct, inChild, inGrandchild);
+        await AssertFilterAsync(child, direct, inChild, inGrandchild);
+        await AssertFilterAsync(grandchild, inGrandchild);
+    }
+
+    [Fact]
     public async Task InsightsTellTheStockOfTheAskedProductsWhateverTheCatalogSize()
     {
         await using var h = await ProductHarness.Create(fixture);

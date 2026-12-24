@@ -119,7 +119,12 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
       if (method === "PUT") return result({ group: "admin", version: "layout-2", values: body?.values });
       return result({ group: "admin", version: "layout-1", values: {} });
     }
-    if (resource === "categories") return list([{ id: categoryId, name: "Trà cụ", status: "visible" }]);
+    if (resource === "categories") return list([
+      { id: categoryId, name: "Trà cụ", status: "visible", parentId: null },
+      { id: uid(61), name: "Chén", status: "visible", parentId: null },
+      { id: uid(62), name: "Ly Bạch Định", status: "visible", parentId: uid(61) },
+      { id: uid(63), name: "Ly Bạch Định", status: "hidden", parentId: categoryId }
+    ]);
     if (resource === "materials") return list([{ id: materialId, name: "Tử nê", status: "archived" }]);
     if (resource === "artisans") return list([{ id: artisanId, name: "Chu Bân", status: "archived" }]);
     if (resource === "product-types") {
@@ -386,8 +391,11 @@ test("P1-12 server list, reference filters, pagination and stale search response
   await expect(page.getByText("Đã chọn 0 / 22 · đang hiện 10 sản phẩm")).toBeVisible();
   await page.getByRole("button", { name: "Trạng thái", exact: true }).click();
   await page.getByRole("menuitem", { name: "Chưa bán", exact: true }).click();
-  await page.getByRole("button", { name: "Danh mục", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Trà cụ", exact: true }).click();
+  await page.getByRole("combobox", { name: "Danh mục", exact: true }).click();
+  await page.getByPlaceholder("Tìm danh mục…").fill("ly bach dinh");
+  await expect(page.getByRole("option")).toHaveText(["Chén / Ly Bạch Định", "Trà cụ / Ly Bạch ĐịnhĐang ẩn"]);
+  await page.getByPlaceholder("Tìm danh mục…").fill("tra cu");
+  await page.getByRole("option", { name: "Trà cụ", exact: true }).click();
   await page.getByRole("button", { name: /Lọc thêm/ }).click();
   const extraPopover = getModal(page, "Bộ lọc nâng cao");
   await selectCustomOption(extraPopover, "Loại sản phẩm", typeId, { exact: true });

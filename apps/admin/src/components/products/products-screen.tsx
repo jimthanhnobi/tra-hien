@@ -22,6 +22,7 @@ import {
   X
 } from "lucide-react";
 import type { Auth } from "../../lib/api";
+import { categoryPath } from "../../lib/catalog-forms";
 import { cn } from "../../lib/cn";
 import {
   ProductsApi,
@@ -49,6 +50,7 @@ import {
   paginationParams,
   useToast,
   type RowContextMenuItem,
+  type SelectOption,
   type SummarySegment
 } from "../ui/index";
 import { useAdmin } from "../providers";
@@ -706,10 +708,16 @@ function ProductList({
     [artisans.data]
   );
 
-  const categoryOptions = useMemo<FilterOption[]>(
+  const categoryOptions = useMemo<SelectOption[]>(
     () => [
       { value: "", label: "Tất cả danh mục" },
-      ...(categories.data ?? []).map((row) => ({ value: row.id, label: row.name }))
+      ...(categories.data ?? [])
+        .map((row, _, rows) => ({
+          value: row.id,
+          label: categoryPath(row, rows),
+          ...(row.status === "hidden" ? { badge: "Đang ẩn" } : {})
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, "vi"))
     ],
     [categories.data]
   );
@@ -1017,11 +1025,15 @@ function ProductList({
               options={STATUS_FILTER_OPTIONS}
               onChange={(value) => setFilter("status", value)}
             />
-            <FacetedDropdownFilter
-              label="Danh mục"
+            <Select
+              size="sm"
+              searchable
+              searchPlaceholder="Tìm danh mục…"
+              ariaLabel="Danh mục"
+              className="w-[190px]"
               value={filters.category ?? ""}
+              onValueChange={(value) => setFilter("category", value)}
               options={categoryOptions}
-              onChange={(value) => setFilter("category", value)}
               disabled={categories.isPending}
             />
 
