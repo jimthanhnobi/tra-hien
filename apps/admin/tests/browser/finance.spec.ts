@@ -262,6 +262,8 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
           replacementReturnedCostVnd: 50_000,
           damageMovementCostVnd: 100_000,
           adjustmentStocktakeNetCostVnd: 0,
+          lostShipmentNetCostVnd: 0,
+          costCorrectionNetVnd: 0,
           operatingExpensesVnd: 400_000
         },
         contributionMargin1Vnd: 7_500_000,

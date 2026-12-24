@@ -48,6 +48,8 @@ public static class FinanceOpenApi
             "replacementReturnedCostVnd",
             "damageMovementCostVnd",
             "adjustmentStocktakeNetCostVnd",
+            "lostShipmentNetCostVnd",
+            "costCorrectionNetVnd",
             "operatingExpensesVnd");
         StripStringNumericType(
             schemas,

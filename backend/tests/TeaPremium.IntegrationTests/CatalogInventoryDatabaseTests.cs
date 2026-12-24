@@ -84,11 +84,12 @@ INSERT INTO platform.administrative_data_imports(id,dataset_version,release_orde
             .Append("content.not_found_logs")
             .Append("catalog.product_reviews")
             .Append("catalog.review_media")
+            .Append("inventory.cost_corrections")
             .Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expectedTables, await InventoryTablesAsync(connection));
         Assert.Equal(2, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname = 'catalog' AND tablename IN ('product_reviews','review_media')"));
-        // 03-database.md:3 target reached: 79 non-IAM tables across 10 schemas + 7 ASP.NET Identity IAM tables = 11 schemas total.
-        Assert.Equal(79, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance')"));
+        // 03-database.md:3 target reached: 80 non-IAM tables across 10 schemas + 7 ASP.NET Identity IAM tables = 11 schemas total.
+        Assert.Equal(80, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance')"));
         Assert.Equal(7, await ScalarAsync<int>(connection, "SELECT count(*)::int FROM pg_tables WHERE schemaname = 'iam'"));
         Assert.Equal(11, await ScalarAsync<int>(connection, "SELECT count(DISTINCT schemaname)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance','iam')"));
         Assert.StartsWith("17.", await ScalarAsync<string>(connection, "SHOW server_version"), StringComparison.Ordinal);

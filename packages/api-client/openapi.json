@@ -696,6 +696,7 @@
               "delivered",
               "failed",
               "returned",
+              "lost",
               "cancelled"
             ],
             "type": "string"
@@ -7236,6 +7237,201 @@
         ],
         "type": "object"
       },
+      "CostCorrected": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "movementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "variantId",
+          "movementId"
+        ],
+        "type": "object"
+      },
+      "CostCorrectionPreview": {
+        "properties": {
+          "avgCostAfterVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "avgCostBeforeVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "expensedVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "newUnitCostVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "oldUnitCostVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "onHand": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quantity",
+          "oldUnitCostVnd",
+          "newUnitCostVnd",
+          "avgCostBeforeVnd",
+          "avgCostAfterVnd",
+          "onHand",
+          "expensedVnd"
+        ],
+        "type": "object"
+      },
+      "CostCorrectionPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "movementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "unitCostVnd": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movementId",
+          "unitCostVnd"
+        ],
+        "type": "object"
+      },
+      "CostCorrectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedUnitCostVnd": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "movementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "unitCostVnd": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movementId",
+          "expectedUnitCostVnd",
+          "unitCostVnd",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "CostCorrectionView": {
+        "properties": {
+          "actorId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "avgCostAfterVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "avgCostBeforeVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "expensedVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "movementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "movementType": {
+            "type": "string"
+          },
+          "newUnitCostVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "oldUnitCostVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "onHand": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "receiptId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "movementId",
+          "movementType",
+          "receiptId",
+          "oldUnitCostVnd",
+          "newUnitCostVnd",
+          "avgCostBeforeVnd",
+          "avgCostAfterVnd",
+          "onHand",
+          "expensedVnd",
+          "reason",
+          "actorId",
+          "occurredAt"
+        ],
+        "type": "object"
+      },
       "CountStocktakeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11504,6 +11700,15 @@
           "actorType": {
             "type": "string"
           },
+          "correctedUnitCostVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -13953,7 +14158,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "costCorrectionNetVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
           "damageMovementCostVnd": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lostShipmentNetCostVnd": {
             "format": "int64",
             "type": "integer"
           },
@@ -13986,6 +14199,8 @@
           "replacementReturnedCostVnd",
           "damageMovementCostVnd",
           "adjustmentStocktakeNetCostVnd",
+          "lostShipmentNetCostVnd",
+          "costCorrectionNetVnd",
           "operatingExpensesVnd"
         ],
         "type": "object"
@@ -16034,6 +16249,22 @@
       },
       "ReceiptLineView": {
         "properties": {
+          "correctedUnitCostVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "movementId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -16238,7 +16469,8 @@
               "in_transit",
               "delivered",
               "failed",
-              "returned"
+              "returned",
+              "lost"
             ],
             "type": "string"
           }
@@ -17358,6 +17590,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "lostAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "note": {
             "type": [
               "null",
@@ -17446,6 +17685,7 @@
               "delivered",
               "failed",
               "returned",
+              "lost",
               "cancelled"
             ],
             "type": "string"
@@ -17480,6 +17720,7 @@
           "deliveredAt",
           "failedAt",
           "returnedAt",
+          "lostAt",
           "events"
         ],
         "type": "object"
@@ -17522,6 +17763,7 @@
               "delivered",
               "failed",
               "returned",
+              "lost",
               "cancelled"
             ],
             "type": "string"
@@ -19503,6 +19745,7 @@
               "delivered",
               "failed",
               "returned",
+              "lost",
               "cancelled"
             ],
             "type": "string"
@@ -31131,6 +31374,206 @@
         ]
       }
     },
+    "/api/v1/admin/inventory/cost-corrections": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Replay a matching unexpired receipt only. Omit for standard idempotency.",
+            "in": "header",
+            "name": "Idempotency-Mode",
+            "schema": {
+              "enum": [
+                "replay-only"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostCorrectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostCorrected"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired."
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/cost-corrections/preview": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostCorrectionPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostCorrectionPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
     "/api/v1/admin/inventory/opening-import": {
       "post": {
         "description": "Preview validates all rows. Apply requires a preview token, the same file, and the same staff identity. All rows commit together.",
@@ -31231,6 +31674,79 @@
               }
             },
             "description": "Unsupported Media Type"
+          }
+        },
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/{variantId}/cost-corrections": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "variantId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostCorrectionView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           }
         },
         "tags": [

@@ -77,9 +77,12 @@ test("P1-13-U01 derives all inventory capabilities strictly from permissions nev
   assert.equal(ownerNoCosts.canApproveStocktake, true);
   assert.equal(ownerNoCosts.canOpenImport, true);
   assert.equal(ownerNoCosts.canReadCosts, false);
+  assert.equal(ownerNoCosts.canCorrectCosts, false);
 
   const costsOnly = inventoryPermissions(["inventory.read", "costs.read"]);
   assert.equal(costsOnly.canReadCosts, true);
+  assert.equal(costsOnly.canCorrectCosts, false);
+  assert.equal(inventoryPermissions(["inventory.read", "inventory.approve", "costs.read"]).canCorrectCosts, true);
   assert.equal(costsOnly.canWrite, false);
 });
 

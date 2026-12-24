@@ -307,6 +307,23 @@ public sealed class StockMovement
     public DateTime CreatedAt { get; set; }
 }
 
+// Append-only, like the ledger it corrects; the row is its own audit trail (BR-INV-14).
+public sealed class CostCorrection
+{
+    public Guid Id { get; set; }
+    public Guid VariantId { get; set; }
+    public Guid MovementId { get; set; }
+    public long OldUnitCostVnd { get; set; }
+    public long NewUnitCostVnd { get; set; }
+    public long? AvgCostBeforeVnd { get; set; }
+    public long AvgCostAfterVnd { get; set; }
+    public int OnHand { get; set; }
+    public long ExpensedVnd { get; set; }
+    public string Reason { get; set; } = null!;
+    public Guid ActorId { get; set; }
+    public DateTime OccurredAt { get; set; }
+}
+
 [Audited]
 public sealed class Receipt
 {

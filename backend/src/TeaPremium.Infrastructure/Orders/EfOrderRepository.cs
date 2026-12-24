@@ -221,14 +221,15 @@ public sealed class EfOrderRepository(AppDbContext db, IOrderCodeGenerator codeG
             lines);
     }
 
-    // Matches ux_shipment_active_order predicate: purpose = 'order' AND status NOT IN ('cancelled','failed','returned').
+    // Matches ux_shipment_active_order predicate: purpose = 'order' AND status NOT IN ('cancelled','failed','returned','lost').
     public Task<bool> HasActiveOrderShipmentAsync(Guid orderId, CancellationToken ct) =>
         db.Set<PersistenceShipment>().AsNoTracking()
             .AnyAsync(x => x.OrderId == orderId
                 && x.Purpose == "order"
                 && x.Status != "cancelled"
                 && x.Status != "failed"
-                && x.Status != "returned", ct);
+                && x.Status != "returned"
+                && x.Status != "lost", ct);
 
     public Task<bool> HasOrderShipmentAsync(Guid orderId, CancellationToken ct) =>
         HasActiveOrderShipmentAsync(orderId, ct);

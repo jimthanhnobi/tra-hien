@@ -127,6 +127,8 @@ export function shipmentStatusLabel(status: string): string {
       return "Giao thất bại";
     case "returned":
       return "Đã hoàn kho";
+    case "lost":
+      return "Thất lạc khi giao";
     default:
       return status;
   }

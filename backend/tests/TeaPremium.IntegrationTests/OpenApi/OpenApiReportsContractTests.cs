@@ -147,7 +147,7 @@ public sealed class OpenApiReportsContractTests
         {
             "shipmentShippingCostVnd", "shipmentReturnCostVnd", "codSettlementFeesVnd",
             "replacementOutCostVnd", "replacementReturnedCostVnd", "damageMovementCostVnd",
-            "adjustmentStocktakeNetCostVnd", "operatingExpensesVnd"
+            "adjustmentStocktakeNetCostVnd", "lostShipmentNetCostVnd", "costCorrectionNetVnd", "operatingExpensesVnd"
         })
         {
             Assert.Equal("integer", breakdownProps.GetProperty(field).GetProperty("type").GetString());

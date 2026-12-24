@@ -381,7 +381,7 @@ export function PnlTab({
                   Chi tiết cấu phần Chi phí vận hành bán hàng (F = {formatVnd(pnl.operatingCostVnd)})
                 </span>
                 <span className="block text-[12px] text-[var(--muted)]">
-                  8 cấu phần vận chuyển, đối soát COD, biến động kho và chi phí vận hành
+                  10 cấu phần vận chuyển, đối soát COD, biến động kho và chi phí vận hành
                 </span>
               </div>
               <ChevronDown
@@ -428,6 +428,14 @@ export function PnlTab({
                     {
                       label: "Điều chỉnh / kiểm kê ròng",
                       value: pnl.operatingCostBreakdown.adjustmentStocktakeNetCostVnd
+                    },
+                    {
+                      label: "Hàng mất khi giao (đã trừ hàng tìm lại được)",
+                      value: pnl.operatingCostBreakdown.lostShipmentNetCostVnd
+                    },
+                    {
+                      label: "Sửa giá vốn (phần hàng đã xuất kho)",
+                      value: pnl.operatingCostBreakdown.costCorrectionNetVnd
                     },
                     {
                       label: "Chi phí vận hành (đóng gói, ship khác, phí TT, vỡ)",

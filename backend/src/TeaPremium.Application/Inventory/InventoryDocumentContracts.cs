@@ -5,7 +5,10 @@ namespace TeaPremium.Application.Inventory;
 
 public sealed record ReceiptLineInput(Guid VariantId, int Quantity, long? UnitCostVnd = null);
 public sealed record ReceiptLineView(Guid VariantId, int Quantity,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? MovementId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CorrectedUnitCostVnd = null);
+public sealed record PostedReceiptCost(Guid MovementId, long? CorrectedUnitCostVnd);
 public sealed record ReceiptSummary(Guid Id, string Code, string Status, string? SupplierName, string? Note,
     DateTime? ReceivedAt, DateTime? PostedAt, Guid? PostedBy, DateTime CreatedAt, Guid CreatedBy, string RowVersion);
 public sealed record ReceiptView(ReceiptSummary Document, IReadOnlyList<ReceiptLineView> Lines);
@@ -29,8 +32,14 @@ public sealed record ReceiptDocument(Guid Id, string Code, DateTime CreatedAt, G
     public DateTime? PostedAt { get; set; }
     public Guid? PostedBy { get; set; }
     public ReceiptLineInput[] Lines { get; set; } = [];
+    // Ledger row of each posted line, so its cost can be corrected (BR-INV-14).
+    public IReadOnlyDictionary<Guid, PostedReceiptCost> PostedCosts { get; set; } = new Dictionary<Guid, PostedReceiptCost>();
     public ReceiptSummary Summary => new(Id, Code, Status, SupplierName, Note, ReceivedAt, PostedAt, PostedBy, CreatedAt, CreatedBy, CatalogVersions.Encode(Version));
-    public ReceiptView View(bool costs) => new(Summary, Lines.Select(x => new ReceiptLineView(x.VariantId, x.Quantity, costs ? x.UnitCostVnd : null)).ToArray());
+    public ReceiptView View(bool costs) => new(Summary, Lines.Select(x =>
+    {
+        var posted = costs ? PostedCosts.GetValueOrDefault(x.VariantId) : null;
+        return new ReceiptLineView(x.VariantId, x.Quantity, costs ? x.UnitCostVnd : null, posted?.MovementId, posted?.CorrectedUnitCostVnd);
+    }).ToArray());
 }
 
 public sealed record StocktakeDocument(Guid Id, string Code, DateTime CreatedAt, Guid CreatedBy, string? Note)

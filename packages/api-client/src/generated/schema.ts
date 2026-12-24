@@ -8338,6 +8338,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/inventory/{variantId}/cost-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    variantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostCorrectionView"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/inventory/{variantId}/movements": {
         parameters: {
             query?: never;
@@ -8575,6 +8648,196 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/cost-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostCorrectionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostCorrected"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/cost-corrections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostCorrectionPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostCorrectionPreview"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -21481,7 +21744,7 @@ export interface components {
             /** Format: date-time */
             returnedAt: null | string;
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
             trackingCode: null | string;
         };
         AccountOrderShippingView: {
@@ -23153,6 +23416,71 @@ export interface components {
             reason: string;
             rowVersion: string;
         };
+        CostCorrected: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            movementId: string;
+            /** Format: uuid */
+            variantId: string;
+        };
+        CostCorrectionPreview: {
+            /** Format: int64 */
+            avgCostAfterVnd: number;
+            /** Format: int64 */
+            avgCostBeforeVnd: null | number | string;
+            /** Format: int64 */
+            expensedVnd: number;
+            /** Format: int64 */
+            newUnitCostVnd: number;
+            /** Format: int64 */
+            oldUnitCostVnd: number;
+            /** Format: int32 */
+            onHand: number;
+            /** Format: int32 */
+            quantity: number;
+        };
+        CostCorrectionPreviewRequest: {
+            /** Format: uuid */
+            movementId: string;
+            /** Format: int64 */
+            unitCostVnd: number;
+        };
+        CostCorrectionRequest: {
+            /** Format: int64 */
+            expectedUnitCostVnd: number;
+            /** Format: uuid */
+            movementId: string;
+            reason: string;
+            /** Format: int64 */
+            unitCostVnd: number;
+        };
+        CostCorrectionView: {
+            /** Format: uuid */
+            actorId: string;
+            /** Format: int64 */
+            avgCostAfterVnd: number;
+            /** Format: int64 */
+            avgCostBeforeVnd: null | number | string;
+            /** Format: int64 */
+            expensedVnd: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            movementId: string;
+            movementType: string;
+            /** Format: int64 */
+            newUnitCostVnd: number;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: int64 */
+            oldUnitCostVnd: number;
+            /** Format: int32 */
+            onHand: number;
+            reason: string;
+            /** Format: uuid */
+            receiptId: null | string;
+        };
         CountStocktakeRequest: {
             /** Format: int32 */
             countedQty: number;
@@ -24220,6 +24548,8 @@ export interface components {
             /** Format: uuid */
             actorId: null | string;
             actorType: string;
+            /** Format: int64 */
+            correctedUnitCostVnd?: null | number | string;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
@@ -24802,7 +25132,11 @@ export interface components {
             /** Format: int64 */
             codSettlementFeesVnd: number;
             /** Format: int64 */
+            costCorrectionNetVnd: number;
+            /** Format: int64 */
             damageMovementCostVnd: number;
+            /** Format: int64 */
+            lostShipmentNetCostVnd: number;
             /** Format: int64 */
             operatingExpensesVnd: number;
             /** Format: int64 */
@@ -25325,6 +25659,10 @@ export interface components {
             tagIds: string[];
         };
         ReceiptLineView: {
+            /** Format: int64 */
+            correctedUnitCostVnd?: null | number | string;
+            /** Format: uuid */
+            movementId?: null | string;
             /** Format: int32 */
             quantity: number | string;
             /** Format: int64 */
@@ -25378,7 +25716,7 @@ export interface components {
             /** Format: int64 */
             returnCostVnd?: null | number;
             /** @enum {string} */
-            status: "picked_up" | "in_transit" | "delivered" | "failed" | "returned";
+            status: "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost";
         };
         RedirectEntry: {
             /** Format: date-time */
@@ -25657,6 +25995,8 @@ export interface components {
             failedAt: null | string;
             /** Format: uuid */
             id: string;
+            /** Format: date-time */
+            lostAt: null | string;
             note: null | string;
             orderCode: string;
             /** Format: uuid */
@@ -25680,7 +26020,7 @@ export interface components {
             /** Format: int64 */
             shippingCostVnd: null | number;
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
             trackingCode: null | string;
         };
         ShipmentEventView: {
@@ -25694,7 +26034,7 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "webhook";
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
         };
         SkipCampaignRecipientRequest: {
             reason: string;
@@ -26164,7 +26504,7 @@ export interface components {
             /** Format: date-time */
             returnedAt: null | string;
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
             trackingCode: null | string;
         };
         StoreOrderLookupShippingView: {

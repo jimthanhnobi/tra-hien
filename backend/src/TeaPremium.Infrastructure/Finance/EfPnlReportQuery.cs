@@ -123,6 +123,20 @@ public sealed class EfPnlReportQuery(
         var shipmentShippingCostVnd = shipmentAggregate?.ShippingCostVnd ?? 0L;
         var shipmentReturnCostVnd = shipmentAggregate?.ReturnCostVnd ?? 0L;
 
+        // BR-SHP-06: goods lost in delivery enter F in the period of the loss and leave it in the period they turn up.
+        var lostCostVnd = await FinanceQueryPredicates.LostShipmentLines(db, period, includeBackfilled)
+            .Where(x => x.UnitCostVnd != null)
+            .SumAsync(x => (long?)((long)x.Quantity * x.UnitCostVnd!.Value), ct) ?? 0L;
+        var foundCostVnd = await FinanceQueryPredicates.FoundShipmentLines(db, period, includeBackfilled)
+            .Where(x => x.UnitCostVnd != null)
+            .SumAsync(x => (long?)((long)x.Quantity * x.UnitCostVnd!.Value), ct) ?? 0L;
+        var lostShipmentNetCostVnd = checked(lostCostVnd - foundCostVnd);
+
+        // BR-INV-14: the difference of goods that had already left is expensed when the cost is corrected.
+        var costCorrectionNetVnd = await db.Set<CostCorrection>().AsNoTracking()
+            .Where(x => x.OccurredAt >= period.FromUtc && x.OccurredAt < period.ToUtc)
+            .SumAsync(x => (long?)x.ExpensedVnd, ct) ?? 0L;
+
         // COD settlement fees in F: settled_at in period.
         var codSettlementFeesVnd = await db.Set<CodSettlement>().AsNoTracking()
             .Where(cs => cs.SettledAt >= period.FromUtc && cs.SettledAt < period.ToUtc)
@@ -183,6 +197,8 @@ public sealed class EfPnlReportQuery(
             ReplacementReturnedCostVnd: replacementReturnedCostVnd,
             DamageMovementCostVnd: damageMovementCostVnd,
             AdjustmentStocktakeNetCostVnd: adjustmentStocktakeNetCostVnd,
+            LostShipmentNetCostVnd: lostShipmentNetCostVnd,
+            CostCorrectionNetVnd: costCorrectionNetVnd,
             OperatingExpensesVnd: operatingExpensesVnd,
             MarketingExpenseVnd: marketingExpenseVnd,
             FixedAndOtherExpenseVnd: fixedAndOtherExpenseVnd));
@@ -215,6 +231,8 @@ public sealed class EfPnlReportQuery(
                 ReplacementReturnedCostVnd: replacementReturnedCostVnd,
                 DamageMovementCostVnd: damageMovementCostVnd,
                 AdjustmentStocktakeNetCostVnd: adjustmentStocktakeNetCostVnd,
+                LostShipmentNetCostVnd: lostShipmentNetCostVnd,
+                CostCorrectionNetVnd: costCorrectionNetVnd,
                 OperatingExpensesVnd: operatingExpensesVnd),
             Completeness: completeness);
     }

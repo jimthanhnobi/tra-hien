@@ -35,6 +35,7 @@ public sealed record ShipmentDetailView(
     DateTimeOffset? DeliveredAt,
     DateTimeOffset? FailedAt,
     DateTimeOffset? ReturnedAt,
+    DateTimeOffset? LostAt,
     IReadOnlyList<ShipmentEventView> Events)
 {
     public static ShipmentDetailView From(Shipment shipment, Order order) => new(
@@ -60,6 +61,7 @@ public sealed record ShipmentDetailView(
         shipment.DeliveredAt,
         shipment.FailedAt,
         shipment.ReturnedAt,
+        shipment.LostAt,
         shipment.Events
             .OrderBy(e => e.OccurredAt)
             .ThenBy(e => e.Id)

@@ -105,6 +105,8 @@ builder.Services.AddScoped<IInventoryStockStore, EfInventoryStockStore>();
 builder.Services.AddScoped<IInventoryQueries, EfInventoryQueries>();
 builder.Services.AddScoped<InventoryMutation>();
 builder.Services.AddScoped<IInventoryDocumentStore, EfInventoryDocumentStore>();
+builder.Services.AddScoped<ICostCorrectionStore, EfCostCorrectionStore>();
+builder.Services.AddScoped<CostCorrections>();
 builder.Services.AddScoped<InventoryDocuments>();
 builder.Services.AddOrders();
 builder.Services.AddPayments();

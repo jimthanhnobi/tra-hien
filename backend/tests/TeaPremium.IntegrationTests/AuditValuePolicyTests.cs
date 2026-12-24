@@ -330,6 +330,7 @@ public sealed class AuditValuePolicyTests
         Assert.Equal("created", AuditValuePolicy.Filter("sales.shipments", null, "Status", "created"));
         Assert.Equal("delivered", AuditValuePolicy.Filter("sales.shipments", null, "Status", "delivered"));
         Assert.Equal("returned", AuditValuePolicy.Filter("sales.shipments", null, "Status", "returned"));
+        Assert.Equal("lost", AuditValuePolicy.Filter("sales.shipments", null, "Status", "lost"));
         Assert.Equal(1_500_000L, AuditValuePolicy.Filter("sales.shipments", null, "CodAmountVnd", 1_500_000L));
         Assert.Equal(30_000L, AuditValuePolicy.Filter("sales.shipments", null, "ShippingCostVnd", 30_000L));
         Assert.Equal(18_000L, AuditValuePolicy.Filter("sales.shipments", null, "ReturnCostVnd", 18_000L));
@@ -338,6 +339,7 @@ public sealed class AuditValuePolicyTests
         Assert.Equal(now, AuditValuePolicy.Filter("sales.shipments", null, "DeliveredAt", now));
         Assert.Equal(now, AuditValuePolicy.Filter("sales.shipments", null, "FailedAt", now));
         Assert.Equal(now, AuditValuePolicy.Filter("sales.shipments", null, "ReturnedAt", now));
+        Assert.Equal(now, AuditValuePolicy.Filter("sales.shipments", null, "LostAt", now));
     }
 
     [Theory]

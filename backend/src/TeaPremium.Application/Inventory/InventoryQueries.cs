@@ -16,7 +16,8 @@ public sealed record InventoryStockView(Guid VariantId, Guid ProductId, Guid Pro
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? AvgCostVnd = null);
 public sealed record InventoryMovementView(Guid Id, string MovementType, int Quantity, int OnHandAfter,
     string? RefType, Guid? RefId, string? Reason, string ActorType, Guid? ActorId, DateTime OccurredAt, DateTime CreatedAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CorrectedUnitCostVnd = null);
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record LowStockAlertItem(Guid VariantId, Guid ProductId, string ProductName,

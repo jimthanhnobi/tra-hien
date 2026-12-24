@@ -452,6 +452,23 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
     });
   }
 
+  // Goods of fullstack-store.spec.cjs, so its orders never touch the stock other flows count.
+  const storeProducts = {};
+  for (const [key, name, sku, isUniquePiece] of [
+    ["cart", "Chén Giỏ Hàng E2E", "AT-CN-WEB01", false],
+    ["price", "Chén Đổi Giá E2E", "AT-CN-WEB02", false],
+    ["unique", "Ấm Duy Nhất Web E2E", "AT-CN-WEB03", true]
+  ]) {
+    storeProducts[key] = await createAndPublishProduct({
+      name,
+      slug: `am-e2e-web-${key}`,
+      sku,
+      variantName: "90ml",
+      priceVnd: 300_000,
+      isUniquePiece
+    });
+  }
+
   // A second employee without inventory.approve and costs.read, past the forced first password change.
   await admin.api("POST", "/api/v1/admin/staff", {
     email: SALES_EMAIL,
@@ -470,14 +487,17 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
     newPassword: SALES_PASSWORD
   });
 
-  // 7. Post a real Inventory Receipt to stock all 3 variants (on_hand=1 specifically for expireProduct!).
+  // 7. Post a real Inventory Receipt to stock the store variants (on_hand=1 specifically for expireProduct!).
   const receipt = await admin.api("POST", "/api/v1/admin/receipts", {
     supplierName: "Xưởng Gốm E2E",
     note: "Nhập kho kiểm thử toàn trình P3-11",
     lines: [
       { variantId: codProduct.variantId, quantity: 5, unitCostVnd: 400_000 },
       { variantId: qrProduct.variantId, quantity: 5, unitCostVnd: 550_000 },
-      { variantId: expireProduct.variantId, quantity: 1, unitCostVnd: 450_000 }
+      { variantId: expireProduct.variantId, quantity: 1, unitCostVnd: 450_000 },
+      { variantId: storeProducts.cart.variantId, quantity: 6, unitCostVnd: 120_000 },
+      { variantId: storeProducts.price.variantId, quantity: 5, unitCostVnd: 120_000 },
+      { variantId: storeProducts.unique.variantId, quantity: 1, unitCostVnd: 120_000 }
     ]
   });
 
@@ -497,6 +517,7 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
     },
     sales: { email: SALES_EMAIL, password: SALES_PASSWORD },
     inventoryProducts,
+    storeProducts,
     products: {
       cod: codProduct,
       qr: qrProduct,

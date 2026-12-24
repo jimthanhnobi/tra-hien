@@ -27,6 +27,15 @@ public static class GrantsSql
 
     public static string ProductReviews() => ProductReviewsGrants + "\n" + Preflight;
 
+    public static string CostCorrections() => CostCorrectionsGrants + "\n" + Preflight;
+
+    // Append-only like inventory.stock_movements (BR-INV-14).
+    private const string CostCorrectionsGrants = """
+REVOKE ALL ON inventory.cost_corrections FROM PUBLIC,tp_app,tp_readonly;
+GRANT SELECT,INSERT ON inventory.cost_corrections TO tp_app;
+GRANT SELECT ON inventory.cost_corrections TO tp_readonly;
+""";
+
     private const string ProductReviewsGrants = """
 REVOKE ALL ON catalog.product_reviews,catalog.review_media FROM PUBLIC,tp_app,tp_readonly;
 GRANT SELECT,INSERT,UPDATE,DELETE ON catalog.product_reviews,catalog.review_media TO tp_app;

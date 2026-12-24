@@ -114,6 +114,7 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
         row.DeliveredAt = shipment.DeliveredAt?.UtcDateTime;
         row.FailedAt = shipment.FailedAt?.UtcDateTime;
         row.ReturnedAt = shipment.ReturnedAt?.UtcDateTime;
+        row.LostAt = shipment.LostAt?.UtcDateTime;
 
         if (shipment.PendingNewEvents.Count > 0)
         {
@@ -238,6 +239,7 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
             ToOffset(row.DeliveredAt),
             ToOffset(row.FailedAt),
             ToOffset(row.ReturnedAt),
+            ToOffset(row.LostAt),
             events);
         shipment.SetVersion(row.Version);
         return shipment;
@@ -262,7 +264,8 @@ public sealed class EfShipmentRepository(AppDbContext db) : IShipmentRepository
         PickedUpAt = shipment.PickedUpAt?.UtcDateTime,
         DeliveredAt = shipment.DeliveredAt?.UtcDateTime,
         FailedAt = shipment.FailedAt?.UtcDateTime,
-        ReturnedAt = shipment.ReturnedAt?.UtcDateTime
+        ReturnedAt = shipment.ReturnedAt?.UtcDateTime,
+        LostAt = shipment.LostAt?.UtcDateTime
     };
 
     private static PersistenceShipmentEvent ToPersistenceEvent(ShipmentEventEntry entry) => new()
@@ -335,6 +338,7 @@ public sealed class EfOrderShipmentQueries(AppDbContext db) : IOrderShipmentQuer
             ToOffset(s.DeliveredAt),
             ToOffset(s.FailedAt),
             ToOffset(s.ReturnedAt),
+            ToOffset(s.LostAt),
             eventsByShipment[s.Id]
                 .Select(e => new ShipmentEventView(
                     e.Id,

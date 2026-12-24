@@ -74,6 +74,7 @@ export const SHIPMENT_STATUS_BADGE: Readonly<Record<string, StatusMeta>> = {
   delivered: { label: "Đã giao", tone: "ok" },
   failed: { label: "Giao thất bại", tone: "bad" },
   returned: { label: "Đã nhận hàng hoàn", tone: "warn" },
+  lost: { label: "Mất hàng", tone: "bad" },
   cancelled: { label: "Đã hủy vận đơn", tone: "neu" }
 };
 

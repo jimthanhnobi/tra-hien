@@ -17,6 +17,8 @@ public sealed record PnlInputs(
     long ReplacementReturnedCostVnd,
     long DamageMovementCostVnd,
     long AdjustmentStocktakeNetCostVnd,
+    long LostShipmentNetCostVnd,
+    long CostCorrectionNetVnd,
     long OperatingExpensesVnd,
     long MarketingExpenseVnd,
     long FixedAndOtherExpenseVnd);
@@ -120,6 +122,8 @@ public static class PnlCalculator
                 + replacementNet
                 + inputs.DamageMovementCostVnd
                 + inputs.AdjustmentStocktakeNetCostVnd
+                + inputs.LostShipmentNetCostVnd
+                + inputs.CostCorrectionNetVnd
                 + inputs.OperatingExpensesVnd;
 
             var cm1 = gp - f;

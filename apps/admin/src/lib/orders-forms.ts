@@ -11,7 +11,7 @@ export const paymentStatuses = {
 };
 export const shipmentStatuses = {
   created: "Đã tạo vận đơn", picked_up: "Đã lấy hàng", in_transit: "Đang vận chuyển",
-  delivered: "Đã giao", failed: "Giao thất bại", returned: "Đã nhận hàng hoàn", cancelled: "Đã hủy vận đơn"
+  delivered: "Đã giao", failed: "Giao thất bại", returned: "Đã nhận hàng hoàn", lost: "Mất hàng", cancelled: "Đã hủy vận đơn"
 };
 export const salesChannels = {
   web: "Website", zalo_personal: "Zalo cá nhân", zalo_oa: "Zalo OA",
@@ -163,6 +163,7 @@ export const orderErrors: Readonly<Record<string, string>> = {
   cod_confirmation_required: "Đơn thu hộ (COD) cần tích “Đã gọi xác nhận với khách” và nhập ghi chú cuộc gọi.",
   cancel_reason_required: "Nhập lý do hủy đơn.",
   failure_reason_required: "Nhập lý do giao thất bại.",
+  loss_reason_required: "Nhập lý do mất hàng.",
   invalid_delivered_at: "Thời điểm giao hàng không hợp lệ: không được ở tương lai hoặc trước bước giao trước đó.",
   invalid_event_time: "Thời điểm đã chọn không hợp lệ: không được ở tương lai hoặc trước bước giao trước đó.",
   settled_at_in_future: "Thời điểm đối soát không được ở tương lai.",

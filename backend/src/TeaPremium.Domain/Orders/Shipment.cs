@@ -41,6 +41,7 @@ public sealed class Shipment
         DateTimeOffset? deliveredAt,
         DateTimeOffset? failedAt,
         DateTimeOffset? returnedAt,
+        DateTimeOffset? lostAt,
         List<ShipmentEventEntry> events)
     {
         Id = id;
@@ -61,6 +62,7 @@ public sealed class Shipment
         DeliveredAt = deliveredAt;
         FailedAt = failedAt;
         ReturnedAt = returnedAt;
+        LostAt = lostAt;
         _events = events;
     }
 
@@ -82,6 +84,8 @@ public sealed class Shipment
     public DateTimeOffset? DeliveredAt { get; private set; }
     public DateTimeOffset? FailedAt { get; private set; }
     public DateTimeOffset? ReturnedAt { get; private set; }
+    // Kept when a lost parcel later comes back, so the period that recorded the loss does not change.
+    public DateTimeOffset? LostAt { get; private set; }
     public IReadOnlyList<ShipmentEventEntry> Events => _events;
     public IReadOnlyList<ShipmentEventEntry> PendingNewEvents => _newEvents;
 
@@ -133,6 +137,7 @@ public sealed class Shipment
             null,
             null,
             null,
+            null,
             []);
 
         shipment.AppendEvent(ShipmentStatus.Created, normalizedNote, ShipmentEventSource.Manual, createdAt, createdBy);
@@ -177,6 +182,7 @@ public sealed class Shipment
             null,
             null,
             null,
+            null,
             []);
 
         shipment.AppendEvent(ShipmentStatus.Created, normalizedNote, ShipmentEventSource.Manual, createdAt, createdBy);
@@ -202,6 +208,7 @@ public sealed class Shipment
         DateTimeOffset? deliveredAt,
         DateTimeOffset? failedAt,
         DateTimeOffset? returnedAt,
+        DateTimeOffset? lostAt,
         IReadOnlyList<ShipmentEventEntry> events)
     {
         if (!ShipmentPurpose.IsValid(purpose) || !ShippingProviderCode.IsValid(provider) || !ShipmentStatus.IsValid(status))
@@ -230,6 +237,7 @@ public sealed class Shipment
             deliveredAt,
             failedAt,
             returnedAt,
+            lostAt,
             [.. events]);
     }
 
@@ -280,6 +288,7 @@ public sealed class Shipment
     // GAP-P208-01 = A & GAP-P208-02 = A (Owner-approved 2026-11-26):
     // Forward non-backward transitions from created|picked_up|in_transit -> in_transit|delivered|failed
     // (picked_up only from created; returned ONLY from failed; delivered|returned|cancelled are terminal).
+    // BR-SHP-06 (Owner-approved 2026-12-24): failed -> lost, and lost -> returned when the parcel turns up.
     public ShipmentEventEntry RecordEvent(
         string targetStatus,
         string source,
@@ -311,6 +320,8 @@ public sealed class Shipment
 
         if (targetStatus == ShipmentStatus.Failed && normalizedNote is null)
             throw new DomainException("failure_reason_required", "Lý do giao hàng thất bại là bắt buộc.");
+        if (targetStatus == ShipmentStatus.Lost && normalizedNote is null)
+            throw new DomainException("loss_reason_required", "Lý do ghi nhận mất hàng là bắt buộc.");
 
         ValidateEventTimestamp(targetStatus, occurredAt, now, orderShippedAt);
 
@@ -332,6 +343,9 @@ public sealed class Shipment
                 ReturnedAt = occurredAt;
                 if (returnCostVnd.HasValue)
                     ReturnCostVnd = returnCostVnd.Value;
+                break;
+            case ShipmentStatus.Lost:
+                LostAt = occurredAt;
                 break;
         }
 
@@ -384,7 +398,8 @@ public sealed class Shipment
             ShipmentStatus.InTransit => currentStatus is ShipmentStatus.Created or ShipmentStatus.PickedUp or ShipmentStatus.InTransit,
             ShipmentStatus.Delivered => currentStatus is ShipmentStatus.Created or ShipmentStatus.PickedUp or ShipmentStatus.InTransit,
             ShipmentStatus.Failed => currentStatus is ShipmentStatus.Created or ShipmentStatus.PickedUp or ShipmentStatus.InTransit,
-            ShipmentStatus.Returned => currentStatus == ShipmentStatus.Failed,
+            ShipmentStatus.Returned => currentStatus is ShipmentStatus.Failed or ShipmentStatus.Lost,
+            ShipmentStatus.Lost => currentStatus == ShipmentStatus.Failed,
             _ => false
         };
     }
@@ -421,9 +436,19 @@ public sealed class Shipment
             case ShipmentStatus.Returned:
                 if (occurredAt > now
                     || occurredAt < CreatedAt
-                    || (FailedAt is { } failedAt && occurredAt < failedAt))
+                    || (FailedAt is { } failedAt && occurredAt < failedAt)
+                    || (LostAt is { } lostAt && occurredAt < lostAt))
                 {
                     throw new DomainException("invalid_event_time", "Thời điểm nhận hàng hoàn về kho không hợp lệ.");
+                }
+                break;
+
+            case ShipmentStatus.Lost:
+                if (occurredAt > now
+                    || occurredAt < CreatedAt
+                    || (FailedAt is { } failedForLoss && occurredAt < failedForLoss))
+                {
+                    throw new DomainException("invalid_event_time", "Thời điểm ghi nhận mất hàng không hợp lệ.");
                 }
                 break;
 

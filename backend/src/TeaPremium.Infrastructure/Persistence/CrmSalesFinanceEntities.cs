@@ -395,6 +395,7 @@ public sealed class Shipment
     public DateTime? DeliveredAt { get; set; }
     public DateTime? FailedAt { get; set; }
     public DateTime? ReturnedAt { get; set; }
+    public DateTime? LostAt { get; set; }
 }
 
 public sealed class ShipmentEvent

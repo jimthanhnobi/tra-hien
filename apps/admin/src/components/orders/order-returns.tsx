@@ -526,7 +526,7 @@ function ReturnDetails(props: OrderPanelProps & { id: string }) {
   const refund = approved && entry.resolution === "refund";
   const canSendOrSwitch =
     replacement &&
-    data.shipments.every(shipment => shipment.status === "returned");
+    data.shipments.every(shipment => shipment.status === "returned" || shipment.status === "lost");
 
   async function executeConfirm(action: "receive-goods" | "resolve") {
     setConfirmBusy(true);

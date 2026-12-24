@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import type { Auth } from "../../src/lib/api";
 import type {
   AlertsView,
+  CostCorrectionView,
   MovementRow,
   OpeningResult,
   ProductTypeView,
@@ -281,6 +282,18 @@ async function setupFixture(
     ]
   });
 
+  // Cost corrections, newest first. Ten were received and four of them have left the shop.
+  const corrections: CostCorrectionView[] = [];
+  const correctionPlan = (movementId: string, unitCostVnd: number) => {
+    const line = Object.values(receipts).flatMap(r => r.lines).find(l => l.movementId === movementId)
+      ?? Object.values(movementsByVariant).flat().find(m => m.id === movementId);
+    const oldUnitCostVnd = Number(corrections.find(c => c.movementId === movementId)?.newUnitCostVnd ?? line?.unitCostVnd ?? 0);
+    return {
+      quantity: Number(line?.quantity ?? 0), oldUnitCostVnd, newUnitCostVnd: unitCostVnd,
+      avgCostBeforeVnd: oldUnitCostVnd, avgCostAfterVnd: unitCostVnd, onHand: 6, expensedVnd: 4 * (unitCostVnd - oldUnitCostVnd)
+    };
+  };
+
   let csrfNonce = 0;
   let versionSeq = 10;
   let authenticated = !options.signedOut;
@@ -457,6 +470,34 @@ async function setupFixture(
       return fulfill(res);
     }
 
+    const correctionsMatch = /^inventory\/([^/]+)\/cost-corrections$/.exec(path);
+    if (correctionsMatch && method === "GET") {
+      expect(perms).toEqual(expect.arrayContaining(["inventory.approve", "costs.read"]));
+      return fulfill(corrections);
+    }
+    if (path === "inventory/cost-corrections/preview" && method === "POST") {
+      return fulfill(correctionPlan(String(body?.movementId), Number(body?.unitCostVnd)));
+    }
+    if (path === "inventory/cost-corrections" && method === "POST") {
+      expect(headers["idempotency-key"]).toBeTruthy();
+      const movementId = String(body?.movementId);
+      const plan = correctionPlan(movementId, Number(body?.unitCostVnd));
+      if (body?.expectedUnitCostVnd !== plan.oldUnitCostVnd) return fulfill({ code: "concurrency_conflict" }, 409);
+      corrections.unshift({
+        id: uid(800 + corrections.length), movementId, movementType: "receipt", receiptId: null,
+        oldUnitCostVnd: plan.oldUnitCostVnd, newUnitCostVnd: plan.newUnitCostVnd, avgCostBeforeVnd: plan.avgCostBeforeVnd,
+        avgCostAfterVnd: plan.avgCostAfterVnd, onHand: plan.onHand, expensedVnd: plan.expensedVnd,
+        reason: String(body?.reason), actorId, occurredAt: stamp
+      });
+      for (const line of Object.values(receipts).flatMap(r => r.lines)) {
+        if (line.movementId === movementId) line.correctedUnitCostVnd = plan.newUnitCostVnd;
+      }
+      for (const row of Object.values(movementsByVariant).flat()) {
+        if (row.id === movementId) row.correctedUnitCostVnd = plan.newUnitCostVnd;
+      }
+      return fulfill({ id: corrections[0].id, movementId, variantId: varA });
+    }
+
     if (path === "inventory/adjustments" && method === "POST") {
       const vid = String(body?.variantId ?? "");
       const delta = Number(body?.quantityDelta ?? 0);
@@ -601,6 +642,7 @@ async function setupFixture(
     calls,
     receipts,
     stocktakes,
+    corrections,
     rejectNext(err: ForcedError) { nextError = err; },
     expireOnProduct(id: string) { expireOnProductId = id; },
     setOpeningNext(handler: (dryRun: boolean, headers: Record<string, string>) => { status: number; json: unknown }) {
@@ -1548,4 +1590,151 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
   await expect(page.getByText("Đã sao chép mã biến thể", { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts);
   expect(copied).toEqual([beyond500VarId]);
+});
+
+const postedMovementId = uid(611);
+
+function postedReceipt(costs = true): Record<string, ReceiptView> {
+  return {
+    [receiptDraftId]: {
+      document: {
+        id: receiptDraftId, code: "PN-261123-1", status: "posted", supplierName: "Xưởng gốm Phù Lãng", note: null,
+        receivedAt: stamp, createdAt: stamp, createdBy: actorId, postedAt: stamp, postedBy: actorId, rowVersion: "rcpt-v1"
+      },
+      lines: [{ variantId: varA, quantity: 10, movementId: postedMovementId, ...(costs ? { unitCostVnd: 100_000 } : {}) }]
+    }
+  };
+}
+
+test("sửa giá vốn phiếu đã chốt: tính thử, bắt buộc lý do, gửi lại đúng yêu cầu cũ", async ({ page }) => {
+  const fx = await setupFixture(page, { receipts: postedReceipt() });
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await page.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
+  const dialog = getModal(page, "Sửa giá vốn đã nhập");
+
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  await expect(dialog.getByText("Nhập giá vốn nguyên không âm (VND).")).toBeVisible();
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("100.000");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  await expect(dialog.getByText("Giá vốn mới phải khác giá đang ghi.")).toBeVisible();
+  expect(fx.calls.filter(c => c.path === "inventory/cost-corrections/preview")).toHaveLength(0);
+
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("130.000");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  const figures = dialog.getByRole("region", { name: "Kết quả tính thử" });
+  await expect(figures).toContainText("100.000 đ");
+  await expect(figures).toContainText("130.000 đ");
+  await expect(figures).toContainText("120.000 đ");
+  await expect(figures).toContainText("Cộng vào chi phí của tháng này.");
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+
+  // A changed cost needs new figures before it can be saved.
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("125000");
+  await expect(figures).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Ghi giá vốn mới" })).toHaveCount(0);
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("130000");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog.getByText("Nhập lý do sửa giá vốn, tối thiểu 3 ký tự.")).toBeVisible();
+  await dialog.getByLabel("Lý do sửa").fill("Nhập nhầm giá trên hóa đơn");
+  fx.rejectNext({ status: 502, code: "" });
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog.getByText(/giá vốn chỉ được sửa một lần/)).toBeVisible();
+  await expect(dialog.getByLabel("Giá vốn đúng (VND)")).toBeDisabled();
+  await dialog.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await expect(dialog).toBeHidden();
+
+  const writes = fx.calls.filter(c => c.path === "inventory/cost-corrections" && c.method === "POST");
+  expect(writes).toHaveLength(2);
+  expect(writes[1].headers["idempotency-key"]).toBe(writes[0].headers["idempotency-key"]);
+  expect(writes[1].body).toEqual(writes[0].body);
+  expect(writes[0].body).toEqual({
+    movementId: postedMovementId, expectedUnitCostVnd: 100_000, unitCostVnd: 130_000, reason: "Nhập nhầm giá trên hóa đơn"
+  });
+
+  const main = page.getByRole("main");
+  await expect(main).toContainText("Đơn giá vốn: 100.000 đ");
+  await expect(main).toContainText("Đã sửa thành: 130.000 đ");
+  await expect(main).toContainText("Sau khi sửa giá vốn");
+  await expect(main).toContainText("1.300.000 đ");
+  await page.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
+  await expect(dialog.getByRole("region", { name: "Các lần sửa trước" })).toContainText("Nhập nhầm giá trên hóa đơn");
+});
+
+test("sửa giá vốn khi người khác vừa sửa trước: tính lại theo giá mới, không mất nội dung", async ({ page }) => {
+  const fx = await setupFixture(page, { receipts: postedReceipt() });
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await page.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
+  const dialog = getModal(page, "Sửa giá vốn đã nhập");
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("130000");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  await dialog.getByLabel("Lý do sửa").fill("Nhập nhầm giá");
+
+  fx.corrections.unshift({
+    id: uid(850), movementId: postedMovementId, movementType: "receipt", receiptId: receiptDraftId, oldUnitCostVnd: 100_000,
+    newUnitCostVnd: 120_000, avgCostBeforeVnd: 100_000, avgCostAfterVnd: 120_000, onHand: 6, expensedVnd: 80_000,
+    reason: "Người khác sửa", actorId, occurredAt: stamp
+  });
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByText("Người khác sửa")).toBeVisible();
+  await expect(dialog.getByLabel("Giá vốn đúng (VND)")).toHaveValue("130000");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  await expect(dialog.getByRole("region", { name: "Kết quả tính thử" })).toContainText("40.000 đ");
+  await expect(dialog.getByLabel("Lý do sửa")).toHaveValue("Nhập nhầm giá");
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog).toBeHidden();
+  expect(fx.corrections[0]).toMatchObject({ oldUnitCostVnd: 120_000, newUnitCostVnd: 130_000 });
+});
+
+test("sửa giá vốn từ sổ kho, chỉ ở dòng nhập và chỉ cho người đủ quyền", async ({ page }) => {
+  const movements: Record<string, MovementRow[]> = {
+    [varA]: [
+      { id: uid(602), movementType: "sale", quantity: -4, onHandAfter: 6, unitCostVnd: 100_000, refType: "order", refId: uid(990), reason: null, actorType: "staff", actorId, occurredAt: "2026-11-23T08:00:00Z", createdAt: stamp },
+      { id: uid(601), movementType: "opening", quantity: 10, onHandAfter: 10, unitCostVnd: 100_000, refType: "opening", refId: null, reason: null, actorType: "staff", actorId, occurredAt: "2026-11-22T08:00:00Z", createdAt: stamp }
+    ]
+  };
+  const fx = await setupFixture(page, { movements });
+  await page.goto(`/inventory/${varA}/movements`);
+  const row = (text: string) => page.getByRole("row").filter({ hasText: text });
+  await row("Bán hàng").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: /Sao chép mã bút toán/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Sửa giá vốn" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await row("Tồn đầu kỳ").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Sửa giá vốn" }).click();
+  const dialog = getModal(page, "Sửa giá vốn đã nhập");
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("90000");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  await expect(dialog.getByRole("region", { name: "Kết quả tính thử" })).toContainText("Trừ khỏi chi phí của tháng này.");
+  await dialog.getByLabel("Lý do sửa").fill("Nhập nhầm tồn đầu kỳ");
+  fx.rejectNext({ status: 409, code: "stock_ledger_mismatch" });
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Hãy đối soát kho trước.");
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row("Tồn đầu kỳ")).toContainText("Đã sửa: 90.000 đ");
+});
+
+test("nhân viên thiếu quyền không thấy nút sửa giá vốn; hộp thoại vừa màn hình điện thoại", async ({ page, browser }) => {
+  await setupFixture(page, { permissions: salesPerms, receipts: postedReceipt(false) });
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await expect(page.getByRole("main")).toContainText("AM-TD-0001");
+  await expect(page.getByRole("button", { name: /Sửa giá vốn/ })).toHaveCount(0);
+
+  const phone = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  await setupFixture(phone, { receipts: postedReceipt() });
+  await phone.goto(new URL(`/inventory/receipts/${receiptDraftId}`, page.url()).href);
+  await phone.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
+  const dialog = getModal(phone, "Sửa giá vốn đã nhập");
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("9007199254740991");
+  await dialog.getByRole("button", { name: "Tính thử" }).click();
+  await expect(dialog.getByRole("region", { name: "Kết quả tính thử" })).toBeVisible();
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  const overflow = await dialog.evaluate(root => [...root.querySelectorAll("*")].filter(el => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(el => el.className));
+  expect(overflow).toEqual([]);
+  await phone.close();
 });

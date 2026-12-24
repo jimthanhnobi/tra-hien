@@ -26,7 +26,7 @@ export const shipment: Shipment = {
   id: shipmentId, orderId, orderCode: "DH-001", orderStatus: "shipping", orderRowVersion: "v1", rowVersion: "s1", purpose: "order",
   returnRequestId: null, provider: "manual", carrierName: "Hãng A", trackingCode: "MA-001", status: "created",
   codAmountVnd: 150000, shippingCostVnd: null, returnCostVnd: null, note: null, createdBy: uuid(101), createdAt: time,
-  pickedUpAt: null, deliveredAt: null, failedAt: null, returnedAt: null, events: []
+  pickedUpAt: null, deliveredAt: null, failedAt: null, returnedAt: null, lostAt: null, events: []
 };
 export function orderData(overrides: Partial<Order> = {}): Order {
   return {
