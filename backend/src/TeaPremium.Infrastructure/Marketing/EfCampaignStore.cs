@@ -235,6 +235,9 @@ public sealed partial class EfCampaignStore(
         var entity = db.Set<Campaign>().Local.SingleOrDefault(c => c.Id == id)
             ?? await db.Set<Campaign>().SingleAsync(c => c.Id == id, ct);
 
+        var landingChanged = !string.Equals(entity.LandingPath, landingPath, StringComparison.Ordinal);
+        var channelChanged = !string.Equals(entity.Channel, channel, StringComparison.Ordinal);
+
         entity.Name = name;
         entity.Kind = kind;
         entity.Channel = channel;
@@ -260,8 +263,29 @@ public sealed partial class EfCampaignStore(
                 ErrorType.Conflict));
         }
 
+        // BR-MKT-02: the personal links were copied from the campaign when the recipients were created. Links a staff
+        // member added to the campaign by hand are not tied to a recipient and keep their own target.
+        var recipients = db.Set<CampaignRecipient>().Where(r => r.CampaignId == id);
+        if (landingChanged)
+        {
+            var targetPath = TargetPathOf(landingPath);
+            await db.Set<TrackingLink>()
+                .Where(l => recipients.Any(r => r.TrackingLinkId == l.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.TargetPath, targetPath), ct);
+        }
+
+        if (channelChanged)
+        {
+            // A message already sent went out on the old channel, so its link keeps that channel.
+            await db.Set<TrackingLink>()
+                .Where(l => recipients.Any(r => r.TrackingLinkId == l.Id && r.Status != "sent"))
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.Channel, channel), ct);
+        }
+
         return Result.Success(await BuildDetailAsync(entity, ct));
     }
+
+    private static string TargetPathOf(string? landingPath) => string.IsNullOrWhiteSpace(landingPath) ? "/" : landingPath;
 
     public async Task<Result<CampaignDetailView>> ReplaceProductsAsync(
         Guid campaignId,
@@ -368,7 +392,7 @@ public sealed partial class EfCampaignStore(
             ?? await db.Set<Campaign>().SingleAsync(c => c.Id == campaignId, ct);
 
         var evaluation = await EvaluateAudienceAsync(campaign, filter, nowUtc, ct);
-        var targetPath = string.IsNullOrWhiteSpace(campaign.LandingPath) ? "/" : campaign.LandingPath;
+        var targetPath = TargetPathOf(campaign.LandingPath);
         var now = nowUtc.UtcDateTime;
         var createdCount = 0;
 
