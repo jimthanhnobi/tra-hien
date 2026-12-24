@@ -273,4 +273,59 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     await page.getByTestId("checkout-apply-referral-btn").click();
     await expect(page.locator("main")).toContainText("Mã giới thiệu không tồn tại");
   });
+
+  test("BR-SEO-86: the QR library is fetched only when a QR is shown, and bank details survive losing it", async ({
+    page
+  }) => {
+    // Error text that exists only inside the qrcode package.
+    const marker = "The amount of data is too big to be stored in a QR Code";
+    let withQrLibrary = 0;
+    let blockLibrary = false;
+    await page.route("**/_next/static/**/*.js*", async (route) => {
+      const response = await route.fetch();
+      const hasLibrary = (await response.text()).includes(marker);
+      if (hasLibrary) withQrLibrary += 1;
+      return hasLibrary && blockLibrary ? route.abort("connectionreset") : route.fulfill({ response });
+    });
+
+    const confirmPath = "/dat-hang-thanh-cong/TH261205-7001";
+    for (const path of ["/tra-cuu-don", "/tai-khoan", confirmPath]) {
+      await page.goto(path, { waitUntil: "networkidle" });
+      expect(withQrLibrary, path).toBe(0);
+    }
+
+    await page.evaluate(() => {
+      window.sessionStorage.setItem(
+        "tp_order_confirm:TH261205-7001",
+        JSON.stringify({
+          orderCode: "TH261205-7001",
+          status: "pending",
+          totalVnd: 3500000,
+          paymentMethod: "bank_transfer",
+          createdAtIso: "2026-12-05T15:00:00Z",
+          items: [],
+          paymentInstructions: {
+            bankName: "Vietcombank",
+            accountNumber: "0123456789",
+            accountName: "TRA HIEN",
+            amountVnd: 3500000,
+            transferContent: "TH261205-7001",
+            vietQrPayload: "00020101021238570010A000000727TH261205-70016304ABCD",
+            dueAt: "2026-12-06T15:00:00Z"
+          },
+          purchaseEventSent: true
+        })
+      );
+    });
+    blockLibrary = true;
+    await page.reload();
+    await expect(page.getByText("Không thể tạo mã QR cục bộ.")).toBeVisible();
+    await expect(page.getByTestId("vietqr-transfer-content")).toHaveText("TH261205-7001");
+    await expect(page.locator("main")).toContainText("0123456789");
+
+    blockLibrary = false;
+    await page.reload();
+    await expect(page.getByTestId("vietqr-image")).toHaveAttribute("src", /^data:image\/png;base64,/);
+    expect(withQrLibrary).toBeGreaterThan(0);
+  });
 });

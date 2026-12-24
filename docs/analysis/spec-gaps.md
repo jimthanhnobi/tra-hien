@@ -258,3 +258,11 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
 |---|---|---|---|---|
 | `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `PROPOSED` |
+
+## Ngân sách JS của trang giao dịch (`25/12/2026`)
+
+> Chưa sửa `docs/spec/`. Dòng dưới chờ Owner quyết định.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-JS-BUDGET-01` | `CONFIRMED_CONFLICT` | `09-seo.md:199` (`BR-SEO-86`) đòi JS tải lần đầu của mỗi trang storefront ≤ 150 KB (gzip). Bài kiểm Lighthouse chỉ đo bốn trang của `BR-SEO-85` (trang chủ, danh mục, sản phẩm, bài viết), cả bốn đều đạt. Đo trên bản build `25/12/2026` với dữ liệu giả, sau khi thư viện tạo mã QR chỉ tải lúc hiện mã: xác nhận đơn 152,1 KB (trước 161,3), đăng nhập 156,0, tra đơn 159,2 (trước 167,5), giỏ 162,9, thanh toán 164,6, tài khoản 166,4 (trước 175,4). Riêng trang chủ, gần như chỉ có khung chung, đã 147,2 KB, nên trang có biểu mẫu khó xuống dưới 150. Các trang này không cho Google index. | A (code đang ở mức này): giữ 150 KB cho trang nội dung công khai, đặt trần riêng 170 KB cho giỏ, thanh toán, xác nhận đơn, tra đơn và tài khoản, rồi thêm các trang đó vào bài kiểm. B: giữ 150 KB cho mọi trang; phải làm một đợt riêng để giảm khung chung và tách nhỏ các trang này. Đề xuất A. | `PROPOSED` |
