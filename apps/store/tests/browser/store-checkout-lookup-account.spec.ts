@@ -36,6 +36,15 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     // Verify marketingConsent defaults unchecked (BR-CRM-09) and links to /tai-khoan?tab=privacy (P5-06 / GAP-P5-05)
     await expect(page.locator("#checkout-marketing-consent")).not.toBeChecked();
     await expect(page.getByTestId("checkout-manage-consents-link")).toHaveAttribute("href", "/tai-khoan?tab=privacy");
+    // Reading the terms must not cost the customer what is already typed.
+    await expect(page.getByTestId("checkout-manage-consents-link")).toHaveAttribute("target", "_blank");
+    for (const name of [/Điều khoản sử dụng \(mở trang mới\)/, /Chính sách đổi trả \(mở trang mới\)/]) {
+      const popup = page.waitForEvent("popup");
+      await page.locator("form").getByRole("link", { name }).click();
+      await (await popup).close();
+    }
+    await expect(page.locator("#contact-name")).toHaveValue("Trần Thị Khách");
+    await expect(page.locator("#checkout-accept-terms")).toBeChecked();
 
     await page.getByTestId("checkout-submit-btn").click();
     await expect(page.getByTestId("price-changed-banner")).toBeVisible();

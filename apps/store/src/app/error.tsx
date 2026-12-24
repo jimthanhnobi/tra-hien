@@ -3,10 +3,11 @@
 import Link from "next/link";
 
 export default function StoreError({
-  reset
+  retry
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  /** Asks the server again. `reset` only redraws the failed answer already in the browser. */
+  retry: () => void;
 }) {
   return (
     <div className="th-err-box">
@@ -18,7 +19,7 @@ export default function StoreError({
       <div className="th-err-actions">
         <button
           type="button"
-          onClick={() => reset()}
+          onClick={() => retry()}
           className="th-err-retry"
         >
           Thử lại

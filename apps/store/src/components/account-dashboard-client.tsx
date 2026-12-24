@@ -66,6 +66,8 @@ type AccountSection = "addresses" | "orders" | "provinces" | "privacy" | "referr
 
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
+const COPIED_MESSAGE = "Đã sao chép mã";
+
 export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
   const { refreshCartCount } = useStoreCart();
   const [loading, setLoading] = useState(true);
@@ -73,6 +75,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [tab, setTab] = useState<AccountTab>(initialTab);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [failedSections, setFailedSections] = useState<ReadonlySet<AccountSection>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
@@ -190,6 +193,13 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     setLoadError(null);
     setReloadKey((n) => n + 1);
   }
+
+  // The buttons sit far below the message on a phone. Copying a code already says so on its own button.
+  useEffect(() => {
+    if (errorMessage || (statusMessage && !statusMessage.startsWith(COPIED_MESSAGE))) {
+      messagesRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [statusMessage, errorMessage]);
 
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -350,7 +360,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         await navigator.clipboard.writeText(code);
       }
       setCopiedCode(code);
-      setStatusMessage(`Đã sao chép mã ${code}.`);
+      setStatusMessage(`${COPIED_MESSAGE} ${code}.`);
       setTimeout(() => {
         setCopiedCode((prev) => (prev === code ? null : prev));
       }, 2000);
@@ -436,6 +446,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         </div>
       ) : null}
 
+      <div ref={messagesRef} className="scroll-mt-28 space-y-6 empty:hidden" data-testid="account-messages">
       {statusMessage ? (
         <div role="status" className="rounded-[2px] border border-[var(--ok-fg)]/30 bg-[var(--ok-bg)] p-4 text-sm text-[var(--ok-fg)]">
           {statusMessage}
@@ -446,6 +457,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           {errorMessage}
         </div>
       ) : null}
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#EAEAEA] bg-white p-4">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Mục tài khoản">

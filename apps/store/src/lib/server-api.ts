@@ -191,13 +191,33 @@ export const getStoreNavigation = cache(async (): Promise<StoreNavigation | null
   return res.data;
 });
 
+/** Real lists end long before this; an address with a higher page number is read without keeping a file. */
+const MAX_CACHED_PAGE = 20;
+const CACHED_PRODUCT_PARAMS = new Set([
+  "category", "collection", "material", "artisan", "landing", "type", "inStock", "sort", "page", "pageSize"
+]);
+
+/**
+ * Next.js writes one file per address to the disk the database shares and never removes it before the next release.
+ * Only lists with a limited number of addresses are kept: at most one group, no price, attribute or search text.
+ */
+function isCacheableProductList(params: URLSearchParams): boolean {
+  const names = [...params.keys()];
+  const groups = ["category", "collection", "material", "artisan", "landing", "type"].filter((name) => params.has(name));
+  return (
+    names.every((name) => CACHED_PRODUCT_PARAMS.has(name)) &&
+    groups.length <= 1 &&
+    Number(params.get("page") ?? 1) <= MAX_CACHED_PAGE
+  );
+}
+
 export async function getStoreProducts(
   params: URLSearchParams,
   options?: { noStore?: boolean; extraTags?: string[] }
 ): Promise<ServerFetchResult<StoreProductPage>> {
   const qs = params.toString();
   const path = qs ? `/api/v1/store/products?${qs}` : "/api/v1/store/products";
-  if (options?.noStore) {
+  if (options?.noStore || !isCacheableProductList(params)) {
     return serverStoreFetch<StoreProductPage>(path, { cache: "no-store" });
   }
   const tags = ["catalog", STOCK_TAG, ...(options?.extraTags ?? [])];
@@ -254,7 +274,7 @@ export async function getStoreProductReviews(
   return serverStoreFetch<StoreProductReviewsView>(
     `/api/v1/store/products/${encodeURIComponent(slug)}/reviews?${qs.toString()}`,
     {
-      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+      revalidate: page <= MAX_CACHED_PAGE && DEFAULT_STORE_REVALIDATE_SECONDS,
       tags: [`product:${slug}`, "catalog"]
     }
   );
@@ -341,7 +361,7 @@ const readStoreArticles = cache(
     return serverStoreFetch<StoreArticleList>(
       qs ? `/api/v1/store/articles?${qs}` : "/api/v1/store/articles",
       {
-        revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+        revalidate: page <= MAX_CACHED_PAGE && DEFAULT_STORE_REVALIDATE_SECONDS,
         tags: category ? ["articles", `article-category:${category}`] : ["articles"]
       }
     );
@@ -395,7 +415,7 @@ const readStoreAuthor = cache(
     return serverStoreFetch<StoreAuthorDetail>(
       `/api/v1/store/authors/${encodeURIComponent(slug)}?${search.toString()}`,
       {
-        revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+        revalidate: page <= MAX_CACHED_PAGE && DEFAULT_STORE_REVALIDATE_SECONDS,
         tags: [`author:${slug}`, "authors", "articles"]
       }
     );

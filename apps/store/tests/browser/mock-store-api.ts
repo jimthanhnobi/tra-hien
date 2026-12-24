@@ -238,6 +238,9 @@ const PRODUCT_CARDS = [
 ];
 
 const carts = new Map<string, CartLine[]>();
+/** What is left of a piece, as seen by one test's cart (`/__test/stock-cap`); without an entry the stock is unlimited. */
+const stockCaps = new Map<string, number>();
+const stockCap = (cartId: string, variantId: string) => stockCaps.get(`${cartId}:${variantId}`) ?? Infinity;
 const orders = new Map<string, OrderRecord>();
 const orderReceipts = new Map<string, unknown>();
 const CONSENT_CHANNELS = ["zalo_personal", "email", "sms", "zalo_oa"] as const;
@@ -421,11 +424,22 @@ function sendJson(
 
 function buildCartResponse(cartId: string) {
   const lines = carts.get(cartId) ?? [];
+  // Like the real API (BR-CRT-02): shows what can be bought, while the saved quantity stays as it was.
+  const warnings: Array<{ code: string; variantId: string; message: string }> = [];
   const items = lines
     .map((line) => {
       const v = VARIANTS[line.variantId];
       if (!v) return null;
-      const isAvailable = v.availability === "in_stock";
+      const cap = stockCap(cartId, v.id);
+      const isAvailable = v.availability === "in_stock" && cap > 0;
+      const quantity = isAvailable ? Math.min(line.quantity, cap) : cap <= 0 ? 0 : line.quantity;
+      if (isAvailable && quantity < line.quantity) {
+        warnings.push({
+          code: "quantity_adjusted",
+          variantId: v.id,
+          message: "Số lượng đã được điều chỉnh về mức tối đa có thể mua."
+        });
+      }
       return {
         variantId: v.id,
         productSlug: v.productSlug,
@@ -434,10 +448,10 @@ function buildCartResponse(cartId: string) {
         variantName: v.variantName,
         image: { url: v.imageUrl, alt: v.productName, width: 640, height: 480 },
         isUniquePiece: v.isUniquePiece,
-        quantity: line.quantity,
+        quantity,
         listPriceVnd: v.listPriceVnd,
         unitPriceVnd: v.unitPriceVnd,
-        lineTotalVnd: isAvailable ? v.unitPriceVnd * line.quantity : 0,
+        lineTotalVnd: isAvailable ? v.unitPriceVnd * quantity : 0,
         availability: v.availability,
         lowStock: v.lowStock,
         isAvailable,
@@ -453,7 +467,7 @@ function buildCartResponse(cartId: string) {
     merchandiseVnd,
     totalQuantity,
     hasUnavailableItems: items.some((i) => !i.isAvailable),
-    warnings: []
+    warnings
   };
 }
 
@@ -645,6 +659,13 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/__test/link-clicks/reset" && method === "POST") {
     recordedLinkClicks.length = 0;
     sendJson(res, 200, { count: 0 });
+    return;
+  }
+
+  if (pathname === "/__test/stock-cap" && method === "POST") {
+    const { cartId, variantId, available } = (await readJsonBody(req)) as Record<string, unknown>;
+    stockCaps.set(`${String(cartId)}:${String(variantId)}`, Number(available));
+    sendJson(res, 200, {});
     return;
   }
 
@@ -1973,10 +1994,18 @@ const server = http.createServer(async (req, res) => {
     const current = carts.get(cartId) ?? [];
     const next = current.filter((x) => x.variantId !== variantId);
     if (qty > 0 && VARIANTS[variantId]) {
-      next.push({ variantId, quantity: qty });
+      next.push({ variantId, quantity: Math.min(qty, stockCap(cartId, variantId)) });
     }
     carts.set(cartId, next);
-    sendJson(res, 200, buildCartResponse(cartId), setCookieHeaders);
+    const view = buildCartResponse(cartId);
+    if (qty > stockCap(cartId, variantId)) {
+      view.warnings.push({
+        code: "quantity_adjusted",
+        variantId,
+        message: "Số lượng đã được điều chỉnh về mức tối đa có thể mua."
+      });
+    }
+    sendJson(res, 200, view, setCookieHeaders);
     return;
   }
 
@@ -2028,7 +2057,7 @@ const server = http.createServer(async (req, res) => {
       shippingFeeVnd,
       totalVnd: afterDiscount + shippingFeeVnd,
       hasUnavailableItems: cart.hasUnavailableItems,
-      warnings: []
+      warnings: cart.warnings
     });
     return;
   }
@@ -2050,6 +2079,17 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const body = await readJsonBody(req);
+    // Like the real API: an order is checked against the saved quantities, not the lowered ones of the quote.
+    const short = (carts.get(cartId) ?? []).filter((line) => line.quantity > stockCap(cartId, line.variantId));
+    if (short.length > 0) {
+      const items = short.map((line) => ({
+        variantId: line.variantId,
+        sku: VARIANTS[line.variantId].sku,
+        available: stockCap(cartId, line.variantId)
+      }));
+      sendJson(res, 409, { code: "out_of_stock", status: 409, data: { ...items[0], items } });
+      return;
+    }
     const cart = buildCartResponse(cartId);
     const baseShipping = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
     const simulatedIncrease = body.customerNote === "SIMULATE_PRICE_CHANGE" ? 100000 : 0;

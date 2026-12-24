@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
 test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
-  test("PDP renders server-side approved reviews, verified badge, next/image photo, and matching JSON-LD aggregateRating", async ({
+  test("PDP renders server-side approved reviews, verified badge, the original photo, and matching JSON-LD aggregateRating", async ({
     page
   }) => {
     await page.goto("/san-pham/am-van-lo-chu-ne");
@@ -19,8 +19,9 @@ test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
 
     const reviewImg = reviewItem.locator("img").first();
     await expect(reviewImg).toBeVisible();
-    const imgSrc = await reviewImg.getAttribute("src");
-    expect(imgSrc).toContain("/_next/image");
+    // A photo erased on request must not survive as a resized copy (NFR-12).
+    expect(await reviewImg.getAttribute("src")).toBe(await reviewItem.locator("a").first().getAttribute("href"));
+    expect(await reviewItem.innerHTML()).not.toContain("/_next/image");
 
     const productJsonLdRaw = await page.locator("script#jsonld-product").textContent();
     expect(productJsonLdRaw).toBeTruthy();

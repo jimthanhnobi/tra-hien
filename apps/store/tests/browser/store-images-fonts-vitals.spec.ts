@@ -90,6 +90,7 @@ test.describe("P3-16 Next Image Optimization, Self-Hosted Fonts, and Real Web Vi
       const imgAudit = await page.evaluate(() =>
         Array.from(document.querySelectorAll("img")).map((el) => ({
           src: el.getAttribute("src") ?? "",
+          reviewPhoto: el.closest('[data-testid="pdp-review-item"]') !== null,
           complete: el.complete,
           naturalWidth: el.naturalWidth,
           hasWidth: el.hasAttribute("width"),
@@ -98,7 +99,8 @@ test.describe("P3-16 Next Image Optimization, Self-Hosted Fonts, and Real Web Vi
       );
       expect(imgAudit.length).toBeGreaterThan(0);
       for (const item of imgAudit) {
-        expect(item.src).toContain("/_next/image");
+        // GAP-REVIEW-PHOTO-01: customer photos can be erased on request, so only they skip the resized copies.
+        expect(item.src.includes("/_next/image"), item.src).toBe(!item.reviewPhoto);
         expect(item.hasWidth).toBe(true);
         expect(item.hasHeight).toBe(true);
         expect(item.complete && item.naturalWidth > 0, `Broken img on ${targetPath}: ${item.src}`).toBe(

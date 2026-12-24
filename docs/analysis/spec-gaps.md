@@ -228,3 +228,11 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-CAT-FILTER-01` | `MISSING_CONTRACT` | `05-api.md:137` có `admin/products?category=` nhưng không nói có tính danh mục con hay không. `05-api.md:61` ghi rõ cửa hàng có tính danh mục con. | A (đang dùng): tính cả danh mục con, cháu, kể cả danh mục đang ẩn vì đây là màn hình quản trị. B: chỉ tính sản phẩm gắn trực tiếp. | `PROPOSED` |
 | `GAP-MKT-LINK-01` | `MISSING_CONTRACT` | `04-business-rules.md:280` (`BR-MKT-02`) ghi `target_path` của link bằng `landing_path` của chiến dịch, nhưng không nói khi sửa chiến dịch sau lúc đã tạo người nhận hoặc đã gửi tin. | A (đang dùng): đổi đường dẫn thì mọi link của người nhận đổi theo, kể cả link đã gửi và link đã sửa tay từng cái; đổi kênh thì chỉ link chưa gửi đổi theo. Link tạo thêm bằng tay cho chiến dịch giữ nguyên. B: link đã gửi giữ đường dẫn cũ. | `PROPOSED` |
 | `GAP-MKT-SOURCE-01` | `DESIGN_RISK` | `03-database.md:75` yêu cầu đơn chép `acquisition_source` từ khách. Khách tự đăng ký tài khoản luôn được ghi `direct` (`EfCustomerAccountStore.cs`), nên đơn đầu của họ cũng là `direct` dù vào từ link chiến dịch. Link và chiến dịch trên đơn vẫn đúng. | A (đang dùng): giữ như vậy, đúng câu chữ spec. B: khi đăng ký, lấy nguồn từ cookie theo thứ tự của `BR-MKT-09`. | `PROPOSED` |
+
+## Ảnh đánh giá của khách (`25/12/2026`)
+
+> Chưa sửa `docs/spec/`. Code đang theo phương án A và chờ Owner xác nhận.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-REVIEW-PHOTO-01` | `CONFIRMED_CONFLICT` | `09-seo.md:194` (`BR-SEO-84`) yêu cầu ảnh storefront phục vụ AVIF/WebP qua Next Image. `01-requirements.md:209` (`NFR-12`) yêu cầu quyền xóa dữ liệu. Next.js 16.5.3 giữ và tự gia hạn bản ảnh đã thu nhỏ khi ảnh gốc không còn, nên ảnh khách yêu cầu xóa vẫn xem được qua `/_next/image`. | A (đang dùng): riêng ảnh đánh giá tải thẳng từ R2, vẫn tải chậm và có `width/height`; đổi lại ảnh nặng hơn, tối đa 5 MB mỗi ảnh. B: API tạo sẵn bản thu nhỏ trên R2 và xóa cùng ảnh gốc; cần thêm việc ở backend. | `PROPOSED` |
