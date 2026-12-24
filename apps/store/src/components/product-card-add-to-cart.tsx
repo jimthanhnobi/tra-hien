@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStoreCart } from "@/components/store-cart-context";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
+import { StrokeIcon } from "@/components/ui/stroke-icon";
 
 export interface ProductCardAddToCartProps {
   productSlug: string;
@@ -56,9 +57,10 @@ export function ProductCardAddToCartButton({
       data-testid="card-add-to-cart-btn"
       className="th-card-atc-btn"
     >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`h-3 w-3 shrink-0${status === "busy" ? " animate-spin" : ""}`} aria-hidden="true">
-        <path d={status === "busy" ? "M21 12a9 9 0 1 1-6.219-8.56" : status === "done" ? "M20 6 9 17l-5-5" : "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18M16 10a4 4 0 0 1-8 0"} />
-      </svg>
+      <StrokeIcon
+        d={status === "busy" ? "M21 12a9 9 0 1 1-6.219-8.56" : status === "done" ? "M20 6 9 17l-5-5" : "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18M16 10a4 4 0 0 1-8 0"}
+        className={`h-3 w-3 shrink-0${status === "busy" ? " animate-spin" : ""}`}
+      />
       <span>{status === "busy" ? "Đang thêm..." : status === "done" ? "Đã thêm" : "Thêm vào giỏ"}</span>
       <span className="sr-only"> — {productName}</span>
     </button>

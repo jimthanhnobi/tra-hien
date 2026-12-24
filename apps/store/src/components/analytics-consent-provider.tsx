@@ -12,7 +12,6 @@ import {
   useState,
   useSyncExternalStore
 } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   isAnalyticsGranted,
@@ -73,24 +72,23 @@ const cliTrue = () => true;
 const srvFalse = () => false;
 
 function ensureGtag() {
-  if (typeof window === "undefined") return null;
-  if (!Array.isArray(window.dataLayer)) window.dataLayer = [];
-  if (typeof window.gtag !== "function") {
-    window.gtag = function gtag() {
-      // eslint-disable-next-line prefer-rest-params
-      window.dataLayer?.push(arguments);
-    };
-  }
-  return window.gtag;
+  window.dataLayer ??= [];
+  return (window.gtag ??= function gtag() {
+    // eslint-disable-next-line prefer-rest-params
+    window.dataLayer?.push(arguments);
+  });
 }
 
 export function AnalyticsConsentProvider({
   ga4MeasurementId,
   attributionRequiresCookieConsent = false,
+  bannerBody,
   children
 }: {
   ga4MeasurementId: string | null;
   attributionRequiresCookieConsent?: boolean;
+  /** Heading and text of the banner; rendered on the server so that fixed text is not shipped as script. */
+  bannerBody: React.ReactNode;
   children: React.ReactNode;
 }) {
   const mid = typeof ga4MeasurementId === "string" && GA4_RE.test(ga4MeasurementId.trim()) ? ga4MeasurementId.trim() : null;
@@ -108,25 +106,21 @@ export function AnalyticsConsentProvider({
   const restoreFocus = useCallback(() => {
     const p = prevFocusRef.current;
     prevFocusRef.current = null;
-    if (p && p.isConnected && typeof p.focus === "function") p.focus();
+    if (p?.isConnected) p.focus();
   }, []);
 
   const ensureGa4 = useCallback((id: string) => {
-    if (typeof window === "undefined") return;
     window[`ga-disable-${id}`] = false;
     const gtag = ensureGtag();
-    if (!gtag) return;
-    if (cfgIdRef.current !== id) {
-      cfgIdRef.current = id;
-      gtag("consent", "default", consentPayload(false));
-      gtag("consent", "update", consentPayload(true));
+    const first = cfgIdRef.current !== id;
+    if (first) gtag("consent", "default", consentPayload(false));
+    if (first || lastRef.current !== "granted") gtag("consent", "update", consentPayload(true));
+    if (first) {
       gtag("js", new Date());
       gtag("config", id, { anonymize_ip: true, allow_google_signals: false, allow_ad_personalization_signals: false });
-      lastRef.current = "granted";
-    } else if (lastRef.current !== "granted") {
-      gtag("consent", "update", consentPayload(true));
-      lastRef.current = "granted";
     }
+    cfgIdRef.current = id;
+    lastRef.current = "granted";
   }, []);
 
   useEffect(() => {
@@ -149,7 +143,7 @@ export function AnalyticsConsentProvider({
     writeConsentStateToDocument(decision);
     const granted = decision === "granted";
     revokedRef.current = !granted;
-    if (mid && typeof window !== "undefined") {
+    if (mid) {
       if (granted) {
         ensureGa4(mid);
       } else {
@@ -166,7 +160,7 @@ export function AnalyticsConsentProvider({
   }, [mid, ensureGa4, restoreFocus]);
 
   const openPreferences = useCallback(() => {
-    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+    if (document.activeElement instanceof HTMLElement) {
       prevFocusRef.current = document.activeElement;
     }
     setPrefsOpen(true);
@@ -175,10 +169,9 @@ export function AnalyticsConsentProvider({
   const closePreferences = useCallback(() => { setPrefsOpen(false); restoreFocus(); }, [restoreFocus]);
 
   const trackEvent = useCallback(<K extends Ga4EcommerceEventName>(name: K, params: Ga4EventPayloadMap[K]): boolean => {
-    if (typeof window === "undefined" || !mid || revokedRef.current || !isAnalyticsGranted(readConsentStateFromDocument())) return false;
+    if (!mid || revokedRef.current || !isAnalyticsGranted(readConsentStateFromDocument())) return false;
     ensureGa4(mid);
-    if (typeof window.gtag !== "function") return false;
-    window.gtag("event", name, params);
+    ensureGtag()("event", name, params);
     return true;
   }, [mid, ensureGa4]);
 
@@ -192,12 +185,7 @@ export function AnalyticsConsentProvider({
       {children}
       {hydrated && consentState === "unknown" && !prefsOpen ? (
         <aside role="region" aria-labelledby="tp-cookie-banner-title" data-testid="cookie-consent-banner" className="th-cookie-banner">
-          <h2 id="tp-cookie-banner-title" className="text-base font-bold text-[var(--s-ink)]">Tùy chọn cookie phân tích</h2>
-          <p className="mt-2 text-sm leading-relaxed text-[var(--s-muted)]">
-            Trà Tâm Giao chỉ tải Google Analytics 4 sau khi bạn đồng ý để đo lường trải nghiệm mua sắm (không thu thập tên, SĐT, email hay địa chỉ). Bạn có thể thay đổi hoặc rút lại bất cứ lúc nào tại mục{" "}
-            <strong className="font-semibold text-[var(--s-ink)]">Cài đặt cookie</strong> ở chân trang hoặc xem{" "}
-            <Link href="/trang/chinh-sach-bao-mat" className="font-semibold text-[#8A4B16] transition-colors hover:text-[#3B1F11]">Chính sách bảo mật</Link>.
-          </p>
+          {bannerBody}
           <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
             <button type="button" onClick={() => setDecision("denied")} data-testid="cookie-banner-reject" className="th-cookie-btn th-cookie-btn-reject">Từ chối</button>
             <button type="button" onClick={() => setDecision("granted")} data-testid="cookie-banner-accept" className="th-cookie-btn th-cookie-btn-accept">Đồng ý</button>

@@ -505,6 +505,18 @@ public static class NotificationTemplates
         return sb.ToString();
     }
 
+    public static string RenderJobFailureShop(JobFailureAlertModel alert)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+        var sb = new StringBuilder(256);
+        sb.Append("<b>Việc chạy nền bị lỗi liên tục</b>\n");
+        sb.Append("• Tên việc: <code>").Append(TelegramHtml.Escape(SanitizeSingleLine(alert.JobName))).Append("</code>\n");
+        sb.Append("• Số lần lỗi liền nhau: ").Append(alert.Failures.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        sb.Append("• Loại lỗi: <code>").Append(TelegramHtml.Escape(SanitizeSingleLine(alert.FailureKind))).Append("</code>\n");
+        sb.Append("Hệ thống vẫn tự thử lại. Mỗi việc chỉ báo tối đa một lần mỗi ngày.");
+        return sb.ToString();
+    }
+
     // BR-SEO-60 weekly Monday 08:00 VN Telegram summary: strictly zero PII, entity names, or secrets.
     public static string RenderSeoAuditWeeklyShop(SeoAuditWeeklySummaryModel model, string? adminBaseUrl)
     {

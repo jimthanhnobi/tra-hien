@@ -1,3 +1,4 @@
+using TeaPremium.Infrastructure.Diagnostics;
 using TeaPremium.Infrastructure.Outbox;
 
 namespace TeaPremium.Api.Outbox;
@@ -14,8 +15,8 @@ public sealed class OutboxDispatcher(
     Microsoft.Extensions.Options.IOptions<OutboxDispatcherOptions> options,
     ILogger<OutboxDispatcher> logger) : BackgroundService
 {
-    private static readonly Action<ILogger, Exception?> DispatchFailed =
-        LoggerMessage.Define(LogLevel.Error, new EventId(1, "OutboxDispatchFailed"), "Outbox dispatch pass failed.");
+    private static readonly Action<ILogger, string, Exception?> DispatchFailed =
+        LoggerMessage.Define<string>(LogLevel.Error, new EventId(1, "OutboxDispatchFailed"), "Outbox dispatch pass failed ({FailureKind}).");
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -36,10 +37,10 @@ public sealed class OutboxDispatcher(
             {
                 break;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // Exceptions can contain SQL parameters or provider payloads. Keep logs fixed.
-                DispatchFailed(logger, null);
+                // Exceptions can contain SQL parameters or provider payloads. Record the kind only.
+                DispatchFailed(logger, FailureKind.Of(exception), null);
             }
 
             await Task.Delay(settings.PollInterval, stoppingToken);

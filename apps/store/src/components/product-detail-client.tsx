@@ -4,7 +4,6 @@ import {
   Suspense,
   lazy,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ImgHTMLAttributes,
@@ -14,17 +13,10 @@ import { useRouter } from "next/navigation";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { useStoreCart } from "@/components/store-cart-context";
 import { toGa4Item } from "@/components/product-list-tracker";
+import { StrokeIcon } from "@/components/ui/stroke-icon";
 import { galleryMayAdvance, wrapPhotoIndex } from "@/lib/pdp-gallery";
 
 const LazyUnavail = lazy(() => import("@/components/product-unavailable-panel"));
-
-function Ico({ d, c = "h-4 w-4 shrink-0" }: { d: string; c?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={c} aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
-}
 
 export function PdpAvailabilityBadges({
   availability,
@@ -138,12 +130,10 @@ export function ProductDetailClient({
   const [focused, setFocused] = useState(false);
   const [picked, setPicked] = useState(false);
 
-  const variant = useMemo(() => product.variants.find((v) => v.id === varId) ?? product.variants[0] ?? null, [product.variants, varId]);
-  const imgs = useMemo(() => {
-    if (!variant) return gallery;
-    const o = [...gallery.filter((i) => i.variantId === variant.id), ...gallery.filter((i) => i.variantId == null)];
-    return o.length ? o : gallery;
-  }, [gallery, variant]);
+  const variant = product.variants.find((v) => v.id === varId) ?? product.variants[0] ?? null;
+  const own = variant ? gallery.filter((i) => i.variantId === variant.id) : [];
+  const ofVariant = [...own, ...gallery.filter((i) => i.variantId == null)];
+  const imgs = variant && ofVariant.length ? ofVariant : gallery;
 
   const n = imgs.length;
   const idx = n ? Math.min(imgIdx, n - 1) : 0;
@@ -151,7 +141,7 @@ export function ProductDetailClient({
 
   const goIdx = (i: number) => {
     setPicked(true);
-    if (i < 0 || i >= n || imgIdx === i) return;
+    if (imgIdx === i) return;
     setAnim(true);
     setImgIdx(i);
   };
@@ -277,8 +267,8 @@ export function ProductDetailClient({
           {n > 1 ? (
             <>
               <span className="th-pdp-counter">{idx + 1} / {n}</span>
-              <button type="button" data-testid="pdp-gallery-prev" aria-label="Ảnh trước" onClick={() => step(-1)} className="th-pdp-nav-btn left-2.5"><Ico d="m15 18-6-6 6-6" /></button>
-              <button type="button" data-testid="pdp-gallery-next" aria-label="Ảnh tiếp theo" onClick={() => step(1)} className="th-pdp-nav-btn right-2.5"><Ico d="m9 18 6-6-6-6" /></button>
+              <button type="button" data-testid="pdp-gallery-prev" aria-label="Ảnh trước" onClick={() => step(-1)} className="th-pdp-nav-btn left-2.5"><StrokeIcon d="m15 18-6-6 6-6" className="h-4 w-4 shrink-0" /></button>
+              <button type="button" data-testid="pdp-gallery-next" aria-label="Ảnh tiếp theo" onClick={() => step(1)} className="th-pdp-nav-btn right-2.5"><StrokeIcon d="m9 18 6-6-6-6" className="h-4 w-4 shrink-0" /></button>
             </>
           ) : null}
         </div>
@@ -363,17 +353,17 @@ export function ProductDetailClient({
           <div className="space-y-2.5 pt-1">
             <div className="flex items-stretch gap-2.5">
               <div className="th-pdp-qty-box" aria-label="Số lượng">
-                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng" className="th-pdp-qty-btn"><Ico d="M5 12h14" c="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14" className="h-3.5 w-3.5" /></button>
                 <span className="min-w-9 text-center text-sm font-semibold text-[#1F1E1C]" data-testid="pdp-qty">{qty}</span>
-                <button type="button" onClick={() => setQty((q) => Math.min(20, q + 1))} aria-label="Tăng số lượng" className="th-pdp-qty-btn"><Ico d="M5 12h14M12 5v14" c="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => setQty((q) => Math.min(20, q + 1))} aria-label="Tăng số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14M12 5v14" className="h-3.5 w-3.5" /></button>
               </div>
               <button type="button" disabled={busy !== null} onClick={() => void commit("buy")} data-testid="pdp-buy-now" className="th-pdp-buy-now th-pdp-buy-btn">
-                <Ico d="M13 2 3 14h9l-1 8 10-12h-9z" />
+                <StrokeIcon d="M13 2 3 14h9l-1 8 10-12h-9z" className="h-4 w-4 shrink-0" />
                 {busy === "buy" ? "Đang xử lý..." : "Mua ngay"}
               </button>
             </div>
             <button type="button" disabled={busy !== null} onClick={() => void commit("add")} data-testid="pdp-add-to-cart" className="th-pdp-atc-btn">
-              <Ico d="M6 2 3 6v14h18V6l-3-4ZM3 6h18" />
+              <StrokeIcon d="M6 2 3 6v14h18V6l-3-4ZM3 6h18" className="h-4 w-4 shrink-0" />
               {busy === "add" ? "Đang thêm..." : "Thêm vào giỏ hàng"}
             </button>
             {fb ? <Suspense fallback={null}><LazyUnavail mode="feedback" feedback={fb} /></Suspense> : null}

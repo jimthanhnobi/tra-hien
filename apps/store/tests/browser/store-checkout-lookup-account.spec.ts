@@ -184,6 +184,25 @@ test.describe("Storefront cart, checkout, VietQR, order lookup, and customer acc
     });
   }
 
+  test("after signing in the customer returns to a page of the shop", async ({ page }) => {
+    for (const [returnUrl, destination] of [
+      ["/gio-hang", /^\/gio-hang$/],
+      ["https://other.example.invalid/x", /^\/tai-khoan$/],
+      ["/\\other.example.invalid/x", /^\/tai-khoan$/]
+    ] as const) {
+      await page.context().clearCookies();
+      await page.goto(`/tai-khoan/dang-nhap?returnUrl=${encodeURIComponent(returnUrl)}`);
+      const origin = new URL(page.url()).origin;
+      await page.fill("#auth-phone", "0912345678");
+      await page.fill("#auth-password", "Secret1234");
+      await page.getByTestId("auth-submit-btn").click();
+      await expect(page).not.toHaveURL(/dang-nhap/);
+      const url = new URL(page.url());
+      expect(url.origin).toBe(origin);
+      expect(url.pathname).toMatch(destination);
+    }
+  });
+
   test("verified account sees its referral code and vouchers", async ({ page }) => {
     await login(page, "0912345679");
     await expect(page.getByTestId("history-locked-banner")).toHaveCount(0);

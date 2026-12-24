@@ -7,6 +7,8 @@ using TeaPremium.Application.Media;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Domain.Catalog;
+using TeaPremium.Infrastructure.Diagnostics;
+using TeaPremium.Infrastructure.Jobs;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Media;
@@ -61,10 +63,11 @@ public sealed class UploadCleanup(AppDbContext db, IMediaStorage storage, IOutbo
 
 public sealed class ExpireUploadSessions(IServiceScopeFactory scopes, TimeProvider time, ILogger<ExpireUploadSessions> logger) : BackgroundService
 {
-    private static readonly Action<ILogger, Exception?> Failed = LoggerMessage.Define(LogLevel.Error, new(1, "MediaCleanupFailed"), "Media cleanup failed; retry next interval.");
+    private static readonly Action<ILogger, string, Exception?> Failed = LoggerMessage.Define<string>(LogLevel.Error, new(1, "MediaCleanupFailed"), "Media cleanup failed ({FailureKind}); retry next interval.");
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1), time);
+        var failureAlert = new JobFailureAlert(nameof(ExpireUploadSessions), scopes, logger);
         do
         {
             try
@@ -72,9 +75,15 @@ public sealed class ExpireUploadSessions(IServiceScopeFactory scopes, TimeProvid
                 await using var scope = scopes.CreateAsyncScope();
                 // Bounded batches; row locks coordinate multiple hosts and foreground complete calls.
                 await scope.ServiceProvider.GetRequiredService<UploadCleanup>().RunAsync(stoppingToken);
+                failureAlert.Succeeded();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception) { Failed(logger, null); }
+            catch (Exception exception)
+            {
+                var kind = FailureKind.Of(exception);
+                Failed(logger, kind, null);
+                await failureAlert.FailedAsync(kind, stoppingToken);
+            }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }

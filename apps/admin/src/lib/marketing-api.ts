@@ -98,6 +98,7 @@ export const REFERRAL_REJECT_REASON_LABELS: Record<string, string> = {
   order_delivery_failed: "Giao hàng thất bại",
   commercial_refund: "Phát sinh hoàn tiền thương mại (trả hàng / điều chỉnh)",
   referrer_erased: "Hồ sơ người giới thiệu đã xóa dữ liệu",
+  referral_self_not_allowed: "Người giới thiệu và người được giới thiệu là cùng một người",
   return_request_open: "Có yêu cầu trả hàng chưa đóng",
   yearly_reward_cap_reached: "Người giới thiệu đã đạt trần 20 lượt thưởng/năm"
 };

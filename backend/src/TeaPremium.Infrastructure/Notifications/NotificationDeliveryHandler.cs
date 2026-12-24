@@ -8,6 +8,7 @@ using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Domain.Orders;
+using TeaPremium.Infrastructure.Marketing;
 using TeaPremium.Infrastructure.Persistence;
 using OrderRow = TeaPremium.Infrastructure.Persistence.Order;
 using ShipmentRow = TeaPremium.Infrastructure.Persistence.Shipment;
@@ -181,13 +182,7 @@ public sealed partial class NotificationDeliveryHandler(
         ReferralRewardDelivery reward,
         CancellationToken ct)
     {
-        var email = await db.Set<Customer>().AsNoTracking()
-            .Where(c => c.Id == reward.ReferrerCustomerId
-                && c.ContactStatus != "erased"
-                && c.MergedIntoCustomerId == null)
-            .Select(c => c.Email)
-            .SingleOrDefaultAsync(ct);
-
+        var email = await ReferralRewardRecipient.ReadEmailAsync(db, reward.ReferrerCustomerId, ct);
         return EmailSecurity.IsValidEmailAddress(email)
             && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
             ? email
@@ -442,9 +437,53 @@ public interface IInventoryMismatchNotifier
     Task TryEnqueueAsync(AppDbContext db, Guid sourceMessageId, InventoryReconciliationAlertModel alert, CancellationToken cancellationToken);
 }
 
-public sealed class TechnicalAlertNotifier(NotificationOptions options, IClock clock)
-    : IOutboxDeadNotifier, IInventoryMismatchNotifier
+/// <summary>Alerts the shop about a background job that keeps failing, at most once a Vietnam day for each job.</summary>
+public interface IJobFailureNotifier
 {
+    /// <returns>False when no channel can carry the alert: Telegram is not configured or not enabled.</returns>
+    Task<bool> TryEnqueueAsync(AppDbContext db, string jobName, int failures, string failureKind, CancellationToken cancellationToken);
+}
+
+public sealed class TechnicalAlertNotifier(NotificationOptions options, IClock clock)
+    : IOutboxDeadNotifier, IInventoryMismatchNotifier, IJobFailureNotifier
+{
+    public async Task<bool> TryEnqueueAsync(AppDbContext db, string jobName, int failures, string failureKind, CancellationToken cancellationToken)
+    {
+        if (!options.IsTelegramConfigured) return false;
+        var telegram = await NotificationSettingsReader.ReadTelegramAsync(db, cancellationToken);
+        if (!telegram.IsEnabled) return false;
+
+        var now = clock.UtcNow;
+        var refId = NotificationContracts.JobFailureRefId(jobName, BusinessCalendar.ToVietnamDate(now));
+        var recipientHash = NotificationContracts.HashRecipient(telegram.ChatId!);
+        // The message id is fixed too, so a restart or a second instance finds the alert of the day already there.
+        if (await db.OutboxMessages.AsNoTracking().AnyAsync(x => x.Id == refId, cancellationToken)
+            || await db.NotificationLogs.AsNoTracking().AnyAsync(x => x.RefType == NotificationRefTypes.JobFailure
+                && x.RefId == refId && x.Status == "sent", cancellationToken))
+            return true;
+
+        var html = NotificationTemplates.RenderJobFailureShop(new JobFailureAlertModel(jobName, failures, failureKind));
+        db.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = refId,
+            Type = NotificationContracts.DeliveryMessageType,
+            Payload = NotificationDeliveryPayload.Serialize(new NotificationDeliveryPayload(
+                NotificationChannels.Telegram,
+                NotificationTemplateNames.JobFailureShop,
+                NotificationRefTypes.JobFailure,
+                refId,
+                recipientHash,
+                Subject: null,
+                TextBody: html,
+                HtmlBody: html)),
+            OccurredAt = now.UtcDateTime,
+            AvailableAt = now.UtcDateTime,
+            Attempts = 0,
+            Status = "pending"
+        });
+        return true;
+    }
+
     public async Task TryEnqueueAsync(AppDbContext db, OutboxMessage deadMessage, DateTime nowUtc, CancellationToken cancellationToken)
     {
         // Never enqueue a Telegram alert when NotificationDelivery itself turns dead (prevents infinite loop).

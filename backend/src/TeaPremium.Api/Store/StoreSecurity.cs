@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using TeaPremium.Api.Iam;
+using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Crm;
 using TeaPremium.Application.Orders;
 using TeaPremium.Application.Time;
@@ -45,9 +46,11 @@ public static class StoreSecurity
     public const string CsrfCookieName = "__Host-tp_store_csrf";
     public const string CsrfHeaderName = "X-CSRF-TOKEN";
     public const string CheckoutRateLimitPolicy = "store-checkout";
+    public const string CheckoutQuoteRateLimitPolicy = "store-checkout-quote";
     public const string AccountLoginRateLimitPolicy = "account-login";
     public const string AccountRegisterRateLimitPolicy = "account-register";
     public const string AccountPasswordResetRateLimitPolicy = "account-password-reset";
+    public const string AccountPasswordChangeRateLimitPolicy = "account-password-change";
     public const string VitalsRateLimitPolicy = "store-vitals";
     public const string LinkClickRateLimitPolicy = "store-link-click";
     public const string ReviewRateLimitPolicy = "store-review";
@@ -97,7 +100,7 @@ public static class StoreSecurity
         {
             // 02-architecture.md §6: checkout place order rate limit 10/min/IP.
             options.AddPolicy(CheckoutRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                NormalizeRemoteIp(context),
+                ClientAddressKey.From(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 10,
@@ -106,9 +109,20 @@ public static class StoreSecurity
                     AutoReplenishment = true
                 }));
 
+            // Every province or code change asks for a new quote, so this leaves far more room than placing an order.
+            options.AddPolicy(CheckoutQuoteRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                ClientAddressKey.From(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+
             // 02-architecture.md §6: customer login 10/min/IP.
             options.AddPolicy(AccountLoginRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                NormalizeRemoteIp(context),
+                ClientAddressKey.From(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 10,
@@ -119,7 +133,7 @@ public static class StoreSecurity
 
             // 02-architecture.md §6: customer register 5/hour/IP.
             options.AddPolicy(AccountRegisterRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                NormalizeRemoteIp(context),
+                ClientAddressKey.From(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 5,
@@ -130,7 +144,7 @@ public static class StoreSecurity
 
             // Account password reset / email verification token endpoints 10/15min/IP.
             options.AddPolicy(AccountPasswordResetRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                NormalizeRemoteIp(context),
+                ClientAddressKey.From(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 10,
@@ -139,9 +153,20 @@ public static class StoreSecurity
                     AutoReplenishment = true
                 }));
 
+            // Counted per account: the current password is checked here, whatever address the session comes from.
+            options.AddPolicy(AccountPasswordChangeRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                CustomerActorId(context.User)?.ToString("N") ?? ClientAddressKey.From(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 5,
+                    Window = TimeSpan.FromMinutes(15),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+
             // BR-SEO-88 / GAP-P316-01: real Web Vitals ingestion rate limit 60/min/IP.
             options.AddPolicy(VitalsRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                NormalizeRemoteIp(context),
+                ClientAddressKey.From(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 60,
@@ -152,7 +177,7 @@ public static class StoreSecurity
 
             // BR-MKT-04 / GAP-P5-04: /r/{code} click recording rate limit 60/min/IP.
             // Trust X-Store-Client-Ip ONLY when X-Store-Internal-Secret matches via fixed-time SHA-256 comparison;
-            // otherwise fail closed to NormalizeRemoteIp so unauthenticated callers cannot spoof buckets.
+            // otherwise fail closed to the connection address so unauthenticated callers cannot spoof buckets.
             options.AddPolicy(LinkClickRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
                 ResolveLinkClickPartitionKey(context),
                 _ => new FixedWindowRateLimiterOptions
@@ -165,7 +190,7 @@ public static class StoreSecurity
 
             // GAP-P5-10: customer review upload & submission rate limit 10/min/IP.
             options.AddPolicy(ReviewRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
-                NormalizeRemoteIp(context),
+                ClientAddressKey.From(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 10,
@@ -214,17 +239,6 @@ public static class StoreSecurity
         }
     }
 
-    private static string NormalizeRemoteIp(HttpContext context)
-    {
-        var ip = context.Connection.RemoteIpAddress;
-        if (ip is null)
-        {
-            return "unknown";
-        }
-
-        return ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4().ToString() : ip.ToString();
-    }
-
     internal static bool FixedTimeSecretEquals(string expected, string supplied)
     {
         Span<byte> expectedHash = stackalloc byte[32];
@@ -263,7 +277,7 @@ public static class StoreSecurity
             return $"client:{Convert.ToHexString(ipHash)}";
         }
 
-        return NormalizeRemoteIp(context);
+        return ClientAddressKey.From(context);
     }
 
     private static bool TryReadNormalizedClientIp(HttpContext context, out string normalizedIp)
@@ -321,9 +335,7 @@ public static class StoreSecurity
                 return false;
             }
 
-            normalizedIp = parsed.IsIPv4MappedToIPv6
-                ? parsed.MapToIPv4().ToString()
-                : parsed.ToString();
+            normalizedIp = ClientAddressKey.From(parsed);
             return true;
         }
 

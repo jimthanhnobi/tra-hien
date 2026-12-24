@@ -1005,6 +1005,110 @@ INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved,avg_cost_vnd) VAL
         }
     }
 
+    [Fact]
+    public async Task JobThatKeepsFailingAlertsOnceEveryDayUntilItRecovers()
+    {
+        var telegram = new FakeTelegramHttpMessageHandler();
+        var clock = new ManualNotificationClock(new(2026, 11, 25, 2, 0, 0, TimeSpan.Zero));
+        await using var h = await CreateHarnessAsync(clock, telegram, smtp: null);
+        await ConfigureNotifySettingsAsync(h, "-100222333", []);
+        var scopes = h.Factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var alert = new JobFailureAlert("TestJob", scopes, NullLogger.Instance);
+
+        await FailAsync(alert, JobFailureAlert.AlertAfterFailures - 1);
+        Assert.Equal(0, await CountAlertsAsync(h));
+        await FailAsync(alert, 5);
+        Assert.Equal(1, await CountAlertsAsync(h));
+
+        await using (var scope = h.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(10, default);
+        var sent = Assert.Single(telegram.Requests);
+        Assert.Contains("TestJob", sent.Text, StringComparison.Ordinal);
+        Assert.Contains("NpgsqlException", sent.Text, StringComparison.Ordinal);
+
+        // It recovers and fails again, or the API restarts: still the same day, still one alert.
+        alert.Succeeded();
+        await FailAsync(alert, JobFailureAlert.AlertAfterFailures);
+        await FailAsync(new JobFailureAlert("TestJob", scopes, NullLogger.Instance), JobFailureAlert.AlertAfterFailures);
+        Assert.Equal(1, await CountAlertsAsync(h));
+
+        // A new failure on another day is news again.
+        alert.Succeeded();
+        clock.Advance(TimeSpan.FromDays(1));
+        await FailAsync(alert, JobFailureAlert.AlertAfterFailures);
+        Assert.Equal(2, await CountAlertsAsync(h));
+
+        // A failure that goes on is reported again the next day.
+        clock.Advance(TimeSpan.FromDays(1));
+        await FailAsync(alert, 5);
+        Assert.Equal(3, await CountAlertsAsync(h));
+
+        static async Task FailAsync(JobFailureAlert alert, int times)
+        {
+            for (var i = 0; i < times; i++) await alert.FailedAsync("NpgsqlException", default);
+        }
+    }
+
+    [Fact]
+    public async Task JobAlertIsSentOnceTheChannelIsReadyAndTheMissingChannelIsLoggedOnce()
+    {
+        var clock = new ManualNotificationClock(new(2026, 11, 25, 2, 0, 0, TimeSpan.Zero));
+        await using var h = await CreateHarnessAsync(clock, new FakeTelegramHttpMessageHandler(), smtp: null);
+        var logs = new NotificationLogCollector();
+        var alert = new JobFailureAlert("TestJob", h.Factory.Services.GetRequiredService<IServiceScopeFactory>(), logs.CreateLogger("job"));
+
+        for (var i = 0; i < JobFailureAlert.AlertAfterFailures + 2; i++) await alert.FailedAsync("NpgsqlException", default);
+        Assert.Equal("JobFailureAlertNoChannel", Assert.Single(logs.Entries).EventName);
+        Assert.Equal(0, await CountAlertsAsync(h));
+
+        await ConfigureNotifySettingsAsync(h, "-100222333", []);
+        await alert.FailedAsync("NpgsqlException", default);
+        Assert.Equal(1, await CountAlertsAsync(h));
+        Assert.Single(logs.Entries);
+    }
+
+    [Fact]
+    public async Task FailingPeriodicJobRecordsTheKindOfFailureAndSaysWhenNobodyWasTold()
+    {
+        var clock = new ManualNotificationClock(new(2026, 11, 25, 2, 0, 0, TimeSpan.Zero));
+        await using var h = await CreateHarnessAsync(clock, new FakeTelegramHttpMessageHandler(), smtp: null, configureSecrets: false);
+        var logs = new NotificationLogCollector();
+        using var job = new FailingJob(h.Factory.Services.GetRequiredService<IServiceScopeFactory>(), h.Configuration, logs.CreateLogger("job"));
+
+        await job.StartAsync(default);
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (!logs.Entries.Any(x => x.EventName == "JobFailureAlertNoChannel")) await Task.Delay(20, deadline.Token);
+        }
+        finally
+        {
+            await job.StopAsync(default);
+        }
+
+        Assert.Contains(logs.Entries, x => x.Message == "Periodic job FailingTestJob failed (InvalidOperationException > TimeoutException); it will retry on the next interval.");
+        Assert.All(logs.Entries, x =>
+        {
+            Assert.Null(x.Exception);
+            Assert.DoesNotContain("0901234567", x.Message, StringComparison.Ordinal);
+        });
+        Assert.Equal(0, await CountAlertsAsync(h));
+    }
+
+    private static async Task<int> CountAlertsAsync(P009Harness h)
+    {
+        await using var db = h.OwnerContext();
+        var payloads = await db.OutboxMessages.Where(x => x.Type == NotificationContracts.DeliveryMessageType).Select(x => x.Payload).ToArrayAsync();
+        return payloads.Count(x => NotificationDeliveryPayload.TryParse(x, out var delivery) && delivery.Template == NotificationTemplateNames.JobFailureShop);
+    }
+
+    private sealed class FailingJob(IServiceScopeFactory scopes, IConfiguration configuration, ILogger logger)
+        : PeriodicJob("FailingTestJob", TimeSpan.FromMilliseconds(20), scopes, configuration, TimeProvider.System, logger)
+    {
+        protected override Task ExecuteJobAsync(AppDbContext db, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("customer 0901234567", new TimeoutException("0901234567"));
+    }
+
     private async Task<P009Harness> CreateHarnessAsync(
         ManualNotificationClock clock,
         FakeTelegramHttpMessageHandler telegramHandler,

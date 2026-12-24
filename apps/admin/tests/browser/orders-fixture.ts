@@ -216,14 +216,14 @@ export async function setup(page: Page, options: {
       return ok(order.shipments[0]);
     }
     if (path === root + "/media/upload-intents") return ok({
-      uploadId: uuid(67), putUrl: "https://assets.example.invalid/put-test", expiresAt: "2099-01-01T00:00:00Z", headers: {}
+      uploadId: uuid(67), putUrl: "https://fixture.r2.cloudflarestorage.com/put-test", expiresAt: "2099-01-01T00:00:00Z", headers: {}
     });
     if (path.endsWith("/complete")) return ok({ id: evidenceId, purpose: "evidence" });
     if (path === root + "/returns" && method === "GET") return ok({ items: detail ? [detail.return] : [], page: 1, pageSize: 20, totalItems: detail ? 1 : 0 });
     if (path === root + "/returns" && method === "POST") {
       if (first() && options.returnFailure) return route.abort();
       detail = { ...returnData({ status: "requested", resolution: null }), description: String(body.description),
-        evidence: [{ url: "https://assets.example.invalid/get-test", id: evidenceId, byteSize: evidencePng.length, mimeType: "image/png", expiresAt: "2099-01-01T00:00:00Z" }] };
+        evidence: [{ url: "https://fixture.r2.cloudflarestorage.com/get-test", id: evidenceId, byteSize: evidencePng.length, mimeType: "image/png", expiresAt: "2099-01-01T00:00:00Z" }] };
       return ok(detail.return, 201, { Location: root + "/returns/" + detail.return.id });
     }
     if (path === root + "/returns/" + returnId && method === "GET") return detail ? ok(detail) : failure(404, "not_found");

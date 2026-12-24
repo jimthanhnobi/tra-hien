@@ -38,6 +38,7 @@ https://{$TP_SHOP_HOST} {
 		}
 		handle {
 			reverse_proxy store:3000 {
+				header_up X-Forwarded-For {client_ip}
 				header_up -X-Store-Internal-Secret
 			}
 		}

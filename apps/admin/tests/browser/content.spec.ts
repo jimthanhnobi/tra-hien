@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { watchContentSecurityPolicy } from "./csp-helpers";
 import { clickSegmentedTab, confirmDialog, getModal } from "./ui-helpers";
 
 const id = "00000000-0000-7000-8000-000000000001";
@@ -53,6 +54,7 @@ async function mockContent(page: Page, publish: boolean) {
 }
 
 test("Content opens Tiptap, saves a card with the current version, previews and publishes", async ({ page }) => {
+  const checkPolicy = watchContentSecurityPolicy(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = await mockContent(page, true);
   await page.goto("/content");
@@ -75,6 +77,7 @@ test("Content opens Tiptap, saves a card with the current version, previews and 
     page.getByRole("region", { name: "Trạng thái xuất bản" }).getByRole("status")
   ).toContainText("Đã xuất bản");
   expect(mock.writes.map(write => write.body.rowVersion)).toEqual(["1", "2", "3"]);
+  checkPolicy();
 });
 
 test("An editor can send to review and has no publish control", async ({ page }) => {

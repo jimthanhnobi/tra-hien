@@ -66,7 +66,7 @@ public sealed class MediaApiTests(PlatformDatabaseFixture fixture) : IClassFixtu
         Assert.Contains("private.fake.invalid/pending/", intent.PutUrl, StringComparison.Ordinal);
         Assert.DoesNotContain("private-filename", intent.PutUrl, StringComparison.Ordinal);
         await h.StageAsync(intent.UploadId);
-        // Two HTTP requests (global media concurrency limit = 2); independent DB contexts/transactions.
+        // Two HTTP requests (two uploads are finished at a time); independent DB contexts/transactions.
         var results = await Task.WhenAll(h.CompleteAsync(intent.UploadId), h.CompleteAsync(intent.UploadId));
         foreach (var response in results) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var first = (await results[0].Content.ReadFromJsonAsync<AssetView>())!;
@@ -85,6 +85,74 @@ public sealed class MediaApiTests(PlatformDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(1, await db.Set<MediaAsset>().CountAsync()); Assert.Single(h.Storage.Assets);
         Assert.False(db.Database.HasPendingModelChanges());
         foreach (var response in results) response.Dispose();
+    }
+
+    [Fact]
+    public async Task FinishingUploadsWaitForAFreeSlotWhileTheLibraryStaysAvailable()
+    {
+        var slow = new SlowMediaStorage();
+        await using var app = await P009Harness.CreateAsync(fixture, services =>
+        {
+            services.RemoveAll<IMediaStorage>();
+            services.AddSingleton<IMediaStorage>(slow);
+            services.RemoveAll<MediaStorageOptions>();
+            services.AddSingleton(new MediaStorageOptions { FfmpegPath = MediaContentTests.Ffmpeg, FfprobePath = MediaContentTests.Ffprobe });
+        });
+        await app.LoginAsync();
+        var intents = new List<Guid>();
+        for (var i = 0; i < 4; i++)
+        {
+            using var created = await app.MutateAsync(HttpMethod.Post, Root + "/upload-intents", Body());
+            Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+            var id = (await created.Content.ReadFromJsonAsync<UploadIntent>())!.UploadId;
+            await using var db = app.OwnerContext();
+            slow.Inner.Staging[MediaKeys.Staging(await db.Set<UploadSession>().SingleAsync(x => x.Id == id))] = new(MediaContentTests.Bytes("png"), "image/png");
+            intents.Add(id);
+        }
+
+        var completing = intents.Select(id => app.MutateAsync(HttpMethod.Post, Root + $"/upload-intents/{id}/complete", new { })).ToArray();
+        await slow.TwoReading.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        using (var library = await app.Client.GetAsync(Root)) Assert.Equal(HttpStatusCode.OK, library.StatusCode);
+        using (var intent = await app.MutateAsync(HttpMethod.Post, Root + "/upload-intents", Body())) Assert.Equal(HttpStatusCode.OK, intent.StatusCode);
+
+        slow.Release.SetResult();
+        foreach (var response in await Task.WhenAll(completing))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            response.Dispose();
+        }
+        Assert.Equal(2, slow.MostAtOnce);
+    }
+
+    private sealed class SlowMediaStorage : IMediaStorage
+    {
+        private int _reading;
+        public FakeMediaStorage Inner { get; } = new();
+        public int MostAtOnce { get; private set; }
+        public TaskCompletionSource TwoReading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<StoredMedia?> ReadStagingAsync(string key, long expectedBytes, string mimeType, CancellationToken ct)
+        {
+            lock (Inner)
+            {
+                MostAtOnce = Math.Max(MostAtOnce, ++_reading);
+                if (_reading == 2) TwoReading.TrySetResult();
+            }
+            try
+            {
+                await Release.Task.WaitAsync(ct);
+                return await Inner.ReadStagingAsync(key, expectedBytes, mimeType, ct);
+            }
+            finally
+            {
+                lock (Inner) _reading--;
+            }
+        }
+        public Task<string> PresignPutAsync(string stagingKey, string mimeType, DateTimeOffset expiresAt, CancellationToken ct) => Inner.PresignPutAsync(stagingKey, mimeType, expiresAt, ct);
+        public Task WriteAssetAsync(string key, string purpose, StoredMedia content, CancellationToken ct) => Inner.WriteAssetAsync(key, purpose, content, ct);
+        public Task<string> AssetUrlAsync(string key, string purpose, DateTimeOffset expiresAt, CancellationToken ct) => Inner.AssetUrlAsync(key, purpose, expiresAt, ct);
+        public Task DeleteStagingAsync(string key, CancellationToken ct) => Inner.DeleteStagingAsync(key, ct);
+        public Task DeleteAssetAsync(string key, string purpose, CancellationToken ct) => Inner.DeleteAssetAsync(key, purpose, ct);
     }
 
     [Theory]

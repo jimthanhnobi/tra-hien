@@ -21,6 +21,17 @@ async function readNormalizedDataLayer(page: import("@playwright/test").Page) {
 }
 
 test.describe("P3-18 GA4 Consent Hard-Gate, 9 Ecommerce Events, tp_utm First-Touch, and CSP", () => {
+  test("records where a visitor came from, and nothing for a visit without a source", async ({ context, page }) => {
+    const source = async () => (await context.cookies()).find((cookie) => cookie.name === "tp_utm")?.value;
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/san-pham/am-van-lo-chu-ne", { waitUntil: "networkidle", referer: `${new URL(page.url()).origin}/` });
+    expect(await source()).toBeUndefined();
+
+    await page.goto("/san-pham/am-van-lo-chu-ne", { waitUntil: "networkidle", referer: "https://www.google.com/" });
+    await expect.poll(async () => decodeURIComponent((await source()) ?? "")).toBe('{"referrer_host":"www.google.com"}');
+  });
+
   test("hard-gates Google requests before consent and after reject, captures tp_utm first-touch, and serves ISR-safe CSP", async ({
     page,
     context

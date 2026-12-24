@@ -277,13 +277,15 @@ public static class AccountEndpoints
             return Results.NoContent();
         })
         .RequireAuthorization(StoreSecurity.CustomerPolicy)
+        .RequireRateLimiting(StoreSecurity.AccountPasswordChangeRateLimitPolicy)
         .WithJsonRequest<AccountChangePasswordRequest>()
         .Produces(StatusCodes.Status204NoContent)
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // 8. POST /api/v1/account/auth/verify-email
         auth.MapPost("/verify-email", async (

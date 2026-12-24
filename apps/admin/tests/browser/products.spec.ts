@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
 import type { Auth } from "../../src/lib/api";
 import type { AttributeRow, TypeRow } from "../../src/lib/catalog-api";
@@ -63,7 +64,7 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
   const writes = () => calls.filter(call => call.method !== "GET");
   const waitForWrite = (path: string) => page.waitForResponse(response => response.request().method() !== "GET" && new URL(response.url()).pathname === apiRoot + path);
   await page.route("**/mock-product-image.svg", request => request.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><rect width="36" height="36" fill="#6f553c"/></svg>' }));
-  await page.route("https://upload.example.invalid/**", async request => {
+  await page.route("https://fixture.r2.cloudflarestorage.com/**", async request => {
     signed.push({ method: request.request().method(), headers: await request.request().allHeaders() });
     await request.fulfill({ status: signedFailure ? 403 : 200, headers: { "access-control-allow-origin": "*" } });
     signedFailure = false;
@@ -102,7 +103,7 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
       if (method === "GET") return list([asset, { ...asset, id: otherPhoto, defaultAlt: "Ảnh thứ hai" }, { ...asset, id: uid(77), purpose: "evidence", defaultAlt: "Ảnh riêng tư" }]);
       if (path.endsWith("/complete")) return result(asset);
       expect(body?.purpose).toBe("catalog");
-      return result({ uploadId: photo, putUrl: "https://upload.example.invalid/pending?X-Mock-Signature=fixture-only",
+      return result({ uploadId: photo, putUrl: "https://fixture.r2.cloudflarestorage.com/pending?X-Mock-Signature=fixture-only",
         headers: { "content-type": "image/png" }, expiresAt: new Date(Date.now() + 60000).toISOString() });
     }
     if (method === "GET" && !id) {
@@ -172,6 +173,7 @@ const editPage = `${route}/${productId}`;
 const productPath = `products/${productId}`;
 
 test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", async ({ page }) => {
+  const checkPolicy = watchContentSecurityPolicy(page);
   const secondVariant = { id: uid(71), sku: "AM-XX-0001-V2", name: "245 ml", status: "active" };
   const fx = await fixture(page, { product: { variants: [...base.variants!, secondVariant] } });
   await page.goto(route);
@@ -183,7 +185,11 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await expect(modal.getByRole("img", { name: "Mã QR cho AM-XX-0001-V2" })).toBeVisible();
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("download", "tem-qr-AM-XX-0001-V2.png");
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("href", /^data:image\/png;base64,/);
-  await expect(modal.getByRole("button", { name: "In tem" })).toBeEnabled();
+  const label = page.waitForEvent("popup");
+  await modal.getByRole("button", { name: "In tem" }).click();
+  const printed = (await label).getByRole("img", { name: "Tem QR điều chỉnh tồn kho" });
+  await expect.poll(() => printed.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await (await label).close();
   await modal.getByRole("button", { name: "Đóng hộp thoại" }).click();
 
   await page.goto(editPage);
@@ -191,6 +197,7 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await page.getByRole("button", { name: "Tem QR AM-XX-0001-V2" }).click();
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("download", "tem-qr-AM-XX-0001-V2.png");
   expect(fx.writes()).toHaveLength(0);
+  checkPolicy();
 });
 const save = (page: Page) => page.getByRole("button", { name: "Lưu thay đổi", exact: true }).first();
 const discard = (page: Page) => page.getByRole("button", { name: "Hủy thay đổi", exact: true }).first();
@@ -580,6 +587,7 @@ test("P1-12 read-only list/editor and direct create or denied routes do not star
 });
 
 test("P1-12 upload retry, complete and attach before cover, ALT, variant, reorder and detach", async ({ page }) => {
+  const checkPolicy = watchContentSecurityPolicy(page);
   const api = await fixture(page, { signedFailure: true, product: { media: [{ id: altMediaId, assetId: otherPhoto, altText: "Ảnh thứ hai", sortOrder: 0 }] } });
   await page.goto(editPage);
   await clickSectionAnchor(page, /^Ảnh/);
@@ -625,6 +633,7 @@ test("P1-12 upload retry, complete and attach before cover, ALT, variant, reorde
   await confirmDialog(page, "Gỡ ảnh", "Gỡ ảnh khỏi sản phẩm?", { exact: true });
   await expect(mediaSection.getByText("ALT cập nhật", { exact: true })).toHaveCount(0);
   expect(api.writes().at(-1)).toMatchObject({ method: "DELETE", path: `${productPath}/media/${mediaId}` });
+  checkPolicy();
 });
 
 test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 1200px, > 125 ALT, duplicate ALT) and allows saving <= 200 chars", async ({ page }) => {

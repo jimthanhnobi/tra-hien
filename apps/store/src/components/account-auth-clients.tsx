@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { StoreApiError, storeApi } from "@/lib/browser-api";
+import { isSafeInternalRedirectPath } from "@/lib/seo/config";
 import { useStoreCart } from "@/components/store-cart-context";
 
 export function AccountLoginRegisterClient({
@@ -23,7 +24,7 @@ export function AccountLoginRegisterClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const safeReturnUrl = returnUrl.startsWith("/") && !returnUrl.startsWith("//") ? returnUrl : "/tai-khoan";
+  const safeReturnUrl = isSafeInternalRedirectPath(returnUrl) ? returnUrl : "/tai-khoan";
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();

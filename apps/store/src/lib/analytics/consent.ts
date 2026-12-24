@@ -11,17 +11,29 @@ type StoredConsentPayload = {
 };
 
 export function readCookieValue(cookieHeader: string, cookieName: string): string | null {
-  if (!cookieHeader || !cookieName) return null;
-  const parts = cookieHeader.split(";");
-  for (const part of parts) {
+  for (const part of cookieHeader.split(";")) {
     const idx = part.indexOf("=");
-    if (idx <= 0) continue;
-    const name = part.slice(0, idx).trim();
-    if (name === cookieName) {
-      return part.slice(idx + 1).trim();
-    }
+    if (idx > 0 && part.slice(0, idx).trim() === cookieName) return part.slice(idx + 1).trim();
   }
   return null;
+}
+
+/** First-party cookie for the whole shop, `SameSite=Lax`, and `Secure` on HTTPS. */
+export function buildJsonCookie(name: string, encodedValue: string, maxAgeSeconds: number, secure?: boolean): string {
+  return `${name}=${encodedValue}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+/** Reads a cookie value that must hold one JSON object, plain or percent-encoded; anything else is `null`. */
+export function parseJsonCookie(rawValue: string | null | undefined, maxLength: number): Record<string, unknown> | null {
+  if (!rawValue || rawValue.length > maxLength) return null;
+  try {
+    let text = rawValue.trim();
+    if (!text.startsWith("{")) text = decodeURIComponent(text).trim();
+    const parsed: unknown = text.startsWith("{") ? JSON.parse(text) : null;
+    return parsed as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -29,36 +41,9 @@ export function readCookieValue(cookieHeader: string, cookieName: string): strin
  * Fail-closed: any missing, malformed, oversized, or unexpected value returns `"unknown"`.
  */
 export function parseConsentCookieValue(rawValue: string | null | undefined): ConsentState {
-  if (!rawValue || rawValue.length > MAX_RAW_CONSENT_COOKIE_LENGTH) {
-    return "unknown";
-  }
-
-  let candidate = rawValue.trim();
-  if (!candidate.startsWith("{") && candidate.includes("%")) {
-    try {
-      candidate = decodeURIComponent(candidate).trim();
-    } catch {
-      return "unknown";
-    }
-  }
-
-  if (!candidate.startsWith("{") || !candidate.endsWith("}")) {
-    return "unknown";
-  }
-
-  try {
-    const parsed = JSON.parse(candidate) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return "unknown";
-    }
-    const rec = parsed as Record<string, unknown>;
-    if (rec.v !== 1 || typeof rec.analytics !== "boolean") {
-      return "unknown";
-    }
-    return rec.analytics ? "granted" : "denied";
-  } catch {
-    return "unknown";
-  }
+  const stored = parseJsonCookie(rawValue, MAX_RAW_CONSENT_COOKIE_LENGTH);
+  if (stored?.v !== 1 || typeof stored.analytics !== "boolean") return "unknown";
+  return stored.analytics ? "granted" : "denied";
 }
 
 export function parseConsentFromCookieHeader(cookieHeader: string): ConsentState {
@@ -81,17 +66,7 @@ export function buildConsentCookieString(
     v: 1,
     analytics: decision === "granted"
   };
-  const encoded = encodeURIComponent(JSON.stringify(payload));
-  const attrs = [
-    `${CONSENT_COOKIE_NAME}=${encoded}`,
-    "Path=/",
-    `Max-Age=${CONSENT_COOKIE_MAX_AGE_SECONDS}`,
-    "SameSite=Lax"
-  ];
-  if (options?.secure) {
-    attrs.push("Secure");
-  }
-  return attrs.join("; ");
+  return buildJsonCookie(CONSENT_COOKIE_NAME, encodeURIComponent(JSON.stringify(payload)), CONSENT_COOKIE_MAX_AGE_SECONDS, options?.secure);
 }
 
 export function readConsentStateFromDocument(): ConsentState {

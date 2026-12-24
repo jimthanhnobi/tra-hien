@@ -561,6 +561,25 @@ VALUES ('{voucherId}','CANCEL50','manual','fixed',50000,200000,'2026-12-01T00:00
         Assert.Equal(paymentWins, await ScalarAsync<int>(app, $"SELECT reserved FROM inventory.stock_levels WHERE variant_id='{variantId}'"));
     }
 
+    [Fact]
+    public async Task BR_IAM_05_AddressesOfOneIpv6NetworkShareTheLookupLimit()
+    {
+        await using var app = await CreateHarnessAsync(new MutableClock(BaseNow));
+        using var client = CreateStoreClient(app);
+        var csrf = await GetStoreCsrfAsync(client);
+
+        for (var i = 1; i <= 20; i++)
+        {
+            using var res = await PostLookupAsync(client, csrf, "BAD-CODE", "123", clientIp: $"2001:db8:1:1::{i:x}");
+            await AssertProblemAsync(res, HttpStatusCode.BadRequest, "validation_failed");
+        }
+
+        using (var sameNetwork = await PostLookupAsync(client, csrf, "BAD-CODE", "123", clientIp: "2001:db8:1:1:ffff::9"))
+            await AssertRateLimitedAsync(sameNetwork);
+        using (var otherNetwork = await PostLookupAsync(client, csrf, "BAD-CODE", "123", clientIp: "2001:db8:1:2::1"))
+            await AssertProblemAsync(otherNetwork, HttpStatusCode.BadRequest, "validation_failed");
+    }
+
     private Task<P009Harness> CreateHarnessAsync(IClock clock, ISmtpTransport? smtp = null) =>
         P009Harness.CreateAsync(fixture, services =>
         {

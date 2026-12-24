@@ -106,3 +106,19 @@ test.describe("WCAG 2.2.2 product photo gallery on a touch screen", () => {
     await expectStays(page, "1 / 3");
   });
 });
+
+test("the added-to-cart message closes by itself, but not while the pointer rests on it", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/san-pham/am-van-lo-chu-ne", { waitUntil: "networkidle" });
+  const message = page.getByTestId("cart-added-toast");
+
+  await page.getByTestId("pdp-add-to-cart").click();
+  await expect(message).toContainText("Đã thêm vào giỏ hàng");
+  await message.hover();
+  await page.clock.runFor(20_000);
+  await expect(message).toBeVisible();
+
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(5_000);
+  await expect(message).toHaveCount(0);
+});

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
+using TeaPremium.Infrastructure.Diagnostics;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Jobs;
@@ -24,9 +25,9 @@ namespace TeaPremium.Infrastructure.Jobs;
 /// </summary>
 public abstract class PeriodicJob : BackgroundService
 {
-    private static readonly Action<ILogger, string, Exception?> LogJobFailure =
-        LoggerMessage.Define<string>(LogLevel.Error, new EventId(1, "PeriodicJobFailure"),
-            "Periodic job {JobName} failed; it will retry on the next interval.");
+    private static readonly Action<ILogger, string, string, Exception?> LogJobFailure =
+        LoggerMessage.Define<string, string>(LogLevel.Error, new EventId(1, "PeriodicJobFailure"),
+            "Periodic job {JobName} failed ({FailureKind}); it will retry on the next interval.");
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
@@ -199,20 +200,23 @@ public abstract class PeriodicJob : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(_interval, _timeProvider);
+        var failureAlert = new JobFailureAlert(Name, _scopeFactory, _logger);
         do
         {
             try
             {
-                await RunOnceAsync(stoppingToken);
+                if (await RunOnceAsync(stoppingToken)) failureAlert.Succeeded();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // A provider or job exception may contain PII or credentials.
-                LogJobFailure(_logger, Name, null);
+                // A provider or job exception may contain PII or credentials, so only its kind is recorded.
+                var kind = FailureKind.Of(exception);
+                LogJobFailure(_logger, Name, kind, null);
+                await failureAlert.FailedAsync(kind, stoppingToken);
             }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }

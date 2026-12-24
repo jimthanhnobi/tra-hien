@@ -8,7 +8,7 @@ export type WebVitalPayload = {
   device: WebVitalDevice;
 };
 
-const ALLOWED_METRICS = new Set<string>(["LCP", "INP", "CLS", "TTFB", "FCP"]);
+const ALLOWED_METRICS = /^(LCP|INP|CLS|TTFB|FCP)$/;
 export const VITALS_ENDPOINT = "/api/v1/store/vitals";
 const MOBILE_BREAKPOINT_PX = 768;
 
@@ -23,13 +23,8 @@ export function detectVitalsDevice(viewportWidth: number): WebVitalDevice {
  * tracking query parameter can ever be transmitted to POST /api/v1/store/vitals.
  */
 export function sanitizeVitalsPath(rawPath: string | null | undefined): string {
-  if (!rawPath) return "/";
-  const trimmed = rawPath.trim();
-  if (!trimmed.startsWith("/")) return "/";
-  const cutIdx = trimmed.search(/[?#]/);
-  const pathOnly = (cutIdx >= 0 ? trimmed.slice(0, cutIdx) : trimmed).replace(/[\u0000-\u001f\u007f]/g, "");
-  if (!pathOnly.startsWith("/")) return "/";
-  return pathOnly.length > 512 ? pathOnly.slice(0, 512) : pathOnly;
+  const path = (rawPath ?? "").trim().replace(/[?#][^]*|[\u0000-\u001f\u007f]/g, "").slice(0, 512);
+  return path.startsWith("/") ? path : "/";
 }
 
 export function buildWebVitalPayload(input: {
@@ -38,17 +33,13 @@ export function buildWebVitalPayload(input: {
   pathname: string;
   viewportWidth: number;
 }): WebVitalPayload | null {
-  if (!ALLOWED_METRICS.has(input.name)) return null;
+  if (!ALLOWED_METRICS.test(input.name)) return null;
   if (!Number.isFinite(input.value) || input.value < 0) return null;
 
-  const rounded =
-    input.name === "CLS"
-      ? Math.round(input.value * 10000) / 10000
-      : Math.round(input.value * 100) / 100;
-
+  const scale = input.name === "CLS" ? 10000 : 100;
   return {
     metric: input.name as WebVitalMetricName,
-    value: rounded,
+    value: Math.round(input.value * scale) / scale,
     path: sanitizeVitalsPath(input.pathname),
     device: detectVitalsDevice(input.viewportWidth)
   };

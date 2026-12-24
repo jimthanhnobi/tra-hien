@@ -101,9 +101,12 @@ public sealed partial class EfReferralStore(
             unavailable);
     }
 
-    public Task<bool> HasExistingReferralForRefereeAsync(Guid refereeCustomerId, CancellationToken ct) =>
-        db.Set<Referral>().AsNoTracking()
-            .AnyAsync(r => r.RefereeCustomerId == refereeCustomerId, ct);
+    public async Task<bool> HasExistingReferralForRefereeAsync(Guid refereeCustomerId, CancellationToken ct)
+    {
+        var profileIds = await ProfilesOfAsync(refereeCustomerId, ct);
+        return await db.Set<Referral>().AsNoTracking()
+            .AnyAsync(r => profileIds.Contains(r.RefereeCustomerId), ct);
+    }
 
     public async Task<Result<Guid>> RecordPendingReferralAsync(
         Guid referrerCustomerId,
@@ -386,8 +389,9 @@ public sealed partial class EfReferralStore(
             .SingleOrDefaultAsync(rc => rc.CustomerId == cid, ct);
 
         var (yearStartUtc, yearEndUtc) = ReferralRules.ComputeVietnamYearRangeUtc(nowUtc);
+        var profileIds = await ProfilesOfAsync(cid, ct);
         var allReferrals = await db.Set<Referral>().AsNoTracking()
-            .Where(r => r.ReferrerCustomerId == cid)
+            .Where(r => profileIds.Contains(r.ReferrerCustomerId))
             .OrderByDescending(r => r.CreatedAt)
             .ThenByDescending(r => r.Id)
             .ToArrayAsync(ct);
@@ -485,8 +489,8 @@ public sealed partial class EfReferralStore(
             return Result.Success(new QualifyReferralOutcome(QualifyReferralStatus.Skipped));
         }
 
-        var effectiveReferrerId = await ResolveSurvivingCustomerIdAsync(peek.ReferrerCustomerId, ct)
-            ?? peek.ReferrerCustomerId;
+        var survivingReferrerId = await ResolveSurvivingCustomerIdAsync(peek.ReferrerCustomerId, ct);
+        var effectiveReferrerId = survivingReferrerId ?? peek.ReferrerCustomerId;
 
         // Acquire per-referrer advisory lock BEFORE locking referral row or counting yearly rewards (prevents 20/year race).
         var referrerLockKey = ComputeReferrerRewardLockKey(effectiveReferrerId);
@@ -565,13 +569,8 @@ public sealed partial class EfReferralStore(
             return Result.Success(new QualifyReferralOutcome(QualifyReferralStatus.Deferred));
         }
 
-        // Check referrer profile state.
-        var referrer = await db.Set<Customer>().AsNoTracking()
-            .Where(c => c.Id == effectiveReferrerId)
-            .Select(c => new { c.Id, c.ContactStatus, c.Email })
-            .SingleOrDefaultAsync(ct);
-
-        if (referrer is null || string.Equals(referrer.ContactStatus, "erased", StringComparison.Ordinal))
+        // Null when the profile, or the one it was merged into, is gone or erased.
+        if (survivingReferrerId is null)
         {
             referral.Status = ReferralRules.StatusRejected;
             referral.RejectReason = ReferralRules.RejectReasonReferrerErased;
@@ -579,10 +578,20 @@ public sealed partial class EfReferralStore(
             return Result.Success(new QualifyReferralOutcome(QualifyReferralStatus.Rejected, Reason: ReferralRules.RejectReasonReferrerErased));
         }
 
+        // BR-MKT-05: profiles merged after the order can turn out to be one and the same person.
+        if (await ResolveSurvivingCustomerIdAsync(referral.RefereeCustomerId, ct) == survivingReferrerId)
+        {
+            referral.Status = ReferralRules.StatusRejected;
+            referral.RejectReason = ReferralRules.RejectReasonSelfReferral;
+            await db.SaveChangesAsync(ct);
+            return Result.Success(new QualifyReferralOutcome(QualifyReferralStatus.Rejected, Reason: ReferralRules.RejectReasonSelfReferral));
+        }
+
         // Step 4: Enforce annual Vietnam calendar cap (BR-MKT-08, default 20/year) under per-referrer advisory lock.
         var (yearStartUtc, yearEndUtc) = ReferralRules.ComputeVietnamYearRangeUtc(nowUtc);
+        var referrerProfileIds = await ProfilesOfAsync(effectiveReferrerId, ct);
         var rewardedThisYear = await db.Set<Referral>().AsNoTracking()
-            .CountAsync(r => (r.ReferrerCustomerId == effectiveReferrerId || r.ReferrerCustomerId == referral.ReferrerCustomerId)
+            .CountAsync(r => referrerProfileIds.Contains(r.ReferrerCustomerId)
                 && r.Status == ReferralRules.StatusRewarded
                 && r.QualifiedAt != null
                 && r.QualifiedAt >= yearStartUtc.UtcDateTime
@@ -621,10 +630,11 @@ public sealed partial class EfReferralStore(
             orderId: order.Id,
             ct);
 
-        // Step 7: Enqueue referral_reward_customer email via Outbox if referrer has a valid email (zero PII in payload).
-        if (EmailSecurity.IsValidEmailAddress(referrer.Email))
+        // Step 7: Enqueue referral_reward_customer email via Outbox if the referrer has a confirmed email (zero PII in payload).
+        var rewardEmail = await ReferralRewardRecipient.ReadEmailAsync(db, effectiveReferrerId, ct);
+        if (EmailSecurity.IsValidEmailAddress(rewardEmail))
         {
-            var recipientHash = NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(referrer.Email!));
+            var recipientHash = NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(rewardEmail!));
             var delivery = new NotificationDeliveryPayload(
                 NotificationChannels.Email,
                 NotificationTemplateNames.ReferralRewardCustomer,
@@ -773,6 +783,23 @@ public sealed partial class EfReferralStore(
         }
 
         return null;
+    }
+
+    /// <summary>The profile itself and every profile merged into it, directly or through another merged one.</summary>
+    private async Task<Guid[]> ProfilesOfAsync(Guid survivingCustomerId, CancellationToken ct)
+    {
+        var known = new HashSet<Guid> { survivingCustomerId };
+        var latest = known.ToArray();
+        for (var depth = 0; depth < MaxMergeChainDepth && latest.Length > 0; depth++)
+        {
+            var merged = await db.Set<Customer>().AsNoTracking()
+                .Where(c => c.MergedIntoCustomerId != null && latest.Contains(c.MergedIntoCustomerId.Value))
+                .Select(c => c.Id)
+                .ToArrayAsync(ct);
+            latest = merged.Where(known.Add).ToArray();
+        }
+
+        return known.ToArray();
     }
 
     internal static long ComputeReferrerRewardLockKey(Guid referrerCustomerId)

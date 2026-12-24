@@ -37,6 +37,7 @@ public static class NotificationRegistration
         services.AddScoped<IDailyDigestRead, EfDailyDigestRead>();
         services.AddSingleton<TechnicalAlertNotifier>();
         services.AddSingleton<IOutboxDeadNotifier>(provider => provider.GetRequiredService<TechnicalAlertNotifier>());
+        services.AddSingleton<IJobFailureNotifier>(provider => provider.GetRequiredService<TechnicalAlertNotifier>());
         services.AddSingleton<IInventoryMismatchNotifier>(provider => provider.GetRequiredService<TechnicalAlertNotifier>());
 
         services.AddScoped<IOutboxHandler, NotificationDeliveryHandler>();

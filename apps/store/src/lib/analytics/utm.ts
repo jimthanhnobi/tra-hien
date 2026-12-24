@@ -1,4 +1,4 @@
-import { readCookieValue } from "@/lib/analytics/consent";
+import { buildJsonCookie, parseJsonCookie, readCookieValue } from "@/lib/analytics/consent";
 
 /**
  * BR-MKT-09 & BR-SEO-95: First-touch attribution cookie `tp_utm` (independent of GA4 consent).
@@ -22,26 +22,7 @@ export type FirstTouchUtm = {
  * lowercase ASCII `[a-z0-9._-]`, bounded to 100 characters.
  */
 export function sanitizeUtmToken(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  let out = "";
-  for (let i = 0; i < trimmed.length && out.length < MAX_UTM_VALUE_LENGTH; i++) {
-    const code = trimmed.charCodeAt(i);
-    if (code >= 65 && code <= 90) {
-      out += String.fromCharCode(code + 32);
-    } else if (
-      (code >= 97 && code <= 122) ||
-      (code >= 48 && code <= 57) ||
-      code === 45 || // -
-      code === 95 || // _
-      code === 46 // .
-    ) {
-      out += trimmed[i];
-    }
-  }
-  return out.length > 0 ? out : null;
+  return (raw ?? "").replace(/[^A-Za-z0-9._-]+/g, "").slice(0, MAX_UTM_VALUE_LENGTH).toLowerCase() || null;
 }
 
 /**
@@ -50,95 +31,39 @@ export function sanitizeUtmToken(raw: string | null | undefined): string | null 
  * trims leading/trailing dots, bounded to 100 characters.
  */
 export function sanitizeReferrerHost(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  let candidate = raw.trim();
-  if (!candidate) return null;
-
-  if (candidate.includes("://")) {
+  let host = (raw ?? "").trim();
+  if (host.includes("://")) {
     try {
-      const parsed = new URL(candidate);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return null;
-      }
-      candidate = parsed.hostname;
+      const parsed = new URL(host);
+      if (!/^https?:$/.test(parsed.protocol)) return null;
+      host = parsed.hostname;
     } catch {
       return null;
     }
-  } else if (/[/:?#\s]/.test(candidate)) {
+  } else if (/[/:?#\s]/.test(host)) {
     return null;
   }
-
-  let out = "";
-  for (let i = 0; i < candidate.length && out.length < MAX_UTM_VALUE_LENGTH; i++) {
-    const code = candidate.charCodeAt(i);
-    if (code >= 65 && code <= 90) {
-      out += String.fromCharCode(code + 32);
-    } else if (
-      (code >= 97 && code <= 122) ||
-      (code >= 48 && code <= 57) ||
-      code === 45 || // -
-      code === 46 // .
-    ) {
-      out += candidate[i];
-    }
-  }
-
-  const trimmedDots = out.replace(/^\.+|\.+$/g, "");
-  return trimmedDots.length > 0 ? trimmedDots : null;
+  return sanitizeUtmToken(host.replace(/_/g, ""))?.replace(/^\.+|\.+$/g, "") || null;
 }
 
 export function hasAnyUtmField(utm: FirstTouchUtm | null | undefined): boolean {
-  if (!utm) return false;
-  return Boolean(utm.utm_source || utm.utm_medium || utm.utm_campaign || utm.referrer_host);
+  return Boolean(utm && (utm.utm_source || utm.utm_medium || utm.utm_campaign || utm.referrer_host));
+}
+
+/** Keeps only the four allowed fields, each cleaned; `null` when nothing is left. */
+function canonicalUtm(read: (key: keyof FirstTouchUtm) => unknown): FirstTouchUtm | null {
+  const result: FirstTouchUtm = {};
+  for (const key of ["utm_source", "utm_medium", "utm_campaign", "referrer_host"] as const) {
+    const raw = read(key);
+    const value = typeof raw === "string" ? (key === "referrer_host" ? sanitizeReferrerHost : sanitizeUtmToken)(raw) : null;
+    if (value) result[key] = value;
+  }
+  return hasAnyUtmField(result) ? result : null;
 }
 
 export function parseUtmCookieValue(rawValue: string | null | undefined): FirstTouchUtm | null {
-  if (!rawValue || rawValue.length > MAX_RAW_UTM_COOKIE_LENGTH) {
-    return null;
-  }
-
-  let candidate = rawValue.trim();
-  if (!candidate.startsWith("{") && candidate.includes("%")) {
-    try {
-      candidate = decodeURIComponent(candidate).trim();
-    } catch {
-      return null;
-    }
-  }
-
-  if (candidate.length > MAX_RAW_UTM_COOKIE_LENGTH || !candidate.startsWith("{") || !candidate.endsWith("}")) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(candidate) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return null;
-    }
-    const rec = parsed as Record<string, unknown>;
-    const result: FirstTouchUtm = {};
-
-    if (typeof rec.utm_source === "string") {
-      const val = sanitizeUtmToken(rec.utm_source);
-      if (val) result.utm_source = val;
-    }
-    if (typeof rec.utm_medium === "string") {
-      const val = sanitizeUtmToken(rec.utm_medium);
-      if (val) result.utm_medium = val;
-    }
-    if (typeof rec.utm_campaign === "string") {
-      const val = sanitizeUtmToken(rec.utm_campaign);
-      if (val) result.utm_campaign = val;
-    }
-    if (typeof rec.referrer_host === "string") {
-      const val = sanitizeReferrerHost(rec.referrer_host);
-      if (val) result.referrer_host = val;
-    }
-
-    return hasAnyUtmField(result) ? result : null;
-  } catch {
-    return null;
-  }
+  const stored = parseJsonCookie(rawValue, MAX_RAW_UTM_COOKIE_LENGTH);
+  return stored && canonicalUtm((key) => stored[key]);
 }
 
 export function parseUtmFromCookieHeader(cookieHeader: string): FirstTouchUtm | null {
@@ -150,56 +75,24 @@ export function extractUtmFromVisit(input: {
   referrer?: string | null;
   currentHostname?: string | null;
 }): FirstTouchUtm | null {
-  const params = new URLSearchParams(input.search.startsWith("?") ? input.search.slice(1) : input.search);
-  const result: FirstTouchUtm = {};
-
-  const source = sanitizeUtmToken(params.get("utm_source"));
-  const medium = sanitizeUtmToken(params.get("utm_medium"));
-  const campaign = sanitizeUtmToken(params.get("utm_campaign"));
-
-  if (source) result.utm_source = source;
-  if (medium) result.utm_medium = medium;
-  if (campaign) result.utm_campaign = campaign;
-
-  const currentHost = sanitizeReferrerHost(input.currentHostname);
-  const refHost = sanitizeReferrerHost(input.referrer);
-  if (refHost && (!currentHost || refHost !== currentHost)) {
-    result.referrer_host = refHost;
-  }
-
-  return hasAnyUtmField(result) ? result : null;
+  const params = new URLSearchParams(input.search.replace(/^\?/, ""));
+  const referrerHost = sanitizeReferrerHost(input.referrer);
+  return canonicalUtm((key) =>
+    key !== "referrer_host" ? params.get(key) : referrerHost !== sanitizeReferrerHost(input.currentHostname) ? referrerHost : null
+  );
 }
 
 export function buildUtmCookieString(
   utm: FirstTouchUtm,
   options?: { secure?: boolean }
 ): string | null {
-  const canonical: FirstTouchUtm = {};
-  const source = sanitizeUtmToken(utm.utm_source);
-  const medium = sanitizeUtmToken(utm.utm_medium);
-  const campaign = sanitizeUtmToken(utm.utm_campaign);
-  const referrerHost = sanitizeReferrerHost(utm.referrer_host);
-
-  if (source) canonical.utm_source = source;
-  if (medium) canonical.utm_medium = medium;
-  if (campaign) canonical.utm_campaign = campaign;
-  if (referrerHost) canonical.referrer_host = referrerHost;
-
-  if (!hasAnyUtmField(canonical)) return null;
+  const canonical = canonicalUtm((key) => utm[key]);
+  if (!canonical) return null;
 
   const encoded = encodeURIComponent(JSON.stringify(canonical));
-  if (encoded.length > MAX_RAW_UTM_COOKIE_LENGTH) return null;
-
-  const attrs = [
-    `${UTM_COOKIE_NAME}=${encoded}`,
-    "Path=/",
-    `Max-Age=${UTM_COOKIE_MAX_AGE_SECONDS}`,
-    "SameSite=Lax"
-  ];
-  if (options?.secure) {
-    attrs.push("Secure");
-  }
-  return attrs.join("; ");
+  return encoded.length > MAX_RAW_UTM_COOKIE_LENGTH
+    ? null
+    : buildJsonCookie(UTM_COOKIE_NAME, encoded, UTM_COOKIE_MAX_AGE_SECONDS, options?.secure);
 }
 
 /**
@@ -213,25 +106,11 @@ export function resolveFirstTouchUtmCapture(input: {
   secure?: boolean;
 }): { shouldWrite: boolean; cookieString: string | null; value: FirstTouchUtm | null } {
   const existing = parseUtmFromCookieHeader(input.existingCookieHeader);
-  if (existing && hasAnyUtmField(existing)) {
-    return { shouldWrite: false, cookieString: null, value: existing };
-  }
+  if (existing) return { shouldWrite: false, cookieString: null, value: existing };
 
-  const extracted = extractUtmFromVisit({
-    search: input.search,
-    referrer: input.referrer,
-    currentHostname: input.currentHostname
-  });
-  if (!extracted) {
-    return { shouldWrite: false, cookieString: null, value: null };
-  }
-
-  const cookieString = buildUtmCookieString(extracted, { secure: input.secure });
-  if (!cookieString) {
-    return { shouldWrite: false, cookieString: null, value: null };
-  }
-
-  return { shouldWrite: true, cookieString, value: extracted };
+  const extracted = extractUtmFromVisit(input);
+  const cookieString = extracted && buildUtmCookieString(extracted, input);
+  return { shouldWrite: Boolean(cookieString), cookieString, value: cookieString ? extracted : null };
 }
 
 export function captureFirstTouchUtmInBrowser(): FirstTouchUtm | null {

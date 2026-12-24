@@ -92,13 +92,15 @@ public static class StoreCheckoutEndpoints
         })
         .WithTags("Store checkout")
         .AllowAnonymous()
+        .RequireRateLimiting(StoreSecurity.CheckoutQuoteRateLimitPolicy)
         .AddEndpointFilter(EnsureNoStoreFilter)
         .RequireJsonContentType()
         .WithJsonRequest<StoreCheckoutQuoteRequest>()
         .Produces<StoreCheckoutQuoteView>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // 2. POST /api/v1/store/checkout/orders [idem] (05-api.md:75, BR-CRT-06..09, AC-P3-01, G06, G09, G10)
         endpoints.MapPost($"{CheckoutRoot}/orders", async (

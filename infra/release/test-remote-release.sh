@@ -45,6 +45,7 @@ cat > "$work/bin/curl" <<'CURL'
 #!/bin/sh
 printf 'curl %s\n' "$*" >> "$CALLS"
 cat > "$STUB/curl-config"
+[ ! -e "$STUB/no-telegram" ]
 CURL
 cat > "$work/bin/firewall" <<'FIREWALL'
 #!/bin/sh
@@ -147,6 +148,9 @@ ok 'a newer release deploys'
 grep -q '^release: WARNING: SMTP_HOST is set, but Notifications__CustomerEmailEnabledFromUtc is not' "$work/out" ||
     die 'Disabled customer emails were not reported.'
 if grep -q 'smtp.private.test' "$work/out"; then die 'A setting value reached the CI log.'; fi
+grep -q '^release: WARNING: Host settings are incomplete' "$work/out" || die 'Missing host settings were not reported.'
+if grep -q 'TELEGRAM\|Telegram' "$work/out"; then die 'Which host setting is missing reached the CI log.'; fi
+grep -q '^WARNING: Telegram is not set' "$work"/logs/*-"$two".log || die 'The host log does not name the missing setting.'
 [ "$(running):$(head_of)" = "$two:$two" ] || die 'Checkout and release differ.'
 if grep -q 'force-recreate' "$CALLS"; then die 'Caddy restarted without a configuration change.'; fi
 [ "$(grep -c 'docker image rm' "$CALLS")" -eq 1 ] && grep -q "image rm .*-api@sha256:$old_digest" "$CALLS" ||
@@ -253,6 +257,8 @@ interrupt
 if [ "$(id -u)" -eq 0 ]; then
     chmod 755 "$work"
     chown -R nobody "$work/app"
+else
+    echo 'SKIPPED (needs root): a checkout that is owned by another user than the one running the backup.'
 fi
 sh "$here/remote-release.sh" backup > "$work/out" 2>&1 || code=$?
 ok 'root backup after an interrupted release, checkout owned by another user'
@@ -265,7 +271,33 @@ sh "$here/remote-release.sh" backup-alert > "$work/out" 2>&1 || code=$?
 ok 'backup alert'
 grep -q 'chat_id=42' "$CALLS" && grep -q 'botsynthetic-token/sendMessage' "$STUB/curl-config" || die 'Backup alert was not sent.'
 if grep -q 'synthetic-token' "$CALLS"; then die 'Bot token appeared in the process list.'; fi
-rm "$work/etc/.env.backup"
+
+# disk <limit in KB>: run the hourly check. The real disk is always below the first limit used here.
+disk() {
+    : > "$CALLS"
+    code=0
+    TP_LOW_FREE_KB=$1 sh "$here/remote-release.sh" disk-check > "$work/out" 2>&1 || code=$?
+}
+full=999999999999
+: > "$STUB/no-telegram"
+disk "$full"
+[ "$code" -ne 0 ] && [ ! -e "$work/state/disk-low" ] || die 'A disk alert that was not sent counted as sent.'
+rm "$STUB/no-telegram"
+disk "$full"
+ok 'disk alert'
+[ "$(grep -c 'chat_id=42 .*ổ đĩa máy chủ sắp đầy' "$CALLS")" -eq 1 ] || die 'The disk alert was not sent.'
+disk "$full"
+ok 'the disk is still nearly full'
+[ ! -s "$CALLS" ] || die 'The disk alert was repeated.'
+disk 1
+ok 'the disk has space again'
+[ ! -s "$CALLS" ] && [ ! -e "$work/state/disk-low" ] || die 'The disk alert was not reset.'
+disk "$full"
+[ "$(grep -c '^curl' "$CALLS")" -eq 1 ] || die 'A disk that fills up again was not reported.'
+rm "$work/etc/.env.backup" "$work/state/disk-low"
+disk "$full"
+[ "$code" -ne 0 ] && grep -q 'Telegram is not configured' "$work/out" || die 'A disk alert without a channel was hidden.'
+echo 'PASS: a nearly full disk is reported once, and a missing channel is not hidden'
 [ "$(id -u)" -ne 0 ] || chown -R root "$work/app"
 
 mkdir "$work/backups/20200101T000000Z-aaaaaaaa" "$work/backups/20990101T000000Z-bbbbbbbb" "$work/backups/keep-me"
@@ -286,7 +318,7 @@ expect_warning() {
     code=0
     sh "$here/remote-release.sh" reapply > "$work/out" 2>&1 || code=$?
     [ "$code" -eq 0 ] || die 'The email check stopped a reapply.'
-    if grep -q WARNING "$work/out"; then found=yes; else found=no; fi
+    if grep -q 'WARNING: SMTP_HOST' "$work/out"; then found=yes; else found=no; fi
     [ "$found" = "$1" ] || die "Wrong email warning for: $2"
 }
 expect_warning no '# SMTP_HOST='
@@ -299,6 +331,22 @@ Notifications__CustomerEmailEnabledFromUtc=2030-01-31T07:00:00+07:00'
 expect_warning no 'SMTP_HOST=smtp.private.test
 Notifications__CustomerEmailEnabledFromUtc=2030-01-31T00:00:00Z'
 echo 'PASS: a mail server without a customer email start time is reported'
+
+# expect_alert_warnings <count>
+expect_alert_warnings() {
+    code=0
+    sh "$here/remote-release.sh" reapply > "$work/out" 2>&1 || code=$?
+    [ "$code" -eq 0 ] || die 'The alert check stopped a reapply.'
+    [ "$(grep -c '^WARNING: T.*\(Nobody is told\|gets no alerts\)' "$work/out")" -eq "$1" ] || die "Expected $1 warnings about alerts."
+}
+printf '# TELEGRAM_BOT_TOKEN=\n' > "$work/etc/.env.api"
+printf '# TELEGRAM_BOT_TOKEN=\n# TELEGRAM_CHAT_ID=\n' > "$work/etc/.env.backup"
+expect_alert_warnings 2
+printf 'TELEGRAM_BOT_TOKEN=synthetic-token\n' > "$work/etc/.env.api"
+printf 'TELEGRAM_BOT_TOKEN=synthetic-token\nTELEGRAM_CHAT_ID=42\n' > "$work/etc/.env.backup"
+expect_alert_warnings 0
+if grep -q synthetic-token "$work/out"; then die 'A token reached the log.'; fi
+echo 'PASS: missing alert channels are reported'
 
 : > "$CALLS"
 code=0
