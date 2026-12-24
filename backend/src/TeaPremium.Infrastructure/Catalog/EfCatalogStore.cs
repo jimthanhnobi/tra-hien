@@ -239,6 +239,28 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO catalog.product_categories (product_id, category_id) SELECT product_id, {target} FROM catalog.product_categories WHERE category_id = {categoryId} ON CONFLICT DO NOTHING", ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM catalog.product_categories WHERE category_id = {categoryId}", ct);
     }
+    // The editorial write lock of ContentWriter. Taken before any catalog lock, as an article save takes it first too,
+    // so no article can start linking to a row that is being deleted.
+    public Task LockArticleLinksAsync(CancellationToken ct)
+        => db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8104, 101)", ct);
+    public async Task<IReadOnlyList<string>> MoveArticleLinksAsync(CatalogKind kind, Guid id, Guid? replacementId, CancellationToken ct)
+    {
+        // article_links is polymorphic, so no foreign key clears it when the target goes.
+        var type = kind switch
+        {
+            CatalogKind.Category => "category",
+            CatalogKind.Material => "material",
+            CatalogKind.Artisan => "artisan",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        var slugs = await db.Set<Article>().AsNoTracking()
+            .Where(x => x.Status == "published" && db.Set<ArticleLink>().Any(link => link.ArticleId == x.Id && link.TargetType == type && link.TargetId == id))
+            .Select(x => x.Slug).ToArrayAsync(ct);
+        if (replacementId is { } target)
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO content.article_links (article_id, target_type, target_id, sort_order) SELECT article_id, target_type, {target}, sort_order FROM content.article_links WHERE target_type = {type} AND target_id = {id} ON CONFLICT DO NOTHING", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM content.article_links WHERE target_type = {type} AND target_id = {id}", ct);
+        return slugs;
+    }
     public void Remove(CatalogKind kind, CatalogEntry entry, Guid? replacementId, int movedProducts)
     {
         var row = pending[(kind, entry.Id)].Row;

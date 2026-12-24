@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Iam;
+using TeaPremium.Application.Outbox;
 using TeaPremium.Application.UseCases;
+using TeaPremium.Infrastructure.Content;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.IntegrationTests;
@@ -123,6 +126,51 @@ public sealed class CatalogDeletionTests(PlatformDatabaseFixture fixture) : ICla
         Assert.Null((await removed.Content.ReadFromJsonAsync<CatalogDeletion>())!.RedirectTo);
     }
 
+    [Theory]
+    [InlineData("materials", "material")]
+    [InlineData("artisans", "artisan")]
+    [InlineData("categories", "category")]
+    public async Task DeletingALinkedItemLeavesItsArticleEditable(string resource, string type)
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var row = await CreateAsync(h, resource, resource == "materials" ? new { name = "Thủy tinh", kind = "glass" } : (object)new { name = "Mục được nhắc" });
+        var author = await CreateAuthorAsync(h);
+        var article = await CreateArticleAsync(h, author, "bai-co-link", [new(type, row.Id)]);
+        using var removed = await DeleteAsync(h, resource, row.Id, new { row.RowVersion });
+        Assert.True(removed.StatusCode == HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
+
+        using var edited = await h.App.MutateAsync(HttpMethod.Patch, Root + "articles/" + article.Article.Id, new { article.Article.RowVersion, title = "Tiêu đề mới" });
+        Assert.True(edited.StatusCode == HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+        Assert.Empty((await edited.Content.ReadFromJsonAsync<AdminArticle>())!.Links);
+        await using var db = h.App.OwnerContext();
+        Assert.False(await db.Set<ArticleLink>().AnyAsync(x => x.TargetId == row.Id));
+    }
+
+    [Fact]
+    public async Task ReplacedCategoryKeepsItsArticlesOnceAndRefreshesThePublishedOnes()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var old = await CreateAsync(h, "categories", new { name = "Chén cũ" });
+        var target = await CreateAsync(h, "categories", new { name = "Chén mới", status = "visible" });
+        var author = await CreateAuthorAsync(h);
+        var single = await CreateArticleAsync(h, author, "bai-mot-link", [new("category", old.Id)]);
+        var both = await CreateArticleAsync(h, author, "bai-hai-link", [new("category", old.Id), new("category", target.Id)]);
+        await h.App.ExecuteAsync($"UPDATE content.articles SET status='published', published_at=now() WHERE id='{single.Article.Id}'");
+
+        using var removed = await DeleteAsync(h, "categories", old.Id, new { old.RowVersion, replacementId = target.Id });
+        Assert.True(removed.StatusCode == HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
+
+        await using var db = h.App.OwnerContext();
+        var links = await db.Set<ArticleLink>().Where(x => x.TargetType == "category").ToArrayAsync();
+        Assert.Equal(2, links.Length);
+        Assert.All(links, x => Assert.Equal(target.Id, x.TargetId));
+        Assert.Equal(new[] { single.Article.Id, both.Article.Id }.Order(), links.Select(x => x.ArticleId).Order());
+        var tags = (await db.Set<OutboxMessage>().Where(x => x.Type == StorefrontInvalidate.Message).Select(x => x.Payload).ToArrayAsync())
+            .Select(x => JsonSerializer.Deserialize<StorefrontInvalidate>(x)!.Tags).ToArray();
+        Assert.Contains(tags, x => x.Contains("article:bai-mot-link") && x.Contains("articles") && x.Contains("category:" + target.Slug));
+        Assert.DoesNotContain(tags, x => x.Contains("article:bai-hai-link"));
+    }
+
     [Fact]
     public async Task InsightsGiveDiscountStockAndNoScoreForDrafts()
     {
@@ -150,6 +198,21 @@ INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{varian
         using var response = await h.App.MutateAsync(HttpMethod.Post, Root + resource, body);
         Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<CatalogView>())!;
+    }
+    private static async Task<Guid> CreateAuthorAsync(ProductHarness h)
+    {
+        using var response = await h.App.MutateAsync(HttpMethod.Post, Root + "authors", new { name = "Tác giả", slug = "tac-gia" });
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<NamedContent>())!.Id;
+    }
+    private static async Task<AdminArticle> CreateArticleAsync(ProductHarness h, Guid author, string slug, ArticleReference[] links)
+    {
+        var body = JsonSerializer.SerializeToElement(new { type = "doc", content = new[] { new { type = "paragraph", content = new[] { new { type = "text", text = "Nội dung thử" } } } } });
+        using var response = await h.App.MutateAsync(HttpMethod.Post, Root + "articles", new ArticleRequest(slug, "Bài thử", body, author, Links: links));
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var article = (await response.Content.ReadFromJsonAsync<AdminArticle>())!;
+        Assert.Equal(links, article.Links);
+        return article;
     }
     private static Task<HttpResponseMessage> DeleteAsync(ProductHarness h, string resource, Guid id, object body) =>
         h.App.MutateAsync(HttpMethod.Delete, Root + resource + "/" + id, body);

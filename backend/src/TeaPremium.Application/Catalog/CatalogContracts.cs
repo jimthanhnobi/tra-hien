@@ -148,6 +148,9 @@ public interface ICatalogStore
     Task LockProductsAsync(CatalogKind kind, Guid id, CancellationToken ct);
     Task<CatalogUsage> UsageAsync(CatalogKind kind, Guid id, CancellationToken ct);
     Task MoveProductsAsync(Guid categoryId, Guid? replacementId, CancellationToken ct);
+    Task LockArticleLinksAsync(CancellationToken ct);
+    /// <summary>Points article links at the replacement, or drops them. Returns the slugs of the published articles touched.</summary>
+    Task<IReadOnlyList<string>> MoveArticleLinksAsync(CatalogKind kind, Guid id, Guid? replacementId, CancellationToken ct);
     void Remove(CatalogKind kind, CatalogEntry entry, Guid? replacementId, int movedProducts);
     Task FlushAsync(CancellationToken ct);
 }

@@ -77,7 +77,7 @@ function count_braces(line,    t, opens, closes) {
         if (line ~ /X-Robots-Tag[[:space:]]+"noindex, nofollow"/) admin_noindex = 1
     }
     depth += count_braces(line)
-    if (block == "shop" && in_store_proxy && line ~ /\}/) in_store_proxy = 0
+    if (block == "shop" && in_store_proxy && line ~ /^[[:space:]]*\}[[:space:]]*$/) in_store_proxy = 0
     if (depth <= 0) { block = ""; depth = 0 }
 }
 END {

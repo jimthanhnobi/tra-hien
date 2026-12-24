@@ -158,6 +158,7 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
     public async Task<Result<CatalogDeletion>> DeleteAsync(DeleteCatalog command, CancellationToken ct)
     {
         if (!command.Actor.Has("catalog.write") || command.Kind == CatalogKind.Collection) return Result.Failure<CatalogDeletion>(Forbidden);
+        await store.LockArticleLinksAsync(ct);
         await store.PrepareWriteAsync(command.Kind, ct);
         await store.LockNamespaceAsync(command.Kind, ct);
         await store.LockProductsAsync(command.Kind, command.Id, ct);
@@ -202,6 +203,9 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
                 EnqueueTaxonomyInvalidation(command.Kind, entry.Slug, replacement?.Slug, "redirects");
             }
             if (usage.ProductCount > 0) await store.MoveProductsAsync(entry.Id, replacement?.Id, ct);
+            var articles = await store.MoveArticleLinksAsync(command.Kind, entry.Id, command.Kind == CatalogKind.Category ? replacement?.Id : null, ct);
+            if (articles.Count > 0)
+                EnqueueInvalidation(["articles", .. articles.Select(slug => "article:" + slug), .. replacement is null ? Array.Empty<string>() : ["category:" + replacement.Slug]]);
             store.Remove(command.Kind, entry, replacement?.Id, usage.ProductCount);
             await store.FlushAsync(ct);
             return Result.Success(new CatalogDeletion(entry.Id, entry.Name, usage.ProductCount, redirectTo));
@@ -330,6 +334,10 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         if (kind is CatalogKind.Category or CatalogKind.Collection)
             tags.Add("navigation");
         if (extraTag is not null) tags.Add(extraTag);
+        EnqueueInvalidation(tags);
+    }
+    private void EnqueueInvalidation(IEnumerable<string> tags)
+    {
         var distinct = tags.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         foreach (var batch in distinct.Chunk(200))
             outbox.Enqueue(StorefrontInvalidate.Message, JsonSerializer.Serialize(new StorefrontInvalidate(batch)));
