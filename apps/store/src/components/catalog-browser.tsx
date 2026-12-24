@@ -233,7 +233,8 @@ export function CatalogBrowser({
                   name="gia-tu"
                   type="number"
                   min={0}
-                  step={50000}
+                  step={1}
+                  inputMode="numeric"
                   defaultValue={activePricePreset ? "" : (filterState.priceMin ?? "")}
                   placeholder="Từ"
                   className="th-sidebar-price-input"
@@ -245,7 +246,8 @@ export function CatalogBrowser({
                   name="gia-den"
                   type="number"
                   min={0}
-                  step={50000}
+                  step={1}
+                  inputMode="numeric"
                   defaultValue={activePricePreset ? "" : (filterState.priceMax ?? "")}
                   placeholder="Đến"
                   className="th-sidebar-price-input"

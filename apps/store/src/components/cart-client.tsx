@@ -25,6 +25,11 @@ import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { LoadErrorPanel } from "@/components/load-error-panel";
 import { useStoreCart } from "@/components/store-cart-context";
 
+const UNAVAILABLE_TEXT: Record<string, string> = {
+  out_of_stock: "Sản phẩm đã hết hàng",
+  variant_not_sellable: "Sản phẩm hiện không còn mở bán"
+};
+
 export function CartClient() {
   const { setTotalQuantity } = useStoreCart();
   const { trackEvent } = useAnalyticsConsent();
@@ -270,7 +275,7 @@ export function CartClient() {
                       </p>
                       {!item.isAvailable ? (
                         <p className="text-xs font-semibold text-[var(--bad-fg)]">
-                          Không khả dụng: {item.unavailableReason || "Hết hàng hoặc ngừng bán"}
+                          {UNAVAILABLE_TEXT[item.unavailableReason ?? ""] ?? "Sản phẩm hết hàng hoặc ngừng bán"}
                         </p>
                       ) : (
                         <div className="flex flex-wrap items-baseline gap-2 text-sm">

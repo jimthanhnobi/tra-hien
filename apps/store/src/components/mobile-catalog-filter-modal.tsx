@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
+import { ModalShell } from "@/components/modal-shell";
 
 export default function MobileCatalogFilterModal({
   totalItems,
@@ -20,23 +20,10 @@ export default function MobileCatalogFilterModal({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     closeButtonRef.current?.focus();
+  }, []);
 
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onClose(true);
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [onClose]);
-
+  // The price form is closed one step later (setTimeout): a form taken off the page is not sent.
   function handleBodyClick(event: MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement | null;
     if (target?.closest("a")) {
@@ -44,22 +31,14 @@ export default function MobileCatalogFilterModal({
     }
   }
 
-  if (typeof document === "undefined") return null;
-
-  return createPortal(
-    <div
+  return (
+    <ModalShell
       id="mobile-catalog-filter-dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Bộ lọc sản phẩm"
-      data-testid="mobile-filter-drawer"
-      className="fixed inset-0 z-[65] flex lg:hidden"
+      label="Bộ lọc sản phẩm"
+      testId="mobile-filter-drawer"
+      overlayClassName="bg-[#1B120C]/55 backdrop-blur-[2px]"
+      onClose={() => onClose(true)}
     >
-      <div
-        className="fixed inset-0 bg-[#1B120C]/55 backdrop-blur-[2px]"
-        onClick={() => onClose(true)}
-        aria-hidden="true"
-      />
 
       <div className="relative z-10 flex h-full w-[320px] max-w-[88vw] flex-col bg-white shadow-2xl">
         <div className="store-widget-header flex items-center justify-between gap-2 px-4 py-3">
@@ -94,7 +73,7 @@ export default function MobileCatalogFilterModal({
         <div
           className="flex-1 overflow-y-auto p-4"
           onClick={handleBodyClick}
-          onSubmit={() => onClose(false)}
+          onSubmit={() => setTimeout(() => onClose(false))}
         >
           {filterContent}
         </div>
@@ -109,7 +88,6 @@ export default function MobileCatalogFilterModal({
           </button>
         </div>
       </div>
-    </div>,
-    document.body
+    </ModalShell>
   );
 }

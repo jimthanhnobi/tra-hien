@@ -440,6 +440,7 @@ function buildCartResponse(cartId: string) {
           message: "Số lượng đã được điều chỉnh về mức tối đa có thể mua."
         });
       }
+      if (!isAvailable) warnings.push({ code: "out_of_stock", variantId: v.id, message: "Sản phẩm đã hết hàng." });
       return {
         variantId: v.id,
         productSlug: v.productSlug,
@@ -452,10 +453,10 @@ function buildCartResponse(cartId: string) {
         listPriceVnd: v.listPriceVnd,
         unitPriceVnd: v.unitPriceVnd,
         lineTotalVnd: isAvailable ? v.unitPriceVnd * quantity : 0,
-        availability: v.availability,
-        lowStock: v.lowStock,
+        availability: isAvailable || v.availability === "sold" ? v.availability : "out_of_stock",
+        lowStock: isAvailable && v.lowStock,
         isAvailable,
-        unavailableReason: isAvailable ? null : "Hết hàng"
+        unavailableReason: isAvailable ? null : "out_of_stock"
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -2330,7 +2331,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (pathname === "/api/v1/account/orders" && method === "GET") {
-      const list = Array.from(orders.values()).map((o) => ({
+      const query = url.searchParams;
+      const page = Number(query.get("page") ?? 1);
+      const pageSize = Number(query.get("pageSize") ?? 10);
+      // Newest first, like the real API.
+      const list = Array.from(orders.values()).reverse().map((o) => ({
         orderCode: o.orderCode,
         status: o.status,
         statusLabel: o.statusLabel,
@@ -2342,7 +2347,7 @@ const server = http.createServer(async (req, res) => {
         placedAt: o.placedAt,
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
-      sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      sendJson(res, 200, { items: list.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalItems: list.length });
       return;
     }
     const accountOrder = /^\/api\/v1\/account\/orders\/([^/]+)(\/cancel)?$/.exec(pathname);

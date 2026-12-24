@@ -66,6 +66,7 @@ type AccountSection = "addresses" | "orders" | "provinces" | "privacy" | "referr
 
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
+const ORDERS_PAGE_SIZE = 20;
 const COPIED_MESSAGE = "Đã sao chép mã";
 
 export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
@@ -79,6 +80,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [loadError, setLoadError] = useState<string | null>(null);
   const [failedSections, setFailedSections] = useState<ReadonlySet<AccountSection>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
+
+  // One write at a time: a second press on a slow network must not send it twice.
+  const [saving, setSaving] = useState<"profile" | "address" | "delete-address" | "password" | null>(null);
 
   // Profile form
   const [fullName, setFullName] = useState("");
@@ -99,6 +103,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
   // Orders
   const [orders, setOrders] = useState<AccountOrderSummaryView[]>([]);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersTotal, setOrdersTotal] = useState(0);
+  const [loadingOlderOrders, setLoadingOlderOrders] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<AccountOrderDetailView | null>(null);
   const [cancelCode, setCancelCode] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -135,7 +142,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           } while (writes !== addressWritesRef.current);
           setAddresses(list);
         }
-        else if (section === "orders") setOrders((await storeApi.getAccountOrders(1, 20)).items);
+        else if (section === "orders") {
+          const first = await storeApi.getAccountOrders(1, ORDERS_PAGE_SIZE);
+          setOrders(first.items);
+          setOrdersPage(1);
+          setOrdersTotal(Number(first.totalItems));
+        }
         else if (section === "provinces") setProvinces((await storeApi.getProvinces()).items);
         else if (section === "referral") setReferral(await storeApi.getAccountReferral());
         else {
@@ -205,6 +217,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("profile");
     try {
       const updated = await storeApi.patchAccountProfile(
         profile?.profileLocked ? null : fullName.trim(),
@@ -214,6 +227,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đã cập nhật thông tin hồ sơ.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể cập nhật hồ sơ.");
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -248,6 +263,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("address");
     try {
       const created = await storeApi.createAccountAddress({
         label: addrLabel.trim() || null,
@@ -267,12 +283,15 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đã thêm địa chỉ mới vào sổ địa chỉ.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể thêm địa chỉ.");
+    } finally {
+      setSaving(null);
     }
   }
 
   async function handleDeleteAddress(id: string) {
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("delete-address");
     try {
       await storeApi.deleteAccountAddress(id);
       addressWritesRef.current += 1;
@@ -280,6 +299,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đã xóa địa chỉ.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể xóa địa chỉ.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function handleLoadOlderOrders() {
+    setErrorMessage(null);
+    setLoadingOlderOrders(true);
+    try {
+      const next = await storeApi.getAccountOrders(ordersPage + 1, ORDERS_PAGE_SIZE);
+      // An order placed meanwhile moves the pages by one, so an order already shown can come again.
+      setOrders((prev) => [...prev, ...next.items.filter((o) => !prev.some((p) => p.orderCode === o.orderCode))]);
+      setOrdersPage(ordersPage + 1);
+      setOrdersTotal(Number(next.totalItems));
+    } catch (err) {
+      setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể tải thêm đơn cũ. Vui lòng thử lại.");
+    } finally {
+      setLoadingOlderOrders(false);
     }
   }
 
@@ -344,6 +381,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("password");
     try {
       await storeApi.changePassword(currentPassword, newPassword);
       setCurrentPassword("");
@@ -351,6 +389,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đổi mật khẩu thành công. Các phiên đăng nhập cũ đã bị thu hồi.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể đổi mật khẩu.");
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -464,7 +504,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           {(
             [
               ["profile", "Hồ sơ"],
-              ["orders", failedSections.has("orders") ? "Đơn hàng" : `Đơn hàng (${orders.length})`],
+              ["orders", failedSections.has("orders") ? "Đơn hàng" : `Đơn hàng (${ordersTotal})`],
               ["addresses", failedSections.has("addresses") ? "Sổ địa chỉ" : `Sổ địa chỉ (${addresses.length})`],
               ["referral", "Giới thiệu bạn bè"],
               ["privacy", "Quyền riêng tư & Nhận tin"],
@@ -575,9 +615,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
           <button
             type="submit"
-            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+            disabled={saving !== null}
+            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
           >
-            Lưu thay đổi
+            {saving === "profile" ? "Đang lưu..." : "Lưu thay đổi"}
           </button>
         </form>
       ) : null}
@@ -618,9 +659,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   </div>
                   <button
                     type="button"
+                    disabled={saving !== null}
                     onClick={() => handleDeleteAddress(addr.id)}
                     aria-label={`Xóa địa chỉ ${addr.addressLine}`}
-                    className="shrink-0 rounded-[2px] border border-[#CCCCCC] bg-white p-1.5 text-[#474747] transition-colors hover:border-[var(--bad-fg)] hover:text-[var(--bad-fg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                    className="shrink-0 rounded-[2px] border border-[#CCCCCC] bg-white p-1.5 text-[#474747] transition-colors hover:border-[var(--bad-fg)] hover:text-[var(--bad-fg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -748,9 +790,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </label>
             <button
               type="submit"
-              className="rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+              disabled={saving !== null}
+              className="rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
             >
-              Lưu địa chỉ
+              {saving === "address" ? "Đang lưu..." : "Lưu địa chỉ"}
             </button>
           </form>
         </div>
@@ -801,6 +844,17 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               ))}
             </div>
           )}
+          {!failedSections.has("orders") && ordersPage * ORDERS_PAGE_SIZE < ordersTotal ? (
+            <button
+              type="button"
+              disabled={loadingOlderOrders}
+              onClick={() => void handleLoadOlderOrders()}
+              data-testid="account-orders-more"
+              className="rounded-[2px] border border-[#3B1F11] bg-white px-4 py-2 text-sm font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
+            >
+              {loadingOlderOrders ? "Đang tải..." : "Xem thêm đơn cũ"}
+            </button>
+          ) : null}
 
           {selectedOrder ? (
             <section className="space-y-4 rounded-none border border-[#3B1F11]/40 bg-white p-6">
@@ -1273,9 +1327,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           </div>
           <button
             type="submit"
-            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+            disabled={saving !== null}
+            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
           >
-            Cập nhật mật khẩu
+            {saving === "password" ? "Đang lưu..." : "Cập nhật mật khẩu"}
           </button>
         </form>
       ) : null}

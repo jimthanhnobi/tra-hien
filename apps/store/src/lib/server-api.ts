@@ -32,7 +32,6 @@ export type StoreSitemapEntry = components["schemas"]["StoreSitemapEntry"];
 export type StoreSitemapImage = components["schemas"]["StoreSitemapImage"];
 export type StoreMerchantFeed = components["schemas"]["StoreMerchantFeed"];
 export type StoreMerchantFeedItem = components["schemas"]["StoreMerchantFeedItem"];
-export type RedirectLocation = components["schemas"]["RedirectLocation"];
 export type StoreProductReviewsView = components["schemas"]["StoreProductReviewsView"];
 export type StoreProductReviewItem = components["schemas"]["StoreProductReviewItem"];
 export type StoreReviewAggregate = components["schemas"]["StoreReviewAggregate"];
@@ -494,14 +493,4 @@ export async function getStoreGoogleMerchantFeed(): Promise<ServerFetchResult<St
     tags: ["feed", "catalog", "settings"],
     signal: AbortSignal.timeout(STORE_EXPORT_TIMEOUT_MS)
   });
-}
-
-export async function lookupStoreRedirect(
-  path: string,
-  signal?: AbortSignal
-): Promise<ServerFetchResult<RedirectLocation>> {
-  return serverStoreFetch<RedirectLocation>(
-    `/api/v1/store/redirects?path=${encodeURIComponent(path)}`,
-    { cache: "no-store", signal }
-  );
 }

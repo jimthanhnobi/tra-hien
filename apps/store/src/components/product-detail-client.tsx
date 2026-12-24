@@ -311,7 +311,7 @@ export function ProductDetailClient({
               <div className="th-pdp-qty-box" aria-label="Số lượng">
                 <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Giảm số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14" className="h-3.5 w-3.5" /></button>
                 <span className="th-pdp-qty" data-testid="pdp-qty">{qty}</span>
-                <button type="button" onClick={() => setQty((q) => Math.min(20, q + 1))} aria-label="Tăng số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14M12 5v14" className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => setQty((q) => Math.min(10, q + 1))} aria-label="Tăng số lượng" className="th-pdp-qty-btn"><StrokeIcon d="M5 12h14M12 5v14" className="h-3.5 w-3.5" /></button>
               </div>
               <button type="button" disabled={busy !== null} onClick={() => void commit("buy")} data-testid="pdp-buy-now" className="th-pdp-buy-now th-pdp-buy-btn">
                 <StrokeIcon d="M13 2 3 14h9l-1 8 10-12h-9z" className="h-4 w-4 shrink-0" />

@@ -82,12 +82,6 @@
     font-family: var(--font-ui-serif), Georgia, Cambria, "Times New Roman", Times, serif;
   }
 
-  .store-widget-box {
-    border: 1px solid var(--th-wgt-border);
-    background: var(--th-wgt-body-bg);
-    box-shadow: 0 2px 10px rgba(24, 18, 12, 0.04);
-  }
-
   .store-widget-header {
     background: var(--th-wgt-hdr-bg);
     color: var(--th-wgt-hdr-fg);
@@ -306,44 +300,6 @@
     transform: translateX(0);
   }
 
-  .store-cat-sidebar-item {
-    position: relative;
-  }
-
-  .store-cat-sidebar-flyout {
-    position: absolute;
-    top: 0;
-    left: calc(100% + 10px);
-    z-index: var(--z-dropdown);
-    border-radius: var(--radius-card);
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translateX(4px);
-    transition:
-      opacity 160ms ease,
-      transform 160ms ease,
-      visibility 160ms ease;
-  }
-
-  .store-cat-sidebar-flyout::before {
-    content: "";
-    position: absolute;
-    top: -10px;
-    bottom: -10px;
-    left: -14px;
-    width: 14px;
-    pointer-events: auto;
-  }
-
-  .store-cat-sidebar-item:hover > .store-cat-sidebar-flyout,
-  .store-cat-sidebar-item:has(:focus-visible) > .store-cat-sidebar-flyout {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: translateX(0);
-  }
-
   /* Authentic Vietnamese Button Contact VR halo & wiggle animations */
   @keyframes store-vr-halo-pulse {
     0% {
@@ -414,8 +370,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .store-nav-menu,
-    .store-tree-submenu,
-    .store-cat-sidebar-flyout {
+    .store-tree-submenu {
       transition: none;
       transform: none;
     }
@@ -1806,3 +1761,13 @@ summary.th-sidebar-group-title::-webkit-details-marker {
 .th-err-retry:hover { background: #9E661F; }
 .th-err-home { border: 1px solid #CCCCCC; background: #fff; font-weight: 500; color: #0A0A0A; }
 .th-err-home:hover { border-color: #3B1F11; color: #3B1F11; }
+
+/* Safari on iPhone zooms the page when a field under 16px is tapped. Outside @layer so it wins over text-sm. */
+@media (width < 40rem) {
+  input,
+  select,
+  textarea,
+  .th-sidebar-price-input {
+    font-size: 16px;
+  }
+}

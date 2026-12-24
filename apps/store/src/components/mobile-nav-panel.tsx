@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
+import { ModalShell } from "@/components/modal-shell";
 import type { PublicSettings, StoreNavigation } from "@/lib/server-api";
 
 function NavIcon({
@@ -84,31 +84,10 @@ export default function MobileNavPanel({
 
   useEffect(() => {
     closeButtonRef.current?.focus();
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, []);
 
-  if (typeof document === "undefined") {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[60] flex lg:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Menu điều hướng"
-    >
-      <div
-        className="fixed inset-0 bg-[#232220]/55"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+  return (
+    <ModalShell label="Menu điều hướng" overlayClassName="bg-[#232220]/55" onClose={onClose}>
 
       <div className="relative z-10 flex h-full w-[280px] max-w-[85vw] flex-col bg-[#F6F5F1] text-[#232220] shadow-2xl">
         <div className="flex items-center gap-2 border-b border-[#DFDCD4] bg-[#ECE9E2] p-3">
@@ -307,7 +286,6 @@ export default function MobileNavPanel({
           </div>
         ) : null}
       </div>
-    </div>,
-    document.body
+    </ModalShell>
   );
 }
