@@ -84,9 +84,11 @@ public sealed partial class EfStoreCatalogRead
             var normalized = await db.Database.SqlQuery<string>($"SELECT public.f_unaccent({query.Q}) AS \"Value\"").SingleAsync(ct);
             tokens = normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();
         }
+        // SingleAsync makes EF wrap the statement in a SELECT. The nightly SEO job counts landing products through
+        // this method, and its transaction guard refuses raw SQL that is sent as is.
         var result = await db.Database.SqlQuery<string>(
-            ProductsSql(query, landing, allFilters, effectiveMin, effectiveMax, effectiveInStock, tokens, at)).ToListAsync(ct);
-        using var payload = JsonDocument.Parse(result.Single());
+            ProductsSql(query, landing, allFilters, effectiveMin, effectiveMax, effectiveInStock, tokens, at, hydrateItems)).SingleAsync(ct);
+        using var payload = JsonDocument.Parse(result);
         var total = payload.RootElement.GetProperty("total").GetInt64();
         if (!hydrateItems)
             return new([], query.Page, query.PageSize, total, []);
@@ -206,7 +208,7 @@ public sealed partial class EfStoreCatalogRead
     }
 
     private static FormattableString ProductsSql(StoreProductQuery q, LandingPageFilter? landing, Filter[] filters,
-        long? priceMin, long? priceMax, bool inStock, string[] tokens, DateTime at)
+        long? priceMin, long? priceMax, bool inStock, string[] tokens, DateTime at, bool hydrateItems)
     {
         var input = JsonSerializer.Serialize(filters, Json);
         var landingCategoryIds = landing?.CategoryIds ?? [];
@@ -300,7 +302,7 @@ public sealed partial class EfStoreCatalogRead
                       AND (f.max IS NULL OR v.value_number<=f.max)))))
         ),
         priced AS (
-          SELECT v.product_id,v.id,v.position,p.type_id,p.type_code,v.price_vnd base_price,
+          SELECT v.product_id,v.id,v.position,p.type_id,p.type_code,p.slug,p.name,p.subtitle,p.short_description,p.published_at,p.created_at,p.type_name,p.material_slug,p.material_name,p.artisan_slug,p.artisan_name,v.price_vnd base_price,
             least(v.price_vnd, s.sale_price_vnd) effective_price,
             coalesce(l.on_hand-l.reserved,0) stock
           FROM candidates p JOIN catalog.variants v ON v.product_id=p.id
@@ -329,12 +331,12 @@ public sealed partial class EfStoreCatalogRead
           ORDER BY product_id,(stock>0) DESC,effective_price,position,id
         ),
         ranked AS (
-          SELECT p.*,v.id variant_id,v.effective_price,v.base_price,v.stock,
+          SELECT p.product_id id,p.slug,p.name,p.subtitle,p.short_description,p.published_at,p.created_at,p.type_id,p.type_code,p.type_name,p.material_slug,p.material_name,p.artisan_slug,p.artisan_name,p.id variant_id,p.effective_price,p.base_price,p.stock,
             row_number() OVER (ORDER BY
-              CASE WHEN a.sort='price_asc' THEN v.effective_price END,
-              CASE WHEN a.sort='price_desc' THEN v.effective_price END DESC,
-              coalesce(p.published_at,p.created_at) DESC,p.id) rank
-          FROM chosen v JOIN candidates p ON p.id=v.product_id CROSS JOIN args a
+              CASE WHEN a.sort='price_asc' THEN p.effective_price END,
+              CASE WHEN a.sort='price_desc' THEN p.effective_price END DESC,
+              coalesce(p.published_at,p.created_at) DESC,p.product_id) rank
+          FROM chosen p CROSS JOIN args a
         ),
         page AS (
           SELECT p.*,pm.asset_id cover_id,pm.alt_text
@@ -369,12 +371,13 @@ public sealed partial class EfStoreCatalogRead
           SELECT key,value,label,type,count(DISTINCT product_id) "productCount"
           FROM facet_rows GROUP BY key,value,label,type
         )
-        SELECT jsonb_build_object('total',(SELECT count(*) FROM ranked), 'items',coalesce((
+        SELECT jsonb_build_object('total',(SELECT count(*) FROM ranked), 'items',CASE WHEN {hydrateItems}::boolean THEN coalesce((
           SELECT jsonb_agg(jsonb_build_object(
             'slug',slug,'name',name,'subtitle',subtitle,'shortDescription',short_description,
             'variantId',variant_id,'effectivePrice',effective_price,'basePrice',base_price,
-            'stock',stock,'coverId',cover_id,'alt',alt_text) ORDER BY rank) FROM page),'[]'::jsonb),
-          'facets',coalesce((SELECT jsonb_agg(to_jsonb(f) ORDER BY key,type,value,label) FROM facets f),'[]'::jsonb))::text AS "Value"
+            'stock',stock,'coverId',cover_id,'alt',alt_text) ORDER BY rank) FROM page),'[]'::jsonb) END,
+          'facets',CASE WHEN {hydrateItems}::boolean THEN
+            coalesce((SELECT jsonb_agg(to_jsonb(f) ORDER BY key,type,value,label) FROM facets f),'[]'::jsonb) END)::text AS "Value"
         """;
     }
 }

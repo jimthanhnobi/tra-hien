@@ -53,7 +53,7 @@ internal static class DescriptionSimilarity
                     break;
                 }
 
-                var shared = CountShared(shorter, longer);
+                var shared = CountShared(shorter, longer, LeastShared(shorter.Length + longer.Length, threshold));
                 var score = (float)shared / (shorter.Length + longer.Length - shared);
                 if (score > threshold)
                 {
@@ -69,8 +69,20 @@ internal static class DescriptionSimilarity
         return pairs;
     }
 
-    private static int CountShared(int[] first, int[] second)
+    // The smallest number of shared trigrams that scores above the threshold for two sets of this total size.
+    private static int LeastShared(int total, double threshold)
     {
+        var least = (int)(threshold * total / (1 + threshold));
+        while (least > 0 && (float)least / (total - least) > threshold) least--;
+        while ((float)least / (total - least) <= threshold) least++;
+        return least;
+    }
+
+    // Stops as soon as the shorter set has too many trigrams of its own left out to reach leastShared, which is the
+    // case for almost every pair. The count is then too low, so the pair still scores below the threshold.
+    private static int CountShared(int[] first, int[] second, int leastShared)
+    {
+        var missesLeft = first.Length - leastShared;
         var shared = 0;
         var i = 0;
         var j = 0;
@@ -84,6 +96,7 @@ internal static class DescriptionSimilarity
             }
             else if (first[i] < second[j])
             {
+                if (--missesLeft < 0) return shared;
                 i++;
             }
             else

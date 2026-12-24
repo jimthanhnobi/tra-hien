@@ -10,16 +10,13 @@ public static partial class CatalogSeo
     public static string TrimWords(string value, int limit)
     {
         var normalized = Normalize(value);
-        var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var result = "";
-        foreach (var word in words)
-        {
-            var candidate = result.Length == 0 ? word : result + " " + word;
-            if (StringInfo.ParseCombiningCharacters(candidate).Length > limit)
-                return result.Length == 0 ? word : result;
-            result = candidate;
-        }
-        return result;
+        // Measured once: counting again after every word took most of the time of the Merchant feed (5,000 characters).
+        var characters = StringInfo.ParseCombiningCharacters(normalized);
+        if (characters.Length <= limit) return normalized;
+        var end = normalized.LastIndexOf(' ', characters[limit]);
+        // A first word that is already too long is kept whole.
+        if (end < 0) end = normalized.IndexOf(' ', StringComparison.Ordinal);
+        return end < 0 ? normalized : normalized[..end];
     }
     public static (string Title, string Description) Resolve(CatalogEntry entry, TeaPremium.Domain.Catalog.CatalogKind kind, string plain, string? brand)
     {

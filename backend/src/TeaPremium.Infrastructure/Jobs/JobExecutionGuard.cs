@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
+using TeaPremium.Infrastructure.Diagnostics;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Jobs;
@@ -41,7 +42,7 @@ internal sealed class JobExecutionGuard : IDisposable
     {
         _db = db;
         if (!_initialBinding || Interlocked.CompareExchange(ref _state, Active, Created) != Created)
-            throw Reject();
+            throw Reject("activation");
         Validate();
     }
 
@@ -50,13 +51,13 @@ internal sealed class JobExecutionGuard : IDisposable
         if (Volatile.Read(ref _state) != Active || !OriginalSessionIsValid()
             || _db is null || !ReferenceEquals(_db.Database.GetDbConnection(), _connection)
             || !ReferenceEquals(_db.Database.CurrentTransaction?.GetDbTransaction(), _transaction))
-            throw Reject();
+            throw Reject("not_active");
     }
 
     public void Complete()
     {
         if (Interlocked.CompareExchange(ref _state, Completed, Active) != Active)
-            throw Reject();
+            throw Reject("completion");
     }
 
     public void Revoke()
@@ -102,10 +103,11 @@ internal sealed class JobExecutionGuard : IDisposable
         }
     }
 
-    private InvalidOperationException Reject()
+    // The reason reaches the log through FailureKind, so it must stay a code constant without SQL or data.
+    private InvalidOperationException Reject(string reason)
     {
         Revoke();
-        return new InvalidOperationException("Periodic job execution is no longer writable.");
+        return new InvalidOperationException("Periodic job execution is no longer writable.").WithReason("job_guard:" + reason);
     }
 
     private void ValidateCommand(DbCommand command, CommandEventData data)
@@ -113,18 +115,19 @@ internal sealed class JobExecutionGuard : IDisposable
         Validate();
         // Only generated tracked writes and LINQ reads are supported here. Raw SQL can
         // contain transaction control and must not bypass the owner's commit boundary.
-        if (data.CommandSource is not (CommandSource.SaveChanges or CommandSource.LinqQuery)
-            || !ReferenceEquals(data.Context, _db)
+        if (data.CommandSource is not (CommandSource.SaveChanges or CommandSource.LinqQuery))
+            throw Reject("command_" + data.CommandSource);
+        if (!ReferenceEquals(data.Context, _db)
             || !ReferenceEquals(command.Connection, _connection)
             || !ReferenceEquals(command.Transaction, _transaction))
-            throw Reject();
+            throw Reject("foreign_command");
     }
 
     private DbTransaction BindOriginal(DbConnection connection, DbTransaction transaction)
     {
         if (Volatile.Read(ref _state) != Created || _initialBinding || !OriginalSessionIsValid()
             || !ReferenceEquals(connection, _connection) || !ReferenceEquals(transaction, _transaction))
-            throw Reject();
+            throw Reject("transaction_binding");
         _initialBinding = true;
         return transaction;
     }
@@ -223,11 +226,11 @@ internal sealed class JobExecutionGuard : IDisposable
     private sealed class ConnectionGuard(JobExecutionGuard owner) : DbConnectionInterceptor
     {
         public override InterceptionResult ConnectionOpening(DbConnection connection,
-            ConnectionEventData eventData, InterceptionResult result) => throw owner.Reject();
+            ConnectionEventData eventData, InterceptionResult result) => throw owner.Reject("connection_opening");
 
         public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection,
             ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-            => throw owner.Reject();
+            => throw owner.Reject("connection_opening");
 
         public override void ConnectionFailed(DbConnection connection, ConnectionErrorEventData eventData) => owner.Revoke();
         public override Task ConnectionFailedAsync(DbConnection connection, ConnectionErrorEventData eventData,
@@ -241,11 +244,11 @@ internal sealed class JobExecutionGuard : IDisposable
     private sealed class TransactionGuard(JobExecutionGuard owner) : DbTransactionInterceptor
     {
         public override InterceptionResult<DbTransaction> TransactionStarting(DbConnection connection,
-            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result) => throw owner.Reject();
+            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result) => throw owner.Reject("transaction_control");
 
         public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection,
             TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
-            CancellationToken cancellationToken = default) => throw owner.Reject();
+            CancellationToken cancellationToken = default) => throw owner.Reject("transaction_control");
 
         public override DbTransaction TransactionUsed(DbConnection connection, TransactionEventData eventData,
             DbTransaction result) => owner.BindOriginal(connection, result);
@@ -255,17 +258,17 @@ internal sealed class JobExecutionGuard : IDisposable
             => ValueTask.FromResult(owner.BindOriginal(connection, result));
 
         public override InterceptionResult TransactionCommitting(DbTransaction transaction,
-            TransactionEventData eventData, InterceptionResult result) => throw owner.Reject();
+            TransactionEventData eventData, InterceptionResult result) => throw owner.Reject("transaction_control");
 
         public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-            => throw owner.Reject();
+            => throw owner.Reject("transaction_control");
 
         public override InterceptionResult TransactionRollingBack(DbTransaction transaction,
-            TransactionEventData eventData, InterceptionResult result) => throw owner.Reject();
+            TransactionEventData eventData, InterceptionResult result) => throw owner.Reject("transaction_control");
 
         public override ValueTask<InterceptionResult> TransactionRollingBackAsync(DbTransaction transaction,
             TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-            => throw owner.Reject();
+            => throw owner.Reject("transaction_control");
     }
 }

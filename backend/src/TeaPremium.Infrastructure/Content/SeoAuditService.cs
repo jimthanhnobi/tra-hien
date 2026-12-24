@@ -63,7 +63,8 @@ public sealed class SeoAuditService(
         var snapshot = cache.Current;
         if (snapshot is null)
         {
-            snapshot = await RunAuditAsync(ct);
+            // Whoever waited behind another audit takes its report.
+            snapshot = await cache.RunExclusiveAsync(async token => cache.Current ?? await EvaluateSiteAsync(token), ct);
         }
 
         if (string.IsNullOrWhiteSpace(level) && string.IsNullOrWhiteSpace(type))
@@ -80,11 +81,14 @@ public sealed class SeoAuditService(
         return Result.Success(snapshot with { Items = filtered });
     }
 
-    public async Task<SeoAuditReport> RunAuditAsync(CancellationToken ct)
+    public Task<SeoAuditReport> RunAuditAsync(CancellationToken ct) =>
+        cache.RunExclusiveAsync(EvaluateSiteAsync, ct);
+
+    private async Task<SeoAuditReport> EvaluateSiteAsync(CancellationToken ct)
     {
-        var report = await EvaluateFromContextAsync(db, clock, config, media, target: null, ct);
-        cache.Update(report.Report);
-        return report.Report;
+        var report = await RunAuditFromContextAsync(db, clock, config, media, ct);
+        cache.Update(report);
+        return report;
     }
 
     public async Task<Result<SeoPageCheckResult>> CheckPageAsync(string type, Guid id, CancellationToken ct)
@@ -158,6 +162,9 @@ public sealed class SeoAuditService(
         (string Type, Guid Id)? target,
         CancellationToken ct)
     {
+        // Raw SQL in this method must stay composed (OrderBy, SingleAsync...). EF then sends it as a subquery of its own
+        // SELECT, where transaction control and writes are syntax errors, and JobExecutionGuard accepts it as a LINQ
+        // read. Raw SQL sent as is makes the nightly SeoAuditJob fail on every run.
         var nowOffset = clock.UtcNow;
         var nowUtc = nowOffset.UtcDateTime;
         var siteIndexable = string.Equals(config["SITE_INDEXABLE"], "true", StringComparison.OrdinalIgnoreCase);
@@ -180,10 +187,38 @@ public sealed class SeoAuditService(
 
         // 2. Load entities in bulk (zero N+1)
         var targetProductId = target?.Type == SeoPageTypes.Product ? target.Value.Id : (Guid?)null;
+        var fullAudit = target is null;
         var products = await db.Set<Product>().AsNoTracking()
             .Where(p => p.Status == "active" || (targetProductId != null && p.Id == targetProductId.Value))
             .OrderBy(p => p.Slug)
+            // Only what the rules read. A single-page check compares other products by title, meta description and
+            // keyword, so their long text stays in the database.
+            .Select(p => new Product
+            {
+                Id = p.Id,
+                Slug = p.Slug,
+                Name = p.Name,
+                Status = p.Status,
+                ShortDescription = p.ShortDescription,
+                DescriptionHtml = fullAudit || p.Id == targetProductId ? p.DescriptionHtml : null,
+                CareHtml = fullAudit || p.Id == targetProductId ? p.CareHtml : null,
+                DescriptionWordCount = p.DescriptionWordCount,
+                PrimaryCategoryId = p.PrimaryCategoryId,
+                MaterialId = p.MaterialId,
+                ArtisanId = p.ArtisanId,
+                SoldOutAt = p.SoldOutAt,
+                SeoKeepAfterSold = p.SeoKeepAfterSold,
+                FocusKeyword = p.FocusKeyword,
+                SeoTitle = p.SeoTitle,
+                SeoDescription = p.SeoDescription,
+                RobotsNoindex = p.RobotsNoindex,
+                OgMediaId = p.OgMediaId
+            })
             .ToArrayAsync(ct);
+        if (!fullAudit)
+        {
+            await LoadPeerDescriptionsAsync(db, products, targetProductId, ct);
+        }
 
         var allCategories = await db.Set<Category>().AsNoTracking().OrderBy(c => c.Slug).ToArrayAsync(ct);
         var categoryById = allCategories.ToDictionary(c => c.Id);
@@ -242,6 +277,8 @@ public sealed class SeoAuditService(
                 .ThenBy(v => v.Id)
                 .Select(v => new { v.Id, v.ProductId, v.PriceVnd })
                 .ToArrayAsync(ct);
+        // Images, categories and collections only matter for the product being checked.
+        var detailProductIds = fullAudit ? productIds : productIds.Where(id => id == targetProductId).ToArray();
         var activeVariantsByProduct = activeVariants.ToLookup(v => v.ProductId);
         var allowedVariantIdsByProduct = new Dictionary<Guid, HashSet<Guid>>(products.Length);
         var representativeVariantByProduct = new Dictionary<Guid, Guid>();
@@ -290,27 +327,27 @@ public sealed class SeoAuditService(
                 .GroupBy(x => x.ProductId)
                 .ToDictionary(g => g.Key, g => SeoAuditRules.FormatCapacity(g.First().Value, g.First().Unit));
 
-        var productMediaRows = productIds.Length == 0
+        var productMediaRows = detailProductIds.Length == 0
             ? []
             : await db.Set<ProductMedia>().AsNoTracking()
-                .Where(m => productIds.Contains(m.ProductId))
+                .Where(m => detailProductIds.Contains(m.ProductId))
                 .OrderByDescending(m => m.IsCover)
                 .ThenBy(m => m.SortOrder)
                 .ThenBy(m => m.Id)
                 .ToArrayAsync(ct);
         var mediaByProduct = productMediaRows.ToLookup(m => m.ProductId);
 
-        var productCategories = productIds.Length == 0
+        var productCategories = detailProductIds.Length == 0
             ? []
             : await db.Set<ProductCategory>().AsNoTracking()
-                .Where(pc => productIds.Contains(pc.ProductId))
+                .Where(pc => detailProductIds.Contains(pc.ProductId))
                 .ToArrayAsync(ct);
         var categoriesByProduct = productCategories.ToLookup(pc => pc.ProductId, pc => pc.CategoryId);
 
-        var collectionProducts = productIds.Length == 0
+        var collectionProducts = detailProductIds.Length == 0
             ? []
             : await db.Set<CollectionProduct>().AsNoTracking()
-                .Where(cp => productIds.Contains(cp.ProductId))
+                .Where(cp => detailProductIds.Contains(cp.ProductId))
                 .ToArrayAsync(ct);
         var collectionsByProduct = collectionProducts.ToLookup(cp => cp.ProductId, cp => cp.CollectionId);
 
@@ -450,7 +487,7 @@ public sealed class SeoAuditService(
             };
             pages.Add(model);
 
-            if (isLive || isTarget)
+            if (fullAudit ? isLive : isTarget)
             {
                 // BR-SEO-34: thin description < 150 words -> warning ONLY, never error!
                 if (thin)
@@ -768,7 +805,7 @@ public sealed class SeoAuditService(
             pages.Add(model);
 
             // BR-SEO-35 / P1-04 OWNER_APPROVED: < 400 words on Material is Warning ONLY, never alters indexability or sitemap.
-            if (isLive || isTarget)
+            if (fullAudit ? isLive : isTarget)
             {
                 var words = contentSanitizer.Sanitize(null, m.DescriptionHtml).Words;
                 if (words < MinRecommendedTaxonomyWords)
@@ -825,7 +862,7 @@ public sealed class SeoAuditService(
             pages.Add(model);
 
             // BR-SEO-35 / P1-04 OWNER_APPROVED: < 400 words on Artisan is Warning ONLY, never alters indexability or sitemap.
-            if (isLive || isTarget)
+            if (fullAudit ? isLive : isTarget)
             {
                 var words = contentSanitizer.Sanitize(null, a.BioHtml).Words;
                 if (words < MinRecommendedTaxonomyWords)
@@ -988,6 +1025,7 @@ public sealed class SeoAuditService(
         foreach (var p in pages)
         {
             var isTargetPage = target is { } t && t.Type == p.EntityType && t.Id == p.EntityId;
+            if (!fullAudit && !isTargetPage) continue;
             var evaluateQuality = p.IsIndexable || isTargetPage;
 
             if (p.RobotsNoindex && (p.IsPublicLive || isTargetPage))
@@ -1202,6 +1240,7 @@ public sealed class SeoAuditService(
                 FROM unnest(@keywords) WITH ORDINALITY AS t(kw, idx)
                 """,
                 new NpgsqlParameter("keywords", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = rawKeywords })
+                .OrderBy(r => r.Index) // composed, see the note on raw SQL at the top of this method
                 .ToArrayAsync(ct);
 
             var byKeyword = normalizedRows
@@ -1263,6 +1302,7 @@ public sealed class SeoAuditService(
                             new NpgsqlParameter("targetText", NpgsqlDbType.Text) { Value = targetText },
                             new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = peerIds },
                             new NpgsqlParameter("texts", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = peerTexts })
+                            .OrderBy(row => row.SecondId)
                             .ToArrayAsync(ct);
                     }
                 }
@@ -1280,6 +1320,7 @@ public sealed class SeoAuditService(
                     """,
                     new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = descIds },
                     new NpgsqlParameter("texts", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = descTexts })
+                    .OrderBy(row => row.Id)
                     .ToArrayAsync(ct);
                 pairs = DescriptionSimilarity.FindPairs(
                         trigramRows.Select(row => (row.Id, row.Trigrams)).ToArray(),
@@ -1292,7 +1333,9 @@ public sealed class SeoAuditService(
             if (pairs.Length > 0)
             {
                 var productById = products.ToDictionary(p => p.Id);
-                foreach (var pair in pairs)
+                // Several matches for one product are listed in slug order.
+                var slugOrder = products.Select((p, index) => (p.Id, index)).ToDictionary(x => x.Id, x => x.index);
+                foreach (var pair in pairs.OrderBy(x => slugOrder[x.FirstId]).ThenBy(x => slugOrder[x.SecondId]))
                 {
                     if (!productById.TryGetValue(pair.FirstId, out var first) || !productById.TryGetValue(pair.SecondId, out var second))
                     {
@@ -1471,6 +1514,33 @@ public sealed class SeoAuditService(
 
         var report = new SeoAuditReport(nowOffset, siteIndexable, summary, siteWideIssues);
         return new EvaluationOutput(report, targetResult);
+    }
+
+    // BR-SEO-34 compares a product with every live description. Any other page only needs the text of indexable
+    // products that have neither a meta description nor a short description, because theirs is cut from it.
+    private static async Task LoadPeerDescriptionsAsync(
+        AppDbContext db,
+        Product[] products,
+        Guid? targetProductId,
+        CancellationToken ct)
+    {
+        var peerIds = products
+            .Where(p => p.Id != targetProductId
+                && (targetProductId is not null
+                    || !p.RobotsNoindex && p.DescriptionWordCount >= 150
+                        && string.IsNullOrWhiteSpace(p.SeoDescription) && TrimDescription(p.ShortDescription) is null))
+            .Select(p => p.Id)
+            .ToArray();
+        if (peerIds.Length == 0) return;
+
+        var htmlById = await db.Set<Product>().AsNoTracking()
+            .Where(p => peerIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.DescriptionHtml })
+            .ToDictionaryAsync(p => p.Id, p => p.DescriptionHtml, ct);
+        foreach (var product in products)
+        {
+            if (htmlById.TryGetValue(product.Id, out var html)) product.DescriptionHtml = html;
+        }
     }
 
     // Page types without an ALT field in Admin say so instead of sending staff looking for one.
