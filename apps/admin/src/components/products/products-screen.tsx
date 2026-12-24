@@ -759,7 +759,7 @@ function ProductList({
                       <Link
                         href={`${productRoute}/${row.id}`}
                         title={row.name}
-                        className="block truncate text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary)]"
+                        className="block truncate text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)]"
                       >
                         {row.name}
                       </Link>
@@ -1167,7 +1167,7 @@ function ProductList({
                       validId ? (
                         <Link
                           href={`${productRoute}/${row.id}`}
-                          className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--fg)] hover:text-[var(--primary)]"
+                          className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--fg)] hover:text-[var(--primary-hover)]"
                         >
                           {row.name}
                         </Link>

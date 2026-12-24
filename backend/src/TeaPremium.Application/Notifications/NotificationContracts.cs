@@ -185,7 +185,18 @@ public sealed record CustomerAccountDelivery(Guid AccountId, string ProtectedTok
 public sealed record ReferralRewardDelivery(Guid ReferrerCustomerId, Guid VoucherId);
 
 // P5-07 / BR-SEO-90 / GAP-P5-11: outbox carries only non-PII IDs + ciphertext ProtectedToken; live contact_email and product snapshot are loaded at delivery time.
-public sealed record ReviewRequestDelivery(Guid OrderLineId, Guid OrderId, string ProtectedToken);
+// MoreItems holds the other products of the same order, so one order gets one email; it is absent for a single product.
+public sealed record ReviewRequestDelivery(
+    Guid OrderLineId,
+    Guid OrderId,
+    string ProtectedToken,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReviewRequestItem>? MoreItems = null)
+{
+    [JsonIgnore]
+    public IEnumerable<ReviewRequestItem> Items => [new(OrderLineId, ProtectedToken), .. MoreItems ?? []];
+}
+
+public sealed record ReviewRequestItem(Guid OrderLineId, string ProtectedToken);
 
 // Customer content is rendered at delivery time. The payload carries no plaintext recipient or tracking data.
 public sealed record NotificationDeliveryPayload(
@@ -295,11 +306,12 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.CustomerAccount is null
                 && delivery.ReferralReward is null
                 && delivery.ReviewRequest is { } review
-                && review.OrderLineId != Guid.Empty
                 && review.OrderId != Guid.Empty
-                && !string.IsNullOrWhiteSpace(review.ProtectedToken)
-                && review.ProtectedToken.Length <= 4096
-                && !review.ProtectedToken.Any(char.IsControl)
+                && review.Items.All(item => item is not null
+                    && item.OrderLineId != Guid.Empty
+                    && !string.IsNullOrWhiteSpace(item.ProtectedToken)
+                    && item.ProtectedToken.Length <= 4096
+                    && !item.ProtectedToken.Any(char.IsControl))
                 && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
         }
 

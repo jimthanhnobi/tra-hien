@@ -1270,9 +1270,10 @@ function EditOrder({
             }
           }
         }
-        const discount = optionalInteger(data, "discountVnd");
+        // An emptied field means no discount.
+        const discount = optionalInteger(data, "discountVnd") ?? 0;
         const discountNote = readText(data, "discountNote") || null;
-        if (discount !== undefined && discount !== base.discountVnd) {
+        if (discount !== base.discountVnd) {
           body.discountVnd = discount;
         }
         if (discountNote !== base.discountNote) body.discountNote = discountNote;

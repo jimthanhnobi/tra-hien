@@ -18,12 +18,14 @@ namespace TeaPremium.Api.Idempotency;
 /// ResponseIsSafe must allowlist the public response schema, including string values.
 /// Version Operation when changing response or request semantics. No direct HTTP writes,
 /// independent transactions/contexts, external effects, or concurrent commands are supported.
+/// KeyOptional keeps an endpoint that predates its key working: a request without either header runs once, unprotected.
 /// </summary>
 public sealed record IdempotencyEndpoint(
     string Operation,
     Func<HttpContext, string?> ActorScope,
     Func<JsonElement, bool> ResponseIsSafe,
-    Func<JsonElement, string>? CreatedLocation = null) : IEndpointFilter
+    Func<JsonElement, string>? CreatedLocation = null,
+    bool KeyOptional = false) : IEndpointFilter
 {
     internal const string ModeHeader = "Idempotency-Mode";
     internal const string ReplayOnlyMode = "replay-only";
@@ -37,6 +39,13 @@ public sealed record IdempotencyEndpoint(
         var http = context.HttpContext;
         var ct = http.RequestAborted;
         var keys = http.Request.Headers["Idempotency-Key"];
+        if (KeyOptional && keys.Count == 0 && !http.Request.Headers.ContainsKey(ModeHeader))
+        {
+            var direct = await next(context);
+            return direct is IdempotentResponse plain
+                ? Results.Json(plain.Body, JsonOptions, statusCode: plain.StatusCode)
+                : direct;
+        }
         if (keys.Count != 1 || !Guid.TryParseExact(keys[0], "D", out var key))
             return InvalidKey().ToProblem(http);
         var replayOnly = http.Request.Headers.TryGetValue(ModeHeader, out var modes);

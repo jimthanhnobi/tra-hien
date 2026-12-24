@@ -186,7 +186,7 @@ export function Returns(props: OrderPanelProps) {
                               current === entry.id ? undefined : entry.id
                             )
                           }
-                          className="text-left text-[13px] font-medium text-[var(--fg)] hover:text-[var(--primary)] hover:underline"
+                          className="text-left text-[13px] font-medium text-[var(--fg)] hover:text-[var(--primary-hover)] hover:underline"
                         >
                           {entry.code} · {label(returnReasons, entry.reason)}
                         </button>

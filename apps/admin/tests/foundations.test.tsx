@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryObserver } from "@tanstack/react-query";
 import { AdminApi, ApiError, type Auth } from "../src/lib/api";
 import { visibleNavigation, destination } from "../src/lib/navigation";
+import { resolveStorePublicBaseUrl } from "../src/lib/store-url";
+import { SHELL_NAV_GROUPS } from "../src/components/shell/nav-config";
 import { AdminProvider, createAdminRuntime, authKey } from "../src/components/providers";
 import { DataTable, paginationParams } from "../src/components/data-table";
 
@@ -119,4 +121,11 @@ test("T16 SSR contains only neutral loading markup; no identity, credentials or 
   // Full App Router response is also checked in the browser suite.
   const html = renderToStaticMarkup(<AdminProvider><p>Đang kiểm tra phiên làm việc…</p></AdminProvider>);
   for (const secret of [auth.user.id, auth.user.email, "password", "provisioningUri", "sharedKey", "SyntheticOnly"]) assert.ok(!html.includes(secret));
+});
+
+test("the storefront menu entry opens the public shop, not the admin", () => {
+  const entry = SHELL_NAV_GROUPS.flatMap(group => group.items).find(item => item.id === "view-storefront");
+  assert.equal(entry?.external, true);
+  assert.equal(entry?.href, resolveStorePublicBaseUrl());
+  assert.match(entry?.href ?? "", /^https?:\/\//);
 });

@@ -28,7 +28,7 @@ export const shipment: Shipment = {
   codAmountVnd: 150000, shippingCostVnd: null, returnCostVnd: null, note: null, createdBy: uuid(101), createdAt: time,
   pickedUpAt: null, deliveredAt: null, failedAt: null, returnedAt: null, events: []
 };
-function orderData(overrides: Partial<Order> = {}): Order {
+export function orderData(overrides: Partial<Order> = {}): Order {
   return {
     id: orderId, code: "DH-001", customerId, customerCode: "KH-001", origin: "admin", salesChannel: "phone",
     status: "pending", paymentMethod: "cod", paymentStatus: "unpaid", paymentDueAt: null, contactName: name, contactPhone: phone,
@@ -65,7 +65,7 @@ type Call = { path: string; method: string; search: string; body: Record<string,
 
 export async function setup(page: Page, options: {
   permissions?: string[]; roles?: string[]; order?: Partial<Order>; returnDetail?: OrderSchemas["ReturnDetail"];
-  createFailure?: "lost" | "rejected"; settleFailure?: boolean; returnFailure?: boolean; refundFailure?: boolean; shipmentConflict?: Partial<Shipment>; delayShipmentEvent?: boolean;
+  createFailure?: "lost" | "rejected"; createRefusals?: { status: number; problem: unknown }[]; extraProducts?: unknown[]; settleFailure?: boolean; returnFailure?: boolean; refundFailure?: boolean; shipmentConflict?: Partial<Shipment>; delayShipmentEvent?: boolean;
   editConflicts?: Order["lines"][];
   codItems?: typeof awaitingCod; codRemoveOnConflict?: string;
 } = {}) {
@@ -127,8 +127,8 @@ export async function setup(page: Page, options: {
       items: [{ id: customerId, code: "KH-001", fullName: name, contactStatus: "active", phoneE164: phone }], totalItems: 1, page: 1, pageSize: 10
     });
     if (path === root + "/products") return ok({ items: [{
-      id: uuid(4), name: "Trà sen", variants: [{ id: variantId, name: "100 g", sku: "TRA-01", status: "active", priceVnd: 150000 }]
-    }], page: 1, pageSize: 10, totalItems: 1 });
+      id: uuid(4), name: "Trà sen", status: "active", variants: [{ id: variantId, name: "100 g", sku: "TRA-01", status: "active", priceVnd: 150000 }]
+    }, ...(options.extraProducts ?? [])], page: 1, pageSize: 10, totalItems: 1 });
     if ((path === root + "/orders" && method === "GET") || path === root + "/orders/search") {
       const pageNo = Number(body.page ?? url.searchParams.get("page") ?? 1);
       return ok({ items: [{ ...order, itemCount: order.lines.length, ...(pageNo === 1 ? {} : { code: "DH-002", id: nextId }) }],
@@ -137,6 +137,8 @@ export async function setup(page: Page, options: {
     if (path === root + "/orders" && method === "POST") {
       if (first() && options.createFailure === "lost") return route.abort();
       if (first() && options.createFailure === "rejected") return failure(422, "discount_requires_owner");
+      const refusal = options.createRefusals?.[attempts(path, method).length - 1];
+      if (refusal) return ok(refusal.problem, refusal.status);
       return created();
     }
     if (path === root + "/orders/" + nextId) return ok(orderData({ id: nextId, code: "DH-002" }));

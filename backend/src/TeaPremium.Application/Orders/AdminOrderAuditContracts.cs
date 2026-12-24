@@ -13,7 +13,11 @@ public sealed record AdminOrderAuditEntry(
     string ActorType,
     Guid? ActorId,
     string Action,
-    IReadOnlyList<AdminOrderAuditChange> Changes);
+    IReadOnlyList<AdminOrderAuditChange> Changes,
+    string EntityType,
+    Guid? EntityId,
+    string? EntityKey,
+    string? ActorName);
 
 public sealed record ListAdminOrderAudit(Guid OrderId, int Page, int PageSize)
     : IQuery<CatalogPage<AdminOrderAuditEntry>>;

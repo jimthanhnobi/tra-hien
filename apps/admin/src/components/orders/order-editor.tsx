@@ -17,6 +17,7 @@ import {
 } from "../../lib/orders-api";
 import {
   invalidField,
+  notSellableReason,
   optionalInteger,
   readInteger,
   readText,
@@ -139,27 +140,19 @@ export function LinesEditor({
 
   const choices = (products.data ?? []).flatMap(product =>
     (product.variants ?? []).flatMap(variant => {
-      const price = Number(variant.priceVnd);
-      if (
-        !variant.id ||
-        variant.status !== "active" ||
-        variant.priceVnd == null ||
-        !Number.isSafeInteger(price) ||
-        price < 0
-      ) {
-        return [];
-      }
+      if (!variant.id) return [];
+      const line: DraftLine = {
+        variantId: variant.id,
+        sku: variant.sku ?? "",
+        name: [product.name, variant.name].filter(Boolean).join(" · "),
+        price: Number(variant.priceVnd ?? 0),
+        quantity: "1",
+        override: "",
+        reason: "",
+        unique: variant.isUniquePiece
+      };
       return [
-        {
-          variantId: variant.id,
-          sku: variant.sku ?? "",
-          name: [product.name, variant.name].filter(Boolean).join(" · "),
-          price,
-          quantity: "1",
-          override: "",
-          reason: "",
-          unique: variant.isUniquePiece
-        }
+        { line, blocked: notSellableReason(product.status, variant.status, variant.priceVnd) }
       ];
     })
   );
@@ -207,11 +200,11 @@ export function LinesEditor({
               >
                 {choices.length === 0 ? (
                   <p className="px-2 py-3 text-center text-[12.5px] text-[var(--muted)]">
-                    Không tìm thấy biến thể đang bán.
+                    Không tìm thấy sản phẩm phù hợp.
                   </p>
                 ) : (
                   <ul className="max-h-60 space-y-1 overflow-y-auto" role="list">
-                    {choices.map(choice => {
+                    {choices.map(({ line: choice, blocked }) => {
                       const alreadyAdded = lines.some(
                         line => line.variantId === choice.variantId
                       );
@@ -219,7 +212,7 @@ export function LinesEditor({
                         <li key={choice.variantId}>
                           <button
                             type="button"
-                            disabled={alreadyAdded}
+                            disabled={alreadyAdded || blocked !== null}
                             onClick={() => {
                               onChange([...lines, choice]);
                               setInput("");
@@ -237,7 +230,7 @@ export function LinesEditor({
                               </span>
                             </span>
                             <strong className="shrink-0 font-semibold tabular-nums text-[var(--fg)]">
-                              {alreadyAdded ? "Đã thêm" : vnd(choice.price)}
+                              {alreadyAdded ? "Đã thêm" : (blocked ?? vnd(choice.price))}
                             </strong>
                           </button>
                         </li>

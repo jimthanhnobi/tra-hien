@@ -372,7 +372,7 @@ export function TaxonomyPanel({
                     <button
                       type="button"
                       onClick={() => openEditor(row.id)}
-                      className="block max-w-full truncate text-left text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary)]"
+                      className="block max-w-full truncate text-left text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)]"
                     >
                       {row.name}
                     </button>
@@ -597,7 +597,7 @@ export function TaxonomyPanel({
                         <button
                           type="button"
                           onClick={() => openEditor(row.id)}
-                          className="block max-w-full truncate text-left text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary)]"
+                          className="block max-w-full truncate text-left text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary-hover)]"
                         >
                           {row.name}
                         </button>

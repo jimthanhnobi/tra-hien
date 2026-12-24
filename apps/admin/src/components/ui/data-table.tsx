@@ -91,7 +91,7 @@ function DataTableHeaderInner<T>({
                     type="button"
                     onClick={header.column.getToggleSortingHandler()}
                     className={cn(
-                      "inline-flex items-center gap-1 font-medium text-[var(--fg)] hover:text-[var(--primary)]",
+                      "inline-flex items-center gap-1 font-medium text-[var(--fg)] hover:text-[var(--primary-hover)]",
                       meta?.align === "right" && "ml-auto flex-row-reverse"
                     )}
                   >

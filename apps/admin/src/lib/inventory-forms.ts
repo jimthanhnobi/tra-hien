@@ -594,3 +594,14 @@ export function resolvePostIdempotencyKey(
   }
   return { receiptId, rowVersion, key: generate() };
 }
+
+/**
+ * Whether a sent write may have been applied although no usable answer came back.
+ * Once one try is unanswered, only an answer from the operation itself settles it: a refusal
+ * before that point (session, permission, rate limit) says nothing about the earlier try.
+ */
+export function writeUnsettled(error: unknown, earlierTryUnanswered: boolean): boolean {
+  if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) return true;
+  return earlierTryUnanswered
+    && ([401, 403, 429].includes(error.status) || error.code === "csrf_invalid" || error.code === "https_required");
+}

@@ -33,6 +33,8 @@ import {
   validateSkipReason,
   validateTrackingLinkForm,
   validateVoucherForm,
+  vnLocalMs,
+  vnLocalToUtcIso,
   voucherKindLabel,
   voucherStatusLabel,
   type CampaignMetricsView,
@@ -393,4 +395,25 @@ test("P5-05: voucher validation, formatting, referral labels, and query key isol
 
   assert.notEqual(marketingQueryKeys.referrals("", 1, 20)[0], "auth");
   assert.notEqual(marketingQueryKeys.vouchers("", "", "", 1, 20)[0], "auth");
+});
+
+test("times typed in marketing forms are Vietnam times on a computer in another time zone", () => {
+  const before = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    assert.notEqual(new Date("2026-12-10T08:00").toISOString(), "2026-12-10T01:00:00.000Z");
+    const form: VoucherFormValues = {
+      code: "TET2026", discountType: "fixed", discountValue: "100000", maxDiscountVnd: "", minOrderVnd: "0",
+      usageLimit: "", perCustomerLimit: "1", boundCustomerId: "",
+      startsAt: "2026-12-10T08:00", endsAt: "2026-12-11T00:00", status: "active"
+    };
+    assert.equal(buildCreateVoucherPayload(form).startsAt, "2026-12-10T01:00:00.000Z");
+    assert.equal(buildPatchVoucherPayload("v1", form).endsAt, "2026-12-10T17:00:00.000Z");
+    assert.equal(vnLocalToUtcIso("2026-12-10T08:00"), "2026-12-10T01:00:00.000Z");
+    assert.equal(vnLocalToUtcIso("  "), null);
+    assert.ok(Number.isNaN(vnLocalMs("2026-02-30T08:00")));
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });

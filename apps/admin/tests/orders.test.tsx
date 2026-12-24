@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ApiError } from "../src/lib/api";
 import { privateAssetUrl } from "../src/lib/orders-api";
-import { readInteger, transactionTime, uncertainWrite, vietnamTime } from "../src/lib/orders-forms";
+import { notSellableReason, orderErrorDetails, readInteger, transactionTime, uncertainWrite, vietnamTime } from "../src/lib/orders-forms";
 
 test("money values accept integer VND and reject unsafe or ambiguous numeric inputs", () => {
   assert.equal(readInteger("0", "shipping"), 0);
@@ -36,4 +36,27 @@ test("evidence locations must be live, HTTPS and credential-free", () => {
   assert.equal(privateAssetUrl("http://assets.example.invalid/file", future), null);
   assert.equal(privateAssetUrl("https://user:pass@assets.example.invalid/file", future), null);
   assert.equal(privateAssetUrl("https://assets.example.invalid/file", "2000-01-01T00:00:00Z"), null);
+});
+
+test("refused orders are explained in words, never as raw server values", () => {
+  const stock = orderErrorDetails(new ApiError(409, { code: "out_of_stock", errors: {
+    a: ['{"variantId":"a","sku":"TRA-01","available":2}'], b: ['{"variantId":"b","sku":"TRA-02","available":0}'], c: ["{broken"]
+  } }));
+  assert.deepEqual(stock?.details, ["TRA-01: chỉ còn bán thêm được 2.", "TRA-02: đã hết hàng."]);
+  const blocked = orderErrorDetails(new ApiError(422, { code: "variant_not_sellable", data: { items: [
+    { sku: "TRA-03", reason: "price_not_sellable" }, { sku: null, reason: "not_found" }, { sku: "TRA-04", reason: "new_code" }
+  ] } }));
+  assert.deepEqual(blocked?.details, ["TRA-03: chưa có giá bán hợp lệ.", "Một sản phẩm: không còn trong danh mục.", "TRA-04: không bán được."]);
+  assert.deepEqual(orderErrorDetails(new ApiError(422, { code: "variant_not_sellable" }))?.details, []);
+  assert.deepEqual(orderErrorDetails(new ApiError(400, { code: "validation_failed", errors: { discountNote: ["discount_note_required"] } }))?.details,
+    ["Nhập lý do giảm giá."]);
+  assert.equal(orderErrorDetails(new ApiError(400, { code: "validation_failed", errors: { lines: ["Nhập số nguyên hợp lệ."] } })), null);
+});
+
+test("only variants on sale with a valid price can be put on an order", () => {
+  assert.equal(notSellableReason("active", "active", 1), null);
+  assert.equal(notSellableReason("draft", "active", 1), "Chưa mở bán");
+  assert.equal(notSellableReason("archived", "active", 1), "Đã ngừng bán");
+  assert.equal(notSellableReason("active", "inactive", 1), "Biến thể đang tắt");
+  for (const price of [null, undefined, 0, 10_000_000_001]) assert.equal(notSellableReason("active", "active", price), "Chưa có giá bán");
 });

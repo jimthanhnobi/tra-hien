@@ -1495,6 +1495,7 @@ export function ProductEditor({ id, user }: { id: string; user: ProductUser }) {
             variantStockMap={variantStockMap}
             stockLoading={stockMapQuery.isPending}
             editable={canWrite}
+            canPrice={canPrice}
             disabled={pending || stale || !baseRowVersion}
             onAdd={handleOpenAddVariant}
             onEdit={handleOpenEditVariant}

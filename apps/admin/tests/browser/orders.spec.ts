@@ -168,6 +168,67 @@ test("editing an order shows agreed prices and resends an approved special price
   ]);
 });
 
+for (const width of [390, 1280]) {
+  test(`staff see why a product cannot be put on an order at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const variant = { id: uuid(401), name: "50 g", sku: "TRA-02", status: "active", priceVnd: 90000 };
+    const fixture = await setup(page, {
+      extraProducts: [
+        { id: uuid(410), name: "Trà nháp", status: "draft", variants: [variant] },
+        { id: uuid(411), name: "Trà cũ", status: "archived", variants: [{ ...variant, id: uuid(402), sku: "TRA-03" }] },
+        { id: uuid(412), name: "Trà lẻ", status: "active", variants: [
+          { ...variant, id: uuid(403), sku: "TRA-04", status: "inactive" },
+          { ...variant, id: uuid(404), sku: "TRA-05", priceVnd: null }
+        ] }
+      ],
+      createRefusals: [
+        { status: 409, problem: { code: "out_of_stock", errors: { [variantId]: [JSON.stringify({ variantId, sku: "TRA-01", available: 2 })] } } },
+        { status: 409, problem: { code: "out_of_stock", errors: { [variantId]: [JSON.stringify({ variantId, sku: "TRA-01", available: 0 })] } } },
+        { status: 422, problem: { code: "variant_not_sellable", data: { items: [{ variantId, sku: "TRA-01", reason: "product_not_active" }] } } }
+      ]
+    });
+    await page.goto("/orders/new");
+    await page.getByRole("searchbox", { name: "Tìm khách theo số điện thoại hoặc tên" }).fill(phone);
+    await page.getByRole("button", { name: name + " · " + phone }).click();
+
+    const search = page.getByRole("searchbox", { name: "Tìm sản phẩm theo tên hoặc SKU" });
+    await search.fill("Trà");
+    for (const [sku, reason] of [["TRA-02", "Chưa mở bán"], ["TRA-03", "Đã ngừng bán"], ["TRA-04", "Biến thể đang tắt"], ["TRA-05", "Chưa có giá bán"]]) {
+      const choice = page.getByRole("button", { name: new RegExp(sku) });
+      await expect(choice).toBeDisabled();
+      await expect(choice).toContainText(reason);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await search.fill("");
+    await fillOrder(page);
+
+    const create = page.getByRole("button", { name: "Tạo đơn", exact: true });
+    await create.click();
+    await expect(page.getByText("TRA-01: chỉ còn bán thêm được 2.")).toBeVisible();
+    await expect(page.locator("#main-content")).not.toContainText("{");
+    const axe = await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+    await create.press("Enter");
+    await expect(page.getByText("TRA-01: đã hết hàng.")).toBeVisible();
+    await create.press("Enter");
+    await expect(page.getByText("TRA-01: sản phẩm chưa mở bán hoặc đã ngừng bán.")).toBeVisible();
+    await create.press("Enter");
+    await expect(page).toHaveURL("/orders/" + nextId);
+    expect(fixture.attempts(root + "/orders", "POST")).toHaveLength(4);
+  });
+}
+
+test("emptying the discount while editing removes it", async ({ page }) => {
+  const fixture = await setup(page, { order: { discountVnd: 20000, discountNote: "Khách quen", totalVnd: 130000 }, editConflicts: [] });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "Sửa đơn", exact: true }).click();
+  await expect(page.getByLabel("Giảm giá (₫)")).toHaveValue("20000");
+  await page.getByLabel("Giảm giá (₫)").fill("");
+  await page.getByRole("button", { name: "Lưu thay đổi đơn" }).click();
+  await expect.poll(() => fixture.attempts(root + "/orders/" + orderId, "PATCH").length).toBe(1);
+  expect(fixture.attempts(root + "/orders/" + orderId, "PATCH")[0].body).toEqual({ rowVersion: "v1", discountVnd: 0 });
+});
+
 test("rowVersion conflict keeps the draft, then confirms, cancels, and reorders", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto("/orders/" + orderId);
