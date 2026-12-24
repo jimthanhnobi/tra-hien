@@ -39,7 +39,7 @@ const productRows: components["schemas"]["ProductData"][] = Array.from({ length:
 }));
 type Call = { method: string; path: string; body: Record<string, unknown> | null; csrf?: string; search: string };
 
-async function backend(page: Page, options: { permissions?: string[]; empty?: boolean; products?: boolean; delay?: number } = {}) {
+async function backend(page: Page, options: { permissions?: string[]; empty?: boolean; products?: boolean; delay?: number; records?: Partial<Record<string, CatalogRow[]>>; types?: TypeRow[] } = {}) {
   await page.route("**/synthetic-cover.svg", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="#e4dbcc"/><circle cx="28" cy="28" r="16" fill="#75543c"/></svg>' }));
   const calls: Call[] = []; let csrf = 0; let nextError: { status: number; code: string; method: string } | undefined; let expired = false;
   let putGate: Promise<void> | undefined;
@@ -47,9 +47,10 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
     materials: [taxonomy("Tử nê", { kind: "clay", skuCode: "TN", descriptionHtml: "<p>Nội dung cũ <strong>in đậm</strong></p>", descriptionJson: '{"type":"doc"}' })],
     artisans: [taxonomy("Chu Bân", { bioHtml: "<p>Tiểu sử cũ</p>" })],
     collections: [taxonomy("Trà cụ mùa thu", { status: "hidden" })],
-    categories: [taxonomy("Trà cụ", { status: "visible" }), taxonomy("Ấm", { id: "parent", parentId: id, status: "hidden" }), taxonomy("Ấm nhỏ", { id: "child", parentId: "parent", status: "visible" })]
+    categories: [taxonomy("Trà cụ", { status: "visible" }), taxonomy("Ấm", { id: "parent", parentId: id, status: "hidden" }), taxonomy("Ấm nhỏ", { id: "child", parentId: "parent", status: "visible" })],
+    ...options.records as Record<string, CatalogRow[]>
   };
-  let types = [typeRow], attrs = [attrRow], opts = [optionRow];
+  let types = options.types ?? [typeRow], attrs = [attrRow], opts = [optionRow];
   let relations: components["schemas"]["CollectionProductList"] = { id, rowVersion: version, items: options.products ? [{ productId: productA, sortOrder: 3 }, { productId: productB, sortOrder: 7 }] : [] };
   await page.route("**/api/**", async route => {
     const request = route.request(), path = new URL(request.url()).pathname, method = request.method();
@@ -66,7 +67,10 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
     }
     const parts = path.replace("/api/v1/admin/", "").split("/"); const [resource, entityId] = parts;
     const query = new URL(request.url()).searchParams;
-    const list = (items: unknown[]) => json({ items: options.empty ? [] : items, page: Number(query.get("page") ?? 1), pageSize: Number(query.get("pageSize") ?? 20), totalItems: options.empty ? 0 : items.length });
+    const list = (items: unknown[]) => {
+      const pageNo = Number(query.get("page") ?? 1), size = Number(query.get("pageSize") ?? 20);
+      return json({ items: options.empty ? [] : items.slice((pageNo - 1) * size, pageNo * size), page: pageNo, pageSize: size, totalItems: options.empty ? 0 : items.length });
+    };
     if (resource === "media") return list([
       { id: mediaId, purpose: "catalog", mimeType: "image/webp", defaultAlt: "Chân dung công khai", url: "https://images.example.invalid/portrait.webp", urlExpiresAt: null },
       { id: "private", purpose: "evidence", mimeType: "image/webp", defaultAlt: "Bằng chứng riêng tư", urlExpiresAt: "2026-11-21T00:00:00Z" }
@@ -232,6 +236,28 @@ test("P1-11 category full hierarchy, invalid parents excluded, visibility metada
   await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
   await expect(page.getByText("Đã lưu cập nhật danh mục")).toBeVisible();
   expect(server.calls.find(x => x.method === "PATCH")?.body).toMatchObject({ parentId: null, status: "hidden", sortOrder: 8, slug: "thu-nghiem", rowVersion: version });
+});
+
+for (const width of [390, 1280]) test(`category page shows only its own product type and counts every page needing work at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const healthy = `<p>${Array(400).fill("trà").join(" ")}</p>`;
+  await backend(page, {
+    types: [{ ...typeRow, id: "type-tea", code: "tra", name: "Trà", skuPrefix: "TR" }, typeRow],
+    records: {
+      categories: [taxonomy("Trà cụ", { status: "visible" }), taxonomy("Ấm trà", { id: "parent", parentId: id, status: "visible" }), taxonomy("Khay", { id: "tray", parentId: id, status: "visible" })],
+      materials: Array.from({ length: 130 }, (_, index) => taxonomy(`Chất liệu ${index}`, { id: `material-${index}`, status: "published", descriptionHtml: index < 100 ? healthy : "<p>Ngắn</p>" })),
+      artisans: Array.from({ length: 25 }, (_, index) => taxonomy(`Nghệ nhân ${index}`, { id: `artisan-${index}`, status: "published", bioHtml: index < 20 ? healthy : "<p>Ngắn</p>" }))
+    }
+  });
+  await page.goto("/catalog/categories");
+  const attributes = page.getByRole("region", { name: "Thuộc tính loại sản phẩm" });
+  await expect(attributes.getByText("Thuộc tính: Ấm trà")).toBeVisible();
+  await page.getByRole("button", { name: "Khay", exact: true }).click();
+  await expect(attributes.getByText(/Chưa có loại sản phẩm nào trùng tên với danh mục này/)).toBeVisible();
+  await expect(attributes.getByText("Thuộc tính: Trà")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: /Trang Nghệ nhân và Chất liệu/ }).getByText("35 cần xem")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
 
 for (const resource of ["materials", "artisans"] as const) test(`P1-11 ${resource}: form, safe content, publication confirmation and warnings`, async ({ page }) => {

@@ -220,9 +220,12 @@ export class InventoryApi {
     })).data);
   }
 
-  async createAdjustment(body: AdjustmentRequest): Promise<AdjustmentView> {
+  async createAdjustment(body: AdjustmentRequest, idempotencyKey: string): Promise<AdjustmentView> {
     assertUuid(body.variantId);
-    return required((await this.admin.client.POST("/api/v1/admin/inventory/adjustments", { body })).data);
+    return required((await this.admin.client.POST("/api/v1/admin/inventory/adjustments", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body
+    })).data);
   }
 
   async listStocktakes(query: StocktakeListQuery, signal?: AbortSignal) {

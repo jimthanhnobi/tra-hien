@@ -48,7 +48,17 @@ const noMarketingAuth = makeAuth(STAFF_CONTENT_ID, "Linh Chi", ["content.write"]
 async function mockMarketingBackend(
   page: Page,
   auth: Auth,
-  options: { includeSecondCampaign?: boolean; metricsLossScenario?: boolean } = {}
+  options: {
+    includeSecondCampaign?: boolean;
+    metricsLossScenario?: boolean;
+    /** Extra products after the first one. */
+    extraProducts?: number;
+    /** Replaces the recipients of the first campaign by this many who still wait for a message. */
+    waitingRecipients?: number;
+    linkExpiresAt?: string;
+    withdrawnRecipient?: boolean;
+    writes?: { method: string; path: string; body: Record<string, unknown> }[];
+  } = {}
 ) {
   let linkSeq = 3;
   let campSeq = 3;
@@ -64,9 +74,17 @@ async function mockMarketingBackend(
       label: "Bài đăng ấm tử sa tháng 12",
       clickCount: 18,
       createdAt: "2026-12-01T08:00:00Z",
-      expiresAt: null,
+      expiresAt: options.linkExpiresAt ?? null,
       isExpired: false
     }
+  ];
+
+  const catalog = [
+    { id: PRODUCT_1_ID, name: "Ấm Tử Sa Chu Nê 180ml", skuBase: "AM-CN-01" },
+    ...Array.from({ length: options.extraProducts ?? 0 }, (_, index) => {
+      const number = String(index + 2).padStart(3, "0");
+      return { id: `00000000-0000-7000-8000-000000000${number}`, name: `Trà mẫu ${number}`, skuBase: `TRA-${number}` };
+    })
   ];
 
   const referrals: AdminReferralItemView[] = [
@@ -163,6 +181,7 @@ async function mockMarketingBackend(
         clickCount: 0,
         renderedMessage: "Chào Nguyễn Thị Trà, xem tại https://shop.trahien.vn/r/CmpLk88A",
         zaloUrl: "https://zalo.me/0901234567",
+        contactable: true,
         sentAt: null,
         sentBy: null,
         skipReason: null
@@ -180,11 +199,17 @@ async function mockMarketingBackend(
         clickCount: 0,
         renderedMessage: "Chào Trần Minh Đạo, xem tại https://shop.trahien.vn/r/CmpLk88B",
         zaloUrl: null,
+        contactable: true,
         sentAt: null,
         sentBy: null,
         skipReason: null
       }
     ]);
+
+    if (options.withdrawnRecipient) {
+      // The API sends no Zalo contact for a customer who withdrew consent after the list was made.
+      Object.assign(recipientsByCampaign.get(CAMP_1_ID)![1]!, { contactable: false, zaloName: null });
+    }
 
     campaignDetails.set(CAMP_2_ID, {
       id: CAMP_2_ID,
@@ -219,11 +244,40 @@ async function mockMarketingBackend(
         clickCount: 0,
         renderedMessage: "Hỏi thăm Lê Hoàng Long tại https://shop.trahien.vn/r/CmpLk99C",
         zaloUrl: "https://zalo.me/0909888777",
+        contactable: true,
         sentAt: null,
         sentBy: null,
         skipReason: null
       }
     ]);
+  }
+
+  if (options.waitingRecipients) {
+    const waiting = Array.from({ length: options.waitingRecipients }, (_, index): CampaignRecipientItemView => {
+      const number = String(index + 1).padStart(3, "0");
+      return {
+        id: `00000000-0000-7000-8000-000000001${number}`,
+        customerId: `00000000-0000-7000-8000-000000002${number}`,
+        customerCode: `KH002${number}`,
+        fullName: `Khách mẫu ${number}`,
+        zaloName: null,
+        status: "selected",
+        trackingLinkCode: `CmpLk${number}`,
+        trackingUrl: `https://shop.trahien.vn/r/CmpLk${number}`,
+        targetPath: "/",
+        clickCount: 0,
+        renderedMessage: `Chào Khách mẫu ${number}`,
+        zaloUrl: null,
+        contactable: true,
+        sentAt: null,
+        sentBy: null,
+        skipReason: null
+      };
+    });
+    recipientsByCampaign.set(CAMP_1_ID, waiting);
+    const campaign = campaignDetails.get(CAMP_1_ID)!;
+    campaign.status = "active";
+    campaign.recipientStats = { total: waiting.length, selected: waiting.length, sent: 0, skipped: 0 };
   }
 
   const toSummary = (d: CampaignDetailView): CampaignSummaryView => ({
@@ -265,27 +319,31 @@ async function mockMarketingBackend(
       return;
     }
 
+    if (method !== "GET") {
+      options.writes?.push({ method, path: pathname, body: (req.postDataJSON() ?? {}) as Record<string, unknown> });
+    }
+
     if (pathname === "/api/v1/admin/products" && method === "GET") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      const pageNumber = Number(url.searchParams.get("page") ?? 1);
+      const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
+      const found = catalog.filter(item => item.name.toLowerCase().includes(q) || item.skuBase.toLowerCase().includes(q));
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          items: [
-            {
-              id: PRODUCT_1_ID,
-              name: "Ấm Tử Sa Chu Nê 180ml",
-              slug: "am-tu-sa-chu-ne-180ml",
-              skuBase: "AM-CN-01",
-              status: "published",
-              productTypeId: "00000000-0000-7000-8000-00000000t001",
-              updatedAt: "2026-12-01T00:00:00Z",
-              media: [],
-              variants: []
-            }
-          ],
-          page: 1,
-          pageSize: 100,
-          totalItems: 1
+          items: found.slice((pageNumber - 1) * pageSize, pageNumber * pageSize).map(item => ({
+            ...item,
+            slug: item.skuBase.toLowerCase(),
+            status: "active",
+            productTypeId: "00000000-0000-7000-8000-00000000t001",
+            updatedAt: "2026-12-01T00:00:00Z",
+            media: [],
+            variants: []
+          })),
+          page: pageNumber,
+          pageSize,
+          totalItems: found.length
         })
       });
       return;
@@ -456,9 +514,9 @@ async function mockMarketingBackend(
       const body = req.postDataJSON() as { productIds: string[] };
       const updated: CampaignDetailView = {
         ...existing,
-        products: body.productIds.includes(PRODUCT_1_ID)
-          ? [{ productId: PRODUCT_1_ID, slug: "am-tu-sa-chu-ne-180ml", name: "Ấm Tử Sa Chu Nê 180ml", status: "published" }]
-          : [],
+        products: catalog
+          .filter(item => body.productIds.includes(item.id))
+          .map(item => ({ productId: item.id, slug: item.skuBase.toLowerCase(), name: item.name, status: "active" })),
         rowVersion: `${existing.rowVersion}-p`
       };
       campaignDetails.set(id, updated);
@@ -517,6 +575,7 @@ async function mockMarketingBackend(
           renderedMessage:
             "Chào Nguyễn Thị Trà, xem Ấm Tử Sa Chu Nê 180ml tại https://shop.trahien.vn/r/CmpLk88A",
           zaloUrl: "https://zalo.me/0901234567",
+          contactable: true,
           sentAt: null,
           sentBy: null,
           skipReason: null
@@ -535,6 +594,7 @@ async function mockMarketingBackend(
           renderedMessage:
             "Chào Trần Minh Đạo, xem Ấm Tử Sa Chu Nê 180ml tại https://shop.trahien.vn/r/CmpLk88B",
           zaloUrl: null,
+          contactable: true,
           sentAt: null,
           sentBy: null,
           skipReason: null
@@ -563,10 +623,17 @@ async function mockMarketingBackend(
       const status = url.searchParams.get("status") ?? "";
       const all = recipientsByCampaign.get(campRecMatch[1]) ?? [];
       const items = status ? all.filter(item => item.status === status) : all;
+      const pageNumber = Number(url.searchParams.get("page") ?? 1);
+      const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ items, page: 1, pageSize: 20, totalItems: items.length })
+        body: JSON.stringify({
+          items: items.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+          page: pageNumber,
+          pageSize,
+          totalItems: items.length
+        })
       });
       return;
     }
@@ -861,7 +928,11 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByText(/Đã cập nhật chiến dịch "Ấm Tử Sa tháng 12 \(đã đồng bộ\)"/)).toBeVisible();
 
     // Save products
-    await page.getByLabel("Ấm Tử Sa Chu Nê 180ml").check();
+    await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
+    const productPicker = getModal(page, "Thêm sản phẩm");
+    await productPicker.getByLabel(/Chọn Ấm Tử Sa Chu Nê 180ml/).check();
+    await productPicker.getByRole("button", { name: "Thêm 1 sản phẩm đã chọn" }).click();
+    await expect(productPicker).toBeHidden();
     await page.getByRole("button", { name: "Lưu sản phẩm chiến dịch" }).click();
     await expect(page.getByText(/Đã cập nhật 1 sản phẩm gắn chiến dịch/)).toBeVisible();
 
@@ -926,11 +997,50 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByText(/Trạng thái cuối — khóa thêm người nhận/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Sinh người nhận & Tracking Links" })).toBeDisabled();
 
+    // A toast that is still fading in has a lower contrast than the settled one.
+    await page.evaluate(() => Promise.all([...document.querySelectorAll("[data-ui-toast]")]
+      .flatMap(toast => toast.getAnimations().map(animation => animation.finished))));
     const workspaceA11y = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
     expect(workspaceA11y.violations).toEqual([]);
   });
+
+  for (const width of [1280, 390]) {
+    test(`a customer who withdrew consent can only be skipped, not sent to (${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await mockMarketingBackend(page, marketingAuth, { includeSecondCampaign: true, withdrawnRecipient: true });
+      await page.goto("/marketing");
+      await page.getByRole("button", { name: "Quản lý" }).first().click();
+
+      const panel = page.getByRole("region", { name: /Màn hình gửi tay chiến dịch/ });
+      await expect(panel.getByText("Trần Minh Đạo", { exact: true })).toBeVisible();
+      await expect(panel.getByText("Không còn được liên hệ")).toHaveCount(1);
+      // Only the first customer keeps the message, Zalo and sent actions.
+      await expect(panel.getByRole("button", { name: width === 390 ? "Sao chép tin nhắn" : /^Sao chép tin nhắn cho/ })).toHaveCount(1);
+      await expect(panel.getByRole("link", { name: /^Mở Zalo/ })).toHaveCount(1);
+      await expect(panel.getByRole("button", { name: /^Đã gửi/ })).toHaveCount(1);
+      await expect(panel.getByRole("button", { name: /^Bỏ qua/ })).toHaveCount(2);
+
+      const row = width === 390
+        ? panel.getByRole("button", { name: "Tùy chọn gửi tay cho Trần Minh Đạo" })
+        : panel.getByRole("row").filter({ hasText: "Trần Minh Đạo" });
+      const menu = page.getByRole("menu");
+      // Opening the panel scrolls the page, and a scroll closes the menu: read it in one go and open it again if needed.
+      await expect(async () => {
+        await page.keyboard.press("Escape");
+        await row.click(width === 390 ? {} : { button: "right", position: { x: 5, y: 5 } });
+        const labels = (await menu.getByRole("menuitem").allInnerTexts()).join("\n");
+        expect(labels).toContain("Sao chép mã khách hàng");
+        expect(labels).toContain("Bỏ qua người nhận");
+        expect(labels).not.toMatch(/tin nhắn|liên kết|đã gửi/i);
+      }).toPass({ timeout: 15_000 });
+      await page.keyboard.press("Escape");
+
+      const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(a11y.violations).toEqual([]);
+    });
+  }
 
   test("creates, validates Open Redirect, edits, renders local QR PNG, deletes tracking links, and passes axe-core WCAG 2.1 AA", async ({
     page
@@ -1151,5 +1261,133 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await mockMarketingBackend(page, noMarketingAuth);
     await page.goto("/marketing");
     await expect(page.getByRole("heading", { name: "Bạn chưa có quyền truy cập" })).toBeVisible();
+  });
+});
+
+for (const width of [390, 1280]) {
+  test(`a product after the first hundred can be linked to a campaign at ${width}px, by keyboard`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
+    await mockMarketingBackend(page, marketingAuth, { extraProducts: 119, writes });
+    await page.goto("/marketing");
+    await page.getByRole("button", { name: "Quản lý" }).click();
+
+    const add = page.getByRole("button", { name: "Thêm sản phẩm" });
+    await add.focus();
+    await page.keyboard.press("Enter");
+    const picker = getModal(page, "Thêm sản phẩm");
+    await expect(picker.getByText("Chiến dịch tối đa 200 sản phẩm.")).toBeVisible();
+    await expect(picker.getByLabel("Tìm sản phẩm theo tên hoặc SKU")).toBeFocused();
+    await page.keyboard.type("Trà mẫu 115");
+    const choice = picker.getByLabel(/Chọn Trà mẫu 115/);
+    await expect(choice).toBeVisible();
+    await choice.focus();
+    await page.keyboard.press("Space");
+    const pickerA11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(pickerA11y.violations).toEqual([]);
+    await picker.getByRole("button", { name: "Thêm 1 sản phẩm đã chọn" }).press("Enter");
+    await expect(picker).toBeHidden();
+    await expect(add).toBeFocused();
+
+    const chosen = page.getByRole("list", { name: "Sản phẩm đã chọn cho chiến dịch" });
+    await expect(chosen.getByText("Trà mẫu 115")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Lưu sản phẩm chiến dịch" }).click();
+    await expect(page.getByText(/Đã cập nhật 1 sản phẩm gắn chiến dịch/)).toBeVisible();
+    expect(writes.at(-1)?.body.productIds).toEqual(["00000000-0000-7000-8000-000000000115"]);
+
+    // A saved product stays visible and removable although it is far down the catalogue.
+    await chosen.getByRole("button", { name: "Bỏ Trà mẫu 115" }).click();
+    await expect(page.getByText("Chưa gắn sản phẩm nào.")).toBeVisible();
+    const pageA11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(pageA11y.violations).toEqual([]);
+  });
+
+  test(`manual sending goes back a page after the last row of the last page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockMarketingBackend(page, marketingAuth, { waitingRecipients: 21 });
+    await page.goto("/marketing");
+    await page.getByRole("button", { name: "Quản lý" }).click();
+
+    const sending = page.getByRole("region", { name: /Màn hình gửi tay chiến dịch/ });
+    await selectCustomOption(sending, "Lọc trạng thái người nhận", "selected");
+    await sending.getByRole("button", { name: "Trang sau" }).click();
+    // Rows on a wide screen, cards on a phone.
+    const customer = (name: string) => sending.getByText(name, { exact: true }).filter({ visible: true }).first();
+    await expect(customer("Khách mẫu 021")).toBeVisible();
+    await sending.getByRole("button", { name: /^Đã gửi/ }).click();
+
+    await expect(customer("Khách mẫu 001")).toBeVisible();
+    await expect(customer("Khách mẫu 020")).toBeVisible();
+    await expect(sending.getByText("Không có người nhận nào khớp trạng thái đang lọc.")).toHaveCount(0);
+  });
+}
+
+test("date and time picker in a dialog works by keyboard alone", async ({ page }) => {
+  await mockMarketingBackend(page, ownerMarketingAuth);
+  await page.goto("/marketing");
+  await page.getByRole("tab", { name: "Mã giảm giá (Voucher)" }).click();
+  await page.getByRole("button", { name: "Sửa voucher THGT98AB" }).click();
+  const voucher = getModal(page, /THGT98AB/);
+  const trigger = voucher.getByRole("combobox", { name: "Bắt đầu hiệu lực" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Chọn Bắt đầu hiệu lực" });
+  const tabTo = async (role: "button" | "textbox" | "option", name: string) => {
+    for (let step = 0; step < 12; step += 1) {
+      await page.keyboard.press("Tab");
+      if (await picker.getByRole(role, { name, exact: true }).evaluate(node => node === document.activeElement)) return;
+    }
+    throw new Error(`Tab never reached ${name}`);
+  };
+  await tabTo("button", "01/12/2026");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(trigger).toContainText("02/12/2026 07:00");
+  await tabTo("textbox", "Giờ");
+  await page.keyboard.type("09");
+  await tabTo("textbox", "Phút");
+  await page.keyboard.type("30");
+  await expect(trigger).toContainText("02/12/2026 09:30");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(voucher).toBeVisible();
+  await expect(trigger).toBeFocused();
+});
+
+test.describe("on a computer outside Vietnam", () => {
+  test.use({ timezoneId: "America/New_York" });
+
+  test("campaign, voucher and tracking link times are Vietnam times", async ({ page }) => {
+    const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
+    await mockMarketingBackend(page, ownerMarketingAuth, { linkExpiresAt: "2099-06-30T17:00:00Z", writes });
+    await page.goto("/marketing");
+    await page.getByRole("button", { name: "Quản lý" }).click();
+    await page.getByRole("button", { name: "Sửa thông tin" }).click();
+    const campaign = getModal(page, "Sửa chiến dịch am-tu-sa-thang-12");
+    await expect(campaign.getByRole("combobox", { name: "Thời điểm bắt đầu" })).toContainText("10/12/2026 07:00");
+    await expect(campaign.getByRole("combobox", { name: "Thời điểm kết thúc" })).toContainText("31/12/2026 07:00");
+    await campaign.getByRole("combobox", { name: "Thời điểm bắt đầu" }).click();
+    const picker = page.getByRole("dialog", { name: "Chọn Thời điểm bắt đầu" });
+    await picker.getByRole("button", { name: "11/12/2026", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await campaign.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect.poll(() => writes.find(write => write.method === "PATCH")?.body.startsAt).toBe("2026-12-11T00:00:00.000Z");
+
+    await page.goto("/marketing");
+    await page.getByRole("tab", { name: "Mã giảm giá (Voucher)" }).click();
+    await page.getByRole("button", { name: "Sửa voucher THGT98AB" }).click();
+    const voucher = getModal(page, /THGT98AB/);
+    await expect(voucher.getByRole("combobox", { name: "Bắt đầu hiệu lực" })).toContainText("01/12/2026 07:00");
+    await expect(voucher.getByRole("combobox", { name: "Kết thúc hiệu lực" })).toContainText("30/01/2027 07:00");
+    await closeModal(voucher);
+
+    await page.getByRole("tab", { name: "Liên kết theo dõi & mã QR" }).click();
+    await page.getByRole("button", { name: "Sửa liên kết /r/QrTet26A" }).click();
+    const link = getModal(page, "Sửa liên kết /r/QrTet26A");
+    await expect(link.getByText("01/07/2099 00:00")).toBeVisible();
+    await link.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(link).toBeHidden();
+    expect(writes.at(-1)?.body.expiresAt).toBe("2099-06-30T17:00:00.000Z");
   });
 });

@@ -147,7 +147,8 @@ export function ProductPicker({
   onClose,
   returnFocus,
   excludedId,
-  limit = 5000
+  limit = 5000,
+  target = "bộ sưu tập"
 }: {
   selectedIds: string[];
   onAdd: (ids: string[]) => void;
@@ -155,6 +156,8 @@ export function ProductPicker({
   returnFocus: () => void;
   excludedId?: string;
   limit?: number;
+  /** What receives the products, in lower case; used in the texts of the dialog. */
+  target?: string;
 }) {
   const runtime = useAdmin();
   const api = useMemo(() => new CatalogApi(runtime.api), [runtime.api]);
@@ -235,7 +238,7 @@ export function ProductPicker({
             sản phẩm.{" "}
             {excludedId
               ? `Tối đa ${limit} sản phẩm liên quan.`
-              : `Bộ sưu tập tối đa ${limit.toLocaleString("vi-VN")} sản phẩm.`}
+              : `${target.charAt(0).toUpperCase()}${target.slice(1)} tối đa ${limit.toLocaleString("vi-VN")} sản phẩm.`}
           </p>
 
           <div className="flex items-center gap-2">
@@ -429,7 +432,7 @@ export function ProductPicker({
         title={
           excludedId
             ? "Bỏ lựa chọn sản phẩm liên quan?"
-            : "Bỏ lựa chọn chưa thêm vào bộ sưu tập?"
+            : `Bỏ lựa chọn chưa thêm vào ${target}?`
         }
         description={`Bạn đang chọn ${chosen.length} sản phẩm nhưng chưa thêm vào danh sách.`}
         confirmLabel="Bỏ lựa chọn"

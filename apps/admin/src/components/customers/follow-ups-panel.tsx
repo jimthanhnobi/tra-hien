@@ -240,7 +240,7 @@ export function FollowUpsPanel({ canWrite }: { canWrite: boolean }) {
                 displayText={
                   <Link
                     href={`/customers/${item.customerId}`}
-                    className="font-semibold text-[var(--fg)] transition-colors hover:text-[var(--primary)] hover:underline"
+                    className="font-semibold text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)] hover:underline"
                   >
                     {item.customerFullName}
                   </Link>
@@ -455,7 +455,7 @@ export function FollowUpsPanel({ canWrite }: { canWrite: boolean }) {
                       displayText={
                         <Link
                           href={`/customers/${item.customerId}`}
-                          className="text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary)]"
+                          className="text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary-hover)]"
                         >
                           {item.customerFullName}
                         </Link>

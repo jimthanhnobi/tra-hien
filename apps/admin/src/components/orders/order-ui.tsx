@@ -17,7 +17,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, Loader2, RefreshCw } from "luc
 import { ApiError, isConcurrencyConflict } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import type { OrderDispatch } from "../../lib/order-attempts";
-import { orderErrors, uncertainWrite } from "../../lib/orders-forms";
+import { orderErrorDetails, orderErrors, uncertainWrite } from "../../lib/orders-forms";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -402,6 +402,21 @@ export function OrderError({ error }: { error: unknown }) {
     return (
       <Alert tone="bad" role="alert">
         {mappedMessage}
+      </Alert>
+    );
+  }
+  const explained = error instanceof ApiError ? orderErrorDetails(error) : null;
+  if (explained) {
+    return (
+      <Alert tone="bad" role="alert">
+        <p>{explained.message}</p>
+        {explained.details.length > 0 && (
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12.5px]">
+            {explained.details.map(detail => (
+              <li key={detail}>{detail}</li>
+            ))}
+          </ul>
+        )}
       </Alert>
     );
   }

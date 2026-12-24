@@ -319,7 +319,7 @@ function ContentSection({
                   <button
                     type="button"
                     onClick={() => select(itemId)}
-                    className="max-w-full truncate text-left font-medium text-[var(--fg)] transition-colors hover:text-[var(--primary)] hover:underline"
+                    className="max-w-full truncate text-left font-medium text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)] hover:underline"
                   >
                     {title}
                   </button>
@@ -635,7 +635,7 @@ function ContentSection({
                       <button
                         type="button"
                         onClick={() => select(row.id)}
-                        className="max-w-full truncate text-left text-[13.5px] font-semibold text-[var(--fg)] hover:text-[var(--primary)]"
+                        className="max-w-full truncate text-left text-[13.5px] font-semibold text-[var(--fg)] hover:text-[var(--primary-hover)]"
                       >
                         {title}
                       </button>

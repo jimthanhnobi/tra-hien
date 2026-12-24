@@ -31,7 +31,8 @@ export const navigation: readonly NavigationItem[] = [
   { path: "/seo", label: "SEO", permission: ["catalog.read", "content.write"], icon: "search" },
   { path: "/finance", label: "Tài chính", permission: ["finance.read", "finance.write", "marketing.spend"], icon: "chart" },
   { path: "/settings", label: "Cài đặt", permission: "settings.write", icon: "settings" },
-  { path: "/staff", label: "Nhân viên", permission: "staff.manage", icon: "staff" }
+  { path: "/staff", label: "Nhân viên", permission: "staff.manage", icon: "staff" },
+  { path: "/system", label: "Nhật ký hệ thống", permission: "audit.read", icon: "settings" }
 ] as const;
 
 export function hasNavigationPermission(

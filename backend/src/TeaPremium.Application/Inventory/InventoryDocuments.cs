@@ -14,7 +14,7 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
     private static Error Missing => new("not_found", "Không tìm thấy dữ liệu.", ErrorType.NotFound);
     private static Error WrongState => new("invalid_status_transition", "Trạng thái chứng từ không cho phép thao tác.", ErrorType.Conflict);
     private static Error Stale => new("concurrency_conflict", "Chứng từ đã thay đổi. Hãy tải lại.", ErrorType.Conflict);
-    private static Error Forbidden => new("forbidden", "Bạn không có quyền thực hiện thao tác này.", ErrorType.Forbidden);
+    public static Error Forbidden => new("forbidden", "Bạn không có quyền thực hiện thao tác này.", ErrorType.Forbidden);
 
     public Task<Result<ReceiptView>> CreateReceiptAsync(ReceiptDraft input, Guid actor, bool costs, CancellationToken ct) =>
         uow.ExecuteAsync(async token =>

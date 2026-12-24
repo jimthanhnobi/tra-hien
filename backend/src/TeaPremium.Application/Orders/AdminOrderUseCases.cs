@@ -512,9 +512,8 @@ public sealed class AdminOrderCommandHandlers(
         var locked = await reservations.LockVariantsForOrderAsync(variantIds, now, ct);
 
         var calcLines = BuildCheckoutLines(command.Lines, locked);
-        if (calcLines is null || calcLines.Any(l => !l.ProductActive || !l.VariantActive
-            || l.BasePriceVnd is < CheckoutCalculator.MinSellablePriceVnd or > CheckoutCalculator.MaxSellablePriceVnd or null))
-            return Result.Failure<AdminOrderCreatedView>(Error.BusinessRule("variant_not_sellable", "Biến thể không tồn tại hoặc không bán được."));
+        if (calcLines is null || FindUnsellable(variantIds, locked).Length > 0)
+            return Result.Failure<AdminOrderCreatedView>(NotSellableError("Biến thể không tồn tại hoặc không bán được.", variantIds, locked));
 
         // BR-PRC-07: check override price floor against avg_cost_vnd without ever leaking avg_cost_vnd.
         if (CheckPriceFloorViolation(command.Lines, locked, command.Actor.HasCostsRead) is { } floorError)
@@ -779,9 +778,9 @@ public sealed class AdminOrderCommandHandlers(
             var locked = await reservations.LockVariantsForOrderAsync(allVariantIds, now, ct);
 
             var calcLines = BuildCheckoutLines(requestedLines, locked, order.Lines);
-            if (calcLines is null || calcLines.Any(l => !l.ProductActive || !l.VariantActive
-                || l.BasePriceVnd is < CheckoutCalculator.MinSellablePriceVnd or > CheckoutCalculator.MaxSellablePriceVnd or null))
-                return Result.Failure<AdminOrderDetailView>(Error.BusinessRule("variant_not_sellable", "Biến thể không tồn tại hoặc không bán được."));
+            var requestedIds = requestedLines.Select(x => x.VariantId).Distinct().ToArray();
+            if (calcLines is null || FindUnsellable(requestedIds, locked).Length > 0)
+                return Result.Failure<AdminOrderDetailView>(NotSellableError("Biến thể không tồn tại hoặc không bán được.", requestedIds, locked));
 
             // BR-PRC-07: verify price floor without leaking avg_cost_vnd.
             if (CheckPriceFloorViolation(newOverrides, locked, command.Actor.HasCostsRead) is { } floorError)
@@ -1187,8 +1186,8 @@ public sealed class AdminOrderCommandHandlers(
         var locked = await reservations.LockVariantsForOrderAsync(variantIds, now, ct);
 
         var calcLines = BuildCheckoutLines(freshLineRequests, locked);
-        if (calcLines is null)
-            return Result.Failure<AdminOrderCreatedView>(Error.BusinessRule("variant_not_sellable", "Một số biến thể của đơn gốc không còn mở bán."));
+        if (calcLines is null || FindUnsellable(variantIds, locked).Length > 0)
+            return Result.Failure<AdminOrderCreatedView>(NotSellableError("Một số biến thể của đơn gốc không còn mở bán.", variantIds, locked));
 
         var settings = await pricingRead.GetOrderSettingsAsync(ct);
         var calc = CheckoutCalculator.Calculate(new(
@@ -1321,6 +1320,28 @@ public sealed class AdminOrderCommandHandlers(
 
         return null;
     }
+
+    private static UnsellableVariant[] FindUnsellable(
+        IReadOnlyList<Guid> variantIds,
+        IReadOnlyDictionary<Guid, LockedOrderVariant> locked) =>
+        variantIds.Order().Select(id => locked.TryGetValue(id, out var variant)
+            ? new UnsellableVariant(id, variant.Sku, variant switch
+            {
+                { ProductActive: false } => "product_not_active",
+                { VariantActive: false } => "variant_not_active",
+                { PriceVnd: null or < CheckoutCalculator.MinSellablePriceVnd or > CheckoutCalculator.MaxSellablePriceVnd } => "price_not_sellable",
+                _ => ""
+            })
+            : new UnsellableVariant(id, null, "not_found"))
+            .Where(x => x.Reason.Length > 0).ToArray();
+
+    private static Error NotSellableError(string message, IReadOnlyList<Guid> variantIds, IReadOnlyDictionary<Guid, LockedOrderVariant> locked) =>
+        new("variant_not_sellable", message, ErrorType.BusinessRule, Data: new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["items"] = FindUnsellable(variantIds, locked)
+        });
+
+    private sealed record UnsellableVariant(Guid VariantId, string? Sku, string Reason);
 
     private static List<CheckoutLineInput>? BuildCheckoutLines(
         IReadOnlyList<AdminOrderLineInput> requested,

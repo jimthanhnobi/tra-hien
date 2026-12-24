@@ -40,6 +40,9 @@ export type PatchCustomerAddressRequest = Schemas["PatchCustomerAddressRequest"]
 export type CreateCustomerInteractionRequest = Schemas["CreateCustomerInteractionRequest"];
 export type PatchCustomerInteractionRequest = Schemas["PatchCustomerInteractionRequest"];
 export type CompleteFollowUpRequest = Schemas["CompleteFollowUpRequest"];
+export type PutCustomerConsentRequest = Schemas["PutCustomerConsentRequest"];
+export type MergeCustomersRequest = Schemas["MergeCustomersRequest"];
+export type EraseCustomerRequest = Schemas["EraseCustomerRequest"];
 
 export type CustomerListQuery = NonNullable<paths["/api/v1/admin/customers"]["get"]["parameters"]["query"]>;
 export type CustomerOrdersQuery = NonNullable<paths["/api/v1/admin/customers/{id}/orders"]["get"]["parameters"]["query"]>;
@@ -251,6 +254,41 @@ export class CustomersApi {
   async listFollowUps(query: FollowUpsQuery, signal?: AbortSignal): Promise<FollowUpPage> {
     return required((await this.admin.client.GET("/api/v1/admin/follow-ups", {
       params: { query },
+      signal
+    })).data);
+  }
+
+  async putConsent(id: string, body: PutCustomerConsentRequest): Promise<Schemas["CustomerConsentsResult"]> {
+    assertUuid(id);
+    return required((await this.admin.client.PUT("/api/v1/admin/customers/{id}/consents", {
+      params: { path: { id } },
+      body
+    })).data);
+  }
+
+  /** Keeps `id` and moves everything of `mergeCustomerId` into it. Cannot be undone. */
+  async mergeCustomer(id: string, body: MergeCustomersRequest): Promise<CustomerDetail> {
+    assertUuid(id);
+    return required((await this.admin.client.POST("/api/v1/admin/customers/{id}/merge", {
+      params: { path: { id } },
+      body
+    })).data);
+  }
+
+  /** Cannot be undone. */
+  async eraseCustomer(id: string, body: EraseCustomerRequest): Promise<Schemas["CustomerEraseResult"]> {
+    assertUuid(id);
+    return required((await this.admin.client.POST("/api/v1/admin/customers/{id}/erase", {
+      params: { path: { id } },
+      body
+    })).data);
+  }
+
+  /** Personal data: hand it to the person asking and drop it. Never cache, store or log the answer. */
+  async exportCustomer(id: string, signal?: AbortSignal): Promise<Schemas["CustomerDataExportView"]> {
+    assertUuid(id);
+    return required((await this.admin.client.GET("/api/v1/admin/customers/{id}/export", {
+      params: { path: { id } },
       signal
     })).data);
   }

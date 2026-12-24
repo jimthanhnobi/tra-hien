@@ -47,6 +47,15 @@ type TaxonomyWrites = {
   categories: Schemas["CategoryWriteRequest"]; collections: Schemas["CollectionWriteRequest"];
   materials: Schemas["MaterialWriteRequest"]; artisans: Schemas["ArtisanWriteRequest"];
 };
+async function everyPage<T>(load: (page: number) => Promise<{ items: readonly T[]; totalItems: number | string }>, incomplete: string) {
+  const rows: T[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await load(page);
+    rows.push(...batch.items);
+    if (rows.length >= Number(batch.totalItems)) return rows;
+    if (!batch.items.length) throw new ApiError(502, { title: incomplete });
+  }
+}
 function required<T>(data: T | undefined): T {
   if (data === undefined) throw new ApiError(502, {});
   return data;
@@ -61,14 +70,14 @@ export class CatalogApi {
   async get(resource: CatalogResource, id: string, signal?: AbortSignal) {
     return required((await this.api.client.GET(`/api/v1/admin/${resource}/{id}`, { params: { path: { id } }, signal })).data);
   }
-  async categoryTree(signal?: AbortSignal) {
-    const rows: CatalogRow[] = [];
-    for (let page = 1; ; page++) {
-      const batch = await this.list("categories", { page, pageSize: 100 }, signal);
-      rows.push(...batch.items);
-      if (rows.length >= Number(batch.totalItems)) return rows;
-      if (!batch.items.length) throw new ApiError(502, { title: "Danh sách danh mục chưa đầy đủ. Hãy tải lại." });
-    }
+  categoryTree(signal?: AbortSignal) {
+    return everyPage(page => this.list("categories", { page, pageSize: 100 }, signal), "Danh sách danh mục chưa đầy đủ. Hãy tải lại.");
+  }
+  listAll(resource: CatalogResource, signal?: AbortSignal) {
+    return everyPage(page => this.list(resource, { page, pageSize: 100 }, signal), "Danh sách chưa đầy đủ. Hãy tải lại.");
+  }
+  allReferences(scope: ReferenceScope, signal?: AbortSignal) {
+    return everyPage<ReferenceRow>(page => this.references(scope, { page, pageSize: 100 }, signal), "Danh sách chưa đầy đủ. Hãy tải lại.");
   }
   async save(resource: CatalogResource, body: TaxonomyWrites[CatalogResource], id?: string) {
     return required(id

@@ -26,6 +26,7 @@ import {
   type VoucherStatus,
   type VoucherView
 } from "../../lib/marketing-api";
+import { toVnDateTimeLocal } from "../../lib/inventory-forms";
 import {
   Alert,
   Badge,
@@ -47,14 +48,6 @@ import {
   type SelectOption
 } from "../ui/index";
 
-function toDatetimeLocalValue(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 function emptyVoucherForm(): VoucherFormValues {
   const now = new Date();
   const nextMonth = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -67,8 +60,8 @@ function emptyVoucherForm(): VoucherFormValues {
     usageLimit: "",
     perCustomerLimit: "1",
     boundCustomerId: "",
-    startsAt: toDatetimeLocalValue(now.toISOString()),
-    endsAt: toDatetimeLocalValue(nextMonth.toISOString()),
+    startsAt: toVnDateTimeLocal(now.toISOString()),
+    endsAt: toVnDateTimeLocal(nextMonth.toISOString()),
     status: "active"
   };
 }
@@ -84,8 +77,8 @@ function formFromVoucher(v: VoucherView): VoucherFormValues {
     usageLimit: v.usageLimit != null ? String(v.usageLimit) : "",
     perCustomerLimit: String(v.perCustomerLimit),
     boundCustomerId: v.boundCustomerId ?? "",
-    startsAt: toDatetimeLocalValue(v.startsAt),
-    endsAt: toDatetimeLocalValue(v.endsAt),
+    startsAt: toVnDateTimeLocal(v.startsAt),
+    endsAt: toVnDateTimeLocal(v.endsAt),
     status: v.status
   };
 }

@@ -754,6 +754,53 @@ test("P1-13-B04 movements filters, cost visibility for owner, date validation, a
   await expect(page.getByRole("heading", { name: "Không tìm thấy biến thể" })).toBeVisible();
 });
 
+for (const width of [390, 1280]) test(`date picker works by keyboard alone at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await setupFixture(page);
+  await page.goto(`/inventory/${varA}/movements`);
+  await selectDate(page, "Từ ngày", "2026-11-10");
+  const trigger = page.getByRole("combobox", { name: "Từ ngày" });
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Chọn Từ ngày" });
+  await expect(picker).toBeVisible();
+  for (const name of ["Tháng trước", /Chọn nhanh tháng và năm/, "Tháng sau", "10/11/2026", "Hôm nay", "Xóa", "Tháng trước"]) {
+    await page.keyboard.press("Tab");
+    await expect(picker.getByRole("button", { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.getByRole("button", { name: "Xóa", exact: true })).toBeFocused();
+  expect((await new AxeBuilder({ page }).include('[data-ui-picker-content="true"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+
+  // Changing the month through the quick view must not lose the focus.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Thg 11", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(picker.getByRole("button", { name: /hiện tại Tháng 10, 2026/ })).toBeVisible();
+  await expect.poll(() => picker.evaluate(node => node.contains(document.activeElement) && document.activeElement !== node)).toBe(true);
+
+  await picker.getByRole("button", { name: "15/10/2026", exact: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await expect(picker.getByRole("button", { name: "23/10/2026", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText("23/10/2026");
+
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Xóa Từ ngày" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(trigger).not.toContainText("23/10/2026");
+  await expect(trigger).toBeFocused();
+});
+
 test("P1-13-B05 opening-import dry-run -> apply, file switch invalidation, committed=false, 400/413/415", async ({ page }) => {
   const fx = await setupFixture(page);
   await page.goto("/inventory/opening-import");
@@ -941,6 +988,43 @@ test("P1-13-B08 adjustments and damage enforce permissions and preserve form inp
     await salesPage.close();
   }
 });
+
+for (const width of [390, 1280]) {
+  test(`an adjustment whose answer was lost is repeated unchanged with the same key at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const fx = await setupFixture(page, { permissions: ownerPerms });
+    await page.goto("/inventory/adjustments");
+    await page.getByRole("button", { name: "Chọn biến thể" }).click();
+    await getModal(page, "Chọn biến thể cần điều chỉnh").getByRole("listitem").filter({ hasText: "AM-TD-0001" }).getByRole("button", { name: "Chọn", exact: true }).click();
+    await page.getByLabel("Số lượng (nguyên dương)").fill("2");
+    await page.getByLabel(/Lý do điều chỉnh/).fill("Kiểm lại kệ trưng bày");
+
+    fx.rejectNext({ status: 502, code: "" });
+    await page.getByRole("button", { name: "Lưu điều chỉnh" }).click();
+    const retry = page.getByRole("button", { name: "Thử lại yêu cầu cũ" });
+    await expect(retry).toBeEnabled();
+    await expect(page.getByText(/Chưa rõ máy chủ đã ghi điều chỉnh này hay chưa/)).toBeVisible();
+    await expect(page.getByLabel("Số lượng (nguyên dương)")).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Đổi biến thể" })).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const axe = await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(/Tồn kho sau điều chỉnh/)).toBeVisible();
+    await expect(page.getByLabel("Số lượng (nguyên dương)")).toBeEnabled();
+    await page.getByLabel(/Lý do điều chỉnh/).fill("Vỡ thêm một chiếc");
+    await page.getByRole("button", { name: "Lưu điều chỉnh" }).click();
+    await expect.poll(() => fx.calls.filter(c => c.path === "inventory/adjustments").length).toBe(3);
+
+    const [first, second, next] = fx.calls.filter(c => c.path === "inventory/adjustments");
+    expect(first.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second.headers["idempotency-key"]).toBe(first.headers["idempotency-key"]);
+    expect(second.body).toEqual(first.body);
+    expect(next.headers["idempotency-key"]).not.toBe(first.headers["idempotency-key"]);
+  });
+}
 
 const qrAdjustmentForm = (page: Page) => page.getByRole("region", { name: "Điều chỉnh tồn kho & báo vỡ hỏng" });
 

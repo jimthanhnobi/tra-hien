@@ -108,10 +108,27 @@ public static class InventoryDocumentEndpoints
         endpoints.MapPost("/api/v1/admin/inventory/adjustments", async (HttpContext http, InventoryDocuments service, CancellationToken ct) =>
         {
             var (input, _) = await ReadAsync<InventoryAdjustmentRequest>(http.Request, ct);
-            return input is null ? Invalid("body", http) : Respond(await service.AdjustAsync(input.VariantId, input.QuantityDelta,
-                input.Type, input.Reason, Actor(http), Has(http, "inventory.approve"), ct), http);
+            if (input is null) return (object)Invalid("body", http);
+            var result = await service.AdjustAsync(input.VariantId, input.QuantityDelta,
+                input.Type, input.Reason, Actor(http), Has(http, "inventory.approve"), ct);
+            return result.IsSuccess ? (object)new IdempotentResponse(200, result.Value) : result.Error.ToProblem(http);
         }).WithTags("Inventory").RequireAuthorization(AdminSecurity.Ready, "inventory.write")
-            .Write<InventoryAdjustmentRequest, AdjustmentView>();
+            .Write<InventoryAdjustmentRequest, AdjustmentView>()
+            .AddEndpointFilter(AuthorizeAdjustmentReplayAsync)
+            .WithIdempotency(new("inventory.adjustment.create.v1",
+                http => AdminSecurity.Scheme + ":" + Actor(http).ToString("D"), SafeAdjustmentResponse, KeyOptional: true))
+            .AddOpenApiOperationTransformer((o, _, _) =>
+            {
+                o.Parameters ??= [];
+                o.Parameters.Add(new OpenApiParameter
+                {
+                    Name = "Idempotency-Key",
+                    In = ParameterLocation.Header,
+                    Description = "Send the same key again to repeat a request whose answer was lost. Omitting it gives no protection against a repeat.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" }
+                });
+                return Task.CompletedTask;
+            });
 
         var counts = endpoints.MapGroup(Stocktakes).WithTags("Stocktakes").RequireAuthorization(AdminSecurity.Ready, "inventory.write");
         counts.MapGet("", async (HttpContext http, IInventoryDocumentStore db, CancellationToken ct, int page = 1, int pageSize = 20, string? status = null) =>
@@ -225,6 +242,27 @@ public static class InventoryDocumentEndpoints
         }
         catch (JsonException) { return (null, default); }
     }
+
+    // A replay skips the handler, so the current right to increase stock is checked before it.
+    private static async ValueTask<object?> AuthorizeAdjustmentReplayAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (!Has(http, "inventory.approve"))
+        {
+            var (input, _) = await ReadAsync<InventoryAdjustmentRequest>(http.Request, http.RequestAborted);
+            http.Request.Body.Position = 0;
+            if (input?.QuantityDelta > 0) return InventoryDocuments.Forbidden.ToProblem(http);
+        }
+        return await next(context);
+    }
+
+    private static bool SafeAdjustmentResponse(JsonElement value) => value.ValueKind == JsonValueKind.Object
+        && value.EnumerateObject().Count() == 4
+        && value.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out _)
+        && value.TryGetProperty("variantId", out var variant) && variant.ValueKind == JsonValueKind.String && variant.TryGetGuid(out _)
+        && value.TryGetProperty("quantityDelta", out var delta) && delta.ValueKind == JsonValueKind.Number && delta.TryGetInt32(out _)
+        && value.TryGetProperty("onHandAfter", out var after) && after.ValueKind == JsonValueKind.Number && after.TryGetInt32(out _);
 
     private static bool SafePostResponse(JsonElement value) => value.ValueKind == JsonValueKind.Object
         && value.EnumerateObject().Count() == 3

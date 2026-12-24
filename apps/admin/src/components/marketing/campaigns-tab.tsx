@@ -30,9 +30,10 @@ import {
   type CampaignRecipientPreviewView,
   type CampaignStatus,
   type CampaignSummaryView,
-  type TrackingChannel
+  type TrackingChannel,
+  vnLocalToUtcIso
 } from "../../lib/marketing-api";
-import { ProductsApi } from "../../lib/products-api";
+import { toVnDateTimeLocal } from "../../lib/inventory-forms";
 import { CustomersApi, customerTagsKey } from "../../lib/customers-api";
 import { useAdmin } from "../providers";
 import {
@@ -63,6 +64,7 @@ import {
   type SelectOption
 } from "../ui/index";
 import { CampaignMetricsPanel } from "./campaign-metrics-panel";
+import { CampaignProducts } from "./campaign-products";
 import { ManualSendPanel } from "./manual-send-panel";
 
 const CUSTOMER_GROUP_OPTIONS = [
@@ -128,14 +130,6 @@ function emptyFilterDraft(): CampaignAudienceFilterDraft {
   };
 }
 
-function toDatetimeLocalValue(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 function formFromCampaign(detail: CampaignDetailView): CampaignFormValues {
   return {
     code: detail.code,
@@ -144,8 +138,8 @@ function formFromCampaign(detail: CampaignDetailView): CampaignFormValues {
     channel: detail.channel as TrackingChannel,
     landingPath: detail.landingPath ?? "",
     messageTemplate: detail.messageTemplate ?? "",
-    startsAt: toDatetimeLocalValue(detail.startsAt),
-    endsAt: toDatetimeLocalValue(detail.endsAt),
+    startsAt: toVnDateTimeLocal(detail.startsAt),
+    endsAt: toVnDateTimeLocal(detail.endsAt),
     budgetVnd: detail.budgetVnd != null ? String(detail.budgetVnd) : ""
   };
 }
@@ -168,7 +162,6 @@ export function CampaignsTab({
 
   const canReadCatalog = user.permissions.includes("catalog.read");
   const canReadTags = user.permissions.includes("customers.write");
-  const productsApi = useMemo(() => new ProductsApi(adminApi), [adminApi]);
   const customersApi = useMemo(() => new CustomersApi(adminApi), [adminApi]);
 
   const [statusFilter, setStatusFilter] = useState("");
@@ -262,13 +255,19 @@ export function CampaignsTab({
     refetchOnWindowFocus: false
   });
 
-  const productsQuery = useQuery({
-    queryKey: ["marketing", "catalog-products-picker"],
-    queryFn: ({ signal }) => productsApi.list({ page: 1, pageSize: 100 }, signal),
-    enabled: selectedCampaignId !== null && canReadCatalog,
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: false
-  });
+  // Handling the last row of the last page leaves that page empty: go back to the last page that has rows.
+  const lastRecipientPageIndex = Math.max(
+    0,
+    Math.ceil(Number(recipientsQuery.data?.totalItems ?? 0) / recipientPagination.pageSize) - 1
+  );
+  if (
+    recipientsQuery.data &&
+    !recipientsQuery.isPlaceholderData &&
+    !recipientsQuery.isFetching &&
+    recipientPagination.pageIndex > lastRecipientPageIndex
+  ) {
+    setRecipientPagination({ ...recipientPagination, pageIndex: lastRecipientPageIndex });
+  }
 
   const tagsQuery = useQuery({
     queryKey: customerTagsKey,
@@ -291,8 +290,8 @@ export function CampaignsTab({
         channel: values.channel,
         landingPath: values.landingPath.trim() || null,
         messageTemplate: values.messageTemplate.trim() || null,
-        startsAt: values.startsAt.trim() ? new Date(values.startsAt.trim()).toISOString() : null,
-        endsAt: values.endsAt.trim() ? new Date(values.endsAt.trim()).toISOString() : null,
+        startsAt: vnLocalToUtcIso(values.startsAt),
+        endsAt: vnLocalToUtcIso(values.endsAt),
         budgetVnd: values.budgetVnd.trim() ? Number(values.budgetVnd.trim()) : null
       }),
     onSuccess: async (created) => {
@@ -326,8 +325,8 @@ export function CampaignsTab({
         channel: values.channel,
         landingPath: values.landingPath.trim() || null,
         messageTemplate: values.messageTemplate.trim() || null,
-        startsAt: values.startsAt.trim() ? new Date(values.startsAt.trim()).toISOString() : null,
-        endsAt: values.endsAt.trim() ? new Date(values.endsAt.trim()).toISOString() : null,
+        startsAt: vnLocalToUtcIso(values.startsAt),
+        endsAt: vnLocalToUtcIso(values.endsAt),
         budgetVnd: values.budgetVnd.trim() ? Number(values.budgetVnd.trim()) : null
       }),
     onSuccess: async (updated) => {
@@ -530,16 +529,6 @@ export function CampaignsTab({
     }));
   };
 
-  const toggleProduct = (productId: string) => {
-    setSelectedProductIds((prev) => {
-      const base = prev ?? (activeDetail ? activeDetail.products.map((p) => p.productId) : []);
-      return base.includes(productId)
-        ? base.filter((id) => id !== productId)
-        : [...base, productId];
-    });
-  };
-
-  const catalogProducts = productsQuery.data?.items ?? [];
   const campaignItems = campaignsQuery.data?.items ?? [];
   const totalCampaigns = Number(campaignsQuery.data?.totalItems ?? 0);
 
@@ -1066,50 +1055,14 @@ export function CampaignsTab({
                   )}
 
                   {canReadCatalog ? (
-                    productsQuery.isPending ? (
-                      <InlineLoading label="Đang tải danh sách sản phẩm…" />
-                    ) : catalogProducts.length === 0 ? (
-                      <p className="text-xs text-[var(--muted)]">
-                        Chưa có sản phẩm nào trong danh mục.
-                      </p>
-                    ) : (
-                      <div
-                        className="flex flex-wrap gap-2"
-                        role="group"
-                        aria-label="Chọn sản phẩm gắn chiến dịch"
-                      >
-                        {catalogProducts
-                          .filter(
-                            (product): product is typeof product & { id: string } =>
-                              Boolean(product.id)
-                          )
-                          .map((product) => {
-                            const checked = activeProductIds.includes(product.id);
-                            return (
-                              <label
-                                key={product.id}
-                                className={cn(
-                                  "inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                                  checked
-                                    ? "border-[var(--primary-border)] bg-[var(--primary-soft)] text-[var(--primary-ink)]"
-                                    : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-2)] hover:bg-[var(--canvas)]",
-                                  (detailIsTerminal || putProductsMutation.isPending) &&
-                                    "cursor-not-allowed opacity-60"
-                                )}
-                              >
-                                <input
-                                  type="checkbox"
-                                  disabled={detailIsTerminal || putProductsMutation.isPending}
-                                  checked={checked}
-                                  onChange={() => toggleProduct(product.id)}
-                                  className="h-3.5 w-3.5 rounded border-[var(--border)] accent-[var(--primary)]"
-                                />
-                                <span>{product.name}</span>
-                              </label>
-                            );
-                          })}
-                      </div>
-                    )
+                    <CampaignProducts
+                      key={activeDetail.id}
+                      ids={activeProductIds}
+                      saved={activeDetail.products}
+                      readOnly={detailIsTerminal}
+                      pending={putProductsMutation.isPending}
+                      onChange={setSelectedProductIds}
+                    />
                   ) : activeDetail.products.length === 0 ? (
                     <p className="text-xs text-[var(--muted)]">
                       Chưa gắn sản phẩm nào (cần quyền{" "}

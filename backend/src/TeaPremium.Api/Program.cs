@@ -249,6 +249,7 @@ app.MapAdminReferrals();
 app.MapAdminVouchers();
 app.MapFinanceReports();
 app.MapDashboard();
+app.MapSystemMessages();
 
 app.Run();
 

@@ -632,6 +632,97 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             await AssertProblemAsync(expiredRes, HttpStatusCode.UnprocessableEntity, "review_token_invalid");
     }
 
+    [Fact]
+    public async Task ReviewInvitationIsOneEmailPerOrderAndSkipsCustomersWhoAskedNotToBeContacted()
+    {
+        var start = new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTestClock(start);
+        var smtp = new CapturingSmtpTransport();
+        await using var app = await CreateHarnessAsync(clock, smtp);
+        var seeded = await SeedCatalogAndDeliveredOrdersAsync(app, start.UtcDateTime);
+
+        var secondLineId = Guid.CreateVersion7();
+        var variantId = Guid.CreateVersion7();
+        await using (var db = app.OwnerContext())
+        {
+            var first = await db.Set<OrderLine>().AsNoTracking().SingleAsync(x => x.Id == seeded.OrderLineAId);
+            db.Set<Variant>().Add(new Variant
+            {
+                Id = variantId,
+                ProductId = first.ProductId,
+                Sku = "AT-RV-0001-250",
+                Name = "250ml",
+                PriceVnd = 3_500_000L,
+                Status = "active",
+                CreatedAt = start.UtcDateTime,
+                UpdatedAt = start.UtcDateTime
+            });
+            var second = MakeOrderLine(secondLineId, first.OrderId, variantId, first.ProductId, 1, 0);
+            second.Sku = "AT-RV-0001-250";
+            second.ProductName = "Ấm Thứ Hai Review";
+            db.Set<OrderLine>().Add(second);
+            await db.SaveChangesAsync();
+        }
+
+        // Customer B asked not to be contacted: the job must not even queue a message.
+        await app.ExecuteAsync("UPDATE crm.customers SET contact_status = 'do_not_contact' WHERE code = 'KH900002';");
+
+        using var job = new SendReviewRequestsJob(
+            app.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            app.Configuration,
+            app.Factory.Services.GetRequiredService<IHostEnvironment>(),
+            clock,
+            clock,
+            app.Factory.Services.GetRequiredService<ILogger<SendReviewRequestsJob>>());
+        Assert.True(await job.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(new SendReviewRequestsRunSummary(1, 1, 0, 0), job.LastCommittedSummary);
+
+        await using (var db = app.OwnerContext())
+        {
+            Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == NotificationContracts.DeliveryMessageType));
+            Assert.All(
+                await db.Set<OrderLine>().AsNoTracking().Where(x => x.Id == seeded.OrderLineAId || x.Id == secondLineId).ToArrayAsync(),
+                x => Assert.NotNull(x.ReviewRequestedAt));
+            Assert.Null((await db.Set<OrderLine>().AsNoTracking().SingleAsync(x => x.Id == seeded.OrderLineBId)).ReviewRequestedAt);
+        }
+
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(50, CancellationToken.None);
+
+        var email = Assert.Single(smtp.Sent);
+        Assert.Equal("buyer-a@example.invalid", email.ToEmail);
+        Assert.Contains("Ấm Văn Lộ Chu Nê Review", email.PlainTextBody, StringComparison.Ordinal);
+        Assert.Contains("Ấm Thứ Hai Review", email.PlainTextBody, StringComparison.Ordinal);
+        Assert.Equal(3, email.PlainTextBody.Split("/danh-gia/").Length);
+        Assert.True(await job.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(0, job.LastCommittedSummary!.CandidateCount);
+    }
+
+    [Fact]
+    public async Task QueuedReviewInvitationIsNotSentOnceTheCustomerAsksNotToBeContacted()
+    {
+        var start = new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTestClock(start);
+        var smtp = new CapturingSmtpTransport();
+        await using var app = await CreateHarnessAsync(clock, smtp);
+        await SeedCatalogAndDeliveredOrdersAsync(app, start.UtcDateTime);
+        using var job = new SendReviewRequestsJob(
+            app.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            app.Configuration,
+            app.Factory.Services.GetRequiredService<IHostEnvironment>(),
+            clock,
+            clock,
+            app.Factory.Services.GetRequiredService<ILogger<SendReviewRequestsJob>>());
+        Assert.True(await job.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(2, job.LastCommittedSummary!.SentCount);
+
+        await app.ExecuteAsync("UPDATE crm.customers SET contact_status = 'do_not_contact' WHERE code = 'KH900002';");
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(50, CancellationToken.None);
+
+        Assert.Equal("buyer-a@example.invalid", Assert.Single(smtp.Sent).ToEmail);
+    }
+
     private sealed record SeededReviewScenario(
         Guid ProductId,
         string ProductSlug,

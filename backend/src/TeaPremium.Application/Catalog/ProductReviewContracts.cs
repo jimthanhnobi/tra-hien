@@ -156,8 +156,9 @@ public sealed record CreateOrderLineReviewLinkCommand(
     Guid OrderLineId,
     Guid StaffId) : ICommand<OrderLineReviewLinkView>;
 
+/// <summary>One invitation email for every product of the order that can still be reviewed.</summary>
 public sealed record SendReviewRequestEmailCommand(
-    Guid OrderLineId) : ICommand<SendReviewRequestOutcome>;
+    Guid OrderId) : ICommand<SendReviewRequestOutcome>;
 
 public interface IProductReviewStore
 {
@@ -373,6 +374,6 @@ public sealed class SendReviewRequestEmailValidator : AbstractValidator<SendRevi
 {
     public SendReviewRequestEmailValidator()
     {
-        RuleFor(x => x.OrderLineId).NotEmpty();
+        RuleFor(x => x.OrderId).NotEmpty();
     }
 }

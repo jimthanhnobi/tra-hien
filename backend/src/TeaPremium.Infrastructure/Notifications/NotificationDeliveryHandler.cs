@@ -222,27 +222,13 @@ public sealed partial class NotificationDeliveryHandler(
             options.StoreBaseUrl);
     }
 
-    // P5-07 / BR-SEO-90 / GAP-P5-11: resolve live contact_email for eligible delivered web order line (skip returned/erased/already reviewed).
+    // P5-07 / BR-SEO-90 / GAP-P5-11: resolve live contact_email for eligible delivered web order line (skip returned/reviewed lines and customers who are not contactable).
     private async Task<string?> ResolveReviewRequestEmailAsync(
         NotificationDeliveryPayload delivery,
         ReviewRequestDelivery request,
         CancellationToken ct)
     {
-        var email = await (
-            from ol in db.Set<OrderLine>().AsNoTracking()
-            join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
-            join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
-            where ol.Id == request.OrderLineId
-                && o.Id == request.OrderId
-                && o.Origin == OrderOrigin.Web
-                && !o.IsBackfilled
-                && o.Status == OrderStatus.Delivered
-                && ol.ReturnedQuantity < ol.Quantity
-                && c.ContactStatus != "erased"
-                && c.MergedIntoCustomerId == null
-                && !db.Set<ProductReview>().AsNoTracking().Any(r => r.OrderLineId == ol.Id)
-            select o.ContactEmail)
-            .SingleOrDefaultAsync(ct);
+        var email = await EligibleReviewLines(request).Select(x => x.ContactEmail).FirstOrDefaultAsync(ct);
 
         return EmailSecurity.IsValidEmailAddress(email)
             && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
@@ -250,22 +236,54 @@ public sealed partial class NotificationDeliveryHandler(
             : null;
     }
 
+    private sealed class EligibleReviewLine
+    {
+        public Guid Id { get; init; }
+        public string OrderCode { get; init; } = "";
+        public string ProductName { get; init; } = "";
+        public string? ContactEmail { get; init; }
+    }
+
+    private IQueryable<EligibleReviewLine> EligibleReviewLines(ReviewRequestDelivery request)
+    {
+        var lineIds = request.Items.Select(x => x.OrderLineId).ToArray();
+        return from ol in db.Set<OrderLine>().AsNoTracking()
+               join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
+               join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
+               where lineIds.Contains(ol.Id)
+                   && o.Id == request.OrderId
+                   && o.Origin == OrderOrigin.Web
+                   && !o.IsBackfilled
+                   && o.Status == OrderStatus.Delivered
+                   && ol.ReturnedQuantity < ol.Quantity
+                   && c.ContactStatus == "active"
+                   && c.MergedIntoCustomerId == null
+                   && !db.Set<ProductReview>().AsNoTracking().Any(r => r.OrderLineId == ol.Id)
+               select new EligibleReviewLine
+               {
+                   Id = ol.Id,
+                   OrderCode = o.Code,
+                   ProductName = ol.ProductName,
+                   ContactEmail = o.ContactEmail
+               };
+    }
+
     private async Task<RenderedCustomerEmail> RenderReviewRequestEmailAsync(
         ReviewRequestDelivery request,
         CancellationToken ct)
     {
-        var row = await (
-            from ol in db.Set<OrderLine>().AsNoTracking()
-            join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
-            where ol.Id == request.OrderLineId && o.Id == request.OrderId
-            select new { o.Code, ol.ProductName })
-            .SingleOrDefaultAsync(ct)
-            ?? throw new NotificationDeliveryException("review_request_order_line_unavailable");
+        var rows = await EligibleReviewLines(request).ToDictionaryAsync(x => x.Id, ct);
+        if (rows.Count == 0)
+        {
+            throw new NotificationDeliveryException("review_request_order_line_unavailable");
+        }
 
         return NotificationTemplates.RenderReviewRequestCustomer(
-            row.Code,
-            row.ProductName,
-            request.ProtectedToken,
+            rows.Values.First().OrderCode,
+            request.Items
+                .Where(x => rows.ContainsKey(x.OrderLineId))
+                .Select(x => new ReviewInvitationProduct(rows[x.OrderLineId].ProductName, x.ProtectedToken))
+                .ToArray(),
             options.StoreBaseUrl);
     }
 

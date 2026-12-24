@@ -1,6 +1,25 @@
 import type { components } from "@teapremium/api-client";
 import { AdminApi, ApiError } from "./api";
 import type { WaterfallBar } from "./finance-utils";
+import { fromVnDateTimeLocal } from "./inventory-forms";
+import { resolveStorePublicBaseUrl } from "./store-url";
+
+export { resolveStorePublicBaseUrl };
+
+/** Milliseconds of a date-time field typed as Vietnam time; NaN when it is not a valid date-time. */
+export function vnLocalMs(value: string): number {
+  try {
+    const iso = fromVnDateTimeLocal(value);
+    return iso ? Date.parse(iso) : Number.NaN;
+  } catch {
+    return Number.NaN;
+  }
+}
+
+/** UTC instant for a date-time field typed as Vietnam time; null when the field is empty. */
+export function vnLocalToUtcIso(value: string): string | null {
+  return value.trim() ? new Date(vnLocalMs(value)).toISOString() : null;
+}
 
 type Schemas = components["schemas"];
 export type TrackingLinkView = Schemas["TrackingLinkView"];
@@ -337,8 +356,8 @@ export function validateVoucherForm(
 
   const startsTrimmed = values.startsAt.trim();
   const endsTrimmed = values.endsAt.trim();
-  const startsMs = startsTrimmed ? Date.parse(startsTrimmed) : Number.NaN;
-  const endsMs = endsTrimmed ? Date.parse(endsTrimmed) : Number.NaN;
+  const startsMs = startsTrimmed ? vnLocalMs(startsTrimmed) : Number.NaN;
+  const endsMs = endsTrimmed ? vnLocalMs(endsTrimmed) : Number.NaN;
   if (!startsTrimmed || Number.isNaN(startsMs)) {
     errors.startsAt = "Vui lòng chọn thời điểm bắt đầu hợp lệ.";
   }
@@ -380,8 +399,8 @@ export function buildCreateVoucherPayload(values: VoucherFormValues): CreateVouc
     usageLimit: values.usageLimit.trim() ? Number(values.usageLimit.trim()) : null,
     perCustomerLimit: Number(values.perCustomerLimit.trim()),
     boundCustomerId: values.boundCustomerId.trim() || null,
-    startsAt: new Date(values.startsAt.trim()).toISOString(),
-    endsAt: new Date(values.endsAt.trim()).toISOString(),
+    startsAt: new Date(vnLocalMs(values.startsAt)).toISOString(),
+    endsAt: new Date(vnLocalMs(values.endsAt)).toISOString(),
     status: values.status
   };
 }
@@ -402,8 +421,8 @@ export function buildPatchVoucherPayload(
     usageLimit: values.usageLimit.trim() ? Number(values.usageLimit.trim()) : null,
     perCustomerLimit: Number(values.perCustomerLimit.trim()),
     boundCustomerId: values.boundCustomerId.trim() || null,
-    startsAt: new Date(values.startsAt.trim()).toISOString(),
-    endsAt: new Date(values.endsAt.trim()).toISOString(),
+    startsAt: new Date(vnLocalMs(values.startsAt)).toISOString(),
+    endsAt: new Date(vnLocalMs(values.endsAt)).toISOString(),
     status: values.status
   };
 }
@@ -478,7 +497,7 @@ export function validateTrackingLinkForm(
 
   const trimmedExpires = values.expiresAt.trim();
   if (trimmedExpires) {
-    const parsed = Date.parse(trimmedExpires);
+    const parsed = vnLocalMs(trimmedExpires);
     if (Number.isNaN(parsed)) {
       errors.expiresAt = "Thời điểm hết hạn không hợp lệ.";
     } else if (mode === "create" && parsed <= Date.now()) {
@@ -538,8 +557,8 @@ export function validateCampaignForm(
 
   const startsTrimmed = values.startsAt.trim();
   const endsTrimmed = values.endsAt.trim();
-  const startsMs = startsTrimmed ? Date.parse(startsTrimmed) : Number.NaN;
-  const endsMs = endsTrimmed ? Date.parse(endsTrimmed) : Number.NaN;
+  const startsMs = startsTrimmed ? vnLocalMs(startsTrimmed) : Number.NaN;
+  const endsMs = endsTrimmed ? vnLocalMs(endsTrimmed) : Number.NaN;
   if (startsTrimmed && Number.isNaN(startsMs)) {
     errors.startsAt = "Thời điểm bắt đầu không hợp lệ.";
   }
@@ -630,21 +649,6 @@ export function buildCampaignFilterPayload(
   }
 
   return { ok: true, payload };
-}
-
-export function resolveStorePublicBaseUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_STORE_URL?.trim();
-  if (configured) {
-    try {
-      const parsed = new URL(configured);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.origin + parsed.pathname.replace(/\/+$/, "");
-      }
-    } catch {
-      // Fall back to canonical default below.
-    }
-  }
-  return "https://tratamgiao.vn";
 }
 
 /** Public storefront address without its scheme, for search and social previews. */

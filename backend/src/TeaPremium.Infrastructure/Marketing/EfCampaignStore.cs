@@ -447,7 +447,7 @@ public sealed partial class EfCampaignStore(
     {
         var campaign = await db.Set<Campaign>().AsNoTracking()
             .Where(c => c.Id == campaignId)
-            .Select(c => new { c.Id, c.MessageTemplate })
+            .Select(c => new { c.Id, c.MessageTemplate, c.Kind, c.Channel })
             .SingleOrDefaultAsync(ct);
         if (campaign is null)
         {
@@ -489,6 +489,8 @@ public sealed partial class EfCampaignStore(
                 x.c.FullName,
                 x.c.ZaloName,
                 x.c.PhoneE164,
+                x.c.ContactStatus,
+                x.c.MergedIntoCustomerId,
                 x.r.Status,
                 TrackingLinkCode = x.l.Code,
                 x.l.TargetPath,
@@ -499,22 +501,26 @@ public sealed partial class EfCampaignStore(
             })
             .ToArrayAsync(ct);
 
+        var consents = await LoadConsentsAsync(rows.Select(x => x.CustomerId).ToArray(), campaign.Channel, ct);
+
         var items = rows.Select(x =>
         {
+            var contactable = IsContactable(
+                campaign.Kind, campaign.Channel, x.ContactStatus, x.MergedIntoCustomerId, consents.GetValueOrDefault(x.CustomerId));
             var trackingUrl = CampaignRules.BuildTrackingUrl(notificationOptions.StoreBaseUrl, x.TrackingLinkCode);
             var renderedMessage = CampaignRules.RenderMessageTemplate(
                 campaign.MessageTemplate,
                 x.FullName,
                 trackingUrl,
                 productNames);
-            var zaloUrl = CampaignRules.BuildZaloUrl(x.PhoneE164);
+            var zaloUrl = contactable ? CampaignRules.BuildZaloUrl(x.PhoneE164) : null;
 
             return new CampaignRecipientItemView(
                 x.Id,
                 x.CustomerId,
                 x.CustomerCode,
                 x.FullName,
-                x.ZaloName,
+                contactable ? x.ZaloName : null,
                 x.Status,
                 x.TrackingLinkCode,
                 trackingUrl,
@@ -524,7 +530,8 @@ public sealed partial class EfCampaignStore(
                 zaloUrl,
                 ToOffset(x.SentAt),
                 x.SentBy,
-                x.SkipReason);
+                x.SkipReason,
+                contactable);
         }).ToArray();
 
         return new CampaignRecipientPage(items, page, pageSize, total);
@@ -687,7 +694,8 @@ public sealed partial class EfCampaignStore(
             CampaignRules.BuildZaloUrl(liveCustomer.PhoneE164),
             ToOffset(recipient.SentAt),
             recipient.SentBy,
-            recipient.SkipReason));
+            recipient.SkipReason,
+            Contactable: true));
     }
 
     public async Task<Result<CampaignRecipientItemView>> SkipRecipientAsync(
@@ -759,10 +767,15 @@ public sealed partial class EfCampaignStore(
                 c.FullName,
                 c.ZaloName,
                 c.PhoneE164,
+                c.ContactStatus,
+                c.MergedIntoCustomerId,
                 TrackingLinkCode = l.Code,
                 l.TargetPath,
                 l.ClickCount
             }).SingleAsync(ct);
+        var consents = await LoadConsentsAsync([recipient.CustomerId], campaign.Channel, ct);
+        var contactable = IsContactable(
+            campaign.Kind, campaign.Channel, detail.ContactStatus, detail.MergedIntoCustomerId, consents.GetValueOrDefault(recipient.CustomerId));
 
         var productNames = await LoadCampaignProductNamesAsync(campaignId, ct);
         var trackingUrl = CampaignRules.BuildTrackingUrl(notificationOptions.StoreBaseUrl, detail.TrackingLinkCode);
@@ -777,17 +790,58 @@ public sealed partial class EfCampaignStore(
             recipient.CustomerId,
             detail.CustomerCode,
             detail.FullName,
-            detail.ZaloName,
+            contactable ? detail.ZaloName : null,
             recipient.Status,
             detail.TrackingLinkCode,
             trackingUrl,
             detail.TargetPath,
             detail.ClickCount,
             renderedMessage,
-            CampaignRules.BuildZaloUrl(detail.PhoneE164),
+            contactable ? CampaignRules.BuildZaloUrl(detail.PhoneE164) : null,
             ToOffset(recipient.SentAt),
             recipient.SentBy,
-            recipient.SkipReason));
+            recipient.SkipReason,
+            contactable));
+    }
+
+    /// <summary>Same live gate as mark-sent, so the list never offers a customer who has since withdrawn.</summary>
+    private static bool IsContactable(
+        string campaignKind,
+        string campaignChannel,
+        string contactStatus,
+        Guid? mergedIntoCustomerId,
+        Dictionary<(string Channel, string Purpose), string>? consents)
+        => mergedIntoCustomerId is null
+            && string.Equals(contactStatus, "active", StringComparison.Ordinal)
+            && CampaignRules.SatisfiesConsentGate(campaignKind, campaignChannel, consents ?? []);
+
+    private async Task<Dictionary<Guid, Dictionary<(string Channel, string Purpose), string>>> LoadConsentsAsync(
+        Guid[] customerIds,
+        string channel,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, Dictionary<(string Channel, string Purpose), string>>();
+        if (customerIds.Length == 0)
+        {
+            return result;
+        }
+
+        var rows = await db.Set<Consent>().AsNoTracking()
+            .Where(c => customerIds.Contains(c.CustomerId) && c.Channel == channel)
+            .Select(c => new { c.CustomerId, c.Channel, c.Purpose, c.Status })
+            .ToArrayAsync(ct);
+        foreach (var row in rows)
+        {
+            if (!result.TryGetValue(row.CustomerId, out var map))
+            {
+                map = [];
+                result[row.CustomerId] = map;
+            }
+
+            map[(row.Channel, row.Purpose)] = row.Status;
+        }
+
+        return result;
     }
 
     private async Task<bool> HasCareMessageSinceAsync(Guid customerId, DateTime careCutoff, CancellationToken ct)
@@ -959,25 +1013,7 @@ public sealed partial class EfCampaignStore(
                 .ToArrayAsync(ct))
                 .ToHashSet();
 
-        var consentsByCustomer = new Dictionary<Guid, Dictionary<(string Channel, string Purpose), string>>();
-        if (activeIds.Length > 0)
-        {
-            var consentRows = await db.Set<Consent>().AsNoTracking()
-                .Where(c => activeIds.Contains(c.CustomerId) && c.Channel == campaign.Channel)
-                .Select(c => new { c.CustomerId, c.Channel, c.Purpose, c.Status })
-                .ToArrayAsync(ct);
-
-            foreach (var row in consentRows)
-            {
-                if (!consentsByCustomer.TryGetValue(row.CustomerId, out var map))
-                {
-                    map = [];
-                    consentsByCustomer[row.CustomerId] = map;
-                }
-
-                map[(row.Channel, row.Purpose)] = row.Status;
-            }
-        }
+        var consentsByCustomer = await LoadConsentsAsync(activeIds, campaign.Channel, ct);
 
         var careSentWithin180 = new HashSet<Guid>();
         if (activeIds.Length > 0 && string.Equals(campaign.Kind, "care", StringComparison.Ordinal))

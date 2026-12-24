@@ -82,6 +82,73 @@ export function uncertainWrite(error: unknown) {
     || error.code === "idempotency_key_reused" || error.code === "idempotency_in_progress";
 }
 
+const notSellableReasons: Readonly<Record<string, string>> = {
+  product_not_active: "sản phẩm chưa mở bán hoặc đã ngừng bán",
+  variant_not_active: "biến thể đang tắt",
+  price_not_sellable: "chưa có giá bán hợp lệ",
+  not_found: "không còn trong danh mục"
+};
+const orderFieldCodes: Readonly<Record<string, string>> = {
+  discount_note_required: "Nhập lý do giảm giá.",
+  invalid_phone: "Số điện thoại người nhận chưa hợp lệ.",
+  ward_required: "Chọn hoặc nhập phường/xã.",
+  invalid_address_location: "Tỉnh/Thành phố hoặc Phường/Xã không hợp lệ hoặc đã ngừng hoạt động."
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function stockDetail(raw: string) {
+  try {
+    const item = asRecord(JSON.parse(raw));
+    const available = Number(item.available);
+    if (typeof item.sku !== "string" || !Number.isSafeInteger(available)) return null;
+    return available > 0 ? `${item.sku}: chỉ còn bán thêm được ${available}.` : `${item.sku}: đã hết hàng.`;
+  } catch {
+    return null;
+  }
+}
+
+/** Details of a refused order in words staff can act on; never the raw server values. */
+export function orderErrorDetails(error: ApiError): { message: string; details: string[] } | null {
+  const values = Object.values(error.fields).flat();
+  if (error.code === "out_of_stock") {
+    return {
+      message: "Không đủ hàng để giữ cho đơn này. Giảm số lượng hoặc bỏ sản phẩm rồi lưu lại.",
+      details: values.map(stockDetail).filter(detail => detail !== null)
+    };
+  }
+  if (error.code === "variant_not_sellable") {
+    const items = Array.isArray(error.data.items) ? error.data.items.map(asRecord) : [];
+    return {
+      message: "Đơn có sản phẩm chưa bán được. Bỏ sản phẩm đó hoặc mở bán rồi lưu lại.",
+      details: items.map(item => {
+        const reason = notSellableReasons[String(item.reason)] ?? "không bán được";
+        return `${typeof item.sku === "string" ? item.sku : "Một sản phẩm"}: ${reason}.`;
+      })
+    };
+  }
+  if (values.some(value => orderFieldCodes[value])) {
+    return { message: error.message, details: values.map(value => orderFieldCodes[value] ?? value) };
+  }
+  return null;
+}
+
+/** Why a variant cannot be put on an order (BR-CAT-15); null when it can. */
+export function notSellableReason(
+  productStatus: string | null | undefined,
+  variantStatus: string | null | undefined,
+  priceVnd: number | string | null | undefined
+): string | null {
+  if (productStatus === "archived") return "Đã ngừng bán";
+  if (productStatus !== "active") return "Chưa mở bán";
+  if (variantStatus !== "active") return "Biến thể đang tắt";
+  const price = Number(priceVnd ?? 0);
+  if (!Number.isSafeInteger(price) || price < 1 || price > 10_000_000_000) return "Chưa có giá bán";
+  return null;
+}
+
 export const orderErrors: Readonly<Record<string, string>> = {
   order_recovery_storage_unavailable: "Trình duyệt chưa thể lưu hoặc điều phối thao tác giữa các tab. Kiểm tra lưu trữ trước khi gửi.",
   order_actor_changed: "Tài khoản đã thay đổi. Hãy đối chiếu yêu cầu của tài khoản đã gửi ban đầu.",
