@@ -1,4 +1,5 @@
 using System.Text.Json;
+using TeaPremium.Application.Crm;
 using TeaPremium.Application.Media;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
@@ -23,11 +24,12 @@ public sealed record PublicMarketingSettings(bool AttributionRequiresCookieConse
 
 public sealed record PublicSettings(PublicSiteSettings Site, string[] PaymentMethodsEnabled,
     long ShippingFlatFeeVnd, long? ShippingFreeThresholdVnd, PublicSeoSettings Seo, int ReturnsWindowDays,
-    PublicMarketingSettings Marketing);
+    PublicMarketingSettings Marketing, bool GoogleLoginEnabled);
 
 public sealed record GetPublicSettings : IQuery<PublicSettings>;
 
-public sealed class GetPublicSettingsHandler(ISettingsStore store, IPublicImageAssets media)
+public sealed class GetPublicSettingsHandler(ISettingsStore store, IPublicImageAssets media,
+    IGoogleOAuthProvider google)
     : IQueryHandler<GetPublicSettings, PublicSettings>
 {
     private const string Name = "site.name";
@@ -123,6 +125,7 @@ public sealed class GetPublicSettingsHandler(ISettingsStore store, IPublicImageA
             Read<long?>(FreeThreshold),
             seo,
             Read<int>(ReturnsWindow),
-            marketing));
+            marketing,
+            google.IsConfigured));
     }
 }

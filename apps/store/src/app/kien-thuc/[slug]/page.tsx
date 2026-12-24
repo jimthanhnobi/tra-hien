@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { StoreImage } from "@/components/store-image";
 import { assertFoundOrThrow, getPublicSettings, getStoreArticle } from "@/lib/server-api";
 import { resolveSiteUrl } from "@/lib/seo/config";
-import { buildStoreMetadata, trimWordsToLimit } from "@/lib/seo/metadata";
+import { buildMissingMetadata, buildStoreMetadata, trimWordsToLimit } from "@/lib/seo/metadata";
 import { buildBlogPostingJsonLd, buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { availabilityLabel, formatDateVn, formatVnd, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -23,7 +23,7 @@ export async function generateMetadata({
     getStoreArticle(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Bài viết không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Bài viết không tồn tại");
   const { article } = res.data;
   return buildStoreMetadata({
     title: res.data.seoTitle?.trim() || trimWordsToLimit(article.title, 60),

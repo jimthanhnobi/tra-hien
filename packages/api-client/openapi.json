@@ -15781,6 +15781,9 @@
       },
       "PublicSettings": {
         "properties": {
+          "googleLoginEnabled": {
+            "type": "boolean"
+          },
           "marketing": {
             "$ref": "#/components/schemas/PublicMarketingSettings"
           },
@@ -15829,7 +15832,8 @@
           "shippingFreeThresholdVnd",
           "seo",
           "returnsWindowDays",
-          "marketing"
+          "marketing",
+          "googleLoginEnabled"
         ],
         "type": "object"
       },

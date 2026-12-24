@@ -2,7 +2,7 @@ namespace TeaPremium.IntegrationTests.OpenApi;
 
 public sealed class OpenApiStoreContractTests
 {
-    private static readonly string[] PublicSettingsFields = ["marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] PublicSettingsFields = ["googleLoginEnabled", "marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
     public async Task StorePublishesThirtyOperationsAndPublicSchemas()

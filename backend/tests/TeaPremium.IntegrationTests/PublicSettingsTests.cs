@@ -2,7 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TeaPremium.Application.Settings;
+using TeaPremium.Infrastructure.Crm;
 
 namespace TeaPremium.IntegrationTests;
 
@@ -12,12 +16,33 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
     private static readonly string[] DefaultPayments = ["cod", "bank_transfer"];
     private static readonly string[] CodOnly = ["cod"];
     private static readonly string[] ShopEmails = ["private@example.test"];
-    private static readonly string[] PublicFields = ["marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] PublicFields = ["googleLoginEnabled", "marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
     private static readonly string[] MarketingFields = ["attributionRequiresCookieConsent"];
     private static readonly string[] SiteFields =
         ["address", "defaultOgAssetId", "defaultOgUrl", "facebookUrl", "faviconAssetId", "hotline", "logoAssetId", "logoUrl", "name", "openingHours", "zaloUrl"];
     private static readonly string[] SeoFields =
         ["brandName", "ga4MeasurementId", "handlingDays", "siteIndexable", "soldUniqueKeepDays", "transitDays"];
+
+    [Theory]
+    [InlineData("synthetic-secret", true)]
+    [InlineData("", false)]
+    public async Task GoogleLoginIsAnnouncedOnlyWhenFullyConfigured(string secret, bool expected)
+    {
+        // The provider reads its settings once, when the host starts, so this test needs a host of its own.
+        var google = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["GOOGLE_CLIENT_ID"] = "synthetic-client",
+            ["GOOGLE_CLIENT_SECRET"] = secret,
+            ["GOOGLE_REDIRECT_URI"] = "https://shop.example.test/api/v1/account/auth/google/callback"
+        }).Build();
+        await using var h = await P009Harness.CreateAsync(fixture, services =>
+            services.Replace(ServiceDescriptor.Singleton(GoogleOAuthOptions.Bind(google))));
+        using var client = h.Factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new("https://localhost") });
+        var payload = await client.GetStringAsync(Path);
+        using var json = JsonDocument.Parse(payload);
+        Assert.Equal(expected, json.RootElement.GetProperty("googleLoginEnabled").GetBoolean());
+        Assert.DoesNotContain("synthetic-", payload, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task AnonymousReadsDefaultsAndSeesAuditedAdminUpdatesThroughExplicitAllowlist()
@@ -44,6 +69,7 @@ public sealed class PublicSettingsTests(PlatformDatabaseFixture fixture) : IClas
         Assert.Equal(new PublicDaysRange(1, 5), defaults.Seo.TransitDays);
         Assert.False(defaults.Marketing.AttributionRequiresCookieConsent);
         Assert.Null(defaults.Site.Name);
+        Assert.False(defaults.GoogleLoginEnabled);
 
         await h.LoginAsync();
         var logo = Guid.NewGuid();

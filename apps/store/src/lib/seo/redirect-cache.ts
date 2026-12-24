@@ -8,8 +8,11 @@ export const REDIRECT_CACHE_DEFAULT_MAX_ENTRIES = 1000;
 
 const GLOBAL_STORE_SYMBOL = Symbol.for("teapremium.store.redirectCache");
 
+const GENERATION_SYMBOL = Symbol.for("teapremium.store.redirectCacheGeneration");
+
 type GlobalWithRedirectCache = typeof globalThis & {
   [GLOBAL_STORE_SYMBOL]?: Map<string, RedirectCacheEntry>;
+  [GENERATION_SYMBOL]?: number;
 };
 
 function getCacheMap(): Map<string, RedirectCacheEntry> {
@@ -46,8 +49,13 @@ export function setCachedRedirect(
     now?: number;
     ttlMs?: number;
     maxEntries?: number;
+    /** Value of getRedirectCacheGeneration() when the lookup began; a later clear makes the answer stale. */
+    generation?: number;
   }
 ): void {
+  if (options?.generation !== undefined && options.generation !== getRedirectCacheGeneration()) {
+    return;
+  }
   const now = options?.now ?? Date.now();
   const ttlMs = options?.ttlMs ?? REDIRECT_CACHE_DEFAULT_TTL_MS;
   const maxEntries = options?.maxEntries ?? REDIRECT_CACHE_DEFAULT_MAX_ENTRIES;
@@ -70,7 +78,13 @@ export function setCachedRedirect(
   });
 }
 
+/** Rises on every clear. */
+export function getRedirectCacheGeneration(): number {
+  return (globalThis as GlobalWithRedirectCache)[GENERATION_SYMBOL] ?? 0;
+}
+
 export function clearRedirectCache(): void {
+  (globalThis as GlobalWithRedirectCache)[GENERATION_SYMBOL] = getRedirectCacheGeneration() + 1;
   getCacheMap().clear();
 }
 

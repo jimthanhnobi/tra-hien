@@ -25273,6 +25273,7 @@ export interface components {
             transitDays: components["schemas"]["PublicDaysRange"];
         };
         PublicSettings: {
+            googleLoginEnabled: boolean;
             marketing: components["schemas"]["PublicMarketingSettings"];
             paymentMethodsEnabled: string[];
             /** Format: int32 */

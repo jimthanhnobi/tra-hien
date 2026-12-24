@@ -5,7 +5,8 @@ import {
   type StoreSitemapEntry,
   type StoreSitemapType
 } from "@/lib/server-api";
-import { isSiteIndexable, resolveSiteUrl } from "@/lib/seo/config";
+import { isSiteIndexable, isSiteIndexableUnknown, resolveSiteUrl } from "@/lib/seo/config";
+import { outageResponse } from "@/lib/upstream-outage";
 
 const XML_HEADER = '<?xml version="1.0" encoding="UTF-8"?>';
 const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
@@ -95,8 +96,14 @@ export function renderChildSitemapXml(
   return `${XML_HEADER}\n${openTag}\n${urls}\n</urlset>\n`;
 }
 
+/** An empty sitemap would tell crawlers the pages are gone, so an outage answers 503 instead. */
+function sitemapUnavailable(): Response {
+  return outageResponse("Sitemap upstream unavailable.", "text/plain; charset=utf-8");
+}
+
 export async function renderSitemapIndexResponse(): Promise<Response> {
   const settings = await getPublicSettings();
+  if (isSiteIndexableUnknown(settings)) return sitemapUnavailable();
   const siteIndexable = isSiteIndexable(settings);
   const xml = renderSitemapIndexXml(resolveSiteUrl(), siteIndexable);
   return new Response(xml, {
@@ -110,8 +117,10 @@ export async function renderSitemapIndexResponse(): Promise<Response> {
 
 export async function renderChildSitemapResponse(type: StoreSitemapType): Promise<Response> {
   const settings = await getPublicSettings();
+  if (isSiteIndexableUnknown(settings)) return sitemapUnavailable();
   const siteIndexable = isSiteIndexable(settings);
-  const entries = siteIndexable ? (await getStoreSitemapData(type)).data ?? [] : [];
+  const entries = siteIndexable ? (await getStoreSitemapData(type)).data : [];
+  if (!entries) return sitemapUnavailable();
   const xml = renderChildSitemapXml(resolveSiteUrl(), type, entries, siteIndexable);
   return new Response(xml, {
     status: 200,

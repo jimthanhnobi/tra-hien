@@ -61,6 +61,12 @@ export function isSiteIndexable(settings?: PublicSettings | null): boolean {
   return settings?.seo?.siteIndexable === true;
 }
 
+/** True when neither the environment nor the API can say whether the site is indexable. */
+export function isSiteIndexableUnknown(settings: PublicSettings | null): boolean {
+  const raw = process.env.SITE_INDEXABLE?.trim().toLowerCase();
+  return !settings && !["true", "1", "false", "0"].includes(raw ?? "");
+}
+
 /** Lettering set beside the logo mark; every other place uses the full brand name. */
 export const LOGO_WORDMARK = "TÂM GIAO";
 
@@ -118,6 +124,18 @@ export function isCanonicalPublicLookupPath(pathname: string): boolean {
   }
   const segments = pathname.slice(1).split("/");
   return segments.length > 0 && segments.every((seg) => CANONICAL_SEGMENT_RE.test(seg));
+}
+
+const TRACKING_PARAM_RE = /^(utm_[a-z_]+|gclid|gbraid|wbraid|dclid|gclsrc|srsltid|fbclid|ttclid|msclkid|zarsrc)$/i;
+
+/**
+ * For a 301 target: campaign parameters survive (they never change the canonical, BR-SEO-02),
+ * anything else belonged to the old page (page number, filter, variant) and is dropped.
+ */
+export function copyTrackingParams(from: URLSearchParams, to: URLSearchParams): void {
+  for (const [name, value] of from) {
+    if (TRACKING_PARAM_RE.test(name)) to.append(name, value);
+  }
 }
 
 export function isSafeInternalRedirectPath(targetPath: string | null | undefined): targetPath is string {

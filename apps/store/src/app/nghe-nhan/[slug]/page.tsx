@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { StoreImage } from "@/components/store-image";
 import {
   assertFoundOrThrow,
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreArtisan,
   getStoreProducts
@@ -14,7 +15,7 @@ import {
   type RawSearchParams
 } from "@/lib/catalog-query";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -39,7 +40,7 @@ export async function generateMetadata({
     getStoreArtisan(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Nghệ nhân không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Nghệ nhân không tồn tại");
   const brand = resolveBrandName(settings);
   const title = res.data.seo.title?.trim() || appendBrandIfFits(`Nghệ nhân ${res.data.name}`, brand, 60);
   return buildStoreMetadata({
@@ -78,6 +79,7 @@ export default async function ArtisanDetailPage({
   ]);
 
   const artisan = assertFoundOrThrow(artisanRes, `nghệ nhân ${slug}`, notFound);
+  assertUpstreamAvailable(productsRes, `sản phẩm của nghệ nhân ${slug}`);
   const productPage = productsRes.data;
   const totalItems = toNumber(productPage?.totalItems);
   const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;

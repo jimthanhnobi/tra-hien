@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getStoreReviewRequest } from "@/lib/server-api";
+import { getStoreReviewRequest, isUpstreamOutage } from "@/lib/server-api";
 import { ReviewSubmitClient } from "@/components/review-submit-client";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +22,27 @@ export default async function ReviewSubmissionPage({
   const { token: rawToken } = await params;
   const token = decodeURIComponent(rawToken);
   const res = await getStoreReviewRequest(token);
+
+  if (isUpstreamOutage(res)) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-6 rounded-none border border-[#EAEAEA] bg-white p-8">
+        <h1 className="text-2xl font-bold text-[#0A0A0A]">Chưa kiểm tra được liên kết đánh giá</h1>
+        <p data-testid="review-check-failed" className="text-sm leading-relaxed text-[#474747]">
+          Hệ thống đang gián đoạn nên chưa mở được liên kết của bạn. Liên kết có thể vẫn còn dùng được,
+          vui lòng thử lại sau ít phút.
+        </p>
+        <div>
+          {/* Plain link on purpose: a full reload asks the server again. */}
+          <a
+            href={`/danh-gia/${encodeURIComponent(token)}`}
+            className="inline-flex rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+          >
+            Thử lại
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   if (res.status !== 200 || !res.data) {
     return (

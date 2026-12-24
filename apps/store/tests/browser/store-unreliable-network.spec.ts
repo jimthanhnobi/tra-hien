@@ -89,6 +89,27 @@ test.describe("Đặt hàng và tài khoản khi mạng chập chờn", () => {
     expect(sent[1]).toEqual({ ...sent[0], mode: "replay-only" });
   });
 
+  for (const [name, part] of [["bị cắt giữa chừng", 0.5], ["bị rỗng", 0]] as const) {
+    test(`câu trả lời tạo đơn ${name}: hỏi lại đúng đơn đó, không gửi đơn thứ hai`, async ({ page }) => {
+      await openCheckout(page);
+      const sent: ReturnType<typeof sentOrder>[] = [];
+      let orderCode = "";
+      await page.route(ORDERS, async (route) => {
+        sent.push(sentOrder(route.request()));
+        if (sent.length > 1) return route.continue();
+        const answer = await (await route.fetch()).text();
+        orderCode = (JSON.parse(answer) as { orderCode: string }).orderCode;
+        return route.fulfill({ status: 201, contentType: "application/json", body: answer.slice(0, answer.length * part) });
+      });
+
+      await page.getByTestId("checkout-submit-btn").click();
+      await expect(page.getByTestId("checkout-error-banner")).toContainText("không tạo đơn trùng");
+      await page.getByTestId("checkout-submit-btn").click();
+      await expect(page).toHaveURL(new RegExp(`/dat-hang-thanh-cong/${orderCode}$`));
+      expect(sent).toEqual([sent[0], { ...sent[0], mode: "replay-only" }]);
+    });
+  }
+
   test("hết phiên khi hỏi lại đơn: khách vẫn có lối đi tiếp, không kẹt ở báo mất mạng", async ({ page }) => {
     await openCheckout(page);
     let sent = 0;

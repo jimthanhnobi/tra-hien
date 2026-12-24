@@ -9,7 +9,7 @@ import {
   getStoreAuthor
 } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProfilePageJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -23,6 +23,8 @@ import { RichHtml } from "@/components/rich-html";
 
 export const dynamic = "force-dynamic";
 
+const PAGE_SIZE = 12;
+
 export async function generateMetadata({
   params,
   searchParams
@@ -35,10 +37,11 @@ export async function generateMetadata({
   const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
   const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
   const [res, settings] = await Promise.all([
-    getStoreAuthor(slug),
+    // The same read as the page, so both get the same answer.
+    getStoreAuthor(slug, page, PAGE_SIZE),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Tác giả không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Tác giả không tồn tại");
   const brand = resolveBrandName(settings);
   const desc = res.data.jobTitle
     ? `${res.data.name} – ${res.data.jobTitle} tại ${brand}.`
@@ -68,13 +71,12 @@ export default async function AuthorDetailPage({
   const raw = await searchParams;
   const rawPage = typeof raw.trang === "string" ? raw.trang : "1";
   const page = /^\d+$/.test(rawPage) && Number(rawPage) > 0 ? Number(rawPage) : 1;
-  const pageSize = 12;
 
-  const res = await getStoreAuthor(slug, page, pageSize);
+  const res = await getStoreAuthor(slug, page, PAGE_SIZE);
   const author = assertFoundOrThrow(res, `tác giả ${slug}`, notFound);
   const articles = author.articles.items;
   const totalItems = toNumber(author.articles.totalItems);
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
   if (page > totalPages) {
     notFound();
   }

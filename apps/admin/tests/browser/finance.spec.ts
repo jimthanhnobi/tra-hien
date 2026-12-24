@@ -830,6 +830,7 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
   await expect(page.getByText(/Vận đơn chưa nhập chi phí vận chuyển/)).toBeVisible();
   await expect(page.getByText(/Cảnh báo bổ trợ \(G16\)/)).toBeVisible();
+  await expect(page.getByText(/chưa tính giá vốn của số hàng này/)).toBeVisible();
   await expect(page.getByRole("img", { name: /Biểu đồ thác Lãi \/ Lỗ/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /NP Lãi ròng/ })).toContainText("2.000.000 ₫");
 

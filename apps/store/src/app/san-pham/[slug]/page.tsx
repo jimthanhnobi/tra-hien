@@ -21,7 +21,7 @@ import {
   getStoreProducts
 } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, buildProductTitle, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd, buildProductJsonLd } from "@/lib/seo/jsonld";
 import { availabilityLabel, formatAttributeValue, formatVnd, toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -47,7 +47,7 @@ export async function generateMetadata({
     getStoreProductDetail(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Sản phẩm không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Sản phẩm không tồn tại");
   const product = res.data;
   const brand = resolveBrandName(settings);
   const representative = product.variants[0];

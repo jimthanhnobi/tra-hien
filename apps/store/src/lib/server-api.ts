@@ -1,5 +1,6 @@
 import { cache } from "react";
 import type { components } from "@teapremium/api-client";
+import { isUpstreamOutageStatus, markPageOutage } from "@/lib/upstream-outage";
 
 export type PublicSettings = components["schemas"]["PublicSettings"];
 export type PublicSeoSettings = components["schemas"]["PublicSeoSettings"];
@@ -61,6 +62,11 @@ export type ServerFetchResult<T> = {
   unreachable?: boolean;
 };
 
+/** A read the API never answers must fail before the outage check in the proxy gives up. */
+export const STORE_READ_TIMEOUT_MS = 5_000;
+/** The sitemap and merchant feed reads cover the whole catalogue and are not behind that check. */
+export const STORE_EXPORT_TIMEOUT_MS = 30_000;
+
 export type ServerFetchOptions = {
   signal?: AbortSignal;
   revalidate?: number | false;
@@ -90,10 +96,23 @@ export function assertFoundOrThrow<T>(
   if (res.status === 404) {
     onNotFound();
   }
-  if (res.unreachable || res.status >= 500 || res.status >= 400 || !res.data) {
+  assertUpstreamAvailable(res, resource);
+  if (res.status >= 400 || !res.data) {
     throw new UpstreamUnavailableError(res.status, resource);
   }
   return res.data;
+}
+
+export function isUpstreamOutage(res: ServerFetchResult<unknown>): boolean {
+  return Boolean(res.unreachable) || isUpstreamOutageStatus(res.status);
+}
+
+/** Lists must fail in an outage instead of looking empty; a rejected filter (HTTP 400) stays an empty list. */
+export function assertUpstreamAvailable(res: ServerFetchResult<unknown>, resource: string): void {
+  if (isUpstreamOutage(res)) {
+    markPageOutage();
+    throw new UpstreamUnavailableError(res.status, resource);
+  }
 }
 
 export function resolveApiInternalBaseUrl(): string | null {
@@ -122,7 +141,7 @@ export async function serverStoreFetch<T>(
   const fetchInit: RequestInit & { next?: { revalidate?: number; tags?: string[] } } = {
     method: "GET",
     headers: { Accept: "application/json" },
-    signal: options?.signal
+    signal: options?.signal ?? AbortSignal.timeout(STORE_READ_TIMEOUT_MS)
   };
 
   if (useNoStore) {
@@ -193,7 +212,13 @@ export async function getStoreProducts(
   });
 }
 
-export async function getStoreProductDetail(slug: string): Promise<ServerFetchResult<StoreProductDetail>> {
+/*
+ * generateMetadata and the page both call the detail reads below. Next.js does not reliably share a fetch that has a
+ * signal. cache() always gives both the same answer; without it, a page that reads later than a failed metadata
+ * read ends as a 200 with noindex.
+ * cache() compares arguments by identity: pass plain values only.
+ */
+export const getStoreProductDetail = cache(async (slug: string): Promise<ServerFetchResult<StoreProductDetail>> => {
   return serverStoreFetch<StoreProductDetail>(
     `/api/v1/store/products/${encodeURIComponent(slug)}`,
     {
@@ -201,7 +226,7 @@ export async function getStoreProductDetail(slug: string): Promise<ServerFetchRe
       tags: [`product:${slug}`, "catalog"]
     }
   );
-}
+});
 
 export async function getStoreProductReviews(
   slug: string,
@@ -232,7 +257,7 @@ export async function getStoreReviewRequest(
   );
 }
 
-export async function getStoreCategory(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
+export const getStoreCategory = cache(async (slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> => {
   return serverStoreFetch<StoreTaxonomyDetail>(
     `/api/v1/store/categories/${encodeURIComponent(slug)}`,
     {
@@ -240,9 +265,9 @@ export async function getStoreCategory(slug: string): Promise<ServerFetchResult<
       tags: [`category:${slug}`, "catalog"]
     }
   );
-}
+});
 
-export async function getStoreCollection(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
+export const getStoreCollection = cache(async (slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> => {
   return serverStoreFetch<StoreTaxonomyDetail>(
     `/api/v1/store/collections/${encodeURIComponent(slug)}`,
     {
@@ -250,7 +275,7 @@ export async function getStoreCollection(slug: string): Promise<ServerFetchResul
       tags: [`collection:${slug}`, "catalog"]
     }
   );
-}
+});
 
 export const getStoreMaterials = cache(async (): Promise<ServerFetchResult<StoreTaxonomySummary[]>> => {
   return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/materials", {
@@ -259,7 +284,7 @@ export const getStoreMaterials = cache(async (): Promise<ServerFetchResult<Store
   });
 });
 
-export async function getStoreMaterial(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
+export const getStoreMaterial = cache(async (slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> => {
   return serverStoreFetch<StoreTaxonomyDetail>(
     `/api/v1/store/materials/${encodeURIComponent(slug)}`,
     {
@@ -267,7 +292,7 @@ export async function getStoreMaterial(slug: string): Promise<ServerFetchResult<
       tags: [`material:${slug}`, "catalog"]
     }
   );
-}
+});
 
 export const getStoreArtisans = cache(async (): Promise<ServerFetchResult<StoreTaxonomySummary[]>> => {
   return serverStoreFetch<StoreTaxonomySummary[]>("/api/v1/store/artisans", {
@@ -276,7 +301,7 @@ export const getStoreArtisans = cache(async (): Promise<ServerFetchResult<StoreT
   });
 });
 
-export async function getStoreArtisan(slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> {
+export const getStoreArtisan = cache(async (slug: string): Promise<ServerFetchResult<StoreTaxonomyDetail>> => {
   return serverStoreFetch<StoreTaxonomyDetail>(
     `/api/v1/store/artisans/${encodeURIComponent(slug)}`,
     {
@@ -284,54 +309,72 @@ export async function getStoreArtisan(slug: string): Promise<ServerFetchResult<S
       tags: [`artisan:${slug}`, "catalog"]
     }
   );
-}
+});
 
-export async function getStoreArticles(params?: {
+const readStoreArticles = cache(
+  async (
+    category: string | undefined,
+    relatedTo: string | undefined,
+    page: number,
+    pageSize: number | undefined
+  ): Promise<ServerFetchResult<StoreArticleList>> => {
+    const search = new URLSearchParams();
+    if (category) search.set("category", category);
+    if (relatedTo) search.set("relatedTo", relatedTo);
+    if (page > 1) search.set("page", String(page));
+    if (pageSize) search.set("pageSize", String(pageSize));
+    const qs = search.toString();
+    return serverStoreFetch<StoreArticleList>(
+      qs ? `/api/v1/store/articles?${qs}` : "/api/v1/store/articles",
+      {
+        revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+        tags: category ? ["articles", `article-category:${category}`] : ["articles"]
+      }
+    );
+  }
+);
+
+export function getStoreArticles(params?: {
   category?: string;
   relatedTo?: string;
   page?: number;
   pageSize?: number;
 }): Promise<ServerFetchResult<StoreArticleList>> {
-  const search = new URLSearchParams();
-  if (params?.category) search.set("category", params.category);
-  if (params?.relatedTo) search.set("relatedTo", params.relatedTo);
-  if (params?.page && params.page > 1) search.set("page", String(params.page));
-  if (params?.pageSize) search.set("pageSize", String(params.pageSize));
-  const qs = search.toString();
-  return serverStoreFetch<StoreArticleList>(
-    qs ? `/api/v1/store/articles?${qs}` : "/api/v1/store/articles",
-    {
-      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: params?.category ? ["articles", `article-category:${params.category}`] : ["articles"]
-    }
-  );
+  return readStoreArticles(params?.category, params?.relatedTo, params?.page ?? 1, params?.pageSize);
 }
 
-export async function getStoreArticle(slug: string): Promise<ServerFetchResult<StoreArticle>> {
+export const getStoreArticle = cache(async (slug: string): Promise<ServerFetchResult<StoreArticle>> => {
   return serverStoreFetch<StoreArticle>(
     `/api/v1/store/articles/${encodeURIComponent(slug)}`,
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: [`article:${slug}`, "articles"]
+      // Embedded product cards carry price and stock, which only invalidate "catalog".
+      tags: [`article:${slug}`, "articles", "catalog"]
     }
   );
-}
+});
 
-export async function getStoreAuthor(
+const readStoreAuthor = cache(
+  async (slug: string, page: number, pageSize: number): Promise<ServerFetchResult<StoreAuthorDetail>> => {
+    const search = new URLSearchParams();
+    if (page > 1) search.set("page", String(page));
+    search.set("pageSize", String(pageSize));
+    return serverStoreFetch<StoreAuthorDetail>(
+      `/api/v1/store/authors/${encodeURIComponent(slug)}?${search.toString()}`,
+      {
+        revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
+        tags: [`author:${slug}`, "authors", "articles"]
+      }
+    );
+  }
+);
+
+export function getStoreAuthor(
   slug: string,
   page = 1,
   pageSize = 12
 ): Promise<ServerFetchResult<StoreAuthorDetail>> {
-  const search = new URLSearchParams();
-  if (page > 1) search.set("page", String(page));
-  search.set("pageSize", String(pageSize));
-  return serverStoreFetch<StoreAuthorDetail>(
-    `/api/v1/store/authors/${encodeURIComponent(slug)}?${search.toString()}`,
-    {
-      revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: [`author:${slug}`, "authors", "articles"]
-    }
-  );
+  return readStoreAuthor(slug, page, pageSize);
 }
 
 export async function getStoreLandingPages(params?: {
@@ -358,7 +401,7 @@ export async function getStoreLandingPages(params?: {
   );
 }
 
-export async function getStoreLandingPage(slug: string): Promise<ServerFetchResult<StoreLandingPage>> {
+export const getStoreLandingPage = cache(async (slug: string): Promise<ServerFetchResult<StoreLandingPage>> => {
   return serverStoreFetch<StoreLandingPage>(
     `/api/v1/store/landing-pages/${encodeURIComponent(slug)}`,
     {
@@ -366,9 +409,9 @@ export async function getStoreLandingPage(slug: string): Promise<ServerFetchResu
       tags: [`landing:${slug}`, "landing-pages", "catalog"]
     }
   );
-}
+});
 
-export async function getStorePage(slug: string): Promise<ServerFetchResult<StoreContentPage>> {
+export const getStorePage = cache(async (slug: string): Promise<ServerFetchResult<StoreContentPage>> => {
   return serverStoreFetch<StoreContentPage>(
     `/api/v1/store/pages/${encodeURIComponent(slug)}`,
     {
@@ -376,7 +419,7 @@ export async function getStorePage(slug: string): Promise<ServerFetchResult<Stor
       tags: [`page:${slug}`, "pages"]
     }
   );
-}
+});
 
 export async function getStoreSitemapData(
   type: StoreSitemapType
@@ -385,7 +428,8 @@ export async function getStoreSitemapData(
     `/api/v1/store/sitemap-data?type=${encodeURIComponent(type)}`,
     {
       revalidate: DEFAULT_STORE_REVALIDATE_SECONDS,
-      tags: ["sitemap", "catalog"]
+      tags: ["sitemap", "catalog"],
+      signal: AbortSignal.timeout(STORE_EXPORT_TIMEOUT_MS)
     }
   );
 }
@@ -393,7 +437,8 @@ export async function getStoreSitemapData(
 export async function getStoreGoogleMerchantFeed(): Promise<ServerFetchResult<StoreMerchantFeed>> {
   return serverStoreFetch<StoreMerchantFeed>("/api/v1/store/feeds/google-merchant", {
     revalidate: MERCHANT_FEED_REVALIDATE_SECONDS,
-    tags: ["feed", "catalog", "settings"]
+    tags: ["feed", "catalog", "settings"],
+    signal: AbortSignal.timeout(STORE_EXPORT_TIMEOUT_MS)
   });
 }
 

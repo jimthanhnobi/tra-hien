@@ -23,6 +23,13 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     expect(redirectRes.status()).toBe(301);
     expect(redirectRes.headers()["location"]).toMatch(/\/san-pham\/am-van-lo-chu-ne$/);
 
+    // Campaign parameters survive the 301 (first from the lookup, then from its cache); the rest is dropped.
+    for (let i = 0; i < 2; i++) {
+      const tracked = await request.get("/san-pham/am-cu-da-doi-slug?utm_source=zalo&gclid=G1&trang=9", { maxRedirects: 0 });
+      expect(tracked.status()).toBe(301);
+      expect(tracked.headers()["location"]).toMatch(/\/san-pham\/am-van-lo-chu-ne\?utm_source=zalo&gclid=G1$/);
+    }
+
     // 3. /danh-muc/am-tu-sa?trang=2 -> self-canonical + index,follow + title has "– Trang 2"
     await page.goto("/danh-muc/am-tu-sa?trang=2");
     expect(await page.title()).toContain("– Trang 2");
@@ -298,6 +305,147 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
         headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
         data: { tags: ["product:am-cache-revalidate-test", "catalog"] }
       });
+    }
+  });
+
+  test("product cards inside articles follow a price change announced for the product", async ({ page, request }) => {
+    const setPrice = (value: number) =>
+      request.post(`${MOCK_API_BASE}/__test/seo-control`, { data: { embeddedCardPriceVnd: value } });
+    // Exactly the tags the backend sends when a price or stock level changes.
+    const announce = () =>
+      request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["catalog", "product:am-van-lo-chu-ne"] }
+      });
+    const card = page.getByTestId("embedded-product-am-van-lo-chu-ne");
+    try {
+      await setPrice(3500000);
+      await page.goto("/kien-thuc/gia-trong-the-nhung");
+      await expect(card).toContainText("3.500.000");
+      await setPrice(2900000);
+      await page.goto("/kien-thuc/gia-trong-the-nhung");
+      await expect(card).toContainText("3.500.000");
+      expect((await announce()).status()).toBe(200);
+      await page.goto("/kien-thuc/gia-trong-the-nhung");
+      await expect(card).toContainText("2.900.000");
+    } finally {
+      await setPrice(3500000);
+      await announce();
+    }
+  });
+
+  test("API outage keeps the cached copy, answers 503 with Retry-After without one, and leaves real 404 alone", async ({
+    page,
+    request
+  }) => {
+    const outages = ["gian-doan", "khong-co-that", "sitemap-data?type=collections"];
+    const control = (data: object) => request.post(`${MOCK_API_BASE}/__test/seo-control`, { data });
+    // Without cached lookups every visit asks the API again, so the check in the proxy really runs.
+    const dropCaches = () =>
+      request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["sitemap", "redirects"] }
+      });
+    try {
+      expect((await request.get("/danh-muc/gian-doan-da-mo")).status()).toBe(200);
+      await control({ startOutages: outages });
+      await dropCaches();
+
+      const kept = await request.get("/danh-muc/gian-doan-da-mo");
+      expect(kept.status()).toBe(200);
+      expect(await kept.text()).toContain("Danh mục thử gián đoạn");
+
+      for (const path of ["/danh-muc/gian-doan-chua-mo", "/danh-muc/gian-doan-chua-mo?trang=2"]) {
+        const res = await request.get(path);
+        expect(res.status(), path).toBe(503);
+        expect(res.headers()["retry-after"]).toBe("120");
+        expect(res.headers()["cache-control"]).toContain("no-store");
+        expect(res.headers()["content-security-policy"]).toContain("default-src 'self'");
+      }
+      const sitemap = await request.get("/sitemap-collections.xml");
+      expect(sitemap.status()).toBe(503);
+      expect(sitemap.headers()["retry-after"]).toBe("120");
+
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto("/danh-muc/gian-doan-chua-mo");
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Không thể tải nội dung lúc này");
+      }
+
+      await control({ endOutages: outages });
+      expect((await request.get("/danh-muc/khong-co-that")).status()).toBe(404);
+      expect((await request.get("/danh-muc/gian-doan-chua-mo")).status()).toBe(200);
+      expect((await request.get("/danh-muc/gian-doan-chua-mo?trang=2")).status()).toBe(404);
+      expect((await request.get("/sitemap-collections.xml")).status()).toBe(200);
+    } finally {
+      await control({ endOutages: outages });
+      await dropCaches();
+    }
+  });
+
+  test("failing product reads answer 503 on every visit after the first while redirects still work", async ({ request }) => {
+    const outages = ["category=hang-tam-loi", "q=hang-tam-loi"];
+    const control = (data: object) => request.post(`${MOCK_API_BASE}/__test/seo-control`, { data });
+    const dropRedirects = () =>
+      request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["redirects"] }
+      });
+    try {
+      await control({ startOutages: outages });
+      for (const path of ["/danh-muc/hang-tam-loi", "/tim-kiem?q=hang-tam-loi"]) {
+        // Known limit: the first failing page teaches the store about the outage and may answer 500 itself.
+        expect((await request.get(path)).status(), path).toBeGreaterThanOrEqual(500);
+        for (let i = 0; i < 2; i++) {
+          await dropRedirects();
+          const res = await request.get(path);
+          expect(res.status(), path).toBe(503);
+          expect(res.headers()["retry-after"]).toBe("120");
+        }
+      }
+      // Pages that do not need those reads are served as usual.
+      expect((await request.get("/danh-muc/gian-doan-da-mo")).status()).toBe(200);
+      await control({ endOutages: outages });
+      expect((await request.get("/danh-muc/hang-tam-loi")).status()).toBe(200);
+      expect((await request.get("/tim-kiem?q=hang-tam-loi")).status()).toBe(200);
+    } finally {
+      await control({ endOutages: outages });
+    }
+  });
+
+  test("a detail read that fails once never gives a 200 page with noindex", async ({ request }) => {
+    // [page, tag prefix, slug, the detail read that fails]
+    const pages = [
+      ["san-pham", "product", "am-van-lo-chu-ne", "/products/SLUG$"],
+      ["danh-muc", "category", "am-tu-sa", "/categories/SLUG$"],
+      ["bo-suu-tap", "collection", "qua-tang-cao-cap", "/collections/SLUG$"],
+      ["chat-lieu", "material", "chu-ne", "/materials/SLUG$"],
+      ["nghe-nhan", "artisan", "chu-ban", "/artisans/SLUG$"],
+      ["chu-de", "landing", "am-tu-sa-chu-ne", "/landing-pages/SLUG$"],
+      ["kien-thuc", "article", "cach-khai-am-tu-sa", "/articles/SLUG$"],
+      ["kien-thuc/chuyen-muc", "article-category", "kinh-nghiem-dung-am", "/articles\\?category=SLUG(&|$)"],
+      ["tac-gia", "author", "minh-tra", "/authors/SLUG(\\?|$)"],
+      ["trang", "page", "chinh-sach-doi-tra", "/pages/SLUG$"]
+    ] as const;
+    const noindex = /<meta name="robots" content="[^"]*noindex/i;
+    for (const [route, tag, name, read] of pages) {
+      const slug = `${name}-loi-mot-lan`;
+      const path = `/${route}/${slug}`;
+      // No cached copy from an earlier run.
+      const dropped = await request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: [`${tag}:${slug}`] }
+      });
+      expect(dropped.status(), path).toBe(200);
+      await request.post(`${MOCK_API_BASE}/__test/seo-control`, { data: { failOnce: read.replace("SLUG", slug) } });
+
+      // Metadata and page share the one failed read, so the page fails too. Without cache() in server-api.ts this
+      // depends on timing: it only turns into a 200 when the page reads later than the metadata.
+      expect((await request.get(path)).status(), path).toBeGreaterThanOrEqual(500);
+
+      const recovered = await request.get(path);
+      expect(recovered.status(), path).toBe(200);
+      expect(await recovered.text(), path).not.toMatch(noindex);
     }
   });
 

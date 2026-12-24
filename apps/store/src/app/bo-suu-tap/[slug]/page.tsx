@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   assertFoundOrThrow,
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreCollection,
   getStoreProducts
@@ -13,7 +14,7 @@ import {
   type RawSearchParams
 } from "@/lib/catalog-query";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -38,7 +39,7 @@ export async function generateMetadata({
     getStoreCollection(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Bộ sưu tập không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Bộ sưu tập không tồn tại");
   const brand = resolveBrandName(settings);
   const title = res.data.seo.title?.trim() || appendBrandIfFits(res.data.name, brand, 60);
   return buildStoreMetadata({
@@ -77,6 +78,7 @@ export default async function CollectionPage({
   ]);
 
   const collection = assertFoundOrThrow(collectionRes, `bộ sưu tập ${slug}`, notFound);
+  assertUpstreamAvailable(productsRes, `sản phẩm của bộ sưu tập ${slug}`);
   const productPage = productsRes.data;
   const totalItems = toNumber(productPage?.totalItems);
   const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;
