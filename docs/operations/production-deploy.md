@@ -77,7 +77,7 @@ Tạo khóa `age` trên máy cá nhân, không tạo trên VPS. Cất khóa riê
 age-keygen -o teapremium-backup.key
 ```
 
-Mở `/etc/teapremium/.env.backup` trên VPS, thay mọi giá trị `CHANGE_ME`: `AGE_RECIPIENT` là dòng khóa công khai, còn lại là thông tin object storage. VPS từ chối mọi bản phát hành khi còn `CHANGE_ME`. Bỏ dấu `#` và điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: thiếu hai dòng này thì backup lỗi hoặc ổ đĩa sắp đầy mà không có tin báo.
+Mở `/etc/teapremium/.env.backup` trên VPS, thay mọi giá trị `CHANGE_ME`: `AGE_RECIPIENT` là dòng khóa công khai, còn lại là thông tin object storage (chọn nơi lưu theo mục 9.2, phải ở Việt Nam). VPS từ chối mọi bản phát hành khi còn `CHANGE_ME`. Bỏ dấu `#` và điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: thiếu hai dòng này thì backup lỗi hoặc ổ đĩa sắp đầy mà không có tin báo.
 
 Chép `/etc/teapremium/iam/active.pfx` và `active.password` ra nơi an toàn, tách khỏi bản backup. Mất hai file này thì backup mở được nhưng API không chạy được với dữ liệu trong đó. Lưu thêm nội dung các file `/etc/teapremium/.env.*` vào trình quản lý mật khẩu, và cập nhật mỗi khi sửa. Mục 7 cần những thứ này khi phải dựng VPS mới.
 
@@ -461,7 +461,7 @@ sudo -u deploy teapremium-release reapply
 
 Lệnh thứ hai phải in `1`.
 
-2. Deploy không tự khởi động lại PostgreSQL, nên giới hạn RAM mới và log câu lệnh chậm chỉ có hiệu lực sau bước này. Làm lúc vắng khách, sau khi đã deploy bản có thay đổi đó. Website ngừng khoảng một phút:
+2. Deploy không tự khởi động lại PostgreSQL, nên giới hạn RAM mới và cấu hình log chỉ có hiệu lực sau bước này. Làm lúc vắng khách, sau khi đã deploy bản có thay đổi đó. Website ngừng khoảng một phút:
 
 ```bash
 sudo teapremium-release backup
@@ -469,22 +469,27 @@ sudo docker compose --env-file /etc/teapremium/.env.compose -p teapremium -f /op
 sudo -u deploy teapremium-release reapply
 ```
 
-3. Kiểm lại. Kết quả phải là `500ms`, `0` và `60`:
+3. Kiểm lại. Kết quả phải là `500ms`, `0`, `terse` và `60`:
 
 ```bash
-sudo docker exec teapremium-postgres-1 psql -U postgres -At -c 'SHOW log_min_duration_statement' -c 'SHOW log_parameter_max_length' -c 'SHOW max_connections'
+sudo docker exec teapremium-postgres-1 psql -U postgres -At -c 'SHOW log_min_duration_statement' -c 'SHOW log_parameter_max_length' -c 'SHOW log_error_verbosity' -c 'SHOW max_connections'
 ```
+
+Hai giá trị `0` và `terse` giữ số điện thoại, email và địa chỉ của khách ngoài log PostgreSQL (`NFR-04`). Vì vậy log không có dòng `DETAIL` khi câu lệnh lỗi.
 
 ### 9.2 Đưa backup ra ngoài VPS
 
 Khi `.env.backup` có dòng `TP_BACKUP_LOCAL_ONLY=1`, backup chỉ nằm trên chính VPS. Hỏng VPS là mất hết đơn và khách.
 
-1. Tạo một bucket riêng tư ở nhà cung cấp khác với nơi đặt VPS, có giao diện S3. Nơi lưu dữ liệu cá nhân phải được Owner chốt trước (cổng `G24`).
-2. Tạo khóa truy cập chỉ cho bucket đó, có quyền ghi và đọc. Đặt quy tắc tự xóa ở bucket theo hạn giữ đã chốt. Bật khóa chống xóa (object lock) nếu có, để người chiếm được VPS không xóa được backup.
+1. Tạo một bucket riêng tư có giao diện S3. **Bucket phải đặt tại Việt Nam**, vì dữ liệu khách không được ra nước ngoài (`DEC-19`). Không dùng Cloudflare R2 hay vùng nước ngoài của AWS cho backup, dù file đã mã hóa. Owner chọn nhà cung cấp, nên khác với nơi đặt VPS, và xin họ xác nhận bằng văn bản nơi đặt máy chủ lưu trữ (cổng `G24`).
+2. Tạo khóa truy cập chỉ cho bucket đó, có quyền ghi và đọc. Đặt quy tắc tự xóa ở bucket sau 370 ngày (giải thích ngay dưới danh sách này). Bật khóa chống xóa (object lock) nếu có, để người chiếm được VPS không xóa được backup.
 3. Mở `sudo nano /etc/teapremium/.env.backup`. Điền `S3_BACKUP_URI` (dạng `s3://<tên bucket>/teapremium`), `S3_ENDPOINT` (bắt đầu bằng `https://`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`. **Xóa dòng `TP_BACKUP_LOCAL_ONLY=1`.**
 4. Chạy `sudo teapremium-release backup` và chờ dòng `Backup complete: <tên>`.
 5. Mở trang quản lý của nhà cung cấp. Phải thấy thư mục cùng tên, có đủ hai file `database.dump.age` và `database.dump.age.sha256`.
 6. Kiểm những thứ phải cất ngoài VPS, ở hai nơi: khóa riêng `teapremium-backup.key`, hai file `active.pfx` và `active.password`, nội dung các file `/etc/teapremium/.env.*`. Thiếu khóa riêng thì không ai mở được backup.
+7. Mỗi tháng tải một bản về máy riêng của Owner, để nguyên dạng mã hóa.
+
+Hạn giữ theo spec 06 mục 6 là 14 bản ngày, 8 bản tuần và 12 bản tháng. Quy tắc của bucket chỉ xóa theo tuổi file, không biết chọn bản tuần hay bản tháng. Đặt ngắn hơn 12 tháng thì mất bản tháng. Vì vậy tạm giữ mọi bản 370 ngày: đủ các bản spec cần, đổi lại tốn chỗ hơn. Muốn giữ đúng số bản thì cần thêm script dọn, hiện chưa có.
 
 ### 9.3 Diễn tập khôi phục
 

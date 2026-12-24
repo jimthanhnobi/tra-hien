@@ -150,6 +150,7 @@ svc == "store" && $0 ~ /:\/app\/apps\/store\/\.next(\/cache)?$/ { data_cache = 1
 svc == "postgres" && $1 == "command:" {
     slow_log = $0 ~ /"log_min_duration_statement=500"/
     no_values = $0 ~ /"log_parameter_max_length=0"/ && $0 ~ /"log_parameter_max_length_on_error=0"/
+    no_detail = $0 ~ /"log_error_verbosity=terse"/
     if (match($0, /max_connections=[0-9]+/)) connections = substr($0, RSTART + 16, RLENGTH - 16)
 }
 END {
@@ -161,6 +162,7 @@ END {
     if (data_cache) { print "store must not keep page data between releases" > "/dev/stderr"; exit 1 }
     if (!slow_log) { print "postgres must log slow statements" > "/dev/stderr"; exit 1 }
     if (!no_values) { print "postgres must not log parameter values" > "/dev/stderr"; exit 1 }
+    if (!no_detail) { print "postgres must not log the DETAIL line of errors" > "/dev/stderr"; exit 1 }
     # 40 for the API, 5 for migrations, 3 reserved for superusers, 10 for backup, health checks and operators.
     if (connections < 58) { print "max_connections is too low for the connection pools" > "/dev/stderr"; exit 1 }
 }
