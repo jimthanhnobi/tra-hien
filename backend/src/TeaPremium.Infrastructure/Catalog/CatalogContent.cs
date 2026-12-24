@@ -57,7 +57,8 @@ public sealed class CatalogContentSanitizer(MediaStorageOptions media) : ICatalo
         {
             var href = link.GetAttribute("href");
             if (!LinkUrl(href)) { link.RemoveAttribute("href"); link.RemoveAttribute("rel"); }
-            else if (Uri.TryCreate(href, UriKind.Absolute, out _)) link.SetAttribute("rel", "noopener nofollow");
+            // Linux reads "/san-pham/x" as an absolute file path, so the scheme decides what is external.
+            else if (Uri.TryCreate(href, UriKind.Absolute, out var target) && !target.IsFile) link.SetAttribute("rel", "noopener nofollow");
             else link.RemoveAttribute("rel");
         }
         var text = new StringBuilder();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Domain.Catalog;
 
@@ -63,6 +64,30 @@ public sealed class TaxonomyRulesTests
         Assert.Null(entry.SeoDescription); Assert.Equal("\u00a0", entry.SeoTitle);
         Assert.Equal("a b", CatalogSeo.TrimWords("a\u00a0b\u2003cccccc", 4));
         Assert.Equal("longword", CatalogSeo.TrimWords("longword x", 3));
+    }
+    [Fact]
+    public void TrimWordsKeepsWholeWordsWithinTheLimitOfVisibleCharacters()
+    {
+        string[] words = ["ấm", "e\u0301", "👨‍👩‍👧", "🇻🇳", "\u0301x", "sa", "nghệ-nhân", "\u0600", "क्ष"];
+        var text = string.Join(' ', Enumerable.Range(0, 60).Select(i => words[i * i % words.Length]));
+        for (var limit = 0; limit <= 200; limit++)
+        {
+            var expected = "";
+            foreach (var word in text.Split(' '))
+            {
+                var longer = expected.Length == 0 ? word : expected + " " + word;
+                if (new StringInfo(longer).LengthInTextElements > limit && expected.Length > 0) break;
+                expected = longer;
+                if (new StringInfo(longer).LengthInTextElements > limit) break;
+            }
+            Assert.Equal(expected, CatalogSeo.TrimWords(text, limit));
+        }
+        Assert.Equal("", CatalogSeo.TrimWords(" \u00a0 ", 5));
+
+        // Counting the characters again for every word would take minutes here.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(200_000 - 1, CatalogSeo.TrimWords(string.Concat(Enumerable.Repeat("a ", 200_000)), 200_000).Length);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 10);
     }
     [Fact]
     public void RowVersionIsOpaqueStrictRoundTrip()

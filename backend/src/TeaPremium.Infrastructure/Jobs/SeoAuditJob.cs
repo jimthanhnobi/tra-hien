@@ -77,7 +77,8 @@ public sealed class SeoAuditJob(
         var needFreshAudit = auditDue || report is null || BusinessCalendar.ToVietnamDate(report.RanAt) != vietnamDate;
         if (needFreshAudit)
         {
-            report = await SeoAuditService.RunAuditFromContextAsync(db, clock, _configuration, media, cancellationToken);
+            report = await cache.RunExclusiveAsync(
+                ct => SeoAuditService.RunAuditFromContextAsync(db, clock, _configuration, media, ct), cancellationToken);
             _pendingReport = report;
             _pendingAuditDate = vietnamDate;
         }

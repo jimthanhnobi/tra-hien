@@ -37,6 +37,53 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
     }
 
     [Fact]
+    public async Task BR_SEO_34_DescriptionSimilarityMatchesPostgresTrigramSimilarity()
+    {
+        string[] words = ["ấm", "tử", "sa", "chu", "nê", "nghi", "hưng", "dung", "tích", "Thủ", "CÔNG", "nghệ", "nhân", "quai", "vòi", "200ml", "宜兴", "trà"];
+        // Fixed, varied word order without a random source.
+        var texts = Enumerable.Range(0, 60)
+            .Select(i => string.Join(' ', Enumerable.Range(0, 6 + (i % 14)).Select(j => words[((i * 7) + (j * (1 + (i % 5)))) % words.Length])))
+            .ToList();
+        texts.AddRange(texts.Take(15).Select(text => text + " mới").ToArray());
+        texts.AddRange([texts[0], "", "!!!"]);
+        var ids = texts.Select(_ => Guid.NewGuid()).ToArray();
+
+        var dbName = "teapremium_seo34_" + Guid.NewGuid().ToString("N");
+        var ownerConn = await fixture.CreateDatabaseAsync(dbName);
+        await using var source = NpgsqlDataSource.Create(ownerConn);
+        await using var connection = await source.OpenConnectionAsync();
+        var documents = new List<(Guid Id, string[] Trigrams)>();
+        await using (var command = new NpgsqlCommand("SELECT t.id, show_trgm(t.body) FROM unnest(@ids, @texts) AS t(id, body)", connection))
+        {
+            command.Parameters.AddWithValue("ids", ids);
+            command.Parameters.AddWithValue("texts", texts.ToArray());
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) documents.Add((reader.GetGuid(0), reader.GetFieldValue<string[]>(1)));
+        }
+
+        foreach (var threshold in new[] { 0.3, 0.8 })
+        {
+            var expected = new HashSet<(Guid, Guid, float)>();
+            await using var command = new NpgsqlCommand(
+                """
+                WITH docs AS (SELECT * FROM unnest(@ids, @texts) AS t(id, body))
+                SELECT a.id, b.id, similarity(a.body, b.body) FROM docs a JOIN docs b ON a.id < b.id
+                WHERE similarity(a.body, b.body) > @threshold
+                """, connection);
+            command.Parameters.AddWithValue("ids", ids);
+            command.Parameters.AddWithValue("texts", texts.ToArray());
+            command.Parameters.AddWithValue("threshold", threshold);
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) expected.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetFloat(2)));
+
+            Assert.NotEmpty(expected);
+            var actual = DescriptionSimilarity.FindPairs(documents, threshold, CancellationToken.None)
+                .Select(pair => (pair.FirstId, pair.SecondId, pair.Score));
+            Assert.True(expected.SetEquals(actual));
+        }
+    }
+
+    [Fact]
     public async Task Migration13_NotFoundLogs_UpDownIdempotentAndLeastPrivilegeGrants()
     {
         var dbName = "teapremium_p317_mig_" + Guid.NewGuid().ToString("N");
