@@ -77,7 +77,7 @@ function count_braces(line,    t, opens, closes) {
         if (line ~ /X-Robots-Tag[[:space:]]+"noindex, nofollow"/) admin_noindex = 1
     }
     depth += count_braces(line)
-    if (block == "shop" && in_store_proxy && line ~ /^[[:space:]]*\}[[:space:]]*$/) in_store_proxy = 0
+    if (block == "shop" && in_store_proxy && line ~ /^[[:space:]]*\}/) in_store_proxy = 0
     if (depth <= 0) { block = ""; depth = 0 }
 }
 END {
@@ -137,6 +137,49 @@ END {
     if (!has_no_new_priv) { print "compose.prod.yml missing security_opt: [no-new-privileges:true]" > "/dev/stderr"; exit 1 }
 }
 ' "$compose_prod" || fail 'infra/compose.prod.yml verification failed.'
+
+# Limits that must agree across files: connections, memory of an 8 GB server, slow query log, image cache.
+awk '
+function megabytes(value) { return value ~ /g$/ ? value * 1024 : value * 1 }
+/^services:/ { in_services = 1; next }
+/^[^[:space:]]/ { in_services = 0; svc = "" }
+in_services && /^  [a-z0-9_-]+:/ { svc = $1; sub(/:$/, "", svc); next }
+svc != "" && $1 == "mem_limit:" { limit[svc] = megabytes($2); total += limit[svc] }
+svc == "store" && $0 ~ /- store-images:\/app\/apps\/store\/\.next\/cache\/images$/ { image_cache = 1 }
+svc == "store" && $0 ~ /:\/app\/apps\/store\/\.next(\/cache)?$/ { data_cache = 1 }
+svc == "postgres" && $1 == "command:" {
+    slow_log = $0 ~ /"log_min_duration_statement=500"/
+    no_values = $0 ~ /"log_parameter_max_length=0"/ && $0 ~ /"log_parameter_max_length_on_error=0"/
+    no_detail = $0 ~ /"log_error_verbosity=terse"/
+    if (match($0, /max_connections=[0-9]+/)) connections = substr($0, RSTART + 16, RLENGTH - 16)
+}
+END {
+    count = split("caddy api store admin postgres", names, " ")
+    for (i = 1; i <= count; i++) if (!limit[names[i]]) { print names[i] " has no mem_limit" > "/dev/stderr"; exit 1 }
+    if (limit["store"] < 1024 || limit["api"] < 1024) { print "store and api need at least 1g" > "/dev/stderr"; exit 1 }
+    if (total > 6144) { print "mem_limit values leave less than 2 GB of 8 GB to the system" > "/dev/stderr"; exit 1 }
+    if (!image_cache) { print "store must keep its resized images in a volume" > "/dev/stderr"; exit 1 }
+    if (data_cache) { print "store must not keep page data between releases" > "/dev/stderr"; exit 1 }
+    if (!slow_log) { print "postgres must log slow statements" > "/dev/stderr"; exit 1 }
+    if (!no_values) { print "postgres must not log parameter values" > "/dev/stderr"; exit 1 }
+    if (!no_detail) { print "postgres must not log the DETAIL line of errors" > "/dev/stderr"; exit 1 }
+    # 40 for the API, 5 for migrations, 3 reserved for superusers, 10 for backup, health checks and operators.
+    if (connections < 58) { print "max_connections is too low for the connection pools" > "/dev/stderr"; exit 1 }
+}
+' "$compose_prod" || fail 'infra/compose.prod.yml limits verification failed.'
+grep -Fq 'Password=$runtime;Maximum Pool Size=40' "$root/infra/release/setup-host.sh" ||
+    fail 'setup-host.sh must limit the API connection pool to 40.'
+grep -Fq 'DefaultMaximumPoolSize = 40;' "$root/backend/src/TeaPremium.Infrastructure/Persistence/RuntimeConnectionString.cs" ||
+    fail 'The API must limit its connection pool to 40 when the server configuration does not.'
+grep -Fq ';Maximum Pool Size=5"' "$root/infra/release/migrate.sh" ||
+    fail 'migrate.sh must limit its connection pool to 5.'
+grep -Fq 'mkdir -p "/out/apps/store/.next/cache/images"' "$root/infra/Dockerfile.release-web" ||
+    fail 'The store image must own the image cache directory, or its volume belongs to root.'
+[ "$(grep -c '^[[:space:]]*import wait_for_release$' "$caddyfile")" -eq 3 ] ||
+    fail 'Caddy must wait for api, store and admin while a release replaces them.'
+grep -Eq '^[[:space:]]*header @adminNotStatic Cache-Control "no-store"$' "$caddyfile" &&
+    grep -Eq '^[[:space:]]*@adminNotStatic not path /_next/static/\*$' "$caddyfile" ||
+    fail 'Caddy must send no-store for everything in admin except /_next/static.'
 pass '3/7 compose.prod.yml enforces safe-by-default indexable, .env.store, no DB/API ports, cap_drop + no-new-privileges.'
 
 # ---------------------------------------------------------------------------

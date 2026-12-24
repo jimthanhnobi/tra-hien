@@ -50,13 +50,9 @@ public abstract class PeriodicJob : BackgroundService
         var connectionString = configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("ConnectionStrings:Default is required for periodic jobs.");
-        // Session locks require a pinned physical connection, never multiplexed commands.
         using var scope = scopeFactory.CreateScope();
         _requireRuntimeRole = scope.ServiceProvider.GetService<RuntimeDatabaseRoleGuard>() is not null;
-        var connectionOptions = new NpgsqlConnectionStringBuilder(connectionString) { Multiplexing = false };
-        if (_requireRuntimeRole)
-            connectionOptions.NoResetOnClose = false;
-        _connectionString = connectionOptions.ConnectionString;
+        _connectionString = RuntimeConnectionString.Create(connectionString, _requireRuntimeRole);
         _lockKey = AdvisoryLockKey(name);
     }
 

@@ -12,7 +12,8 @@
 https://admin.localhost:8443 {
 	bind 127.0.0.1
 	tls internal
-	header Cache-Control "private, no-store, max-age=0"
+	@notStatic not path /_next/static/*
+	header @notStatic Cache-Control "private, no-store, max-age=0"
 	handle /api/* {
 		reverse_proxy 127.0.0.1:5080
 	}
