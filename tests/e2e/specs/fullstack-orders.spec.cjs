@@ -136,9 +136,10 @@ async function placeStoreOrder(page, { productSlug, contactName, contactPhone, c
   await expect(page.getByTestId("pdp-cart-feedback")).toContainText("Đã thêm");
 
   await page.goto(`${runtime.shopOrigin}/thanh-toan`, { waitUntil: "networkidle" });
+  // The customer picks the province and the ward; the total appears once the province is known.
+  await page.locator("#shipping-province").selectOption({ index: 1 });
   await expect(page.getByTestId("checkout-total-vnd")).toBeVisible();
-  await expect(page.locator("#shipping-province")).not.toHaveValue("");
-  await expect(page.locator("#shipping-ward")).not.toHaveValue("");
+  await page.locator("#shipping-ward").selectOption({ index: 1 });
 
   await page.locator("#contact-name").fill(contactName);
   await page.locator("#contact-phone").fill(contactPhone);
