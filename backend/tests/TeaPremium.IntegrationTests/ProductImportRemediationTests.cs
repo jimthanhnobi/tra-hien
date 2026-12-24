@@ -53,7 +53,7 @@ public sealed partial class ProductImportTests
             Assert.Equal("after,before", await Scalar(h, "SELECT string_agg(slug, ',' ORDER BY sku_base) FROM catalog.products"));
             Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM catalog.variants"));
             Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM platform.audit_logs WHERE entity_type='catalog.products'"));
-            Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
+            Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
             Assert.Equal("AM-AFTER,AM-BEFORE", await Scalar(h, "SELECT string_agg(sku, ',' ORDER BY sku) FROM catalog.variants"));
         }
     }
@@ -297,7 +297,7 @@ public sealed partial class ProductImportTests
         Assert.Equal("blank,exact,partial", await Scalar(h, "SELECT string_agg(slug, ',' ORDER BY slug) FROM catalog.products"));
         Assert.Equal("3", await Scalar(h, "SELECT count(*)::text FROM catalog.variants"));
         Assert.Equal("3", await Scalar(h, "SELECT count(*)::text FROM platform.audit_logs WHERE entity_type='catalog.products'"));
-        Assert.Equal("3", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
+        Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
     }
 
     [Fact]

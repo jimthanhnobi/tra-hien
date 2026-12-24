@@ -181,14 +181,18 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         }
         if (query.Material is { } material) rows = rows.Where(x => x.MaterialId == material);
         if (query.Artisan is { } artisan) rows = rows.Where(x => x.ArtisanId == artisan);
-        if (query.Stock is not null)
+        // Same rule as the stock column (EfProductInsightRead): only active variants count, a product is out when none
+        // of them can be sold, and BR-INV-11 low stock is per variant and includes zero.
+        var active = db.Set<Variant>().Where(v => v.Status == "active");
+        var levels = db.Set<StockLevel>();
+        rows = query.Stock switch
         {
-            var variants = await db.Set<Variant>().Select(v => new { v.Id, v.ProductId, v.LowStockThreshold }).ToArrayAsync(ct);
-            var available = await inventory.AvailableAsync(variants.Select(x => x.Id).ToArray(), ct);
-            var matching = variants.Where(v => query.Stock == "out" ? available.GetValueOrDefault(v.Id) <= 0
-                : available.GetValueOrDefault(v.Id) > 0 && (query.Stock != "low" || available.GetValueOrDefault(v.Id) <= v.LowStockThreshold)).Select(x => x.ProductId).Distinct().ToArray();
-            rows = rows.Where(x => matching.Contains(x.Id));
-        }
+            "in" => rows.Where(x => active.Any(v => v.ProductId == x.Id && levels.Any(s => s.VariantId == v.Id && s.OnHand > s.Reserved))),
+            "out" => rows.Where(x => !active.Any(v => v.ProductId == x.Id && levels.Any(s => s.VariantId == v.Id && s.OnHand > s.Reserved))),
+            "low" => rows.Where(x => active.Any(v => v.ProductId == x.Id && v.LowStockThreshold > 0
+                && !levels.Any(s => s.VariantId == v.Id && s.OnHand - s.Reserved > v.LowStockThreshold))),
+            _ => rows
+        };
         var total = await rows.LongCountAsync(ct);
         var page = await rows.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
         var ids = page.Select(x => x.Id).ToArray();

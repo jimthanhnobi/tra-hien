@@ -9,10 +9,21 @@ namespace TeaPremium.Infrastructure.Media;
 // Decode the entire payload, not merely a magic-byte probe. No network demuxers, shell or client paths.
 public sealed class FfmpegContentValidator(MediaStorageOptions options) : IMediaContentValidator
 {
+    // One limit for staff uploads and customer review photos: every decode is a process with its own CPU and memory.
+    private const int MostDecodesAtOnce = 2;
+    private static readonly SemaphoreSlim Slots = new(MostDecodesAtOnce, MostDecodesAtOnce);
+
     public async Task<MediaDimensions?> ValidateAsync(StoredMedia content, CancellationToken ct)
     {
         var format = Format(content);
         if (format is null) return null;
+        await Slots.WaitAsync(ct);
+        try { return await DecodeAsync(content, format, ct); }
+        finally { Slots.Release(); }
+    }
+
+    private async Task<MediaDimensions?> DecodeAsync(StoredMedia content, string format, CancellationToken ct)
+    {
         var directory = Path.Combine(Path.GetTempPath(), "tp-media-" + Guid.NewGuid().ToString("N"));
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
         else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

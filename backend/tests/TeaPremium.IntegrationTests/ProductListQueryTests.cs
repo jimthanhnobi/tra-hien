@@ -148,6 +148,59 @@ INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{produc
     }
 
     [Fact]
+    public async Task StockFilterFollowsTheStockColumnAndSplitsTheCatalogInTwo()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        // name, stock and limit of the first variant, stock and limit of the second, is the second one active
+        (string Name, int Stock, int Limit, int Stock2, int Limit2, bool Active2)[] cases =
+        [
+            ("Còn cỡ nhỏ", 5, 0, 0, 0, true), ("Cỡ lớn ngừng bán", 5, 0, 0, 3, false), ("Chỉ còn cỡ ngừng bán", 0, 0, 9, 0, false),
+            ("Hết có ngưỡng", 0, 2, 0, 0, true), ("Hết không ngưỡng", 0, 0, 0, 0, true), ("Sắp hết", 2, 2, 9, 0, true)
+        ];
+        var names = new Dictionary<Guid, string>();
+        foreach (var item in cases)
+        {
+            var product = await h.Create(item.Name);
+            product = await h.Change(product, "/variants", new { name = "Bản lớn", priceVnd = 250000, attributes = new[] { new ProductValue(h.VariantAttribute, ValueNumber: 250) } }, HttpMethod.Post);
+            names[product.Id] = item.Name;
+            await h.App.ExecuteAsync($"""
+UPDATE catalog.variants SET low_stock_threshold={item.Limit} WHERE id='{product.Variants[0].Id}';
+UPDATE catalog.variants SET low_stock_threshold={item.Limit2},status='{(item.Active2 ? "active" : "inactive")}' WHERE id='{product.Variants[1].Id}';
+INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{product.Variants[0].Id}',{item.Stock},0),('{product.Variants[1].Id}',{item.Stock2},0)
+ ON CONFLICT (variant_id) DO UPDATE SET on_hand=excluded.on_hand,reserved=0;
+""");
+        }
+        // No stock row at all, everything held for orders, and nothing left to sell.
+        var untouched = await h.Create("Chưa nhập kho"); names[untouched.Id] = "Chưa nhập kho";
+        await h.App.ExecuteAsync($"DELETE FROM inventory.stock_levels WHERE variant_id='{untouched.Variants[0].Id}'; UPDATE catalog.variants SET low_stock_threshold=1 WHERE id='{untouched.Variants[0].Id}'");
+        var held = await h.Create("Đã giữ hết"); names[held.Id] = "Đã giữ hết";
+        var stopped = await h.Create("Ngừng bán mọi cỡ"); names[stopped.Id] = "Ngừng bán mọi cỡ";
+        await h.App.ExecuteAsync($"""
+INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{held.Variants[0].Id}',3,3),('{stopped.Variants[0].Id}',4,0)
+ ON CONFLICT (variant_id) DO UPDATE SET on_hand=excluded.on_hand,reserved=excluded.reserved;
+UPDATE catalog.variants SET status='inactive' WHERE id='{stopped.Variants[0].Id}';
+""");
+
+        async Task<string[]> FilterAsync(string stock) =>
+            [.. (await h.App.Client.GetFromJsonAsync<CatalogPage<ProductData>>(ProductApiTests.Root + "?pageSize=100&stock=" + stock))!.Items.Select(x => names[x.Id]).Order(StringComparer.Ordinal)];
+        static string[] Sorted(params string[] values) => [.. values.Order(StringComparer.Ordinal)];
+        var (inStock, soldOut, low) = (await FilterAsync("in"), await FilterAsync("out"), await FilterAsync("low"));
+        Assert.Equal(Sorted("Còn cỡ nhỏ", "Cỡ lớn ngừng bán", "Sắp hết"), inStock);
+        // The overview bar shows "all minus in stock", so the two lists must share nothing and miss nothing.
+        Assert.Equal(Sorted([.. names.Values.Except(inStock)]), soldOut);
+        // BR-INV-11: zero is low too, as on the stock page. Without a limit there is no warning.
+        Assert.Equal(Sorted("Hết có ngưỡng", "Sắp hết", "Chưa nhập kho"), low);
+
+        var insights = (await h.App.Client.GetFromJsonAsync<ProductInsightPage>(ProductApiTests.Root + "/insights?" + string.Join('&', names.Keys.Select(id => "ids=" + id))))!;
+        foreach (var item in insights.Items)
+        {
+            if (item.Stock is null) { Assert.Equal("Ngừng bán mọi cỡ", names[item.ProductId]); continue; }
+            Assert.Equal(item.Stock.Level == "out", soldOut.Contains(names[item.ProductId]));
+            Assert.Equal(item.Stock.Level == "low", low.Contains(names[item.ProductId]) && !soldOut.Contains(names[item.ProductId]));
+        }
+    }
+
+    [Fact]
     public async Task StockListFindsEveryVariantOfAProductWhoseCodeWasTypedByHand()
     {
         await using var h = await ProductHarness.Create(fixture);

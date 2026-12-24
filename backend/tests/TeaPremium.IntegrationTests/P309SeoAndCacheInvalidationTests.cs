@@ -262,6 +262,33 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
     }
 
     [Fact]
+    public async Task SitemapLastModifiedMovesWhenAScheduledSaleStartsAndEnds()
+    {
+        var clock = new MutableClock(BaseTime);
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
+        app.Configuration["SITE_INDEXABLE"] = "true";
+        var (typeId, productId, variantId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (edited, startsAt, endsAt) = (BaseTime.AddDays(-9), BaseTime.AddMinutes(3), BaseTime.AddMinutes(13));
+        await app.ExecuteAsync($"""
+            INSERT INTO catalog.product_types(id,code,name,sku_prefix) VALUES ('{typeId}','teapot','Ấm','AM');
+            INSERT INTO catalog.products(id,product_type_id,sku_base,slug,name,status,published_at,first_published_at,description_word_count,search_text,updated_at) VALUES
+              ('{productId}','{typeId}','AM-XX-0001','am-promo','Ấm Promo','active',now(),now(),180,'am promo','{edited:O}');
+            INSERT INTO catalog.variants(id,product_id,sku,price_vnd,status,position,updated_at) VALUES
+              ('{variantId}','{productId}','AM-XX-0001',2000000,'active',1,'{edited:O}');
+            INSERT INTO pricing.sale_prices(id,variant_id,sale_price_vnd,starts_at,ends_at,created_by,created_at) VALUES
+              ('{Guid.CreateVersion7()}','{variantId}',1600000,'{startsAt:O}','{endsAt:O}','{app.OwnerId}','{edited:O}');
+            """);
+        async Task<DateTime> LastModifiedAsync(DateTimeOffset now)
+        {
+            clock.UtcNow = now;
+            return Assert.Single((await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=products"))!).LastModified;
+        }
+        Assert.Equal(edited.UtcDateTime, await LastModifiedAsync(BaseTime));
+        Assert.Equal(startsAt.UtcDateTime, await LastModifiedAsync(BaseTime.AddMinutes(5)));
+        Assert.Equal(endsAt.UtcDateTime, await LastModifiedAsync(BaseTime.AddMinutes(15)));
+    }
+
+    [Fact]
     public async Task ActivateScheduledPricesJobInvalidatesCacheAcrossStartAndEndBoundariesUnderJobGuard()
     {
         var clock = new MutableClock(BaseTime);

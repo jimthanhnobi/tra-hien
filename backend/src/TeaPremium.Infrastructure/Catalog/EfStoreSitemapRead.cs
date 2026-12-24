@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Results;
+using TeaPremium.Application.Time;
 using TeaPremium.Infrastructure.Media;
 using TeaPremium.Infrastructure.Persistence;
 
@@ -13,7 +14,8 @@ public sealed class EfStoreSitemapRead(
     AppDbContext db,
     IConfiguration config,
     IStoreCatalogRead catalogRead,
-    MediaStorageOptions media) : IStoreSitemapRead
+    MediaStorageOptions media,
+    IClock clock) : IStoreSitemapRead
 {
     private const int MaxEntriesPerSitemap = 50_000;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -95,6 +97,18 @@ public sealed class EfStoreSitemapRead(
         {
             if (variantToProduct.TryGetValue(s.VariantId, out var pid) && s.UpdatedAt > latestByProduct[pid])
                 latestByProduct[pid] = s.UpdatedAt;
+        }
+        // BR-SEO-77: the price on the page also changes when a scheduled sale starts or ends, and no row is written then.
+        var now = clock.UtcNow.UtcDateTime;
+        var startedSales = await db.Set<SalePrice>().AsNoTracking()
+            .Where(s => activeVariantIds.Contains(s.VariantId) && s.StartsAt <= now)
+            .Select(s => new { s.VariantId, s.StartsAt, s.EndsAt, s.CreatedAt })
+            .ToArrayAsync(ct);
+        foreach (var s in startedSales)
+        {
+            var changed = s.EndsAt <= now ? s.EndsAt : s.StartsAt > s.CreatedAt ? s.StartsAt : s.CreatedAt;
+            var pid = variantToProduct[s.VariantId];
+            if (changed > latestByProduct[pid]) latestByProduct[pid] = changed;
         }
 
         var mediaLinks = await db.Set<ProductMedia>().AsNoTracking()

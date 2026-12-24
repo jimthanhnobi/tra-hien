@@ -92,8 +92,8 @@ public sealed class SalePriceApiTests(PlatformDatabaseFixture fixture) : IClassF
         Assert.Equal(Start.UtcDateTime, added.RootElement.GetProperty("starts_at").GetProperty("after").GetDateTime());
         Assert.Equal(AuditValuePolicy.Redacted, added.RootElement.GetProperty("note").GetProperty("after").GetString());
         var messages = await inspect.OutboxMessages.Where(x => x.Type == StorefrontInvalidate.Message).OrderBy(x => x.Id).ToArrayAsync();
-        Assert.Equal(4, messages.Length);
-        Assert.All(messages.TakeLast(2), message =>
+        Assert.Equal(2, messages.Length); // one per sale price change; saving the draft itself sends none
+        Assert.All(messages, message =>
         {
             var tags = JsonSerializer.Deserialize<StorefrontInvalidate>(message.Payload)!.Tags;
             Assert.Equal(new[] { "product:" + p.Slug, "catalog", "sitemap", "feed", "category:p105-tea" }, tags);

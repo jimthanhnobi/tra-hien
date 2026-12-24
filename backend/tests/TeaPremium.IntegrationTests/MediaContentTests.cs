@@ -41,6 +41,33 @@ public sealed class MediaContentTests
         Assert.Null(await Validator().ValidateAsync(new(bytes, "image/png"), default));
     }
     [Fact]
+    public async Task ReviewPhotosAndStaffUploadsTogetherDecodeTwoFilesAtMost()
+    {
+        var directory = Directory.CreateTempSubdirectory("tp-decode-slots-");
+        try
+        {
+            // A decoder that only records when it runs. The exit code makes every file "not an image".
+            var log = Path.Combine(directory.FullName, "log");
+            var decoder = Path.Combine(directory.FullName, OperatingSystem.IsWindows() ? "decoder.cmd" : "decoder.sh");
+            await File.WriteAllTextAsync(decoder, OperatingSystem.IsWindows()
+                ? $"@echo start>>\"{log}\"\r\n@ping -n 2 127.0.0.1 >nul\r\n@echo end>>\"{log}\"\r\n@exit 1\r\n"
+                : $"#!/bin/sh\necho start >> '{log}'\nsleep 0.5\necho end >> '{log}'\nexit 1\n");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(decoder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var validator = new FfmpegContentValidator(new() { FfprobePath = decoder });
+
+            var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => validator.ValidateAsync(new(Bytes("png"), "image/png"), default)));
+
+            Assert.All(results, Assert.Null);
+            var (running, most) = (0, 0);
+            var lines = await File.ReadAllLinesAsync(log);
+            foreach (var line in lines) { running += line.Trim() == "start" ? 1 : -1; most = Math.Max(most, running); }
+            Assert.Equal(12, lines.Length);
+            Assert.Equal(0, running);
+            Assert.InRange(most, 1, 2);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+    [Fact]
     public async Task MissingDecoderFailsClosed()
         => await Assert.ThrowsAsync<MediaStorageException>(() => new FfmpegContentValidator(new() { FfprobePath = "missing-decoder-fixture" })
             .ValidateAsync(new(Bytes("png"), "image/png"), default));

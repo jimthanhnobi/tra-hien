@@ -74,7 +74,7 @@ public sealed partial class ProductImportTests(PlatformDatabaseFixture fixture) 
         Assert.Equal(2026, Assert.Single(first.Attributes).ValueNumber);
         var search = await h.App.Client.GetFromJsonAsync<CatalogPage<ProductData>>(ProductApiTests.Root + "?q=180ml%20AM-TRA-TN-180");
         Assert.Equal(first.Id, Assert.Single(search!.Items).Id);
-        Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
+        Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
         Assert.Equal("2", await Scalar(h, $"SELECT count(*)::text FROM platform.audit_logs WHERE entity_type='catalog.products' AND actor_id='{h.App.OwnerId}' AND action='state_change'"));
         Assert.Equal("0", await Scalar(h, "SELECT (SELECT count(*) FROM inventory.stock_levels) + (SELECT count(*) FROM inventory.stock_movements) + (SELECT count(*) FROM pricing.sale_prices) + (SELECT count(*) FROM media.assets)"));
         Assert.Empty(storage.Assets);
@@ -189,7 +189,7 @@ after,After,p105_teapot
             result.Groups.Select(g => g.Status).ToArray());
         Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM catalog.products WHERE slug='incomplete'"));
         Assert.Equal(unknown ? "1" : "2", await Scalar(h, "SELECT count(*)::text FROM catalog.variants"));
-        Assert.Equal(unknown ? "1" : "2", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
+        Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
         Assert.Equal(unknown ? "AM-BEFORE" : "AM-AFTER,AM-BEFORE", await Scalar(h, "SELECT string_agg(sku_base, ',' ORDER BY sku_base) FROM catalog.products"));
     }
 

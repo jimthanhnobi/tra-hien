@@ -66,7 +66,7 @@ CREATE TRIGGER reject_product_fixture BEFORE INSERT ON catalog.products FOR EACH
         await using (var db = h.App.OwnerContext())
         {
             var logs = await db.AuditLogs.Where(x => x.EntityType == "catalog.variants" && x.EntityId == second.Variants[0].Id).ToArrayAsync(); Assert.Single(logs);
-            Assert.Equal(2, await db.Set<Variant>().CountAsync()); Assert.Equal(3, await db.OutboxMessages.CountAsync(x => x.Type == "StorefrontInvalidate"));
+            Assert.Equal(2, await db.Set<Variant>().CountAsync()); Assert.Equal(0, await db.OutboxMessages.CountAsync(x => x.Type == "StorefrontInvalidate"));
         }
         using var duplicate = await h.App.MutateAsync(HttpMethod.Patch, ProductApiTests.Root + "/" + second.Id + "/variants/" + second.Variants[0].Id,
             new { second.Variants[0].RowVersion, sku = "AM-COLLIDING-TN" }); Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
