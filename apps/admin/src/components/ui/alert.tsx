@@ -140,12 +140,15 @@ export interface EmptyStateProps {
   title: string;
   description?: string;
   action?: ReactNode;
+  /** "h1" when this block is the whole page. */
+  headingAs?: "h1" | "h3";
   className?: string;
 }
 
 export function EmptyState({
   icon,
   title,
+  headingAs: Heading = "h3",
   description,
   action,
   className
@@ -165,7 +168,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <h3 className="text-[15px] font-semibold text-[var(--fg)]">{title}</h3>
+      <Heading className="text-[15px] font-semibold text-[var(--fg)]">{title}</Heading>
       {description && (
         <p className="mt-1 max-w-md text-[13px] leading-relaxed text-[var(--muted)]">
           {description}

@@ -67,6 +67,10 @@ test("FR-CAT-08 empty full-list replacement preserves opaque token and fresh CSR
 
 test("G4 409 classifier requires both status and concurrency_conflict code", () => {
   assert.equal(isConcurrencyConflict(new ApiError(409, { code: "concurrency_conflict" })), true);
+  // A refusal without its own wording shows the server's Vietnamese reason, never its general sentence or a bare code.
+  assert.equal(new ApiError(409, { code: "tracking_code_exists", detail: "Mã vận đơn đã tồn tại." }).message, "Mã vận đơn đã tồn tại.");
+  for (const detail of ["Không thể thực hiện thao tác do quy tắc nghiệp vụ.", "raw_server_code", undefined])
+    assert.match(new ApiError(422, { code: "unknown", detail }).message, /^Chưa thể thực hiện thao tác/);
   for (const error of [new ApiError(400, { code: "concurrency_conflict" }), new Error("concurrency_conflict"), new ApiError(409, {}), new ApiError(409, { code: "unknown" }), { status: 409, code: "concurrency_conflict" }]) assert.equal(isConcurrencyConflict(error), false);
 });
 

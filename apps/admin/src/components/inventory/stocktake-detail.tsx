@@ -108,6 +108,7 @@ export function StocktakeDetail({
       return (
         <EmptyState
           icon={<ClipboardList size={22} />}
+          headingAs="h1"
           title="Không tìm thấy phiên kiểm kê"
           description="Phiên kiểm kê không tồn tại hoặc đường dẫn không hợp lệ."
           action={
@@ -143,6 +144,52 @@ export function StocktakeDetail({
       }}
     />
   );
+}
+
+/** The write answers with a finer time than later reads, so times are compared by the millisecond. */
+function sameCount(
+  a: StocktakeView["lines"][number] | undefined,
+  b: StocktakeView["lines"][number] | undefined
+): boolean {
+  if (!a || !b) return a === b;
+  return (
+    Date.parse(a.countedAt) === Date.parse(b.countedAt) &&
+    a.countedBy === b.countedBy &&
+    Number(a.countedQty) === Number(b.countedQty) &&
+    Number(a.systemQtyAtCount) === Number(b.systemQtyAtCount)
+  );
+}
+
+/**
+ * Every count moves the session's rowVersion, so people counting different goods would block each other.
+ * A conflict is repeated on the latest version only while nobody has counted this same variant since `seen`.
+ */
+async function saveCount(
+  api: InventoryApi,
+  seen: StocktakeView,
+  variantId: string,
+  countedQty: number
+): Promise<StocktakeView> {
+  const lineOf = (view: StocktakeView) =>
+    view.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase());
+  let current = seen;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await api.countStocktakeLine(
+        seen.document.id,
+        variantId,
+        current.document.rowVersion,
+        countedQty
+      );
+    } catch (error) {
+      if (attempt === 5 || !isConcurrencyConflict(error)) throw error;
+      current = await api.getStocktake(seen.document.id);
+      const latest = lineOf(current);
+      if (current.document.status !== "counting") throw error;
+      // An equal number is no exception: it may have been counted against another system quantity.
+      if (!sameCount(latest, lineOf(seen))) throw error;
+    }
+  }
 }
 
 function StocktakeDetailBody({
@@ -235,12 +282,7 @@ function StocktakeDetailBody({
     busy.current = true;
     setPendingAction("count");
     try {
-      const updated = await api.countStocktakeLine(
-        doc.document.id,
-        selectedVariantId,
-        doc.document.rowVersion,
-        parsedQty
-      );
+      const updated = await saveCount(api, doc, selectedVariantId, parsedQty);
       setDoc(updated);
       queries.setQueryData(inventoryStocktakeKey(updated.document.id), updated);
       setSelectedVariantId("");
@@ -917,7 +959,7 @@ function StocktakeDetailBody({
           </SectionCard>
         </div>
 
-        <aside className="space-y-4 xl:sticky xl:top-[76px]">
+        <aside aria-label="Tiến độ và luồng duyệt" className="space-y-4 xl:sticky xl:top-[76px]">
           <SectionCard aria-labelledby="stocktake-workflow-heading">
             <SectionCardHeader>
               <h2
