@@ -639,7 +639,10 @@ function ShipmentProgressForm({
         }
         const body: OrderSchemas["RecordShipmentEventRequest"] = {
           status,
-          occurredAt: transactionTime(readText(data, "occurredAt")),
+          occurredAt: transactionTime(readText(data, "occurredAt"), [
+            shipment.createdAt,
+            ...shipment.events.map(event => event.occurredAt)
+          ]),
           note: readText(data, "note") || undefined
         };
         if (status === "returned" && readText(data, "returnCostVnd")) {

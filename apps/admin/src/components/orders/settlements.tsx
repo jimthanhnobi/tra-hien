@@ -982,7 +982,7 @@ export function Settlements({
                 carrierName: selectedCarrier.trim(),
                 paymentIds: selected.map(item => item.paymentId),
                 feeVnd,
-                settledAt: transactionTime(readText(data, "settledAt")),
+                settledAt: transactionTime(readText(data, "settledAt"), selected.map(item => item.deliveredAt)),
                 reference: readText(data, "reference") || undefined
               };
               const key = crypto.randomUUID();

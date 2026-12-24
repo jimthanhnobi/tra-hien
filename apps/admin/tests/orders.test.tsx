@@ -60,6 +60,17 @@ test("the server clock keeps its closest sample, never runs ahead and survives a
   assert.equal(serverNow(), 1_000_002_000);
 });
 
+test("a blank time is never earlier than what the server recorded for the previous step", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-25T02:00:00.400Z") });
+  t.after(resetServerClock);
+  resetServerClock();
+  noteServerDate("Fri, 25 Dec 2026 02:00:00 GMT");
+  const older = "2026-12-25T01:59:00+00:00", created = "2026-12-25T02:00:00.3712345+00:00", picked = "2026-12-25T02:00:00.3719876+00:00";
+  assert.equal(transactionTime("", [older, picked, null, created]), picked);
+  assert.equal(transactionTime("", [older, undefined]), "2026-12-25T09:00:00.000+07:00");
+  assert.equal(transactionTime("2026-12-25T08:30", [picked]), "2026-12-25T08:30:00+07:00");
+});
+
 test("uncertain failures retain request identity and definite business failures release it", () => {
   assert.equal(uncertainWrite(new TypeError("connection lost")), true);
   assert.equal(uncertainWrite(new ApiError(502, {})), true);
