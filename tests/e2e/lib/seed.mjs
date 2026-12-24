@@ -6,6 +6,8 @@ import { currentTotpStep, generateTotpForStep } from "./totp.mjs";
 const OWNER_EMAIL = "owner@teapremium.local";
 const INITIAL_PASSWORD = "InitE2ePassword!2026";
 const OWNER_PASSWORD = "FinalE2ePassword!2026";
+const SALES_EMAIL = "sales@teapremium.local";
+const SALES_PASSWORD = "SalesE2ePassword!2026";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -361,7 +363,7 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
   });
 
   // 6. Create & publish 3 dedicated products (COD, QR, QR-Expiry).
-  async function createAndPublishProduct({ name, slug, sku, variantName, priceVnd }) {
+  async function createAndPublishProduct({ name, slug, sku, variantName, priceVnd, isUniquePiece = false }) {
     let product = await admin.api("POST", "/api/v1/admin/products", {
       productTypeId: productType.id,
       name,
@@ -377,6 +379,7 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
         sku,
         name: variantName,
         priceVnd,
+        isUniquePiece,
         weightG: 350,
         lowStockThreshold: 1,
         status: "active"
@@ -431,6 +434,42 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
     priceVnd: 950_000
   });
 
+  // Warehouse products start without any stock movement: fullstack-inventory.spec.cjs writes every one through the Admin UI.
+  const inventoryProducts = {};
+  for (const [key, name, sku, isUniquePiece] of [
+    ["receipt", "Ấm Nhập Kho E2E", "AT-CN-KHO01", false],
+    ["unique", "Ấm Độc Bản E2E", "AT-CN-KHO02", true],
+    ["opening", "Ấm Tồn Đầu Kỳ E2E", "AT-CN-KHO03", false],
+    ["count", "Ấm Kiểm Kê E2E", "AT-CN-KHO04", false]
+  ]) {
+    inventoryProducts[key] = await createAndPublishProduct({
+      name,
+      slug: `am-e2e-kho-${key}`,
+      sku,
+      variantName: "150ml",
+      priceVnd: 1_000_000,
+      isUniquePiece
+    });
+  }
+
+  // A second employee without inventory.approve and costs.read, past the forced first password change.
+  await admin.api("POST", "/api/v1/admin/staff", {
+    email: SALES_EMAIL,
+    displayName: "Nhân viên bán hàng E2E",
+    initialPassword: INITIAL_PASSWORD,
+    roles: ["sales"]
+  });
+  const sales = createAdminHttpsClient({ adminHttpsPort, certPem });
+  await sales.api("POST", "/api/v1/admin/auth/login", {
+    email: SALES_EMAIL,
+    password: INITIAL_PASSWORD,
+    totpCode: null
+  });
+  await sales.api("POST", "/api/v1/admin/auth/change-password", {
+    currentPassword: INITIAL_PASSWORD,
+    newPassword: SALES_PASSWORD
+  });
+
   // 7. Post a real Inventory Receipt to stock all 3 variants (on_hand=1 specifically for expireProduct!).
   const receipt = await admin.api("POST", "/api/v1/admin/receipts", {
     supplierName: "Xưởng Gốm E2E",
@@ -456,6 +495,8 @@ VALUES (:'asset_id', 'e2e/am-tu-sa-cover.webp', 'image/webp', 2048, 1200, 900, '
       totpSecret,
       lastUsedTotpStep: seedLoginStep
     },
+    sales: { email: SALES_EMAIL, password: SALES_PASSWORD },
+    inventoryProducts,
     products: {
       cod: codProduct,
       qr: qrProduct,
