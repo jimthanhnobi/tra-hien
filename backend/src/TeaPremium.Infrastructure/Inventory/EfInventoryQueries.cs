@@ -61,7 +61,11 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
         var items = await rows.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new InventoryMovementView(x.Id, x.MovementType, x.Quantity, x.OnHandAfter, x.RefType, x.RefId,
-                x.Reason, x.ActorType, x.ActorId, x.OccurredAt, x.CreatedAt, costs ? x.UnitCostVnd : null)).ToArrayAsync(ct);
+                x.Reason, x.ActorType, x.ActorId, x.OccurredAt, x.CreatedAt, costs ? x.UnitCostVnd : null,
+                costs
+                    ? db.Set<CostCorrection>().Where(c => c.MovementId == x.Id).OrderByDescending(c => c.OccurredAt).ThenByDescending(c => c.Id)
+                        .Select(c => (long?)c.NewUnitCostVnd).FirstOrDefault()
+                    : null)).ToArrayAsync(ct);
         return new(items, query.Page, query.PageSize, total);
     }
 

@@ -11,6 +11,7 @@ import {
   FileX2,
   Loader2,
   PackagePlus,
+  PencilLine,
   Plus,
   Trash2
 } from "lucide-react";
@@ -70,6 +71,7 @@ import {
   useToast,
   type RowContextMenuItem
 } from "../ui/index";
+import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
 import { VariantIdentity, VariantPicker, useHydratedVariantLabels } from "./variant-picker";
 
 function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDraft {
@@ -220,6 +222,7 @@ function ReceiptEditorBody({
   const [draft, setDraft] = useState<ReceiptFormDraft>(initialDraft);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [postConfirmOpen, setPostConfirmOpen] = useState(false);
+  const [costTarget, setCostTarget] = useState<CostCorrectionTarget | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<ReceiptValidationErrors>({ lineFields: {} });
   const [apiError, setApiError] = useState<unknown>();
@@ -235,6 +238,18 @@ function ReceiptEditorBody({
   const dirty = isDraft && !draftsEqual(draft, baseline);
   const lineErrors = useMemo(() => extractLineErrors(apiError), [apiError]);
   const statusChanged = isInvalidStatusTransition(apiError);
+
+  // The posted lines carry the ledger entry and any later cost correction; they come with the refetch after posting.
+  const postedLines = useMemo(
+    () =>
+      new Map(
+        (initialDoc?.document.status === "posted" ? initialDoc.lines : []).map((line) => [
+          line.variantId.toLowerCase(),
+          line
+        ])
+      ),
+    [initialDoc]
+  );
 
   const variantIds = useMemo(() => draft.lines.map((l) => l.variantId), [draft.lines]);
   const labels = useHydratedVariantLabels(variantIds, perms.canRead);
@@ -430,6 +445,15 @@ function ReceiptEditorBody({
         return sum + qty * cost;
       }, 0)
     : null;
+  const correctedTotalVnd =
+    totalReceiptVnd !== null &&
+    [...postedLines.values()].some((line) => line.correctedUnitCostVnd != null)
+      ? [...postedLines.values()].reduce(
+          (sum, line) =>
+            sum + Number(line.quantity) * Number(line.correctedUnitCostVnd ?? line.unitCostVnd ?? 0),
+          0
+        )
+      : null;
 
   const docStatusMeta = doc
     ? (RECEIPT_STATUS_BADGE[doc.document.status] ?? {
@@ -742,6 +766,7 @@ function ReceiptEditorBody({
                     {draft.lines.map((line, lineIndex) => {
                       const key = line.variantId.toLowerCase();
                       const label = labels[key];
+                      const postedLine = postedLines.get(key);
                       const serverLineErr = lineErrors[key];
                       const localLineErr = fieldErrors.lineFields[line.variantId];
                       const showCostInput =
@@ -924,6 +949,14 @@ function ReceiptEditorBody({
                                       {formatCostVnd(line.unitCostVnd)}
                                     </strong>
                                   </span>
+                                  {postedLine?.correctedUnitCostVnd != null && (
+                                    <span className="tabular-nums">
+                                      Đã sửa thành:{" "}
+                                      <strong className="font-semibold text-[var(--fg)]">
+                                        {formatCostVnd(postedLine.correctedUnitCostVnd)}
+                                      </strong>
+                                    </span>
+                                  )}
                                   <span className="tabular-nums">
                                     Thành tiền:{" "}
                                     <strong className="font-semibold text-[var(--fg)]">
@@ -933,6 +966,30 @@ function ReceiptEditorBody({
                                     </strong>
                                   </span>
                                 </>
+                              )}
+                              {perms.canCorrectCosts && postedLine?.movementId && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Sửa giá vốn ${label?.sku ?? shortVariantId(line.variantId)}`}
+                                  onClick={() =>
+                                    setCostTarget({
+                                      movementId: postedLine.movementId!,
+                                      variantId: line.variantId,
+                                      title: label
+                                        ? `${label.sku} · ${label.productName}`
+                                        : shortVariantId(line.variantId),
+                                      quantity: postedLine.quantity,
+                                      unitCostVnd:
+                                        postedLine.correctedUnitCostVnd ?? postedLine.unitCostVnd
+                                    })
+                                  }
+                                  className="sm:ml-auto"
+                                >
+                                  <PencilLine size={14} aria-hidden="true" />
+                                  <span>Sửa giá vốn</span>
+                                </Button>
                               )}
                             </div>
                           )}
@@ -987,6 +1044,14 @@ function ReceiptEditorBody({
                     </dt>
                     <dd className="text-[15px] font-bold tabular-nums text-[var(--primary-ink)]">
                       {formatCostVnd(totalReceiptVnd)}
+                    </dd>
+                  </div>
+                )}
+                {correctedTotalVnd !== null && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-[var(--muted)]">Sau khi sửa giá vốn</dt>
+                    <dd className="font-semibold tabular-nums text-[var(--fg)]">
+                      {formatCostVnd(correctedTotalVnd)}
                     </dd>
                   </div>
                 )}
@@ -1103,6 +1168,14 @@ function ReceiptEditorBody({
             }}
           />
         </>
+      )}
+
+      {costTarget && (
+        <CostCorrectionDialog
+          key={costTarget.movementId}
+          target={costTarget}
+          onClose={() => setCostTarget(null)}
+        />
       )}
 
       <VariantPicker

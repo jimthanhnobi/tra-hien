@@ -1,6 +1,6 @@
 # 03 — Cơ sở dữ liệu
 
-DDL đích: `schema.sql`. A01 owner-approved 18/11/2026: **79 bảng, 11 schema, 2 sequence khai báo tường minh** (crm.customer_code_seq và catalog.sku_number_seq; không tính sequence ngầm của serial). Thống kê tĩnh; kết quả DDL PostgreSQL 17 của amendment nằm trong docs/reviews/a01-amendment-evidence.md, không thay bằng chứng EF migration/runtime.
+DDL đích: `schema.sql`. A01 owner-approved 18/11/2026: **79 bảng (nay 80 với `inventory.cost_corrections`, BR-INV-14, owner-approved 24/12/2026), 11 schema, 2 sequence khai báo tường minh** (crm.customer_code_seq và catalog.sku_number_seq; không tính sequence ngầm của serial). Thống kê tĩnh; kết quả DDL PostgreSQL 17 của amendment nằm trong docs/reviews/a01-amendment-evidence.md, không thay bằng chứng EF migration/runtime.
 
 ## 1. Quy ước
 
@@ -66,6 +66,7 @@ platform.settings, audit_logs, outbox_messages, idempotency_keys, inbound_webhoo
 - `stock_movements` là sổ append-only; `on_hand_after` giúp đối soát. Job kiểm tra hằng đêm: `Σ quantity = on_hand` cho mọi variant; lệch → InventoryAlert nội bộ P1 an toàn/idempotent, retry có giới hạn; Telegram từ P2-13 theo trạng thái hiện tại, không replay cảnh báo cũ.
 - `reservations` gắn từng `order_line`; tổng `quantity` của reservation `active` theo variant = `stock_levels.reserved` (kiểm hằng đêm).
 - Giá vốn bình quân `avg_cost_vnd` cập nhật khi nhập kho (BR-INV-05). `order_lines.unit_cost_vnd` chốt lúc xuất kho → báo cáo lãi không đổi khi giá nhập sau này thay đổi.
+- `cost_corrections` là sổ append-only ghi các lần sửa đơn giá vốn đã chốt sai (BR-INV-14, *Owner-approved 2026-12-24*); movement, phiếu nhập và đơn cũ không bị sửa.
 
 ### 3.4 Đơn hàng
 - Snapshot đầy đủ người đặt, người nhận, địa chỉ, tên/SKU/giá → sửa sản phẩm/khách sau này không làm sai đơn cũ.
@@ -152,7 +153,7 @@ Quyền object do migration bổ sung cấp, qua helper `backend/src/TeaPremium.
 
 Ngoại lệ thu hồi quyền của `tp_app` (mọi bảng đều `REVOKE TRUNCATE` khỏi `tp_app`):
 ```sql
-REVOKE UPDATE, DELETE, TRUNCATE ON platform.audit_logs, inventory.stock_movements FROM tp_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON platform.audit_logs, inventory.stock_movements, inventory.cost_corrections FROM tp_app;
 REVOKE DELETE, TRUNCATE ON sales.orders, sales.payments, sales.refunds,
                          sales.order_status_history, crm.customers FROM tp_app;
 ```

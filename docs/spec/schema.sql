@@ -453,6 +453,25 @@ CREATE TABLE inventory.stock_movements (
 CREATE INDEX ix_mv_variant_time ON inventory.stock_movements(variant_id, occurred_at DESC);
 CREATE INDEX ix_mv_ref ON inventory.stock_movements(ref_type, ref_id);
 
+-- Sửa đơn giá vốn đã chốt sai (BR-INV-14, Owner-approved 2026-12-24). Append-only; không sửa sổ kho, phiếu nhập hay đơn cũ.
+CREATE TABLE inventory.cost_corrections (
+  id                  uuid PRIMARY KEY,
+  variant_id          uuid NOT NULL REFERENCES catalog.variants(id) ON DELETE RESTRICT,
+  movement_id         uuid NOT NULL REFERENCES inventory.stock_movements(id) ON DELETE RESTRICT,  -- movement receipt hoặc opening
+  old_unit_cost_vnd   bigint NOT NULL CHECK (old_unit_cost_vnd >= 0),
+  new_unit_cost_vnd   bigint NOT NULL CHECK (new_unit_cost_vnd >= 0 AND new_unit_cost_vnd <> old_unit_cost_vnd),
+  avg_cost_before_vnd bigint CHECK (avg_cost_before_vnd IS NULL OR avg_cost_before_vnd >= 0),
+  avg_cost_after_vnd  bigint NOT NULL CHECK (avg_cost_after_vnd >= 0),
+  on_hand             int NOT NULL CHECK (on_hand >= 0),
+  expensed_vnd        bigint NOT NULL,          -- chênh lệch của phần đã rời kho; dương = tăng chi phí của kỳ sửa
+  reason              text NOT NULL CHECK (length(trim(reason)) >= 3),
+  actor_id            uuid NOT NULL,
+  occurred_at         timestamptz NOT NULL
+);
+CREATE INDEX ix_cost_corrections_variant_time ON inventory.cost_corrections(variant_id, occurred_at DESC);
+CREATE INDEX ix_cost_corrections_movement ON inventory.cost_corrections(movement_id);
+CREATE INDEX ix_cost_corrections_time ON inventory.cost_corrections(occurred_at);
+
 CREATE TABLE inventory.receipts (
   id             uuid PRIMARY KEY,
   code           text NOT NULL UNIQUE,          -- PN-261116-001
@@ -1021,7 +1040,7 @@ CREATE TABLE sales.shipments (
   carrier_name   text NOT NULL,
   tracking_code  text,
   status         text NOT NULL DEFAULT 'created' CHECK (status IN
-                   ('created','picked_up','in_transit','delivered','failed','returned','cancelled')),
+                   ('created','picked_up','in_transit','delivered','failed','returned','lost','cancelled')),
   cod_amount_vnd bigint NOT NULL DEFAULT 0 CHECK (cod_amount_vnd >= 0),
   shipping_cost_vnd bigint CHECK (shipping_cost_vnd IS NULL OR shipping_cost_vnd >= 0),   -- chi phí thật shop trả
   return_cost_vnd bigint CHECK (return_cost_vnd IS NULL OR return_cost_vnd >= 0),         -- phí hoàn hàng
@@ -1032,10 +1051,11 @@ CREATE TABLE sales.shipments (
   delivered_at   timestamptz,
   failed_at      timestamptz,
   returned_at    timestamptz,
+  lost_at        timestamptz,                   -- hãng làm mất (BR-SHP-06, Owner-approved 2026-12-24)
   CHECK (purpose <> 'replacement' OR return_request_id IS NOT NULL)
 );
 CREATE UNIQUE INDEX ux_shipment_active_order ON sales.shipments(order_id)
-  WHERE purpose = 'order' AND status NOT IN ('cancelled','failed','returned');
+  WHERE purpose = 'order' AND status NOT IN ('cancelled','failed','returned','lost');
 CREATE UNIQUE INDEX ux_shipment_tracking ON sales.shipments(carrier_name, tracking_code)
   WHERE tracking_code IS NOT NULL;
 

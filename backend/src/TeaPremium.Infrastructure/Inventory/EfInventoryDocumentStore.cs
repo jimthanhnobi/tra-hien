@@ -35,7 +35,23 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
         {
             var found = await db.Set<Receipt>().AsNoTracking().Where(x => x.Id == id)
                 .Select(x => new { Row = x, Lines = lines.ToArray() }).AsSingleQuery().SingleOrDefaultAsync(ct);
-            return found is null ? null : Map(found.Row, found.Lines);
+            if (found is null) return null;
+            var document = Map(found.Row, found.Lines);
+            if (document.Status == "posted")
+            {
+                document.PostedCosts = await db.Set<StockMovement>().AsNoTracking()
+                    .Where(x => x.RefType == "receipt" && x.RefId == id && x.MovementType == "receipt")
+                    .Select(x => new
+                    {
+                        x.VariantId,
+                        x.Id,
+                        Corrected = db.Set<CostCorrection>().Where(c => c.MovementId == x.Id)
+                            .OrderByDescending(c => c.OccurredAt).ThenByDescending(c => c.Id)
+                            .Select(c => (long?)c.NewUnitCostVnd).FirstOrDefault()
+                    })
+                    .ToDictionaryAsync(x => x.VariantId, x => new PostedReceiptCost(x.Id, x.Corrected), ct);
+            }
+            return document;
         }
         var rows = await db.Set<Receipt>().FromSqlInterpolated(
             $"SELECT *, xmin FROM inventory.receipts WHERE id={id} FOR UPDATE").ToArrayAsync(ct);

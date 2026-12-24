@@ -452,7 +452,8 @@ public sealed class EfAdminOrderQueries(
                 && s.Purpose == ShipmentPurpose.Order
                 && s.Status != ShipmentStatus.Cancelled
                 && s.Status != ShipmentStatus.Failed
-                && s.Status != ShipmentStatus.Returned)
+                && s.Status != ShipmentStatus.Returned
+                && s.Status != ShipmentStatus.Lost)
             .OrderByDescending(s => s.CreatedAt)
             .ThenByDescending(s => s.Id)
             .Select(s => new { s.CodAmountVnd })

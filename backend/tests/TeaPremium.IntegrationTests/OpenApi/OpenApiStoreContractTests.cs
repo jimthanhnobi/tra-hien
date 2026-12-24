@@ -96,7 +96,7 @@ public sealed class OpenApiStoreContractTests
         var lookupShipmentProps = schemas.GetProperty("StoreOrderLookupShipmentView").GetProperty("properties");
         OpenApiContractFixture.AssertOpenApiEnum(lookupShipmentProps.GetProperty("purpose"), "order", "replacement");
         OpenApiContractFixture.AssertOpenApiEnum(lookupShipmentProps.GetProperty("status"),
-            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "cancelled");
+            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "lost", "cancelled");
 
         var lookupLineProps = schemas.GetProperty("StoreOrderLookupLineView").GetProperty("properties");
         foreach (var forbidden in new[]

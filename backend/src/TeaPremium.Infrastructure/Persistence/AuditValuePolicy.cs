@@ -278,7 +278,7 @@ public static class AuditValuePolicy
             if (field == "provider" && value is string provider && ShippingProviderCode.IsValid(provider)) return provider;
             if (field == "status" && value is string shipmentStatus && ShipmentStatus.IsValid(shipmentStatus)) return shipmentStatus;
             if (field is "cod_amount_vnd" or "shipping_cost_vnd" or "return_cost_vnd" && value is long) return value;
-            if (field is "created_at" or "picked_up_at" or "delivered_at" or "failed_at" or "returned_at" && value is DateTime) return value;
+            if (field is "created_at" or "picked_up_at" or "delivered_at" or "failed_at" or "returned_at" or "lost_at" && value is DateTime) return value;
             return Redacted;
         }
         // P4-01 / GAP-P4-06 / NFR-04: explicit fail-closed allowlist for finance.expenses;

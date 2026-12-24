@@ -339,6 +339,40 @@ test("shipment lifecycle and packing slip follow price visibility and COD", asyn
   expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST").map(call => call.body.status)).toEqual(["failed", "returned"]);
 });
 
+test("mất hàng khi giao: bắt buộc lý do, tìm lại được thì nhập kho", async ({ page }) => {
+  const fixture = await setup(page, { order: { status: "delivery_failed", failedAt: time, shipments: [{ ...shipment, status: "failed", failedAt: time }] } });
+  await page.goto("/orders/" + orderId);
+  const progress = page.getByRole("button", { name: "Cập nhật trạng thái vận đơn" });
+  await progress.click();
+  const modal = getModal(page, "Cập nhật trạng thái vận đơn");
+  await expect(modal.getByRole("button", { name: "Xác nhận hàng đã về kho" })).toBeVisible();
+  await selectCustomOption(modal, "Trạng thái vận đơn mới", { value: "lost" });
+  await expect(modal.getByText(/Hàng không nhập lại kho/)).toBeVisible();
+  await expect(modal.getByLabel("Phí hoàn hàng (₫)")).toHaveCount(0);
+  await modal.getByRole("button", { name: "Ghi nhận mất hàng" }).click();
+  expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST")).toHaveLength(0);
+  await modal.getByLabel("Lý do mất hàng").fill("Hãng báo thất lạc");
+  await modal.getByRole("button", { name: "Ghi nhận mất hàng" }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.locator("#order-shipments").getByText("Mất hàng", { exact: true }).first()).toBeVisible();
+
+  await progress.click();
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", { name: "Xác nhận hàng đã về kho" }).click();
+  await expect(modal).toBeHidden();
+  await expect(progress).toHaveCount(0);
+  expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST").map(call => [call.body.status, call.body.note]))
+    .toEqual([["lost", "Hãng báo thất lạc"], ["returned", undefined]]);
+});
+
+test("kiện thay thế bị mất thì gửi lại được hoặc chuyển sang hoàn tiền", async ({ page }) => {
+  await setup(page, { returnDetail: { ...returnData({ resolution: "replacement" }), shipments: [{ id: shipmentId, status: "lost" }] },
+    order: { status: "delivered", deliveredAt: time } });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: /^DT-001 ·/ }).click();
+  await expect(page.getByRole("button", { name: "Gửi hàng thay thế", exact: true })).toBeVisible();
+});
+
 test("return evidence, approval, receiving and positive owner refund use approved contracts", async ({ page }) => {
   const checkPolicy = watchContentSecurityPolicy(page);
   const fixture = await setup(page, { permissions: owner, roles: ["owner"],

@@ -23,7 +23,7 @@ const pnl: PnlReportView = {
   grossProfitVnd: 0, operatingCostVnd: 0, contributionMargin1Vnd: 0, marketingExpenseVnd: 0, contributionMargin2Vnd: 0,
   fixedAndOtherExpenseVnd: 0, netProfitVnd: 0,
   operatingCostBreakdown: { shipmentShippingCostVnd: 0, shipmentReturnCostVnd: 0, codSettlementFeesVnd: 0, replacementOutCostVnd: 0,
-    replacementReturnedCostVnd: 0, damageMovementCostVnd: 0, adjustmentStocktakeNetCostVnd: 0, operatingExpensesVnd: 0 },
+    replacementReturnedCostVnd: 0, damageMovementCostVnd: 0, adjustmentStocktakeNetCostVnd: 0, lostShipmentNetCostVnd: 0, costCorrectionNetVnd: 0, operatingExpensesVnd: 0 },
   completeness: { isComplete: true, missingOrderLineCostCount: 0, missingMovementCostCount: 0, missingShippingCostCount: 0,
     unsettledCodOrdersCount: 0, staleShippingOrdersCount: 0, unreturnedFailedShipmentsCount: 0, warningMessage: null, warnings: [] }
 };

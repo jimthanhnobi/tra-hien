@@ -20,6 +20,9 @@ export type CreateReceiptRequest = Schemas["CreateReceiptRequest"];
 export type EditReceiptRequest = Schemas["EditReceiptRequest"];
 export type AdjustmentView = Schemas["AdjustmentView"];
 export type AdjustmentRequest = Schemas["InventoryAdjustmentRequest"];
+export type CostCorrectionView = Schemas["CostCorrectionView"];
+export type CostCorrectionPreview = Schemas["CostCorrectionPreview"];
+export type CostCorrectionRequest = Schemas["CostCorrectionRequest"];
 export type StocktakeSummary = Schemas["StocktakeSummary"];
 export type StocktakeView = Schemas["StocktakeView"];
 export type StocktakeLineView = Schemas["StocktakeLineView"];
@@ -35,6 +38,7 @@ export const inventoryStockKey = [...inventoryKey, "stock"] as const;
 export const inventoryAlertsKey = [...inventoryKey, "alerts"] as const;
 export const inventoryProductTypesKey = [...inventoryKey, "product-types"] as const;
 export const inventoryMovementsKey = (variantId: string) => [...inventoryKey, "movements", variantId] as const;
+export const inventoryCostCorrectionsKey = (variantId: string) => [...inventoryKey, "cost-corrections", variantId] as const;
 export const inventoryReceiptsKey = [...inventoryKey, "receipts"] as const;
 export const inventoryReceiptKey = (id: string) => [...inventoryReceiptsKey, "detail", id] as const;
 export const inventoryStocktakesKey = [...inventoryKey, "stocktakes"] as const;
@@ -223,6 +227,27 @@ export class InventoryApi {
   async createAdjustment(body: AdjustmentRequest, idempotencyKey: string): Promise<AdjustmentView> {
     assertUuid(body.variantId);
     return required((await this.admin.client.POST("/api/v1/admin/inventory/adjustments", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body
+    })).data);
+  }
+
+  async listCostCorrections(variantId: string, signal?: AbortSignal): Promise<CostCorrectionView[]> {
+    assertUuid(variantId);
+    return required((await this.admin.client.GET("/api/v1/admin/inventory/{variantId}/cost-corrections", {
+      params: { path: { variantId } },
+      signal
+    })).data);
+  }
+
+  async previewCostCorrection(body: Schemas["CostCorrectionPreviewRequest"]): Promise<CostCorrectionPreview> {
+    assertUuid(body.movementId);
+    return required((await this.admin.client.POST("/api/v1/admin/inventory/cost-corrections/preview", { body })).data);
+  }
+
+  async correctCost(body: CostCorrectionRequest, idempotencyKey: string) {
+    assertUuid(body.movementId);
+    return required((await this.admin.client.POST("/api/v1/admin/inventory/cost-corrections", {
       params: { header: { "Idempotency-Key": idempotencyKey } },
       body
     })).data);

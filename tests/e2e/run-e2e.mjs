@@ -290,7 +290,8 @@ async function main() {
       owner: seeded.owner,
       sales: seeded.sales,
       products: seeded.products,
-      inventoryProducts: seeded.inventoryProducts
+      inventoryProducts: seeded.inventoryProducts,
+      storeProducts: seeded.storeProducts
     };
     const runtimeConfigPath = path.join(tempDir, "runtime.json");
     fs.writeFileSync(runtimeConfigPath, JSON.stringify(runtimeConfig, null, 2), "utf8");

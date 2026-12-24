@@ -36,6 +36,7 @@ export interface InventoryPermissions {
   canUseReceipts: boolean;
   canAdjust: boolean;
   canIncreaseAdjustment: boolean;
+  canCorrectCosts: boolean;
   canUseStocktakes: boolean;
   canApproveStocktake: boolean;
   canReadOrders: boolean;
@@ -61,6 +62,7 @@ export function inventoryPermissions(permissions: readonly string[]): InventoryP
     canUseReceipts: canRead && canWrite,
     canAdjust: canRead && canWrite,
     canIncreaseAdjustment: canRead && canWrite && canApprove,
+    canCorrectCosts: canRead && canApprove && canReadCosts,
     canUseStocktakes: canRead && canWrite,
     canApproveStocktake: canRead && canWrite && canApprove,
     canReadOrders: has("orders.read")

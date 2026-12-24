@@ -69,6 +69,8 @@ export class ApiError extends Error {
       unsupported_media_type: "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận tệp CSV hoặc XLSX hợp lệ (không chứa macro hoặc công thức).",
       stock_quantity_overflow: "Số lượng tồn kho vượt quá giới hạn cho phép.",
       invalid_stock_movement: "Biến động kho không hợp lệ. Vui lòng kiểm tra lại dữ liệu.",
+      stock_ledger_mismatch: "Sổ kho và tồn kho của biến thể đang lệch nhau nên chưa sửa được giá vốn. Hãy đối soát kho trước.",
+      cost_not_correctable: "Chỉ sửa được giá vốn của dòng nhập kho hoặc tồn đầu kỳ.",
       sku_identity_changed: "SKU không còn khớp với biến thể lúc chạy thử. Vui lòng chạy thử lại.",
       customer_phone_exists: "Số điện thoại đã tồn tại ở hồ sơ khách hàng khác.",
       customer_erased: "Hồ sơ khách hàng đã được xóa dữ liệu, không thể chỉnh sửa.",

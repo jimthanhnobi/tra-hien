@@ -46,6 +46,8 @@ public sealed record PnlOperatingCostBreakdownView(
     long ReplacementReturnedCostVnd,
     long DamageMovementCostVnd,
     long AdjustmentStocktakeNetCostVnd,
+    long LostShipmentNetCostVnd,
+    long CostCorrectionNetVnd,
     long OperatingExpensesVnd);
 
 /// <summary>

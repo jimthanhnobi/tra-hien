@@ -6,7 +6,10 @@ const {
   loginSalesOverHttps,
   openAdminOrderByCode,
   adminOrderHeader,
-  placeStoreOrder
+  placeStoreOrder,
+  chooseOption,
+  confirmAndShip,
+  recordStep
 } = require("../lib/spec-helpers.cjs");
 
 const products = runtime.inventoryProducts;
@@ -36,11 +39,6 @@ async function chooseVariant(page, openButton, product) {
   const picker = page.getByRole("dialog");
   await picker.getByLabel("Tìm theo SKU hoặc tên sản phẩm").fill(product.sku);
   return picker;
-}
-
-async function chooseOption(page, label, option) {
-  await page.getByRole("combobox", { name: label }).click();
-  await page.getByRole("option", { name: option }).click();
 }
 
 async function createReceipt(page, product, quantity, cost) {
@@ -79,6 +77,16 @@ async function count(page, product, quantity) {
   await picker.getByRole("button", { name: "Chọn", exact: true }).click();
   await page.getByLabel("Số đếm thực tế (nguyên ≥ 0)").fill(quantity);
   await page.getByRole("button", { name: "Lưu số đếm" }).click();
+}
+
+/** The one receipt line of a stock ledger; returned goods have a similar name. */
+const receiptRow = (page) => page.getByRole("row").filter({ has: page.getByText("Nhập kho", { exact: true }) });
+
+/** One line of the operating cost breakdown in this month's profit report, as the owner reads it. */
+async function profitLine(page, label) {
+  await page.goto(`${runtime.adminOrigin}/finance`);
+  await page.getByRole("button", { name: /Chi tiết cấu phần Chi phí vận hành/ }).click();
+  return page.locator("#pnl-operating-breakdown-body dl > div").filter({ hasText: label });
 }
 
 /** Lets the server finish the next matching request, then hides its answer from the page, once. */
@@ -309,27 +317,15 @@ test.describe.serial("Warehouse full-stack E2E (Admin UI -> API -> PostgreSQL)",
     const confirm = owner.getByRole("dialog", { name: "Xác nhận đơn hàng" });
     await confirm.getByRole("button", { name: "Xác nhận", exact: true }).click();
     await expect(confirm.getByRole("alert")).toContainText("Đã gọi xác nhận với khách");
-    await confirm.getByLabel("Đã gọi xác nhận với khách").check();
-    await confirm.getByLabel("Ghi chú cuộc gọi").fill("Khách đồng ý nhận hàng");
-    await confirm.getByRole("button", { name: "Xác nhận", exact: true }).click();
-    await expect(adminOrderHeader(owner, orderCode)).toContainText("Đã xác nhận");
-    await owner.getByRole("button", { name: "Tạo vận đơn" }).click();
-    await owner.getByLabel("Hãng vận chuyển").fill("Hãng E2E");
-    await owner.getByRole("button", { name: "Lưu vận đơn" }).click();
+
+    await confirmAndShip(owner, orderCode);
     // Goods leave the balance as soon as the shipment exists, not at pick-up.
     await expect.poll(() => stockOf(product)).toBe("4:0:300000");
     const shipments = owner.locator("#order-shipments");
-    const progress = async (status, submit) => {
-      await owner.getByRole("button", { name: "Cập nhật trạng thái vận đơn" }).click();
-      if (status) await chooseOption(owner, "Trạng thái vận đơn mới", status);
-      if (status === "Giao thất bại") await owner.getByLabel("Lý do giao thất bại").fill("Khách không nghe máy");
-      await owner.getByRole("dialog").getByRole("button", { name: submit }).click();
-      await expect(owner.getByRole("dialog")).toHaveCount(0);
-    };
-    await progress("Đã lấy hàng", "Lưu trạng thái vận đơn");
+    await recordStep(owner, "Đã lấy hàng", "Lưu trạng thái vận đơn");
     expect(stockOf(product)).toBe("4:0:300000");
-    await progress("Giao thất bại", "Lưu trạng thái vận đơn");
-    await progress(null, "Xác nhận hàng đã về kho");
+    await recordStep(owner, "Giao thất bại", "Lưu trạng thái vận đơn", { label: "Lý do giao thất bại", text: "Khách không nghe máy" });
+    await recordStep(owner, null, "Xác nhận hàng đã về kho");
     await expect(shipments.getByText("Đã nhận hàng hoàn", { exact: true })).toBeVisible();
     expect(stockOf(product)).toBe("5:0:300000");
     expect(ledgerOf(product).slice(3)).toEqual(["sale:-1:4", "return_restock:1:5"]);
@@ -339,11 +335,82 @@ test.describe.serial("Warehouse full-stack E2E (Admin UI -> API -> PostgreSQL)",
     await expect(owner.getByRole("heading", { level: 1, name: orderCode })).toBeVisible();
   });
 
+  test("Cost correction: the average follows the right cost, goods already gone go to this month's costs (BR-INV-14)", async () => {
+    const product = products.count;
+    const ledger = ledgerOf(product);
+    await owner.goto(`${runtime.adminOrigin}/inventory/${product.variantId}/movements`);
+    await receiptRow(owner).click({ button: "right" });
+    await owner.getByRole("menuitem", { name: "Sửa giá vốn" }).click();
+    const dialog = owner.getByRole("dialog", { name: "Sửa giá vốn đã nhập" });
+    await dialog.getByLabel("Giá vốn đúng (VND)").fill("330.000");
+    await dialog.getByRole("button", { name: "Tính thử" }).click();
+    // Three samples and two missing pieces left the shop; the sold piece came back.
+    const figures = dialog.getByRole("region", { name: "Kết quả tính thử" });
+    await expect(figures).toContainText("330.000 đ");
+    await expect(figures).toContainText("150.000 đ");
+    expect(stockOf(product)).toBe("5:0:300000");
+
+    await dialog.getByLabel("Lý do sửa").fill("Nhập nhầm giá trên hóa đơn");
+    await loseNextAnswer(owner, "/cost-corrections");
+    await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+    await expect(dialog.getByText(/giá vốn chỉ được sửa một lần/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+    await expect(toast(owner, "Đã sửa giá vốn")).toBeVisible();
+    await expect(receiptRow(owner)).toContainText("Đã sửa: 330.000 đ");
+
+    expect(stockOf(product)).toBe("5:0:330000");
+    expect(ledgerOf(product)).toEqual(ledger);
+    expect(
+      execPsql(
+        `SELECT old_unit_cost_vnd || ':' || new_unit_cost_vnd || ':' || expensed_vnd
+         FROM inventory.cost_corrections WHERE variant_id = :'variant'::uuid;`,
+        { variant: product.variantId }
+      )
+    ).toBe("300000:330000:150000");
+    await expect(await profitLine(owner, "Sửa giá vốn (phần hàng đã xuất kho)")).toContainText("150.000");
+  });
+
+  test("Lost parcel: its cost enters the report without touching stock, and leaves it when the goods turn up (BR-SHP-06)", async ({ page }) => {
+    const product = products.count;
+    const orderCode = await placeStoreOrder(page, {
+      productSlug: product.slug,
+      contactName: "Trần Thị Kho",
+      contactPhone: "0901234572",
+      contactEmail: "kho-buyer-2@teapremium.local",
+      addressLine: "22 Lê Lợi, Quận 1",
+      paymentMethod: "cod"
+    });
+    await confirmAndShip(owner, orderCode);
+    await expect.poll(() => stockOf(product)).toBe("4:0:330000");
+    await recordStep(owner, "Giao thất bại", "Lưu trạng thái vận đơn", { label: "Lý do giao thất bại", text: "Kho hãng không tìm thấy kiện" });
+    await recordStep(owner, "Mất hàng", "Ghi nhận mất hàng", { label: "Lý do mất hàng", text: "Hãng xác nhận thất lạc" });
+    const shipments = owner.locator("#order-shipments");
+    await expect(shipments.getByText("Mất hàng", { exact: true }).first()).toBeVisible();
+    await expect(adminOrderHeader(owner, orderCode)).toContainText("Giao thất bại");
+    const ledger = ledgerOf(product);
+    expect(ledger.at(-1)).toBe("sale:-1:4");
+    expect(stockOf(product)).toBe("4:0:330000");
+    await expect(await profitLine(owner, "Hàng mất khi giao")).toContainText("330.000");
+
+    await openAdminOrderByCode(owner, orderCode);
+    await recordStep(owner, null, "Xác nhận hàng đã về kho");
+    await expect(shipments.getByText("Đã nhận hàng hoàn", { exact: true })).toBeVisible();
+    expect(stockOf(product)).toBe("5:0:330000");
+    expect(ledgerOf(product)).toEqual([...ledger, "return_restock:1:5"]);
+    await expect(await profitLine(owner, "Hàng mất khi giao")).not.toContainText("330.000");
+  });
+
   test("Sales staff never see costs or the owner's tools", async () => {
     await sales.goto(`${runtime.adminOrigin}/inventory`);
     await expect(sales.getByRole("row").filter({ hasText: products.receipt.sku })).toBeVisible();
     await expect(sales.getByText("Giá vốn BQ")).toHaveCount(0);
     await expect(sales.getByRole("link", { name: "Tồn đầu kỳ" })).toHaveCount(0);
+    await sales.goto(`${runtime.adminOrigin}/inventory/${products.count.variantId}/movements`);
+    await receiptRow(sales).click({ button: "right" });
+    await expect(sales.getByRole("menuitem", { name: /Sao chép mã bút toán/ })).toBeVisible();
+    await expect(sales.getByRole("menuitem", { name: "Sửa giá vốn" })).toHaveCount(0);
+    await expect(sales.getByText("Đã sửa:")).toHaveCount(0);
+    await sales.keyboard.press("Escape");
     await sales.goto(`${runtime.adminOrigin}/inventory/opening-import`);
     await expect(sales.getByLabel("Tệp tồn đầu kỳ (.csv, .xlsx)")).toHaveCount(0);
   });

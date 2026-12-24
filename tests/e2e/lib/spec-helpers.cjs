@@ -171,6 +171,34 @@ async function placeStoreOrder(page, { productSlug, contactName, contactPhone, c
   return orderCode;
 }
 
+async function chooseOption(page, label, option) {
+  await page.getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option }).click();
+}
+
+/** Confirms an order over the phone and hands its goods to a carrier. */
+async function confirmAndShip(page, orderCode) {
+  await openAdminOrderByCode(page, orderCode);
+  await page.getByRole("button", { name: "Xác nhận đơn" }).click();
+  const confirm = page.getByRole("dialog", { name: "Xác nhận đơn hàng" });
+  await confirm.getByLabel("Đã gọi xác nhận với khách").check();
+  await confirm.getByLabel("Ghi chú cuộc gọi").fill("Khách đồng ý nhận hàng");
+  await confirm.getByRole("button", { name: "Xác nhận", exact: true }).click();
+  await expect(adminOrderHeader(page, orderCode)).toContainText("Đã xác nhận");
+  await page.getByRole("button", { name: "Tạo vận đơn" }).click();
+  await page.getByLabel("Hãng vận chuyển").fill("Hãng E2E");
+  await page.getByRole("button", { name: "Lưu vận đơn" }).click();
+}
+
+/** Records one shipment step; without a status it takes the one the form offers first. */
+async function recordStep(page, status, submit, reason) {
+  await page.getByRole("button", { name: "Cập nhật trạng thái vận đơn" }).click();
+  if (status) await chooseOption(page, "Trạng thái vận đơn mới", status);
+  if (reason) await page.getByLabel(reason.label).fill(reason.text);
+  await page.getByRole("dialog").getByRole("button", { name: submit }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
 module.exports = {
   runtime,
   execPsql,
@@ -179,5 +207,8 @@ module.exports = {
   loginSalesOverHttps,
   openAdminOrderByCode,
   adminOrderHeader,
-  placeStoreOrder
+  placeStoreOrder,
+  chooseOption,
+  confirmAndShip,
+  recordStep
 };
