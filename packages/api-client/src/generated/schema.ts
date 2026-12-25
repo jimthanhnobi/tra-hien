@@ -9291,11 +9291,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
+        /** @description Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. categoryId includes the categories below it unless categoryOnly=true. 422 report_total_too_large when the figures cannot be added up. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
         get: {
             parameters: {
                 query?: {
                     categoryId?: string;
+                    categoryOnly?: boolean;
                     date?: string;
                     descending?: boolean;
                     from?: string;
@@ -9352,6 +9353,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
         put?: never;
@@ -9369,11 +9379,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Stocktakes and hand adjustments that changed stock in the period, newest first. The show filter does not apply. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
+        /** @description Stocktakes and hand adjustments that changed stock in the period, newest first. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
         get: {
             parameters: {
                 query?: {
                     categoryId?: string;
+                    categoryOnly?: boolean;
                     date?: string;
                     from?: string;
                     page?: number | string;
@@ -9427,6 +9438,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
         put?: never;
@@ -9449,6 +9469,7 @@ export interface paths {
             parameters: {
                 query?: {
                     categoryId?: string;
+                    categoryOnly?: boolean;
                     date?: string;
                     from?: string;
                     period?: "day" | "week" | "month" | "quarter" | "year" | "custom";
@@ -15730,10 +15751,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Rate of the newest yuan receipt that was not cancelled, as a suggestion for a new one (BR-INV-15). Fields are null when there is none. */
+        /** @description Rate of the newest yuan receipt that was not cancelled, as a suggestion (BR-INV-15). exceptReceiptId leaves out the receipt being edited. Fields are null when there is none. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    exceptReceiptId?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;

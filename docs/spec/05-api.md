@@ -192,15 +192,15 @@ Upload/complete tuân 02 §5.10/schema: ảnh ≤15 MiB, evidence mp4/quicktime 
 | GET | `admin/inventory/{variantId}/movements?type=&from=&to=` | `inventory.read` + `inventory.write`; giá vốn cần `costs.read` |
 | POST | `admin/inventory/opening-import?dryRun=` (file `sku, quantity, unit_cost_vnd`, tùy chọn `unit_cost_cny, exchange_rate`) | `inventory.approve` |
 | GET | `admin/inventory/{variantId}/purchase-prices` (lịch sử giá nhập, BR-INV-15, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read` |
-| GET | `admin/inventory/report?period=day\|week\|month\|quarter\|year\|custom&date=&from=&to=&view=product\|type\|category&q=&typeId=&categoryId=&uncategorized=&show=&sort=&descending=`; `.../report/discrepancies`; `.../report/export` (xlsx, BR-INV-16, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read`, `no-store` |
+| GET | `admin/inventory/report?period=day\|week\|month\|quarter\|year\|custom&date=&from=&to=&view=product\|type\|category&q=&typeId=&categoryId=&categoryOnly=&uncategorized=&show=&sort=&descending=`; `.../report/discrepancies`; `.../report/export` (xlsx, BR-INV-16, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read`, `no-store` |
 | GET/POST/PATCH | `admin/receipts[/{id}]`; POST `.../{id}/post` **[idem]**; POST `.../{id}/cancel` (chỉ draft). Phiếu nhận `currency=VND\|CNY`, `exchangeRate`; dòng nhận `unitCostVnd` (phiếu VND) hoặc `unitCostCny` (phiếu tệ), BR-INV-15 | `inventory.write` |
-| GET | `admin/receipts/latest-exchange-rate` (tỷ giá gợi ý, *Owner-approved 2026-12-25*) | `inventory.write` + `costs.read` |
+| GET | `admin/receipts/latest-exchange-rate` `?exceptReceiptId=` (tỷ giá gợi ý, không tính phiếu đang mở, *Owner-approved 2026-12-25*) | `inventory.write` + `costs.read` |
 | POST | `admin/inventory/adjustments` `{variantId, quantityDelta, type: adjustment\|damage, reason}` | `inventory.write` (tăng: `inventory.approve`) |
 | POST | `admin/inventory/cost-corrections/preview` `{movementId, unitCostVnd}` (không ghi gì); POST `admin/inventory/cost-corrections` **[idem]** `{movementId, expectedUnitCostVnd, unitCostVnd, reason}` (BR-INV-14, *Owner-approved 2026-12-24*); thay `unitCostVnd` bằng `unitCostCny` + `exchangeRate` khi gõ giá tệ (BR-INV-15) | `inventory.approve` + `costs.read` |
 | GET | `admin/inventory/{variantId}/cost-corrections` (mới nhất trước) | `inventory.approve` + `costs.read` |
 | GET/POST | `admin/stocktakes[/{id}]`; PUT `.../{id}/lines/{variantId}` `{countedQty}`; POST `.../{id}/submit`, `.../{id}/approve`, `.../{id}/cancel` | `inventory.write`; approve: `inventory.approve` |
 
-Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy availability in_stock/out_of_stock, không low/onHand/reserved/available/giá vốn/movements. Filter/response lồng nhau/export không được tiết lộ mức low hoặc số lượng gián tiếp. Inventory.write được số lượng/movements, giá vốn vẫn cần costs.read. Người có inventory.read + costs.read xem được báo cáo kho và lịch sử giá nhập, gồm số lượng (BR-INV-16). Kiểm JSON/403 theo permission, không chỉ ẩn UI/không hardcode role.
+Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy availability in_stock/out_of_stock, không low/onHand/reserved/available/giá vốn/movements. Filter/response lồng nhau/export không được tiết lộ mức low hoặc số lượng gián tiếp. Inventory.write được số lượng/movements, giá vốn vẫn cần costs.read. Người có inventory.read + costs.read xem được báo cáo kho và lịch sử giá nhập, gồm số lượng (BR-INV-16) *(`PROPOSED`, chưa hỏi Owner)*. Kiểm JSON/403 theo permission, không chỉ ẩn UI/không hardcode role.
 
 ### 4.4 Đơn hàng, thanh toán, giao hàng, đổi trả
 | Method | Path | Quyền |

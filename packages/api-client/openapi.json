@@ -33541,7 +33541,7 @@
     },
     "/api/v1/admin/inventory/report": {
       "get": {
-        "description": "Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar.",
+        "description": "Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. categoryId includes the categories below it unless categoryOnly=true. 422 report_total_too_large when the figures cannot be added up. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar.",
         "parameters": [
           {
             "in": "query",
@@ -33600,6 +33600,13 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoryOnly",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -33725,6 +33732,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "tags": [
@@ -33734,7 +33751,7 @@
     },
     "/api/v1/admin/inventory/report/discrepancies": {
       "get": {
-        "description": "Stocktakes and hand adjustments that changed stock in the period, newest first. The show filter does not apply. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar.",
+        "description": "Stocktakes and hand adjustments that changed stock in the period, newest first. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar.",
         "parameters": [
           {
             "in": "query",
@@ -33793,6 +33810,13 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoryOnly",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -33883,6 +33907,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "tags": [
@@ -33951,6 +33985,13 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoryOnly",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -40998,7 +41039,17 @@
     },
     "/api/v1/admin/receipts/latest-exchange-rate": {
       "get": {
-        "description": "Rate of the newest yuan receipt that was not cancelled, as a suggestion for a new one (BR-INV-15). Fields are null when there is none.",
+        "description": "Rate of the newest yuan receipt that was not cancelled, as a suggestion (BR-INV-15). exceptReceiptId leaves out the receipt being edited. Fields are null when there is none.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "exceptReceiptId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
