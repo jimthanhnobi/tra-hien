@@ -960,7 +960,7 @@ function ProductList({
         id: "actions",
         header: "",
         enableHiding: false,
-        meta: { align: "right" as const, cellClassName: "w-[44px]" },
+        meta: { align: "right" as const, cellClassName: "w-[44px]", pinned: "right" as const },
         cell: ({ row: { original: row } }) => (
           <div className="flex items-center justify-end gap-1">
             {row.id && productIdPattern.test(row.id) && <ProductQrButton productId={row.id} productName={row.name} compact />}

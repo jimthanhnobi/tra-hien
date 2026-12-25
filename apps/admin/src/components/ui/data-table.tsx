@@ -4,6 +4,7 @@ import {
   memo,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode
@@ -62,6 +63,51 @@ const DENSITY_CLASSES: Readonly<Record<DataTableDensity, { cell: string; row: st
   roomy: { cell: "px-2.5 py-2 first:pl-4 last:pr-4", row: "h-[57px]" }
 };
 
+/**
+ * A column with `meta: { pinned: "right" }` stays at the right edge while the others scroll under it.
+ * The background is solid, or the scrolled cells would show through; the line appears only while something is hidden.
+ */
+const PINNED_RIGHT = "sticky right-0 z-10 group-data-[more=true]/scroll:shadow-[inset_1px_0_0_var(--border),-8px_0_10px_-8px_rgb(21_39_30/0.18)]";
+
+/** Tells the pinned column whether cells are hidden under it. */
+function useHiddenRight() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const measure = () => setMore(box.scrollWidth - box.clientWidth - box.scrollLeft > 1);
+    measure();
+    box.addEventListener("scroll", measure, { passive: true });
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : undefined;
+    observer?.observe(box);
+    if (box.firstElementChild) observer?.observe(box.firstElementChild);
+    return () => {
+      box.removeEventListener("scroll", measure);
+      observer?.disconnect();
+    };
+  }, []);
+  return { ref, more };
+}
+
+/** The scrolling frame of the table; it mounts with the table, so it is measured again after a phone view. */
+function TableScroll({ label, busy, children }: { label: string; busy: boolean; children: ReactNode }) {
+  const { ref, more } = useHiddenRight();
+  return (
+    <div
+      ref={ref}
+      data-more={more || undefined}
+      className="group/scroll relative w-full overflow-x-auto"
+      role="region"
+      aria-label={label}
+      aria-busy={busy || undefined}
+      tabIndex={0}
+    >
+      {children}
+    </div>
+  );
+}
+
 interface DataTableHeaderProps<T> {
   headerGroups: HeaderGroup<T>[];
   cellClassName: string;
@@ -84,7 +130,7 @@ function DataTableHeaderInner<T>({
             const canSort = enableSorting && header.column.getCanSort();
             const sortState = header.column.getIsSorted();
             const meta = header.column.columnDef.meta as
-              | { align?: "left" | "right" | "center"; headerClassName?: string }
+              | { align?: "left" | "right" | "center"; headerClassName?: string; pinned?: "right" }
               | undefined;
             return (
               <th
@@ -95,6 +141,7 @@ function DataTableHeaderInner<T>({
                   cellClassName,
                   meta?.align === "right" && "text-right",
                   meta?.align === "center" && "text-center",
+                  meta?.pinned && cn(PINNED_RIGHT, "bg-[var(--head)]"),
                   meta?.headerClassName
                 )}
               >
@@ -652,13 +699,7 @@ export function DataTable<T>({
 
       {/* Desktop / tablet table view */}
       {showDesktopTable && (
-        <div
-          className="relative w-full overflow-x-auto"
-          role="region"
-          aria-label={caption}
-          aria-busy={isBusy || undefined}
-          tabIndex={0}
-        >
+        <TableScroll label={caption} busy={isBusy}>
           <table className="w-full border-collapse text-left text-sm">
             <caption className="sr-only">{caption}</caption>
             <DataTableHeader
@@ -710,7 +751,7 @@ export function DataTable<T>({
                   >
                     {row.getVisibleCells().map((cell) => {
                       const meta = cell.column.columnDef.meta as
-                        | { align?: "left" | "right" | "center"; cellClassName?: string }
+                        | { align?: "left" | "right" | "center"; cellClassName?: string; pinned?: "right" }
                         | undefined;
                       return (
                         <td
@@ -720,6 +761,8 @@ export function DataTable<T>({
                             spacing.cell,
                             meta?.align === "right" && "text-right",
                             meta?.align === "center" && "text-center",
+                            // The same tints as the row, mixed onto white.
+                            meta?.pinned && cn(PINNED_RIGHT, "transition-colors group-hover/row:bg-[var(--canvas)]", row.getIsSelected() ? "bg-[color-mix(in_srgb,var(--primary-soft)_45%,var(--bg))]" : "bg-[var(--bg)]"),
                             meta?.cellClassName
                           )}
                         >
@@ -741,7 +784,7 @@ export function DataTable<T>({
               )}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       )}
 
       {/* Mobile card list (< 768px) */}

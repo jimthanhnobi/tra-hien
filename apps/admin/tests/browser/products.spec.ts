@@ -1825,6 +1825,47 @@ test("the product filters share one height and line up at every width, and the f
   }
 });
 
+test("the QR and menu buttons of every product row are in sight and can be pressed from 1024 to 1920 pixels", async ({ page }) => {
+  await fixture(page, { user: { permissions: [...perms, "inventory.read", "inventory.write", "settings.write"] },
+    product: { name: "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml", skuBase: "ATS-NHATTIEN-DKHN-HN-240", status: "active" } });
+  // Names and prices as wide as in the shop.
+  for (const [path, id, name, status] of [["categories", categoryId, "Ấm Độc Bản Sưu Tầm", "visible"], ["materials", materialId, "Đoạn Nê", "active"], ["artisans", artisanId, "Đỗ Thành Bình", "active"]]) {
+    await page.route(`**/api/v1/admin/${path}?*`, request => request.fulfill({ json: { items: [{ id, name, status, parentId: null }], totalItems: 1, page: 1, pageSize: 100 } }));
+  }
+  await page.route("**/api/v1/admin/products/insights*", request => request.fulfill({ json: {
+    items: new URL(request.request().url()).searchParams.getAll("ids").map(id => ({
+      productId: id, price: { listPriceVnd: 90_720_000, salePriceVnd: 83_462_000, discountPercent: 8, saleEndsAt: null, nextSaleStartsAt: null },
+      stock: { onHand: 24, reserved: 0, available: 24, level: "in", lowStockThreshold: 4 }, seo: { score: 84, grade: "needs_improvement", stale: false, issues: [] }
+    })), seo: null
+  } }));
+  const table = page.getByRole("region", { name: "Danh sách sản phẩm" });
+  for (const width of [1920, 1600, 1440, 1366, 1280, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(route);
+    await expect(page.getByText("83.462.000").first()).toBeVisible();
+    await expect(table.getByText("Đỗ Thành Bình").first()).toBeVisible();
+    await tick(page, "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml").check();
+    for (const scrolled of [false, true]) {
+      await table.evaluate((box, end) => { box.scrollLeft = end ? box.scrollWidth : 0; }, scrolled);
+      const frame = (await table.boundingBox())!;
+      const rows = table.getByRole("row").filter({ has: page.getByRole("button", { name: /^Tem QR/ }) });
+      await expect(rows).toHaveCount(10);
+      for (const name of [/^Tem QR/, /^Thao tác cho/]) {
+        const button = rows.first().getByRole("button", { name });
+        // A trial click fails when anything covers the button.
+        await button.click({ trial: true });
+        const box = (await button.boundingBox())!;
+        expect(box.x, `${name} at ${width}`).toBeGreaterThanOrEqual(frame.x);
+        expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(frame.x + frame.width);
+      }
+    }
+    // An ordinary laptop shows the whole table without scrolling it.
+    if (width >= 1366) expect(await table.evaluate(box => box.scrollWidth - box.clientWidth), `table at ${width}`).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `page at ${width}`).toBe(true);
+    if (process.env.QR_SHOTS) await page.screenshot({ path: `${process.env.QR_SHOTS}/qr-xong-san-pham-${width}.png` });
+  }
+});
+
 test("on a phone each product and the whole page can be ticked, and the action bar stays in sight", async ({ page }) => {
   await fixture(page, { ownCodes: true });
   await page.setViewportSize({ width: 390, height: 844 });
