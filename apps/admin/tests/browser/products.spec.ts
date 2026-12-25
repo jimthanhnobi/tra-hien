@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
+import { encodeVariantCode } from "../../src/lib/product-qr";
 import type { Auth } from "../../src/lib/api";
 import type { AttributeRow, TypeRow } from "../../src/lib/catalog-api";
 import type {
@@ -15,11 +16,13 @@ import {
   confirmDialog,
   expectCustomSelectValue,
   getModal,
+  readQr,
   selectCustomOption
 } from "./ui-helpers";
 
 const route = "/catalog/products";
 const uid = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const qrAddress = (variantId: string) => `https://tratamgiao.vn/q/${encodeVariantCode(variantId)}`;
 const productId = uid(1), defaultId = uid(2), typeId = uid(3), secondType = uid(4), categoryId = uid(5), materialId = uid(6), artisanId = uid(7);
 const volume = uid(8), certified = uid(9), size = uid(10), color = uid(11), choice = uid(12), axis = uid(13);
 const photo = uid(14), otherPhoto = uid(15), mediaId = uid(16), altMediaId = uid(17);
@@ -52,7 +55,7 @@ const asset = { id: photo, url: "/mock-product-image.svg", mimeType: "image/png"
 type Call = { method: string; path: string; query: URLSearchParams; body: Record<string, unknown> | null };
 type Failure = { status: number; code: string; errors?: Record<string, string[]> };
 
-async function fixture(page: Page, options: { product?: Partial<Product>; user?: Partial<Auth["user"]>; auth?: Partial<Auth>; signedFailure?: boolean } = {}) {
+async function fixture(page: Page, options: { product?: Partial<Product>; user?: Partial<Auth["user"]>; auth?: Partial<Auth>; signedFailure?: boolean; labels?: { onHand: number[]; testAddress?: boolean } } = {}) {
   let product = { ...structuredClone(base), ...options.product };
   const more = Array.from({ length: 21 }, (_, index) => ({ ...base, id: uid(100 + index), name: `Sản phẩm ${index + 2}`, skuBase: `AM-XX-${index + 2}`, status: "active", productTypeId: secondType }));
   const calls: Call[] = [];
@@ -139,6 +142,19 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
       return result({ uploadId: photo, putUrl: "https://fixture.r2.cloudflarestorage.com/pending?X-Mock-Signature=fixture-only",
         headers: { "content-type": "image/png" }, expiresAt: new Date(Date.now() + 60000).toISOString() });
     }
+    if (path === "products/labels") {
+      const { productIds, variantIds } = body as { productIds: string[]; variantIds: string[] };
+      const rows = [product, ...more].flatMap(row => (row.variants ?? [])
+        .filter(variant => variantIds.includes(variant.id!) || productIds.includes(row.id!) && variant.status === "active")
+        .map(variant => ({ row, variant })));
+      return result({
+        storeBaseUrl: "https://tratamgiao.vn", testAddress: options.labels?.testAddress ?? false, missingIds: [],
+        labels: rows.map(({ row, variant }, index) => ({
+          variantId: variant.id, productId: row.id, sku: variant.sku, productName: row.name, variantName: variant.name ?? null, qrUrl: qrAddress(variant.id!),
+          priceVnd: variant.priceVnd ?? null, variantStatus: variant.status, productStatus: row.status, onHand: options.labels?.onHand[index]
+        }))
+      });
+    }
     if (method === "GET" && !id) {
       const q = query.get("q") ?? "";
       if (q === "cũ" && delayedSearch) await delayedSearch;
@@ -212,6 +228,7 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await page.goto(route);
   await page.getByRole("button", { name: "Tem QR Ấm tử sa" }).click();
   const modal = page.getByRole("dialog", { name: "Tem QR cho biến thể" });
+  await expect(modal.getByText("Sẽ in 2 tem trên 2 trang tem")).toBeVisible();
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveCount(0);
   await modal.getByRole("combobox", { name: "Biến thể in tem" }).click();
   await page.getByRole("option", { name: /245 ml.*AM-XX-0001-V2/ }).click();
@@ -220,8 +237,12 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("href", /^data:image\/png;base64,/);
   const label = page.waitForEvent("popup");
   await modal.getByRole("button", { name: "In tem" }).click();
-  const printed = (await label).getByRole("img", { name: "Tem QR điều chỉnh tồn kho" });
-  await expect.poll(() => printed.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const printed = (await label).getByRole("img", { name: "Tem QR AM-XX-0001-V2" });
+  await expect(printed).toHaveCount(1);
+  await expect(printed).toContainText("Quét để xem sản phẩm");
+  // Read the label off the screen the way a phone does: it holds the shop's address, not the Admin's.
+  await (await label).evaluate(() => { document.documentElement.style.zoom = "3"; });
+  expect(await readQr(page, await printed.screenshot())).toBe(qrAddress(uid(71)));
   await (await label).close();
   await modal.getByRole("button", { name: "Đóng hộp thoại" }).click();
 
@@ -229,8 +250,73 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await page.getByRole("button", { name: /^Biến thể & giá/ }).click();
   await page.getByRole("button", { name: "Tem QR AM-XX-0001-V2" }).click();
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("download", "tem-qr-AM-XX-0001-V2.png");
-  expect(fx.writes()).toHaveLength(0);
+  expect(fx.writes().map(call => [call.path, call.body])).toEqual([
+    ["products/labels", { productIds: [productId], variantIds: [] }],
+    ["products/labels", { productIds: [], variantIds: [uid(71)] }]
+  ]);
   checkPolicy();
+});
+
+/** Size in millimetres of every page the browser would print. */
+async function printedPages(page: Page): Promise<string[]> {
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
+  return [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map(([, width, height]) => [width, height].map(points => Math.round(Number(points) / 72 * 25.4)).join("x"));
+}
+
+test("tem QR: 500 tem theo tồn kho trên giấy A4, hủy được, và báo khi đang là địa chỉ thử", async ({ page }) => {
+  const variants = Array.from({ length: 5 }, (_, index) => ({ id: uid(200 + index), sku: `AM-NHIEU-${index}`, name: `${index} ml`, status: "active", priceVnd: 1_000_000 }) as Variant);
+  await fixture(page, { product: { status: "draft", variants }, labels: { onHand: [100, 0, 150, 200, 50], testAddress: true } });
+  await page.goto(route);
+  await page.getByRole("button", { name: "Tem QR Ấm tử sa" }).click();
+  const modal = page.getByRole("dialog", { name: "Tem QR cho biến thể" });
+  await expect(modal.getByRole("alert")).toContainText("Đừng dán tem in từ đây lên hàng");
+  await expect(modal.getByText("Sản phẩm này chưa hiện trên web")).toBeVisible();
+  await modal.getByRole("combobox", { name: "Giấy in" }).click();
+  await page.getByRole("option", { name: "Giấy A4, mỗi tờ 36 tem" }).click();
+  await modal.getByRole("button", { name: "Thêm một ô trống" }).click();
+  await modal.getByRole("switch", { name: "Số tem theo tồn kho" }).click();
+  await expect(modal.getByText("Sẽ in 500 tem trên 14 tờ A4")).toBeVisible();
+
+  const opened = page.waitForEvent("popup");
+  await modal.getByRole("button", { name: "In tem" }).click();
+  const popup = await opened;
+  await expect(popup.getByRole("status")).toContainText("Đã vẽ xong 500 tem");
+  await expect(popup.locator(".sheet")).toHaveCount(14);
+  await expect(popup.locator(".sheet svg")).toHaveCount(500);
+  await expect(popup.locator(".sheet").first().locator("> div").first()).toHaveClass("empty");
+  await expect(popup.getByRole("img", { name: "Tem QR AM-NHIEU-1" })).toHaveCount(0);
+  expect(await printedPages(popup)).toEqual(Array(14).fill("210x297"));
+  // Every sheet is a little less than one A4 page and its labels stay inside it.
+  const fits = await popup.locator(".sheet").evaluateAll(sheets => sheets.every(sheet => sheet.getBoundingClientRect().height < 297 / 25.4 * 96 && sheet.scrollHeight <= sheet.clientHeight + 1 && sheet.scrollWidth <= sheet.clientWidth + 1));
+  expect(fits).toBe(true);
+  await popup.close();
+
+  // A label printer gets one page per label, exactly the size of the label.
+  await modal.getByRole("combobox", { name: "Biến thể in tem" }).click();
+  await page.getByRole("option", { name: /4 ml/ }).click();
+  await modal.getByRole("combobox", { name: "Giấy in" }).click();
+  await page.getByRole("option", { name: "Cuộn tem, mỗi trang 1 tem" }).click();
+  await modal.getByRole("combobox", { name: "Cỡ tem" }).click();
+  await page.getByRole("option", { name: "Vừa 70 × 40 mm" }).click();
+  const rollOpened = page.waitForEvent("popup");
+  await modal.getByRole("button", { name: "In tem" }).click();
+  const roll = await rollOpened;
+  await expect(roll.getByRole("status")).toContainText("Đã vẽ xong 50 tem");
+  expect(await printedPages(roll)).toEqual(Array(50).fill("70x40"));
+  await roll.close();
+
+  // Closing the window while it is being filled cancels the job and leaves the dialog ready.
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => { const next = open(...args); if (next) next.setTimeout(() => next.close(), 0); return next; };
+  });
+  await modal.getByRole("button", { name: "In tem" }).click();
+  await expect(modal.getByRole("button", { name: "In tem" })).toBeEnabled();
+  await page.evaluate(() => { window.open = () => null; });
+  await modal.getByRole("button", { name: "In tem" }).click();
+  await expect(modal.getByText("Trình duyệt đã chặn cửa sổ in")).toBeVisible();
+  const report = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(report.violations).toEqual([]);
 });
 const save = (page: Page) => page.getByRole("button", { name: "Lưu thay đổi", exact: true }).first();
 const discard = (page: Page) => page.getByRole("button", { name: "Hủy thay đổi", exact: true }).first();

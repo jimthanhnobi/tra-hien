@@ -16,6 +16,7 @@ import type {
   StocktakeView
 } from "../../src/lib/inventory-api";
 import { inventoryQrHref } from "../../src/lib/inventory-qr";
+import { encodeVariantCode } from "../../src/lib/product-qr";
 import { getCustomSelectOptions, getModal, selectCustomOption } from "./ui-helpers";
 
 async function selectDate(page: Page, label: string, isoDate: string) {
@@ -379,6 +380,17 @@ async function setupFixture(
       });
     }
 
+    if (path === "inventory/lookup" && method === "POST") {
+      const { lines } = body as { lines: string[] };
+      return fulfill({ lines: lines.map((line, index) => {
+        const row = stockRows.find(candidate => line.endsWith(`/q/${encodeVariantCode(candidate.variantId)}`) || candidate.sku === line);
+        return {
+          index, status: row ? "matched" : "not_found", matchedBy: row ? "qr" : null, suggestions: [], suggestionTotal: 0,
+          match: row ? { variantId: row.variantId, productId: row.productId, sku: row.sku, productName: row.productName, variantName: row.variantName ?? null,
+            isUniquePiece: false, variantStatus: "active", productStatus: "active", availability: row.availability } : null
+        };
+      }) });
+    }
     if ((path === "inventory" || path === "inventory/summary") && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status") ?? "";
@@ -1191,6 +1203,24 @@ test("máy quét QR qua bàn phím giữ nội dung chưa lưu và từ chối m
   await expect(qrAdjustmentForm(page).getByText("CH-MT-0003", { exact: true })).toHaveCount(0);
   await scan(`https://example.invalid${inventoryQrHref({ productId: prodA, variantId: varA })}`);
   await expect(page.getByRole("alert").filter({ hasText: "Mã không hợp lệ" })).toBeVisible();
+  expect(fx.calls.filter(call => call.path === "inventory/adjustments")).toEqual([]);
+});
+
+test("tem mới mang địa chỉ cửa hàng mở đúng biến thể trong Admin, không rời trang", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto("/inventory/adjustments");
+  const input = page.getByLabel("Quét tem QR hoặc dán đường dẫn");
+  const scan = async (text: string) => { await input.fill(text); await input.press("Enter"); };
+  await scan(`https://tratamgiao.vn/q/${encodeVariantCode(varC)}`);
+  await expect(qrAdjustmentForm(page).getByText("CH-MT-0003", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(inventoryQrHref({ productId: prodB, variantId: varC }));
+  await expect(input).toHaveValue("");
+
+  await scan(`https://tratamgiao.vn/q/${encodeVariantCode("00000000-0000-7000-8000-00000000dead")}`);
+  await expect(page.getByRole("alert").filter({ hasText: "Không tìm thấy sản phẩm của tem này" })).toBeVisible();
+  await scan(`https://trâtmgiao.vn/q/${encodeVariantCode(varC)}`);
+  await expect(page.getByRole("alert").filter({ hasText: "Bộ gõ tiếng Việt đang bật" })).toBeVisible();
+  await expect(qrAdjustmentForm(page).getByText("CH-MT-0003", { exact: true })).toBeVisible();
   expect(fx.calls.filter(call => call.path === "inventory/adjustments")).toEqual([]);
 });
 
