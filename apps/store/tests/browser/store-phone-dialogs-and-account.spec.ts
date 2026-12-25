@@ -16,6 +16,22 @@ async function login(page: Page) {
 test.describe("Trên điện thoại", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("menu mở ra danh mục con và cháu, không tràn ngang", async ({ page }) => {
+    const html = await (await page.request.get("/")).text();
+    for (const slug of ["chen-tra", "tong-tra", "tong-su"]) expect(html).toContain(`href="/danh-muc/${slug}"`);
+
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Mở menu điều hướng" }).click();
+    const menu = page.getByRole("dialog", { name: "Menu điều hướng" });
+    await expect(menu.getByRole("link", { name: "Tống trà" })).toHaveCount(0);
+    await menu.getByRole("button", { name: "Mở rộng Chén trà" }).click();
+    await expect(menu.getByRole("link", { name: "Tống trà" })).toHaveAttribute("href", "/danh-muc/tong-tra");
+    await expect(menu.getByRole("link", { name: "Tống sứ" })).toHaveAttribute("href", "/danh-muc/tong-su");
+    expect(await menu.getByRole("navigation").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await menu.getByRole("link", { name: "Tống sứ" }).click();
+    await expect(menu).toHaveCount(0);
+  });
+
   for (const box of [
     { name: "menu", path: "/danh-muc/am-tu-sa", open: "Mở menu điều hướng", dialog: "Menu điều hướng" },
     { name: "bộ lọc", path: "/danh-muc/am-tu-sa", open: "Bộ lọc", dialog: "Bộ lọc sản phẩm" }

@@ -131,7 +131,7 @@ test("footer lists every parent category once, in two columns when the list is l
   for (let i = 0; i < 15; i++) assert.equal(long.split(`href="/danh-muc/cha-${i}"`).length - 1, 1);
 });
 
-test("header category menu: one column with child flyouts when short, two scrollable columns of parents only when long", () => {
+test("header category menu: one column with child flyouts when short, two scrollable columns with the children listed when long", () => {
   const parents = (count: number) =>
     Array.from({ length: count }, (_, i) => ({
       slug: `cha-${i}`,
@@ -155,7 +155,7 @@ test("header category menu: one column with child flyouts when short, two scroll
   for (const parent of parents(24)) assert.equal(links(long, parent.slug), 1, parent.slug);
   for (const slug of ["con", "chau"]) {
     assert.equal(links(short, slug), 1, slug);
-    assert.equal(links(long, slug), 0, slug);
+    assert.equal(links(long, slug), 1, slug);
   }
   // "Xem tất cả sản phẩm" opens the indexed shop page, not the noindex search page.
   for (const html of [short, long]) assert.match(html, /href="\/cua-hang"/);

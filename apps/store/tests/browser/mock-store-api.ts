@@ -994,7 +994,11 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       categories: [
         { name: "Ấm tử sa", slug: "am-tu-sa", children: [] },
-        { name: "Chén trà", slug: "chen-tra", children: [] }
+        {
+          name: "Chén trà",
+          slug: "chen-tra",
+          children: [{ name: "Tống trà", slug: "tong-tra", children: [{ name: "Tống sứ", slug: "tong-su", children: [] }] }]
+        }
       ],
       collections: [
         { name: "Quà tặng cao cấp", slug: "qua-tang-cao-cap" }

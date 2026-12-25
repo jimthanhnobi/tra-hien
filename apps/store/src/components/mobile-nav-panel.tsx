@@ -168,16 +168,21 @@ export default function MobileNavPanel({
                 </div>
                 {hasChildren && isExpanded ? (
                   <div className="border-t border-[#EFECE5] bg-[#F6F5F1]">
-                    {cat.children!.map((child) => (
-                      <Link
-                        key={child.slug}
-                        href={`/danh-muc/${child.slug}`}
-                        onClick={onClose}
-                        className="block border-b border-[#EFECE5] py-2.5 pl-7 pr-4 text-[13px] text-[#5A5853] transition-colors last:border-b-0 hover:text-[#232220]"
-                      >
-                        {child.name}
-                      </Link>
-                    ))}
+                    {cat.children!
+                      .flatMap((child) => [
+                        { node: child, indent: "pl-7" },
+                        ...(child.children ?? []).map((node) => ({ node, indent: "pl-11" }))
+                      ])
+                      .map(({ node, indent }) => (
+                        <Link
+                          key={node.slug}
+                          href={`/danh-muc/${node.slug}`}
+                          onClick={onClose}
+                          className={`block border-b border-[#EFECE5] py-2.5 pr-4 text-[13px] text-[#5A5853] transition-colors last:border-b-0 hover:text-[#232220] ${indent}`}
+                        >
+                          {node.name}
+                        </Link>
+                      ))}
                   </div>
                 ) : null}
               </div>
