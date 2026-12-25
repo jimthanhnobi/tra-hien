@@ -1,7 +1,8 @@
 import type { components } from "@teapremium/api-client";
 import { AdminApi, ApiError } from "./api";
-import { fromVnDateTimeLocal, isUuid } from "./inventory-forms";
+import { fromVnDateTimeLocal, isUuid, toVnDateTimeLocal } from "./inventory-forms";
 import { parseVnd } from "./product-forms";
+import { serverNow } from "./server-clock";
 
 type Schemas = components["schemas"];
 export type SalePrice = Schemas["SalePriceView"];
@@ -72,6 +73,13 @@ export interface SalePriceDraft {
   readonly endsAt: string;
   readonly note: string;
 }
+
+/** A new sale price starts now by the server clock and runs for 7 days; staff can change both ends. */
+export const newSalePricePeriod = (now = serverNow()): Pick<SalePriceDraft, "startsAt" | "endsAt"> => ({
+  startsAt: toVnDateTimeLocal(new Date(now).toISOString()),
+  endsAt: toVnDateTimeLocal(new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString())
+});
+
 export type SalePriceErrors = Partial<Record<"price" | "startsAt" | "endsAt", string>>;
 
 export function buildSalePrice(

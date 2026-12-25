@@ -4,7 +4,7 @@ import { ApiError } from "../src/lib/api";
 import { auditActorLabel, auditEntityHref, auditQuery, auditValue, NO_AUDIT_FILTERS } from "../src/lib/audit-api";
 import { customerPermissions, eraseBlockers, validateReasonText } from "../src/lib/customers-forms";
 import { visibleNavigation } from "../src/lib/navigation";
-import { buildSalePrice, discountedPrice, hasSalePrice, percentOff, salePriceState, type SalePrice } from "../src/lib/sale-prices-api";
+import { buildSalePrice, discountedPrice, hasSalePrice, newSalePricePeriod, percentOff, salePriceState, type SalePrice } from "../src/lib/sale-prices-api";
 import { deliveryErrorLabel, mayHaveArrived, notificationOrderHref } from "../src/lib/system-api";
 
 const id = "00000000-0000-7000-8000-000000000001";
@@ -76,6 +76,10 @@ test("a sale price is checked before it is sent and uses Vietnam time", () => {
   // The list price was lowered to the sale price afterwards, so the shop sells at the list price.
   assert.equal(salePriceState(row, Date.parse(row.startsAt), 2_500_000), "ineffective");
   assert.equal(salePriceState(row, Date.parse(row.endsAt), 2_500_000), "ended");
+});
+
+test("a new sale price is suggested for 7 days from now, in Vietnamese time", () => {
+  assert.deepEqual(newSalePricePeriod(Date.parse("2026-12-28T18:30:00Z")), { startsAt: "2026-12-29T01:30", endsAt: "2027-01-05T01:30" });
 });
 
 test("a typed percent gives a price rounded to a thousand đồng", () => {

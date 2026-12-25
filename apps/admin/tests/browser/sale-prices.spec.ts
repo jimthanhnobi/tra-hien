@@ -103,11 +103,14 @@ for (const width of [1280, 390]) {
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations).toEqual([]);
     expect(await modal.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 
+    // A new sale price is suggested for 7 days; what staff pick replaces the suggestion.
+    await expect(modal.getByRole("combobox", { name: "Bắt đầu" })).toHaveText(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+    await expect(modal.getByRole("combobox", { name: "Kết thúc" })).toHaveText(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+
     const amount = modal.getByLabel(/Giá khuyến mãi \(đồng\)/);
     await amount.fill("3.000.000");
     await amount.press("Enter");
     await expect(modal.getByText("Giá khuyến mãi phải thấp hơn giá niêm yết.")).toBeVisible();
-    await expect(modal.getByText("Vui lòng chọn lúc kết thúc.")).toBeVisible();
     expect(api.writes()).toHaveLength(0);
 
     await amount.fill("2.500.000");

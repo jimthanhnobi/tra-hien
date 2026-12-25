@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { ApiError, isConcurrencyConflict } from "../../lib/api";
-import { formatVnDateTime, toVnDateTimeLocal } from "../../lib/inventory-forms";
+import { formatVnDateTime } from "../../lib/inventory-forms";
 import { vnd } from "../../lib/product-forms";
 import { productInsightsKey } from "../../lib/product-insights";
 import { productsKey, type Variant } from "../../lib/products-api";
@@ -12,6 +12,7 @@ import {
   buildSalePrice,
   discountedPrice,
   hasSalePrice,
+  newSalePricePeriod,
   percentOff,
   salePriceState,
   SalePricesApi,
@@ -68,8 +69,7 @@ export function VariantSalePricesModal({ variant, title, onClose }: { variant: V
   const toast = useToast();
   const [draft, setDraft] = useState<SalePriceDraft>(() => ({
     price: "",
-    startsAt: toVnDateTimeLocal(new Date().toISOString()),
-    endsAt: "",
+    ...newSalePricePeriod(),
     note: ""
   }));
   const [percent, setPercent] = useState("");
