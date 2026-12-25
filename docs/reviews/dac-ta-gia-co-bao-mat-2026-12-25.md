@@ -45,14 +45,14 @@ Q1 đến Q15: Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
 | Q14 | Màn Cảnh báo kho hiện cả lệch số đang giữ? | Có |
 | Q15 | Đồng ý thêm vào spec các quy định mới: giới hạn số lần gọi ở mục 3.2 và 5.3d (`02-architecture.md` mục 6), mã chống ghi trùng bắt buộc ở mục 7.1 (`05-api.md`), tin Telegram và thư báo mới ở mục 1.3 và 2.1 (`BR-PLT-03`)? | Có |
 
-Bốn câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. Ngày 25/12/2026 Owner giao người viết spec tự chọn cách hợp lý cho phần logic kho, web và thiết kế rồi ghi rõ, riêng phần dữ liệu cá nhân thì theo luật Việt Nam hiện hành và bảo mật. Các câu dưới đây chốt theo đó, Owner không duyệt từng câu:
+Bốn câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. Ngày 25/12/2026 Owner giao người viết spec tự chọn cách hợp lý cho phần logic kho, web và thiết kế rồi ghi rõ, riêng phần dữ liệu cá nhân thì theo luật Việt Nam hiện hành và bảo mật. Các câu dưới đây chốt theo đó, Owner không duyệt từng câu; riêng Q19, Owner tự chọn cách hỏi xác nhận:
 
 | Mã | Nội dung | Quyết định và lý do |
 |---|---|---|
 | Q16 | Từ chối hoàn tiền có ngày sớm hơn ngày giao hàng? (`BR-PAY-07`) | Có, với hoàn do trả hàng và điều chỉnh; hoàn cùng ngày giao vẫn được. Lý do: hoàn tiền không sửa được, gõ nhầm năm làm sai doanh thu hai kỳ |
-| Q17 | Làm sao để nhập lại tệp khách cũ không tạo lại người đã xóa, đã gộp hoặc đã đổi SĐT? (`BR-CRM-03`, `BR-CRM-11`, `05-api.md`, `06-infrastructure.md` mục 8) | **Người đã yêu cầu xóa:** không giữ lại gì, kể cả dấu mã hóa của SĐT; chặn bằng bước xác nhận khi nhập tệp. **Người đã gộp hoặc đổi SĐT:** lưu dấu mã hóa của số cũ, xóa cùng lúc khi khách yêu cầu xóa. Lý do và căn cứ luật ở mục 8.5 |
+| Q17 | Làm sao để nhập lại tệp khách cũ không tạo lại người đã xóa, đã gộp hoặc đã đổi SĐT? (`BR-CRM-03`, `BR-CRM-11`, `05-api.md`, `06-infrastructure.md` mục 8) | **Người đã yêu cầu xóa:** đơn hàng và số liệu báo cáo vẫn giữ ở dạng ẩn danh như hiện nay (`FR-CRM-11`); không giữ thêm dấu mã hóa của SĐT; chặn bằng bước xác nhận khi nhập tệp. **Người đã gộp hoặc đổi SĐT:** lưu dấu mã hóa của số cũ, xóa cùng lúc khi khách yêu cầu xóa. Lý do và căn cứ luật ở mục 8.5 |
 | Q18 | Đổi các API ở mục 8.1, 8.3, 8.6 và thêm giới hạn báo cáo nặng ở mục 8.9? (`05-api.md`, `02-architecture.md` mục 6) | Có. Lý do: ghi trùng tiền và ghi đè dữ liệu chỉ chặn chắc được ở máy chủ |
-| Q19 | Trần cho một khoản chi phí là bao nhiêu? | 100 tỷ đồng. Lý do: cao hơn nhiều so với chi phí thật của shop, chỉ để chặn gõ nhầm và tràn số |
+| Q19 | Chặn gõ nhầm số tiền chi phí thế nào? | **Hỏi xác nhận** khi khoản chi từ 100 triệu đồng (Owner chọn cách hỏi xác nhận; mức 100 triệu do người viết spec đề xuất). Máy chủ vẫn giữ trần 100 tỷ đồng để tránh tràn số |
 
 ## 4. Các gói việc
 
@@ -640,6 +640,11 @@ Hệ thống chỉ chặn ngày hoàn ở tương lai. Đơn 1.000.000đ giao ng
 
 Import dò trùng theo SĐT đang lưu. Hồ sơ đã xóa dữ liệu hoặc đã gộp không còn SĐT, nên nhập lại tệp cũ sẽ tạo hồ sơ mới đủ tên, SĐT, ghi chú. Người đã gộp mà từng yêu cầu ngừng liên hệ cũng có thêm một hồ sơ ở trạng thái được liên hệ.
 
+**Xóa dữ liệu là xóa mềm, giữ nguyên cách đang chạy.** Không xóa dòng hồ sơ hay đơn hàng:
+- Hồ sơ chuyển sang `erased`, tài khoản ngừng dùng (`disabled`), tên, SĐT, email, địa chỉ bị xóa; phần còn sót xử lý ở mục 3.5. Mã khách, đơn, số tiền, ngày và tồn kho còn nguyên, nên báo cáo không đổi.
+- Khách đăng ký lại bằng đúng SĐT cũ được, và có hồ sơ **mới**. Không nối với hồ sơ cũ, không hiện lại đơn cũ; mua hàng thì báo cáo tính là khách mới.
+- Không được chỉ khóa hồ sơ mà để lại tên, SĐT: như vậy chưa phải là xóa, và SĐT còn nằm ở hồ sơ cũ sẽ vướng ràng buộc không trùng khi khách đăng ký lại.
+
 **Vì sao không lưu dấu SĐT của người đã xóa.** Cách dễ nhất là giữ một dấu mã hóa một chiều (HMAC) để nhận ra số cũ. Nhưng shop giữ khóa thì thử từng số là dò ra được người, nên dấu đó nhiều khả năng vẫn là dữ liệu cá nhân. Người viết spec không thấy ngoại lệ nào rõ ràng cho phép giữ nó sau khi khách yêu cầu xóa, nên chọn cách chặt hơn.
 
 **Làm, phần 1: người đã yêu cầu xóa**
@@ -655,7 +660,7 @@ Import dò trùng theo SĐT đang lưu. Hồ sơ đã xóa dữ liệu hoặc đ
 - Khách yêu cầu xóa thì xóa luôn mọi dấu của hồ sơ đó và các hồ sơ đã gộp vào nó, trong cùng transaction.
 - Khách tự đăng ký hoặc tự đặt hàng vẫn bình thường. Số đã đổi trước khi có tính năng này không điền bù được.
 
-**Test:** xóa một khách rồi nhập thật khi chưa xác nhận: 422, không có hồ sơ mới; gộp hoặc đổi SĐT rồi nhập lại tệp cũ: dòng đó bị bỏ qua; xóa khách đã gộp: bảng dấu không còn dòng nào của khách; bảng dấu không chứa SĐT gốc; có yêu cầu rút đồng ý thì N không tăng; đổi khóa thì dấu cũ vẫn nhận ra; tạo tay và tự đặt hàng vẫn được.
+**Test:** xóa một khách có đơn đã giao: doanh thu và số khách trong báo cáo không đổi; khách đó đăng ký lại bằng SĐT cũ: có hồ sơ mới, không thấy đơn cũ; xóa một khách rồi nhập thật khi chưa xác nhận: 422, không có hồ sơ mới; gộp hoặc đổi SĐT rồi nhập lại tệp cũ: dòng đó bị bỏ qua; xóa khách đã gộp: bảng dấu không còn dòng nào của khách; bảng dấu không chứa SĐT gốc; có yêu cầu rút đồng ý thì N không tăng; đổi khóa thì dấu cũ vẫn nhận ra; tạo tay và tự đặt hàng vẫn được.
 
 **Căn cứ luật** (tra ngày 25/12/2026, chưa có luật sư xác nhận, `G24` vẫn mở):
 
@@ -706,7 +711,10 @@ Trong `apps/admin/src/components/customers/customer-detail-screen.tsx`, form th�
 
 ### 8.9 Giới hạn cho chi phí và báo cáo · P3 · Q18, Q19
 
-- **Trần số tiền chi phí** (Q19): đặt trong `ExpenseRules`, dùng cho tạo và sửa, trả 400 khi vượt. Hiện không có trần ở máy chủ; một số quá lớn có thể làm tổng vượt giới hạn và báo cáo của kỳ đó không mở được. Test: đúng bằng trần thì được, vượt 1đ thì bị từ chối.
+- **Số tiền chi phí** (Q19):
+  - Tạo hoặc sửa thành khoản từ **100 triệu đồng** thì hiện `ConfirmDialog` trước khi gửi, ghi số tiền có dấu chấm kèm cách đọc gọn, loại chi phí và ngày. Ví dụ: "Ghi chi phí 1.500.000.000đ (1,5 tỷ đồng), tiền thuê, ngày 01/12/2026?". Bấm quay lại thì giữ nguyên nội dung đã gõ. Sửa khoản lớn mà không đổi số tiền thì không hỏi lại. Đặt mức này thành một hằng số trong `apps/admin/src/components/finance/expenses-tab.tsx`.
+  - Máy chủ giữ trần **100 tỷ đồng** trong `ExpenseRules`, dùng cho tạo và sửa, trả 400 khi vượt. Câu hỏi trên màn hình không thay được trần này: một số quá lớn có thể làm tổng vượt giới hạn và báo cáo của kỳ đó không mở được.
+  - Test: 99.999.999đ không hỏi; 100.000.000đ có hỏi, chưa xác nhận thì chưa gửi, xác nhận thì chỉ gửi một lần; đúng 100 tỷ được, vượt 1đ bị từ chối.
 - **Báo cáo nặng** (Q18) · cần đo: báo cáo khách, báo cáo sản phẩm và file xuất doanh thu nạp nhiều dòng vào bộ nhớ API, là API dùng chung với web bán hàng. Thêm một `AddConcurrencyLimiter` chung: 2 lượt cùng lúc, 4 lượt chờ, quá thì 429. Theo mẫu `MediaProcessing` trong `AdminSecurity.cs`. Đo bộ nhớ với 50.000 đơn mẫu trước và sau.
 - **Ai đã xuất doanh thu:** thêm `staff_id` vào log `LogRevenueExportGenerated`. Chỉ ghi log, không ghi `audit_logs`, vì spec đã chốt (`BR-FIN-08`, `B01`). Test: log có đúng mã nhân viên, không có tên hay email.
 - **Sao chép chi phí cố định:** tháng đích đã có chi phí cố định thì hiện `ConfirmDialog` ghi số khoản sắp thêm. Hiện nay sửa tiền thuê rồi sao chép lại sẽ thêm khoản cũ lần nữa.
