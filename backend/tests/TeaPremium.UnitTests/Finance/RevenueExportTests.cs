@@ -230,6 +230,37 @@ public sealed class RevenueExportTests
         Assert.Contains("'  +SUM(1,2)", priorTexts);
     }
 
+    // The tax file must not move when the code that writes workbooks is shared with other reports.
+    [Fact]
+    public void BrFin08WorkbookBytesStayExactlyAsTheyWereBeforeTheWriterWasShared()
+    {
+        var dataset = RevenueExportCalculator.Build(
+            year: 2026,
+            month: 11,
+            fromDate: new DateOnly(2026, 11, 1),
+            toDate: new DateOnly(2026, 12, 1),
+            includeBackfilled: false,
+            generatedAtUtc: new DateTimeOffset(2026, 11, 25, 3, 0, 0, TimeSpan.Zero),
+            orders:
+            [
+                new RevenueExportOrderInput(new Guid(1, 0, 0, new byte[8]), "TP261101AAAA", new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12), 1_200_000, 100_000, 30_000, 1_130_000, PaymentMethod.BankTransfer, "=1+1")
+            ],
+            refunds:
+            [
+                new RevenueExportRefundInput(new Guid(2, 0, 0, new byte[8]), new Guid(3, 0, 0, new byte[8]), "TP261015BBBB", new DateOnly(2026, 10, 15), new DateOnly(2026, 11, 20), RefundKind.Adjustment, RefundMethod.Cash, 250_000, null, IsOrderDeliveredInPeriod: false)
+            ]);
+
+        using var zip = new ZipArchive(new MemoryStream(RevenueExportWorkbookWriter.Write(dataset).Value), ZipArchiveMode.Read);
+        using var content = new MemoryStream();
+        foreach (var entry in zip.Entries)
+        {
+            content.Write(System.Text.Encoding.UTF8.GetBytes(entry.FullName + "|"));
+            using var part = entry.Open();
+            part.CopyTo(content);
+        }
+        Assert.StartsWith("383AA315262EE8C0F28587177F5030DCACA8B4221", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content.ToArray())), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void BrFin08WorkbookWriterEnforcesDefault50000RowsAnd32MiBCaps()
     {
