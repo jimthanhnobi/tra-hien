@@ -15,9 +15,22 @@ export type CountAction =
   | { type: "open"; variantId: string; counted: string }
   | { type: "type"; text: string }
   | { type: "saved"; variantId: string; counted: (variantId: string) => string }
-  | { type: "drop"; variantId: string };
+  | { type: "drop"; variantId: string }
+  /** The open piece will not be counted after all. */
+  | { type: "skip"; counted: (variantId: string) => string }
+  /** Counted another way, one scan at a time: it needs no box any more. */
+  | { type: "counted"; variantId: string; counted: (variantId: string) => string }
+  /** A newer copy of the session is on screen: the number typed against the old one goes, the pieces to count stay. */
+  | { type: "reload"; counted: (variantId: string) => string };
 
 export const countTyped = (state: CountQueue) => state.variantId !== "" && state.text.trim() !== state.opened;
+
+function openNext(state: CountQueue, counted: (variantId: string) => string): CountQueue {
+  const [next, ...waiting] = state.waiting;
+  if (!next) return emptyCount;
+  const text = counted(next);
+  return { variantId: next, text, opened: text, waiting };
+}
 
 export function countQueue(state: CountQueue, action: CountAction): CountQueue {
   switch (action.type) {
@@ -38,11 +51,16 @@ export function countQueue(state: CountQueue, action: CountAction): CountQueue {
       return { ...state, text: action.text };
     case "saved": {
       // Another piece was opened while this one was being saved.
-      if (state.variantId !== action.variantId) return state;
-      const [next, ...waiting] = state.waiting;
-      if (!next) return emptyCount;
-      const counted = action.counted(next);
-      return { variantId: next, text: counted, opened: counted, waiting };
+      return state.variantId === action.variantId ? openNext(state, action.counted) : state;
+    }
+    case "skip":
+      return openNext(state, action.counted);
+    case "counted":
+      if (state.variantId === action.variantId && !countTyped(state)) return openNext(state, action.counted);
+      return state.waiting.includes(action.variantId) ? { ...state, waiting: state.waiting.filter(id => id !== action.variantId) } : state;
+    case "reload": {
+      const text = state.variantId ? action.counted(state.variantId) : "";
+      return { ...state, text, opened: text };
     }
     case "drop":
       return { ...state, waiting: state.waiting.filter(id => id !== action.variantId) };

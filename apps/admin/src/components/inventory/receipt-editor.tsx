@@ -35,6 +35,7 @@ import {
 } from "../../lib/inventory-api";
 import {
   addReceiptGoods,
+  receiptQuantity,
   buildCreateReceiptPayload,
   buildEditReceiptPayload,
   documentLineLimit,
@@ -369,12 +370,13 @@ function ReceiptEditorBody({
     }));
     const added = goods.map(({ item, quantity, price }) => ({ variantId: item.variantId, isUniquePiece: item.isUniquePiece, quantity, price }));
     setDraft((prev) => ({ ...prev, lines: addReceiptGoods(prev.lines, added, { currency, canReadCosts: perms.canReadCosts }).lines }));
-    return addReceiptGoods(draft.lines, added, { currency, canReadCosts: perms.canReadCosts }).keptPrices;
+    return addReceiptGoods(draft.lines, added, { currency, canReadCosts: perms.canReadCosts });
   }
 
   function describeGoods(item: VariantLookupItem) {
     const line = lineOf(item.variantId);
     if (!line) return lineLimit.full ? { text: "Phiếu đã đủ dòng nên chưa thêm món này.", warn: true } : { text: "Món này không còn trong phiếu.", warn: true };
+    if (!item.isUniquePiece && receiptQuantity(line.quantity) === null) return { text: `Chưa cộng thêm: số lượng trong phiếu đang ghi "${line.quantity}", không đọc được. Sửa lại số rồi quét lại.`, warn: true };
     return { text: item.isUniquePiece ? "Hàng độc bản: có trong phiếu, số lượng 1." : `Có trong phiếu, số lượng ${line.quantity}.` };
   }
 
@@ -393,10 +395,15 @@ function ReceiptEditorBody({
         : undefined;
     },
     onAdd: (goods) => {
-      const kept = addGoods(goods);
+      const { keptPrices: kept, unread } = addGoods(goods);
+      const saved = goods.map(({ item }) => item.variantId).filter((id) => !unread.includes(id));
+      if (unread.length) {
+        const codes = goods.filter(({ item }) => unread.includes(item.variantId)).map(({ item }) => item.sku).join(", ");
+        return { saved, problem: `Chưa cộng thêm ${codes}: số lượng đang ghi trong phiếu không đọc được. Đóng bảng này, sửa số trong phiếu rồi thêm lại.` };
+      }
       if (kept) toast.warning(`Đã thêm ${formatInt(goods.length)} món`, `${formatInt(kept)} món đã có giá trong phiếu nên giữ giá cũ.`);
       else toast.success(`Đã thêm ${formatInt(goods.length)} món vào phiếu`);
-      return { saved: goods.map(({ item }) => item.variantId) };
+      return { saved };
     }
   };
 

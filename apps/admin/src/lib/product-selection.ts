@@ -23,8 +23,11 @@ export function pickProducts(picked: PickedProducts, products: Iterable<PickedPr
   return { picked: next, left };
 }
 
-/** A tab or line break inside a name would move it to another cell or row. */
-const cell = (text: string) => text.replace(/\s+/g, " ").trim();
+/**
+ * A tab or line break inside a name would move it to another cell or row, and Excel runs a cell that starts like a
+ * formula (BR-FIN-08): the apostrophe makes it text, and the stock screens skip it when they match the name.
+ */
+const cell = (text: string) => text.replace(/\s+/g, " ").trim().replace(/^(?=[=+\-@])/, "'");
 
 /** One line per variant, "code" or "code⇥name": Excel and the pasted list of the stock screens both read it (BR-INV-17). */
 export function pickedText(products: Iterable<PickedProduct>, withNames: boolean): { text: string; lines: number } {

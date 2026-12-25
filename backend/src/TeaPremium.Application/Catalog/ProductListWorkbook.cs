@@ -6,7 +6,7 @@ using static TeaPremium.Application.Export.XlsxRow;
 namespace TeaPremium.Application.Catalog;
 
 /// <param name="OnHand">Only read by <see cref="ProductListWorkbook"/> when the reader may see stock numbers.</param>
-public sealed record ProductListLine(Guid VariantId, string Sku, string ProductName, string? VariantName, string TypeName, string? Category,
+public sealed record ProductListLine(Guid ProductId, Guid VariantId, string Sku, string ProductName, string? VariantName, string TypeName, string? Category,
     long? PriceVnd, string ProductStatus, string VariantStatus, int OnHand, int Reserved);
 
 public sealed record ProductListFile(string FileName, byte[] Content);
@@ -18,8 +18,9 @@ public interface IProductListRead
 }
 
 /// <summary>The chosen products as an Excel list (BR-CAT-17). Never holds a purchase cost.</summary>
+/// <param name="Missing">Chosen products that are not in the list because they were deleted meanwhile.</param>
 /// <param name="Quantities">Whether the reader may see stock numbers; without it the file has no stock column at all.</param>
-public sealed record ProductListWorkbook(IReadOnlyList<ProductListLine> Lines, string StoreBaseUrl, bool TestAddress, bool Quantities, DateTimeOffset GeneratedAt)
+public sealed record ProductListWorkbook(IReadOnlyList<ProductListLine> Lines, string StoreBaseUrl, bool TestAddress, bool Quantities, DateTimeOffset GeneratedAt, int Missing = 0)
 {
     public Result<ProductListFile> Write()
     {
@@ -38,6 +39,7 @@ public sealed record ProductListWorkbook(IReadOnlyList<ProductListLine> Lines, s
             Text("Giá niêm yết chưa trừ khuyến mãi."),
             Text("Địa chỉ QR là nội dung của mã QR trên tem: khách mở thì ra trang sản phẩm.")
         };
+        if (Missing > 0) notes.Add(Text($"{Missing} sản phẩm đã chọn không còn trong shop nên không có trong danh sách."));
         if (Quantities) notes.Add(Text("Bán được = tồn kho trừ hàng đang giữ cho đơn."));
         if (TestAddress) notes.Add(Text("Tệp này xuất từ bản chạy thử hoặc địa chỉ cửa hàng đang là địa chỉ thử. Khách quét mã có thể không mở được sản phẩm."));
 

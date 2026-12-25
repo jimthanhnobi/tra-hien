@@ -98,7 +98,24 @@ public sealed partial class VariantMatcher
         var line = text.Trim().Trim('"').Trim();
         if (ProductQrCode.TryReadAddress(line, out var id, out var product))
             return _byId.GetValueOrDefault(id) is { } scanned && (product is null || product == scanned.ProductId) ? new("qr", scanned, [], 0) : None;
-        if (line.Contains("://", StringComparison.Ordinal)) return None;
+        if (line.Contains("://", StringComparison.Ordinal)) return line.Contains('\t', StringComparison.Ordinal) ? WithAddress(line) : None;
+        return ReadUnmarked(line);
+    }
+
+    // A row of the shop's own Excel list ends with the QR address. It decides, unless the code or the name beside it means other goods.
+    private VariantLookupMatch WithAddress(string line)
+    {
+        var cells = line.Split('\t').Select(x => x.Trim()).ToLookup(x => x.Contains("://", StringComparison.Ordinal));
+        var labels = cells[true].Select(x => ProductQrCode.TryReadAddress(x, out var id, out var product) && _byId.GetValueOrDefault(id) is { } row
+            && (product is null || product == row.ProductId) ? row : null).OfType<VariantLookupRow>().Distinct().ToArray();
+        var beside = ReadUnmarked(string.Join('\t', cells[false]));
+        if (labels.Length == 0) return beside;
+        if (labels.Length == 1 && (beside.Row is null || beside.Row == labels[0])) return new("qr", labels[0], [], 0);
+        return Choose(beside.Row is null ? labels : labels.Append(beside.Row));
+    }
+
+    private VariantLookupMatch ReadUnmarked(string line)
+    {
         var found = Read(line);
         if (found.Row is not null || ListMarker().Match(line) is not { Success: true } marker) return found;
         var unmarked = Read(line[marker.Length..]);
@@ -208,6 +225,6 @@ public sealed partial class VariantMatcher
     }
 
     [GeneratedRegex(@"\A(?:[-*•+]|\d{1,3}[.)])\s+", RegexOptions.CultureInvariant)] private static partial Regex ListMarker();
-    [GeneratedRegex(@"\A[\d\s.,]+(?:đ|₫|vnd)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex NumberText();
+    [GeneratedRegex(@"\A(?:(?:₫|vnđ|vnd|¥|￥|cny|rmb|\$)\s*\d[\d\s.,]*|[\d\s.,]+(?:đồng|đ|₫|vnđ|vnd|¥|￥|元|cny|rmb|tệ|\$|usd)?)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex NumberText();
     [GeneratedRegex(@"[\u2010-\u2015\u2212]", RegexOptions.CultureInvariant)] private static partial Regex DashText();
 }

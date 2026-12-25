@@ -1783,6 +1783,17 @@ test("every product that fits the filters is ticked at once, then labels, the Ex
   checkPolicy();
 });
 
+test("the Excel list says how many ticked products have been deleted meanwhile", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/v1/admin/products/export", request => request.fulfill({ body: "xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    headers: { "content-disposition": 'attachment; filename="a.xlsx"', "x-missing-products": "2" } }));
+  await page.goto(route);
+  await tick(page, base.name!).check();
+  await picked(page).getByRole("button", { name: "Xuất file" }).click();
+  await page.getByRole("menuitem", { name: /Excel danh sách/ }).click();
+  await expect(page.getByText("Excel thiếu 2 sản phẩm đã chọn")).toBeVisible();
+});
+
 test("one selection holds 500 products at most and says so", async ({ page }) => {
   await fixture(page);
   const many = Array.from({ length: 500 }, (_, index) => ({ id: uid(5000 + index), name: `Món ${index}`, codes: [{ sku: `M-${index}`, name: null }] }));

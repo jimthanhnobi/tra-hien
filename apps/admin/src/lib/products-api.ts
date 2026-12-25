@@ -90,10 +90,10 @@ export class ProductsApi {
   }
 
   /** The chosen products as an Excel list; stock columns only for those who may see them. */
-  async exportList(productIds: readonly string[]): Promise<{ blob: Blob; fileName: string }> {
+  async exportList(productIds: readonly string[]): Promise<{ blob: Blob; fileName: string; missing: number }> {
     const { data, response } = await this.admin.client.POST("/api/v1/admin/products/export", { body: { productIds: [...productIds] }, parseAs: "blob" });
     if (!(data instanceof Blob)) throw new ApiError(502, {});
-    return { blob: data, fileName: xlsxFileName(response.headers.get("content-disposition"), "danh-sach-san-pham.xlsx") };
+    return { blob: data, fileName: xlsxFileName(response.headers.get("content-disposition"), "danh-sach-san-pham.xlsx"), missing: Number(response.headers.get("x-missing-products") ?? 0) };
   }
 
   async list(query: ProductQuery, signal?: AbortSignal) {

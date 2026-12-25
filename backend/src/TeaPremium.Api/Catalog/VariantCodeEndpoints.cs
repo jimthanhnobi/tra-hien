@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.OpenApi;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
@@ -65,10 +66,13 @@ public static class VariantCodeEndpoints
             var ids = Ids(request.ProductIds);
             if (ids.Length is 0 or > MaxLabelIds) return ProductRules.Bad("productIds").ToProblem(http);
             var (store, test) = Store(options, environment);
-            var file = new ProductListWorkbook(await products.ReadAsync(ids, ct), store, test, Quantities(http), clock.UtcNow).Write();
+            var lines = await products.ReadAsync(ids, ct);
+            var missing = ids.Length - lines.Select(x => x.ProductId).Distinct().Count();
+            var file = new ProductListWorkbook(lines, store, test, Quantities(http), clock.UtcNow, missing).Write();
             if (!file.IsSuccess) return file.Error.ToProblem(http);
             http.Response.Headers.XContentTypeOptions = "nosniff";
             http.Response.Headers.ContentDisposition = $"attachment; filename=\"{file.Value.FileName}\"";
+            http.Response.Headers["X-Missing-Products"] = missing.ToString(CultureInfo.InvariantCulture);
             return Results.Bytes(file.Value.Content, RevenueExportConstants.XlsxContentType);
         }).WithTags("Products").RequireAuthorization(AdminSecurity.Ready, "catalog.read")
             .WithDescription("Up to 500 products as an Excel list with the address of each QR code (BR-CAT-17); reads only. Stock columns require inventory.read and inventory.write; purchase costs are never included.")

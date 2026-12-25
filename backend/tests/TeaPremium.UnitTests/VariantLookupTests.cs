@@ -71,6 +71,9 @@ public sealed class VariantLookupTests
     [InlineData("ATS–TAYTHI–LN–200", "sku")]
     [InlineData("ATS-TAYTHI-LN-200\tẤm gì đó gõ tay\t12\t350.000 đ", "sku")]
     [InlineData("3\tATS-TAYTHI-LN-200", "sku")]
+    [InlineData("Ấm tử sa Tây Thi – Lục Nê 200ml\t2\t¥128.5", "name")]
+    [InlineData("Ấm tử sa Tây Thi – Lục Nê 200ml\t2\t128,5 tệ", "name")]
+    [InlineData("'Ấm tử sa Tây Thi – Lục Nê 200ml", "name")] // the apostrophe that keeps Excel from running a cell
     [InlineData("ATS-TAYTHI-LN-200 Ấm tử sa Tây Thi – Lục Nê 200ml", "sku")]
     [InlineData("Ấm tử sa Tây Thi – Lục Nê 200ml", "name")]
     [InlineData("am tu sa tay thi - luc ne 200ML", "name")]
@@ -92,6 +95,19 @@ public sealed class VariantLookupTests
         foreach (var line in new[] { $"https://admin.vn/inventory/adjustments?productId={TayThi.ProductId}&variantId={CupLarge.VariantId}",
             $"{Shop}/q/{ProductQrCode.Encode(Guid.CreateVersion7())}", $"{Shop}/san-pham/chen-sen" })
             Assert.Equal((null, 0), (Matcher.Match(line).Row, Matcher.Match(line).Total));
+    }
+
+    [Fact]
+    public void ARowOfTheShopsOwnExcelListIsMatchedByItsAddress()
+    {
+        static string Row(string sku, string name, Guid id) => $"7\t{sku}\t{name}\t80ml\tChén trà\tTrà cụ / Chén\tĐang bán\t350000\t12\t10\t{Shop}/q/{ProductQrCode.Encode(id)}";
+        Assert.Equal(("qr", CupLarge), (Matcher.Match(Row("CH-SEN-80", "Chén Sen", CupLarge.VariantId)).By, Matcher.Match(Row("CH-SEN-80", "Chén Sen", CupLarge.VariantId)).Row));
+        // The SKU was changed after the file was made; the address still knows the goods.
+        Assert.Equal(CupLarge, Matcher.Match(Row("CH-CU-1", "Tên cũ", CupLarge.VariantId)).Row);
+        // The code means other goods than the address: the staff member chooses.
+        Assert.Equal((null, 2), (Matcher.Match(Row("ATS-TAYTHI-LN-200", "Ấm", CupLarge.VariantId)).Row, Matcher.Match(Row("ATS-TAYTHI-LN-200", "Ấm", CupLarge.VariantId)).Total));
+        // An address nobody knows does not hide the code.
+        Assert.Equal(CupLarge, Matcher.Match(Row("CH-SEN-80", "Chén Sen", Guid.CreateVersion7())).Row);
     }
 
     [Theory]

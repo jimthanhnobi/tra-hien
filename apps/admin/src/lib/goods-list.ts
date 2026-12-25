@@ -1,6 +1,8 @@
-import { parseCny, type ReceiptCurrency } from "./cny";
-import { INT32_MAX, parseCostVnd } from "./inventory-forms";
 import type { VariantLookupItem } from "./inventory-api";
+import { parseCny, type ReceiptCurrency } from "./cny";
+import { INT32_MAX, parseCostVnd, quantityText } from "./inventory-forms";
+
+export { quantityText };
 
 /** Lists pasted from the product list or a spreadsheet (BR-INV-17). The server matches the goods, this file reads the numbers. */
 export interface PastedLine {
@@ -8,29 +10,51 @@ export interface PastedLine {
   text: string;
   quantity: string;
   price: string;
+  /** The money the heading or the cell names. */
+  priceUnit?: PriceUnit;
+  /** Several numbers and nothing to tell the quantity from a price or the stock: the staff member has to type it. */
+  askQuantity?: true;
 }
+export type PriceUnit = ReceiptCurrency | "other";
 
 const NUMBER = /^\d[\d\s.,]*$/;
-const MONEY = /^\d[\d\s.,]*(?:đ|₫|¥|vnd|cny|rmb|tệ)$/iu;
-const QUANTITY_HEADING = /^(?:sl|so luong.*|so dem.*|thuc dem|dem|qty|quantity)$/;
-const PRICE_HEADING = /^(?:gia|gia nhap.*|gia te.*|don gia.*|gia von.*|unit_cost_(?:vnd|cny))$/;
+const UNIT = "đồng|đ|₫|vnđ|vnd|¥|￥|元|cny|rmb|tệ|\\$|usd";
+const MONEY = new RegExp(`^(?:(?:${UNIT})\\s*\\d[\\d\\s.,]*|\\d[\\d\\s.,]*(?:${UNIT}))$`, "iu");
+const UNIT_TEXT = new RegExp(`^(?:${UNIT})\\s*|\\s*(?:${UNIT})$`, "giu");
+/** Best heading first: a list may hold both "Số lượng tồn" and "Số lượng nhập". */
+const QUANTITY_HEADINGS = [/^(?:sl|so luong) nhap\b/, /^(?:sl|so luong|so dem|thuc dem)\b/, /^(?:dem|qty|quantity)$/];
+const PRICE_HEADINGS = [/^gia (?:nhap|von)\b/, /^unit_cost_(?:vnd|cny)$/, /^don gia (?:nhap|von)\b/, /^gia te\b/, /^don gia\b/, /^gia(?: *\(.*\))?$/];
+/** What the shop sells for or has left is neither what it buys for nor how many came in. */
+const OTHER_HEADING = /\b(?:ban|niem yet|ton|giu|khuyen mai)\b/;
+const ADDRESS = /:\/\//;
 const GOODS_HEADING = /^(?:stt|sku|ma|ma hang|ma san pham|ma sp|ten|ten hang|ten san pham|ten sp|san pham|bien the)$/;
 
 function plain(text: string): string {
   return text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 }
 
-/** "1.200" and "1,200" are twelve hundred, "5,00" is five. Anything else stays as typed for the staff member to correct. */
-export function quantityText(text: string): string {
-  const raw = text.trim();
-  if (/^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/.test(raw)) return raw.replace(/[.,]/g, "");
-  return /^\d+[.,]0{1,2}$/.test(raw) ? raw.replace(/[.,].*$/, "") : raw;
+const headingAt = (headings: readonly string[], wanted: readonly RegExp[]) => {
+  for (const pattern of wanted) {
+    const at = headings.findIndex(cell => pattern.test(cell) && !OTHER_HEADING.test(cell));
+    if (at >= 0) return at;
+  }
+  return -1;
+};
+
+/** Which money a heading or a price names, if any. */
+function priceUnit(text: string): PriceUnit | undefined {
+  const words = plain(text);
+  if (/[¥￥元]|(?:^|[^a-z])(?:te|cny|rmb)(?![a-z])/.test(words)) return "CNY";
+  if (/₫|(?:^|[^a-z])(?:d|dong|vnd)(?![a-z])/.test(words)) return "VND";
+  return /\$|usd/.test(words) ? "other" : undefined;
 }
+
+const isFigure = (cell: string) => NUMBER.test(cell) || MONEY.test(cell);
 
 /** A price as spreadsheets show it, in the way the receipt form takes it. */
 export function priceText(text: string, currency: ReceiptCurrency): string {
-  const raw = text.replace(/(?:đ|₫|¥|vnd|cny|rmb|tệ)$/iu, "").replace(/\s/g, "");
-  const english = /^\d{1,3}(?:,\d{3})+(\.\d{1,2})?$/.exec(raw);
+  const raw = text.trim().replace(UNIT_TEXT, "").replace(/\s/g, "");
+  const english = /^[1-9]\d{0,2}(?:,\d{3})+(\.\d{1,2})?$/.exec(raw);
   const value = english ? raw.replaceAll(",", "") : raw;
   return currency === "VND" ? value.replace(/[.,]0{1,2}$/, "") : value;
 }
@@ -38,29 +62,49 @@ export function priceText(text: string, currency: ReceiptCurrency): string {
 /**
  * With a heading row the columns are known by name. Without one, the first bare number after the goods is the quantity
  * and the number after it is the price. A figure marked as money before any quantity is a selling price, so it is left out.
+ * Rows of the shop's own Excel list hold a selling price, the stock and a QR address: no quantity is read from those.
  */
 export function parsePastedList(text: string): PastedLine[] {
   const rows = text.split(/\r\n|\r|\n/).filter(line => line.trim()).map(line => line.split("\t").map(cell => cell.trim().replace(/^"(.*)"$/, "$1").trim()));
   const heading = rows[0]?.map(plain) ?? [];
   const named = heading.some(cell => GOODS_HEADING.test(cell)) && heading.every(cell => !/^\d/.test(cell));
-  const quantityAt = named ? heading.findIndex(cell => QUANTITY_HEADING.test(cell)) : -1;
-  const priceAt = named ? heading.findIndex(cell => PRICE_HEADING.test(cell)) : -1;
+  const quantityAt = named ? headingAt(heading, QUANTITY_HEADINGS) : -1;
+  const priceAt = named ? headingAt(heading, PRICE_HEADINGS) : -1;
+  const headingUnit = priceAt >= 0 ? priceUnit(rows[0][priceAt]) : undefined;
+  const withPrice = <T extends PastedLine>(line: T, price: string): T => {
+    const unit = price ? priceUnit(price) ?? headingUnit : undefined;
+    return { ...line, price, ...(unit ? { priceUnit: unit } : {}) };
+  };
   return (named ? rows.slice(1) : rows).map(cells => {
-    const line = { text: cells.join("\t").trim(), quantity: "", price: "" };
-    if (named) return { ...line, quantity: cells[quantityAt] ?? "", price: cells[priceAt] ?? "" };
-    const goods = cells.findIndex(cell => cell && !NUMBER.test(cell) && !MONEY.test(cell));
+    const line: PastedLine = { text: cells.join("\t").trim(), quantity: "", price: "" };
+    if (named) return withPrice({ ...line, quantity: cells[quantityAt] ?? "" }, cells[priceAt] ?? "");
+    const goods = cells.findIndex(cell => cell && !isFigure(cell));
     if (goods < 0) return line;
+    const figures = cells.slice(goods + 1).filter(isFigure).length;
+    if (figures > 2 || (figures > 0 && cells.some(cell => ADDRESS.test(cell)))) return { ...line, askQuantity: true };
     for (const cell of cells.slice(goods + 1)) {
       if (!line.quantity) {
         if (NUMBER.test(cell)) line.quantity = cell;
-      } else if (NUMBER.test(cell) || MONEY.test(cell)) return { ...line, price: cell };
+      } else if (isFigure(cell)) return withPrice(line, cell);
     }
     return line;
   });
 }
 
 /** The line without its bare numbers, to be corrected and looked up again. */
-export const goodsWords = (text: string) => text.split("\t").filter(cell => cell && !NUMBER.test(cell) && !MONEY.test(cell)).join(" ") || text;
+export const goodsWords = (text: string) => text.split("\t").filter(cell => cell && !isFigure(cell) && !(ADDRESS.test(cell) && text.includes("\t"))).join(" ") || text;
+
+const nameKey = (text: string) => plain(text).replace(/[^a-z0-9]+/g, " ").trim();
+
+/** The code is right but the name beside it is not the name of these goods: the code may have been copied from another row. */
+export function otherNameBeside(text: string, item: Pick<VariantLookupItem, "sku" | "productName" | "variantName">): boolean {
+  const cells = text.split("\t").filter(cell => cell && !isFigure(cell) && !ADDRESS.test(cell));
+  const sku = item.sku.toUpperCase();
+  if (!cells.some(cell => cell.toUpperCase().includes(sku))) return false;
+  const beside = cells.map(cell => nameKey(cell.toUpperCase().includes(sku) ? cell.replace(new RegExp(sku.replace(/[^A-Z0-9]/g, "\\$&"), "i"), " ") : cell)).filter(Boolean);
+  const [product, full] = [nameKey(item.productName), nameKey(`${item.productName} ${item.variantName ?? ""}`)];
+  return beside.length > 0 && !beside.some(cell => full.includes(cell) || cell.includes(product));
+}
 
 export interface GoodsColumns {
   quantity?: { label: string; min: 0 | 1 };
@@ -76,6 +120,7 @@ export interface GoodsRow {
   suggestionTotal: number;
   quantity: string;
   price: string;
+  priceUnit?: PriceUnit;
 }
 
 export interface GoodsLine {
@@ -95,8 +140,14 @@ export function reviewQuantity(text: string, min: 0 | 1): number | string {
   return /^\d+$/.test(text.trim()) && value >= min && value <= INT32_MAX ? value : min ? "Phải là số nguyên từ 1." : "Phải là số nguyên từ 0.";
 }
 
-function reviewPrice(text: string, currency: ReceiptCurrency): string | undefined {
+const UNIT_NAMES: Readonly<Record<PriceUnit, string>> = { CNY: "tệ", VND: "đồng", other: "loại tiền khác" };
+
+/** Yuan taken for đồng, or the other way round, would be wrong some three thousand times over. */
+export const unitMismatch = (unit: PriceUnit | undefined, currency: ReceiptCurrency) => unit !== undefined && unit !== currency;
+
+function reviewPrice(text: string, currency: ReceiptCurrency, unit: PriceUnit | undefined): string | undefined {
   if (!text.trim()) return undefined;
+  if (unitMismatch(unit, currency)) return `Giá này ghi bằng ${UNIT_NAMES[unit!]}, phiếu đang tính bằng ${UNIT_NAMES[currency]}. Sửa lại giá, hoặc đổi loại tiền của phiếu rồi dán lại.`;
   try { if (currency === "CNY") parseCny(text); else parseCostVnd(text); return undefined; } catch (error) {
     return error instanceof Error ? error.message : "Giá không hợp lệ.";
   }
@@ -109,7 +160,7 @@ export function reviewGoods(rows: readonly GoodsRow[], columns: GoodsColumns): {
     if (!row.item) return { state: row.suggestions.length ? "choose" : "missing" };
     const quantity = columns.quantity ? reviewQuantity(row.quantity, columns.quantity.min) : 1;
     const quantityError = typeof quantity === "string" ? quantity : undefined;
-    const priceError = columns.price ? reviewPrice(row.price, columns.price.currency) : undefined;
+    const priceError = columns.price ? reviewPrice(row.price, columns.price.currency, row.priceUnit) : undefined;
     if (quantityError || priceError) return { state: "invalid", quantityError, priceError };
     const amount = quantity as number;
     const group = groups.get(row.item.variantId);

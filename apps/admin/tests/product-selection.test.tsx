@@ -24,6 +24,12 @@ test("copied text has one line per variant and never breaks a cell", () => {
   assert.deepEqual(pickedText(products, true), { text: "A-1\tMón a - 200 ml\nA-2\tMón a\nSKU-b\tẤm tử sa", lines: 3 });
 });
 
+test("copied cells never start a formula in Excel", () => {
+  const names = ["=HYPERLINK(1)", "+84", "-5%", "@ấm", "\t=1", "\r=1", "Ấm = trà"];
+  assert.deepEqual(pickedText(names.map((name, index) => ({ ...product(String(index)), name })), true).text.split("\n").map(line => line.split("\t")[1]),
+    ["'=HYPERLINK(1)", "'+84", "'-5%", "'@ấm", "'=1", "'=1", "Ấm = trà"]);
+});
+
 test("the A4 list numbers every code, splits pages and escapes names", () => {
   const matrix = (url: string) => QRCode.create(url, { errorCorrectionLevel: "M" }).modules;
   const codes = Array.from({ length: QR_LIST_PER_PAGE + 1 }, (_, index) => ({ url: `https://tratamgiao.vn/q/${index}`, name: `<b>Ấm</b> ${index}`, variant: null, sku: `S-${index}`, price: index ? null : "1.000 ₫" }));

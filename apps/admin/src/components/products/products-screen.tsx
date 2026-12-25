@@ -571,8 +571,9 @@ function ProductList({
   });
   const exportExcel = useMutation({
     mutationFn: () => api.exportList(pickedIds),
-    onSuccess: ({ blob, fileName }) => {
+    onSuccess: ({ blob, fileName, missing }) => {
       saveBlob(blob, fileName);
+      if (missing > 0) return toast.warning(`Excel thiếu ${countFormat.format(missing)} sản phẩm đã chọn`, "Các sản phẩm này đã bị xóa sau khi bạn tích chọn. Những món còn lại có đủ trong file.");
       toast.success("Đã tải Excel danh sách sản phẩm", fileName);
     },
     onError: (error) => toast.error("Chưa xuất được Excel", error.message)

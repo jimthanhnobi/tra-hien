@@ -90,7 +90,7 @@ export function InventoryScreen({ page, user, inventoryQr, invalidInventoryQr }:
         key={inventoryQr ? `${inventoryQr.productId}:${inventoryQr.variantId}` : "manual"} />}
       {page === "stocktakes" && <StocktakesPanel />}
       {typeof page === "object" && page.kind === "stocktake-detail" && (
-        <StocktakeDetail key={page.id} id={page.id} perms={perms} />
+        <StocktakeDetail key={page.id} id={page.id} perms={perms} userId={user.id} />
       )}
     </>
   );

@@ -298,16 +298,31 @@ export interface ReceiptLineDraft {
   isExisting: boolean;
 }
 
+/** The quantity on a line, "1.000" being a thousand; 0 when empty, null when it is no whole number. */
+export function receiptQuantity(text: string): number | null {
+  const raw = quantityText(text);
+  return raw === "" ? 0 : /^\d+$/.test(raw) ? Number(raw) : null;
+}
+
+/** "1.200" and "1,200" are twelve hundred, "5,00" is five. Anything else stays as typed for the staff member to correct. */
+export function quantityText(text: string): string {
+  const raw = text.trim();
+  if (/^[1-9]\d{0,2}(?:([.,])\d{3})(?:\1\d{3})*$/.test(raw)) return raw.replace(/[.,]/g, "");
+  return /^\d+[.,]0{1,2}$/.test(raw) ? raw.replace(/[.,].*$/, "") : raw;
+}
+
 /**
  * Adds scanned or pasted goods: a new line, or more pieces on the line that is already there. A price already on the line
  * stays, and one hidden from the reader is not replaced; `keptPrices` counts the pasted prices left out for that reason.
+ * A quantity nobody can read is left as typed and nothing is added to it; `unread` names those goods.
  */
 export function addReceiptGoods(
   lines: readonly ReceiptLineDraft[],
   goods: readonly { variantId: string; isUniquePiece: boolean; quantity: number; price?: string }[],
   options: { currency: ReceiptCurrency; canReadCosts: boolean }
-): { lines: ReceiptLineDraft[]; keptPrices: number } {
+): { lines: ReceiptLineDraft[]; keptPrices: number; unread: string[] } {
   const next = [...lines];
+  const unread: string[] = [];
   const field = options.currency === "CNY" ? "unitCostCny" as const : "unitCostVnd" as const;
   let keptPrices = 0;
   for (const { variantId, isUniquePiece, quantity, price = "" } of goods) {
@@ -318,13 +333,17 @@ export function addReceiptGoods(
       continue;
     }
     const line = next[at];
-    const before = /^\d+$/.test(line.quantity.trim()) ? Number(line.quantity) : 0;
+    const before = receiptQuantity(line.quantity);
+    if (before === null && !isUniquePiece) {
+      unread.push(variantId);
+      continue;
+    }
     const current = (line[field] ?? "").trim();
     const mayPrice = current === "" && (options.canReadCosts || !line.isExisting);
     if (price && !mayPrice && price !== current) keptPrices++;
-    next[at] = { ...line, quantity: isUniquePiece ? "1" : String(Math.min(INT32_MAX, before + quantity)), ...(price && mayPrice ? { [field]: price } : {}) };
+    next[at] = { ...line, quantity: isUniquePiece ? "1" : String(Math.min(INT32_MAX, before! + quantity)), ...(price && mayPrice ? { [field]: price } : {}) };
   }
-  return { lines: next, keptPrices };
+  return { lines: next, keptPrices, unread };
 }
 
 export interface ReceiptFormDraft {

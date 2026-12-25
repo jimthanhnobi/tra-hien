@@ -49,7 +49,9 @@ export interface GoodsEntryProps {
   /** Goods typed, scanned or read from one picture. The same goods come again for each scan. */
   onAdd: (items: readonly VariantLookupItem[]) => void;
   /** What became of the goods last received, from the current state of the document. */
-  describe?: (item: VariantLookupItem) => { text: string; warn?: boolean } | undefined;
+  describe?: (item: VariantLookupItem) => { text: string; warn?: boolean; /** Shown large, to be read at arm's length. */ figure?: string } | undefined;
+  /** How many scanned codes have not reached the document yet: being looked up, waiting for the network, or for a choice. */
+  onPending?: (codes: number) => void;
   /** Pasted lists and pictures with several labels. Without it only one piece is taken at a time. */
   list?: GoodsListTarget;
   label?: string;
@@ -74,6 +76,12 @@ interface Issue {
   retry?: readonly string[];
 }
 
+/** Old messages make room for new ones, but a code that can still be sent again is never dropped. */
+function capIssues(issues: readonly Issue[]): readonly Issue[] {
+  let room = MAX_ISSUES;
+  return issues.filter(issue => issue.retry || issue.options.length > 0 || room-- > 0);
+}
+
 const touchScreen = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /** Three buttons have to fit beside each other on a phone. */
@@ -83,7 +91,7 @@ function ButtonText({ phone, text }: { phone: string; text: string }) {
 
 /** One place to say which goods are meant: type, scan by hand or camera, pick pictures, or paste a list (BR-INV-17). */
 export function GoodsEntry({
-  onAdd, describe, list, label = "Quét tem, gõ mã hoặc tên sản phẩm", hint, disabled = false, paused, cameraOnce = false, cameraFirst = false, autoFocus, ref
+  onAdd, describe, onPending, list, label = "Quét tem, gõ mã hoặc tên sản phẩm", hint, disabled = false, paused, cameraOnce = false, cameraFirst = false, autoFocus, ref
 }: GoodsEntryProps) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
@@ -140,7 +148,16 @@ export function GoodsEntry({
   function addIssues(added: readonly Omit<Issue, "id">[]) {
     if (!added.length) return;
     signal.current?.problem();
-    setIssues(current => [...added.map(issue => ({ ...issue, id: ++issueId.current })), ...current].slice(0, MAX_ISSUES));
+    setIssues(current => capIssues([...added.map(issue => ({ ...issue, id: ++issueId.current })), ...current]));
+  }
+
+  /** Everything scanned while the network is away waits in one message. */
+  function addRetry(codes: readonly string[], message: string) {
+    signal.current?.problem();
+    setIssues(current => {
+      const retry = [...current.filter(issue => issue.retry).flatMap(issue => issue.retry!), ...codes];
+      return capIssues([{ id: ++issueId.current, text: retry.length > 1 ? `${formatInt(retry.length)} mã vừa quét` : retry[0], message, options: [], retry }, ...current.filter(issue => !issue.retry)]);
+    });
   }
 
   function receive(items: readonly VariantLookupItem[]) {
@@ -172,7 +189,7 @@ export function GoodsEntry({
       } catch (error) {
         if (!mounted.current) return;
         const rest = [...batch, ...queue.current.splice(0)];
-        addIssues([{ text: rest.length > 1 ? `${rest.length} mã vừa quét` : rest[0], message: error instanceof ApiError ? error.message : OFFLINE_MESSAGE, options: [], retry: rest }]);
+        addRetry(rest, error instanceof ApiError ? error.message : OFFLINE_MESSAGE);
       }
     }
     draining.current = false;
@@ -206,7 +223,8 @@ export function GoodsEntry({
 
   function submit() {
     if (disabled || !typed) return;
-    const chosen = showList ? options[active] ?? (options.length === 1 ? options[0] : undefined) : undefined;
+    // A lone suggestion is only close, so Enter takes it after the arrow keys have chosen it.
+    const chosen = showList ? options[active] ?? fresh?.match ?? undefined : undefined;
     if (chosen) return pick(chosen);
     clearText();
     take(typed);
@@ -258,7 +276,7 @@ export function GoodsEntry({
   }
   const cameraFailed = useCallback((message: string) => {
     setCameraOpen(false);
-    setIssues(current => [{ id: ++issueId.current, text: "", message, options: [] }, ...current].slice(0, MAX_ISSUES));
+    setIssues(current => capIssues([{ id: ++issueId.current, text: "", message, options: [] }, ...current]));
   }, []);
 
   async function readImages(files: readonly File[]) {
@@ -270,9 +288,10 @@ export function GoodsEntry({
       // Lets the line above appear before the work starts.
       await new Promise(resolve => window.setTimeout(resolve, 0));
       try {
-        const found = await readQrFile(file);
+        const { codes: found, timedOut } = await readQrFile(file);
         codes.push(...found);
-        if (!found.length) problems.push({ text: file.name, message: "Không thấy mã QR trong ảnh. Hãy chụp gần và rõ hơn.", options: [] });
+        if (timedOut) problems.push({ text: file.name, message: found.length ? `Ảnh quá phức tạp nên mới đọc được ${formatInt(found.length)} tem. Hãy đếm lại, chụp gần hơn các tem còn thiếu.` : "Ảnh quá phức tạp nên không đọc xong. Hãy chụp gần từng tem.", options: [] });
+        else if (!found.length) problems.push({ text: file.name, message: "Không thấy mã QR trong ảnh. Hãy chụp gần và rõ hơn.", options: [] });
       } catch {
         problems.push({ text: file.name, message: "Không mở được ảnh này. Hãy dùng ảnh JPG hoặc PNG.", options: [] });
       }
@@ -294,6 +313,9 @@ export function GoodsEntry({
       }
     }
   }
+
+  const pending = issues.reduce((sum, issue) => sum + (issue.retry?.length ?? (issue.options.length ? 1 : 0)), 0) + (busy || reading ? 1 : 0);
+  useEffect(() => { onPending?.(pending); }, [onPending, pending]);
 
   const outcome = received ? describe?.(received.item) : undefined;
   const dismiss = (issue: Issue) => setIssues(current => current.filter(other => other.id !== issue.id));
@@ -346,6 +368,7 @@ export function GoodsEntry({
         <QrCamera onCode={take} onError={cameraFailed} paused={disabled || Boolean(paused)} />
         {/* A new key replays the green frame for every label received. */}
         {received && <span key={received.count} aria-hidden="true" className="ui-scan-flash pointer-events-none absolute inset-0 rounded-[var(--radius)] border-4 border-[var(--ok)]" />}
+        {received && outcome?.figure && <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 rounded-[var(--radius)] bg-[var(--bg)] px-3 py-1 text-[22px] font-bold tabular-nums text-[var(--fg)] shadow-[var(--shadow-popover)]">{outcome.figure}</span>}
       </div>
       <p className="text-[12.5px] text-[var(--muted)]">
         {paused ?? (cameraOnce ? "Đưa tem QR vào khung hình." : "Đưa lần lượt từng tem vào khung hình. Muốn quét lại cùng một tem thì đưa ra ngoài một chút rồi đưa vào.")}
@@ -356,6 +379,7 @@ export function GoodsEntry({
       {received && <div className={cn("rounded-[var(--radius)] border px-3 py-2 text-[13px] leading-5",
         outcome?.warn ? "border-[var(--border)] bg-[var(--warn-bg)] text-[var(--warn-fg)]" : "border-[var(--primary-border)] bg-[var(--ok-bg)] text-[var(--ok-fg)]")}>
         <strong className="break-words font-semibold">{received.item.sku} · {goodsName(received.item)}</strong>
+        {outcome?.figure && <span aria-hidden="true" className="block text-[22px] font-bold leading-8 tabular-nums">{outcome.figure}</span>}
         <span className="block">{outcome?.text ?? "Đã nhận."}</span>
       </div>}
     </div>

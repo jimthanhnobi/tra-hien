@@ -232,6 +232,7 @@ INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved,avg_cost_vnd) VAL
             using var response = await h.App.MutateAsync(HttpMethod.Post, Export, request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.True(response.Headers.CacheControl!.NoStore);
+            Assert.Equal("1", Assert.Single(response.Headers.GetValues("X-Missing-Products")));
             Assert.Matches("^attachment; filename=\"?danh-sach-san-pham_[0-9]{8}-[0-9]{4}\\.xlsx\"?$", response.Content.Headers.ContentDisposition!.ToString());
             using var zip = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
             using var sheet = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();

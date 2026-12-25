@@ -3,11 +3,14 @@ import { test } from "node:test";
 import decode from "jsqr";
 import QRCode from "qrcode";
 import { countQueue, countTyped, emptyCount, type CountQueue } from "../src/lib/count-queue";
-import { createRepeatGate, goodsWords, parsePastedList, priceText, quantityText, reviewGoods, splitScanAfterNumber, type GoodsRow } from "../src/lib/goods-list";
+import { createRepeatGate, goodsWords, otherNameBeside, parsePastedList, priceText, quantityText, reviewGoods, splitScanAfterNumber, unitMismatch, type GoodsRow } from "../src/lib/goods-list";
 import type { VariantLookupItem } from "../src/lib/inventory-api";
 import { addReceiptGoods } from "../src/lib/inventory-forms";
 import { encodeVariantCode } from "../src/lib/product-qr";
-import { readQrCodes, type Pixels } from "../src/lib/read-qr-image";
+import { readQrCodes, readQrCodesInTime, type Pixels } from "../src/lib/read-qr-image";
+import { saveCount, settleLostCounts, type LostCounts } from "../src/lib/stocktake-count";
+import { ApiError } from "../src/lib/api";
+import type { StocktakeView } from "../src/lib/inventory-api";
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const address = (n: number) => `https://tratamgiao.vn/q/${encodeVariantCode(id(n))}`;
@@ -139,4 +142,110 @@ test("goods added to a receipt keep a price that is there and never pass 500 lin
   const full = Array.from({ length: 500 }, (_, i) => line(id(100 + i), "1", "1"));
   const more = addReceiptGoods(full, [goods(1, 1), goods(100, 1)], { currency: "VND", canReadCosts: true }).lines;
   assert.deepEqual([more.length, more[0].quantity], [500, "2"]);
+});
+
+const review = (text: string, currency: "VND" | "CNY") => parsePastedList(text).map(line => reviewGoods([{ ...row(item(1), "1", unitMismatch(line.priceUnit, currency) ? line.price : priceText(line.price, currency)), ...(line.priceUnit ? { priceUnit: line.priceUnit } : {}) }],
+  { quantity: { label: "Số lượng", min: 1 }, price: { label: "Giá", currency } }).reviews[0].state);
+
+test("a price in the other money is an error, whichever way the money is named", () => {
+  for (const text of ["ATS-1\t2\t¥128", "ATS-1\t2\t128 tệ", "ATS-1\t2\t128 CNY", "Mã\tSố lượng\tGiá tệ\nATS-1\t2\t128", "Mã\tSL\tGiá nhập (¥)\nATS-1\t2\t128", "Mã\tSL\tunit_cost_cny\nATS-1\t2\t128"]) {
+    assert.deepEqual([review(text, "VND"), review(text, "CNY")], [["invalid"], ["ready"]], text);
+  }
+  for (const text of ["ATS-1\t2\t45.000 đ", "ATS-1\t2\t₫45000", "ATS-1\t2\t45000 VNĐ", "Mã\tSL\tGiá nhập (đ)\nATS-1\t2\t45000", "Mã\tSL\tunit_cost_vnd\nATS-1\t2\t45000"]) {
+    assert.deepEqual([review(text, "CNY"), review(text, "VND")], [["invalid"], ["ready"]], text);
+  }
+  assert.deepEqual([review("ATS-1\t2\t$12", "VND"), review("ATS-1\t2\t$12", "CNY"), review("Mã\tSL\tĐơn giá\nATS-1\t2\t12", "CNY")], [["invalid"], ["invalid"], ["ready"]]);
+  assert.deepEqual(["₫45000", "¥128,5", "128,5 tệ"].map((text, index) => priceText(text, index ? "CNY" : "VND")), ["45000", "128,5", "128,5"]);
+});
+
+test("a selling price or the stock is never taken for the purchase price or the quantity", () => {
+  const columns = (text: string) => parsePastedList(text).map(({ quantity, price }) => [quantity, price])[0];
+  assert.deepEqual(columns("Mã\tSố lượng tồn\tSố lượng nhập\tĐơn giá bán\tGiá nhập\nATS-1\t87\t5\t900000\t120000"), ["5", "120000"]);
+  assert.deepEqual(columns("Mã\tĐơn giá bán\tGiá niêm yết (đ)\tTồn kho\tSL tồn\nATS-1\t900000\t950000\t87\t87"), ["", ""]);
+  assert.deepEqual(columns("Mã\tGiá\tGiá nhập\tSL\nATS-1\t900000\t120000\t4"), ["4", "120000"]);
+});
+
+test("rows of the shop's own Excel list without their heading ask for the quantity", () => {
+  const exported = `1\tATS-1\tẤm Tây Thi\t200ml\tẤm trà\tTrà cụ / Ấm\tĐang bán\t1250000\t87\t67\t${address(1)}`;
+  const without = `1\tATS-1\tẤm Tây Thi\t\tẤm trà\tTrà cụ / Ấm\tĐang bán\t1250000\t${address(1)}`;
+  for (const text of [exported, without, "ATS-1\tẤm\t1250000\t87\t67"]) assert.deepEqual(parsePastedList(text), [{ text, quantity: "", price: "", askQuantity: true }]);
+  assert.equal(parsePastedList(`ATS-1\t${address(1)}`)[0].askQuantity, undefined);
+  assert.equal(goodsWords(without), "ATS-1 Ấm Tây Thi Ấm trà Trà cụ / Ấm Đang bán");
+});
+
+test("a fraction is not turned into hundreds, and a thousand with its dot can be added to", () => {
+  assert.deepEqual(["0,500", "0.500", "1.000"].map(quantityText), ["0,500", "0.500", "1000"]);
+  const lines = ["1.000", "", "2,5", "abc"].map((quantity, index) => ({ variantId: id(index + 1), quantity, unitCostVnd: "", isExisting: false }));
+  const added = addReceiptGoods(lines, [1, 2, 3, 4].map(n => ({ variantId: id(n), isUniquePiece: false, quantity: 1 })), { currency: "VND", canReadCosts: true });
+  assert.deepEqual([added.lines.map(line => line.quantity), added.unread], [["1001", "1", "2,5", "abc"], [id(3), id(4)]]);
+});
+
+test("a right code beside another name is pointed out", () => {
+  const goods = { sku: "ATS-1", productName: "Ấm Tây Thi – Lục Nê", variantName: "200ml" };
+  for (const text of ["ATS-1", "ATS-1\tẤm Tây Thi - Lục Nê - 200ml", "ats-1 am tay thi luc ne", "1\tATS-1\tẤm Tây Thi – Lục Nê\tẤm trà\tĐang bán\t5", "ATS-1\t5", "Tên khác"]) assert.equal(otherNameBeside(text, goods), false, text);
+  for (const text of ["ATS-1\tChén men tro", "ATS-1 Chén men tro"]) assert.equal(otherNameBeside(text, goods), true, text);
+});
+
+test("reading a busy picture stops in time and keeps what was found", async () => {
+  const shown = picture(300, 300, [{ text: address(24), x: 150, y: 150, module: 7 }]);
+  assert.deepEqual(await readQrCodesInTime(shown, decode), { codes: [address(24)], timedOut: false });
+  // Hundreds of squares that look like corners of codes.
+  const size = 1400, data = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const [u, v] = [x % 36, y % 36].map(place => Math.abs(Math.floor(place / 4) - 4));
+    const ring = Math.max(u, v);
+    if (ring < 2 || ring === 3) data.fill(20, (y * size + x) * 4, (y * size + x) * 4 + 3);
+  }
+  const start = performance.now();
+  let ticks = 0;
+  const timer = setInterval(() => { ticks++; }, 10);
+  const { timedOut } = await readQrCodesInTime({ data, width: size, height: size }, decode, 600);
+  clearInterval(timer);
+  assert.equal(timedOut, true);
+  assert.ok(performance.now() - start < 3_000, `${performance.now() - start} ms`);
+  assert.ok(ticks > 3, `${ticks} ticks`);
+});
+
+test("a count whose answer was lost is found again, and only another person's count is a conflict", async () => {
+  const me = id(700), other = id(701);
+  const line = (countedQty: number, countedBy = me, second = countedQty) => ({ variantId: id(1), countedQty, systemQtyAtCount: 5, countedAt: new Date(second * 1000).toISOString(), countedBy });
+  const view = (version: string, lines: StocktakeView["lines"]) => ({ document: { id: id(800), status: "counting", rowVersion: version }, lines }) as StocktakeView;
+  const shop = (start: StocktakeView) => {
+    const server = { view: start, writes: [] as number[], loseWrites: 0, loseReads: 0 };
+    return Object.assign(server, { api: {
+      getStocktake: async () => { if (server.loseReads-- > 0) throw new TypeError("offline"); return server.view; },
+      countStocktakeLine: async (_: string, __: string, version: string, countedQty: number) => {
+        if (version !== server.view.document.rowVersion) throw new ApiError(409, { code: "concurrency_conflict" });
+        server.writes.push(countedQty);
+        server.view = view(`v${server.writes.length + 1}`, [line(countedQty, me, 100 + server.writes.length)]);
+        if (server.loseWrites-- > 0) throw new TypeError("offline");
+        return server.view;
+      }
+    } });
+  };
+  const seen = view("v1", []);
+  const send = (server: ReturnType<typeof shop>, countedQty: number, lost: LostCounts) => saveCount({ api: server.api, seen, variantId: id(1), countedQty, lost, userId: me });
+
+  // The network is back at once: one write, no question asked.
+  let lost: LostCounts = new Map(), server = shop(seen);
+  server.loseWrites = 1;
+  assert.equal((await send(server, 1, lost)).lines[0].countedQty, 1);
+  assert.deepEqual([server.writes, lost.size], [[1], 0]);
+
+  // Nothing can be read either: the same number again is found saved, a higher one replaces it.
+  for (const [again, writes] of [[1, [1]], [3, [1, 3]]] as const) {
+    lost = new Map(); server = shop(seen); server.loseWrites = 1; server.loseReads = 1;
+    await assert.rejects(send(server, 1, lost), TypeError);
+    assert.equal((await send(server, again, lost)).lines[0].countedQty, again);
+    assert.deepEqual([server.writes, lost.size], [writes, 0]);
+  }
+
+  // Lost, and then somebody else counted the same goods, even to the same number.
+  lost = new Map(); server = shop(seen); server.loseWrites = 1; server.loseReads = 1;
+  await assert.rejects(send(server, 1, lost), TypeError);
+  server.view = view("v9", [line(1, other)]);
+  await assert.rejects(send(server, 1, lost), (error: ApiError) => error.status === 409);
+  assert.deepEqual(settleLostCounts(new Map([[id(1), { before: line(2), quantities: [3, 5] }]]), view("v9", [line(5)]), me), { recorded: [{ key: id(1), added: 3 }], overtaken: [] });
+  assert.deepEqual(settleLostCounts(lost, server.view, me), { recorded: [], overtaken: [id(1)] });
+  assert.equal(lost.size, 0);
 });

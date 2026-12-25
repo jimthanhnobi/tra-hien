@@ -32,7 +32,7 @@ public sealed class EfProductListRead(AppDbContext db) : IProductListRead
                           }).ToArrayAsync(ct);
         var categories = await db.Set<Category>().AsNoTracking().Select(x => new { x.Id, x.ParentId, x.Name }).ToDictionaryAsync(x => x.Id, ct);
         var byProduct = rows.ToLookup(x => x.ProductId);
-        return productIds.SelectMany(x => byProduct[x]).Select(x => new ProductListLine(x.Id, x.Sku, x.ProductName, x.VariantName, x.TypeName, Path(x.PrimaryCategoryId),
+        return productIds.SelectMany(x => byProduct[x]).Select(x => new ProductListLine(x.ProductId, x.Id, x.Sku, x.ProductName, x.VariantName, x.TypeName, Path(x.PrimaryCategoryId),
             x.PriceVnd, x.ProductStatus, x.VariantStatus, x.OnHand, x.Reserved)).ToArray();
 
         // "Trà cụ / Ấm", as in the filter of the product list. BR-CAT-09 allows three levels at most.

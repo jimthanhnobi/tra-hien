@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import { goodsWords, parsePastedList, priceText, quantityText, reviewGoods, type GoodsColumns, type GoodsRow, type PastedLine } from "../../lib/goods-list";
+import { goodsWords, otherNameBeside, parsePastedList, priceText, quantityText, reviewGoods, unitMismatch, type GoodsColumns, type GoodsRow, type PastedLine } from "../../lib/goods-list";
 import { InventoryApi, MAX_LOOKUP_LINES, MAX_LOOKUP_LINE_LENGTH, type VariantLookupItem, type VariantLookupLine } from "../../lib/inventory-api";
 import { formatInt } from "../../lib/inventory-forms";
 import { OFFLINE_MESSAGE } from "../../lib/lost-answer";
@@ -23,8 +23,10 @@ const problemText = (error: unknown) => error instanceof ApiError ? error.messag
 function toRow(id: number, line: PastedLine, found: VariantLookupLine | undefined, columns: GoodsColumns): GoodsRow {
   return {
     id, text: line.text, item: found?.match ?? null, suggestions: found?.suggestions ?? [], suggestionTotal: Number(found?.suggestionTotal ?? 0),
-    quantity: quantityText(line.quantity) || (columns.quantity?.min === 1 ? "1" : ""),
-    price: columns.price ? priceText(line.price, columns.price.currency) : ""
+    quantity: quantityText(line.quantity) || (columns.quantity?.min === 1 && !line.askQuantity ? "1" : ""),
+    // A price in the other money stays as it was pasted, with its error, until it is corrected.
+    price: columns.price ? unitMismatch(line.priceUnit, columns.price.currency) ? line.price : priceText(line.price, columns.price.currency) : "",
+    ...(line.priceUnit ? { priceUnit: line.priceUnit } : {})
   };
 }
 
@@ -189,6 +191,7 @@ const ReviewLine = memo(function ReviewLine({ row, number, columns, state, quant
       <div className="min-w-0 flex-1">
         {row.item ? <>
           <GoodsText item={row.item} />
+          {otherNameBeside(row.text, row.item) && <p className="mt-0.5 break-words text-[12px] text-[var(--warn-fg)]">Mã khớp nhưng tên trong dòng khác tên món này, hãy so lại. Dòng đã đưa vào: {row.text.replaceAll("\t", " · ")}</p>}
           {!row.text.includes("://") && !row.text.toUpperCase().includes(row.item.sku) && <p className="mt-0.5 break-words text-[12px] text-[var(--muted)]">Dòng đã đưa vào: {row.text.replaceAll("\t", " · ")}</p>}
         </> : <>
           <Badge tone={state === "choose" ? "warn" : "bad"}>{state === "choose" ? "Cần chọn" : "Không thấy"}</Badge>
@@ -221,7 +224,7 @@ const ReviewLine = memo(function ReviewLine({ row, number, columns, state, quant
         <Input id={`goods-quantity-${row.id}`} aria-label={`${columns.quantity.label} dòng ${number}`} inputMode="numeric" value={row.quantity} disabled={disabled} invalid={Boolean(quantityError)} onChange={event => onChange(row.id, { quantity: event.target.value })} />
       </FormField>}
       {columns.price && <FormField id={`goods-price-${row.id}`} label={columns.price.label} error={priceError}>
-        <Input id={`goods-price-${row.id}`} aria-label={`${columns.price.label} dòng ${number}`} inputMode="decimal" value={row.price} disabled={disabled} invalid={Boolean(priceError)} placeholder="Điền sau cũng được" onChange={event => onChange(row.id, { price: event.target.value })} />
+        <Input id={`goods-price-${row.id}`} aria-label={`${columns.price.label} dòng ${number}`} inputMode="decimal" value={row.price} disabled={disabled} invalid={Boolean(priceError)} placeholder="Điền sau cũng được" onChange={event => onChange(row.id, { price: event.target.value, priceUnit: undefined })} />
       </FormField>}
     </div>}
   </li>;

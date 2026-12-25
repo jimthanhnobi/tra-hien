@@ -83,12 +83,12 @@
   - Mỗi biến thể có một mã QR cố định, chứa địa chỉ công khai `https://<shop>/q/<mã>`; `<mã>` là 22 ký tự base64url của UUID biến thể. Đổi tên, SKU, slug không phải in lại tem. Địa chỉ do máy chủ dựng từ địa chỉ cửa hàng đã cấu hình.
   - Khách quét: 302 tới trang sản phẩm hiện tại, chọn sẵn biến thể nếu còn bán; `no-store`, `noindex`. Sản phẩm từng công khai mà đã lưu trữ thì theo redirect của chính trang đó (BR-CAT-08). Mã sai, hàng nháp hoặc chưa từng công khai đều trả cùng một trang 404. API hỏng trả 503.
   - Nhân viên quét trong Admin: đọc ra biến thể, không mở địa chỉ trong tem. Tem cũ (`/inventory/adjustments?productId=&variantId=`) vẫn đọc được.
-  - In tem: cỡ 50 × 30, 70 × 40, 100 × 60 mm; cuộn tem (mỗi trang một tem) hoặc A4 có đường cắt; số tem chung hoặc theo tồn kho (cần `inventory.write`); có hoặc không in giá niêm yết. Mỗi lần tối đa 500 sản phẩm, 2.000 tem *(`PROPOSED`, chưa hỏi Owner)*. Địa chỉ cửa hàng là địa chỉ thử thì cảnh báo.
+  - In tem: cỡ 50 × 30, 70 × 40, 100 × 60 mm *(`PROPOSED`, chưa hỏi Owner)*; cuộn tem (mỗi trang một tem) hoặc A4 có đường cắt *(`PROPOSED`, chưa hỏi Owner)*; số tem chung hoặc theo tồn kho (cần `inventory.write`); có hoặc không in giá niêm yết. Mỗi lần tối đa 500 sản phẩm, 2.000 tem *(`PROPOSED`, chưa hỏi Owner)*. Địa chỉ cửa hàng là địa chỉ thử thì cảnh báo.
 - **BR-CAT-17** **Chọn nhiều và xuất danh sách sản phẩm** (*Owner-approved 2026-12-25*; cần `catalog.read`, chỉ đọc):
   - Lựa chọn giữ nguyên khi sang trang, lọc, tìm; mất khi rời màn hình. Chọn được từng dòng, cả trang, hoặc tất cả sản phẩm đang lọc. Mỗi lần tối đa 500 sản phẩm *(`PROPOSED`, chưa hỏi Owner)*; danh sách dài hơn thì lấy 500 sản phẩm đầu và nói rõ.
   - Sao chép: mỗi biến thể đang bán một dòng, chỉ mã, hoặc mã và tên cách nhau bằng tab để dán vào Excel và ô dán danh sách của Kho (BR-INV-17). Sản phẩm không có biến thể đang bán thì lấy mọi biến thể.
   - Excel: mỗi biến thể một dòng (cả biến thể ngừng bán, có ghi rõ) gồm mã, tên, loại, danh mục chính, trạng thái, giá niêm yết, địa chỉ QR. Cột tồn kho chỉ có khi người xuất có `inventory.read` và `inventory.write`; không bao giờ có giá vốn. Chống công thức như BR-FIN-08.
-  - Danh sách mã QR để in: giấy A4, 16 mã mỗi tờ, mỗi mã có hình QR, mã, tên, giá niêm yết (tắt được); lưu PDF bằng hộp in. Địa chỉ cửa hàng là địa chỉ thử thì cảnh báo như BR-CAT-16.
+  - Danh sách mã QR để in: giấy A4, 16 mã mỗi tờ *(`PROPOSED`, chưa hỏi Owner)*, mỗi mã có hình QR, mã, tên, giá niêm yết (tắt được); lưu PDF bằng hộp in. Địa chỉ cửa hàng là địa chỉ thử thì cảnh báo như BR-CAT-16.
 
 ## 3. INV — Kho
 

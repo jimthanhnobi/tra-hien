@@ -46,6 +46,7 @@ import {
 } from "../../lib/inventory-forms";
 import { countQueue, countTyped, emptyCount } from "../../lib/count-queue";
 import { splitScanAfterNumber } from "../../lib/goods-list";
+import { saveCount, settleLostCounts, type LostCounts } from "../../lib/stocktake-count";
 import { useProductNavigationGuard } from "../products/product-navigation";
 import { useAdmin } from "../providers";
 import {
@@ -91,14 +92,15 @@ function resolveStocktakeBadge(status: string) {
 
 export function StocktakeDetail({
   id,
-  perms
+  perms,
+  userId
 }: {
   id: string;
   perms: InventoryPermissions;
+  userId: string;
 }) {
   const { api: admin } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
-  const [reloadNonce, setReloadNonce] = useState(0);
 
   const query = useQuery({
     queryKey: inventoryStocktakeKey(id),
@@ -144,74 +146,22 @@ export function StocktakeDetail({
 
   return (
     <StocktakeDetailBody
-      key={`${query.data.document.id}:${reloadNonce}`}
+      key={query.data.document.id}
       initialDoc={query.data}
       perms={perms}
-      onReloadLatest={async () => {
-        const result = await query.refetch();
-        if (result.error) throw result.error;
-        if (result.data) setReloadNonce((n) => n + 1);
-      }}
+      userId={userId}
     />
   );
-}
-
-/** The write answers with a finer time than later reads, so times are compared by the millisecond. */
-function sameCount(
-  a: StocktakeView["lines"][number] | undefined,
-  b: StocktakeView["lines"][number] | undefined
-): boolean {
-  if (!a || !b) return a === b;
-  return (
-    Date.parse(a.countedAt) === Date.parse(b.countedAt) &&
-    a.countedBy === b.countedBy &&
-    Number(a.countedQty) === Number(b.countedQty) &&
-    Number(a.systemQtyAtCount) === Number(b.systemQtyAtCount)
-  );
-}
-
-/**
- * Every count moves the session's rowVersion, so people counting different goods would block each other.
- * A conflict is repeated on the latest version only while nobody has counted this same variant since `seen`.
- * `latest` is a newer copy of the session, when other goods were saved after the staff member looked at `seen`.
- */
-async function saveCount(
-  api: InventoryApi,
-  seen: StocktakeView,
-  variantId: string,
-  countedQty: number,
-  latest: StocktakeView = seen
-): Promise<StocktakeView> {
-  const lineOf = (view: StocktakeView) =>
-    view.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase());
-  let current = latest;
-  for (let attempt = 0; ; attempt += 1) {
-    if (!sameCount(lineOf(current), lineOf(seen))) throw new ApiError(409, { code: "concurrency_conflict" });
-    try {
-      return await api.countStocktakeLine(
-        seen.document.id,
-        variantId,
-        current.document.rowVersion,
-        countedQty
-      );
-    } catch (error) {
-      if (attempt === 5 || !isConcurrencyConflict(error)) throw error;
-      current = await api.getStocktake(seen.document.id);
-      if (current.document.status !== "counting") throw error;
-      // An equal number is no exception: it may have been counted against another system quantity.
-      if (!sameCount(lineOf(current), lineOf(seen))) throw error;
-    }
-  }
 }
 
 function StocktakeDetailBody({
   initialDoc,
   perms,
-  onReloadLatest
+  userId
 }: {
   initialDoc: StocktakeView;
   perms: InventoryPermissions;
-  onReloadLatest: () => Promise<void>;
+  userId: string;
 }) {
   const { api: admin, queries } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
@@ -224,6 +174,10 @@ function StocktakeDetailBody({
   /** Pieces scanned one by one: `unsaved` still has to reach the server, `before` was counted when the scanning began. */
   const [tally, setTally] = useState<Readonly<Record<string, { unsaved: number; before: number | null; unique: boolean }>>>({});
   const [tallyStopped, setTallyStopped] = useState(false);
+  /** Counts that got no answer: they may have been saved all the same. */
+  const lost = useRef<LostCounts>(new Map());
+  /** Codes scanned that the count does not hold yet, such as those read while the network was away. */
+  const [hangingCodes, setHangingCodes] = useState(0);
   const entry = useRef<GoodsEntryHandle>(null);
   const countInput = useRef<HTMLInputElement>(null);
   const [qtyError, setQtyError] = useState("");
@@ -273,17 +227,47 @@ function StocktakeDetailBody({
   }, [doc.lines]);
 
   const unsavedIds = Object.keys(tally).filter((id) => tally[id].unsaved > 0);
-  const countDirty = isCounting && Boolean(selectedVariantId || countedQty.trim() || unsavedIds.length);
+  /** Scanned or picked, and nobody has said how many there are. */
+  const uncounted = waiting.length + (selectedVariantId && count.opened === "" ? 1 : 0);
+  const typedUnsaved = countTyped(count) && count.opened !== "";
+  const unfinished = [
+    ...(unsavedIds.length ? [`${formatInt(unsavedIds.length)} món quét cộng 1 chưa lưu xong`] : []),
+    ...(hangingCodes ? [`${formatInt(hangingCodes)} mã vừa quét chưa vào phiên`] : []),
+    ...(uncounted ? [`${formatInt(uncounted)} món chưa lưu số đếm`] : []),
+    ...(typedUnsaved ? ["số vừa gõ chưa lưu"] : [])
+  ];
+  const countDirty = isCounting && Boolean(selectedVariantId || countedQty.trim() || unfinished.length);
   useProductNavigationGuard(countDirty, pendingAction !== null);
 
   const savedCount = (variantId: string, view = doc) =>
     view.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase())?.countedQty;
   const savedText = (variantId: string, view = doc) => String(savedCount(variantId, view) ?? "");
 
+  /** Shows a newer copy of the session, and settles the counts whose answer was lost: those it holds are not sent again. */
+  function adopt(view: StocktakeView) {
+    setDoc(view);
+    queries.setQueryData(inventoryStocktakeKey(view.document.id), view);
+    const settled = settleLostCounts(lost.current, view, userId);
+    if (settled.recorded.length) {
+      setTally((prev) => Object.fromEntries(Object.entries(prev).map(([id, piece]) => {
+        const added = settled.recorded.find(({ key }) => key === id.toLowerCase())?.added ?? 0;
+        return [id, { ...piece, unsaved: Math.max(0, piece.unsaved - Math.max(0, added)) }];
+      })));
+    }
+    return settled;
+  }
+
+  /** The number typed or pasted for a piece replaces what was scanned one by one. */
+  function forgetScans(variantIds: readonly string[]) {
+    setTally((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !variantIds.includes(id))));
+  }
+
   function openCount(variantId: string) {
     setOneByOne(false);
     setQtyError("");
-    changeCount({ type: "open", variantId, counted: savedText(variantId) });
+    if (variantId === selectedVariantId) changeCount({ type: "open", variantId, counted: savedText(variantId) });
+    // A number typed for another piece is saved first, never thrown away.
+    else receiveWaiting(variantId);
   }
 
   function remember(items: readonly VariantLookupItem[]) {
@@ -334,9 +318,10 @@ function StocktakeDetailBody({
     }
     if (!scanned) return lineLimit.full ? { text: "Phiên đã đủ dòng nên chưa đếm món này.", warn: true } : { text: "Đã nhận." };
     const total = now + scanned.unsaved;
+    const figure = `+1 → ${formatInt(total)}`;
     if (scanned.unique && total >= 1) return { text: "Hàng độc bản: số đếm là 1, quét thêm không cộng nữa." };
-    if (scanned.before) return { text: `Số đếm giờ là ${formatInt(total)}, đã gồm ${formatInt(scanned.before)} đếm từ trước. Muốn đếm lại từ đầu thì bấm Đếm lại ở bảng dưới.`, warn: true };
-    return { text: `Số đếm giờ là ${formatInt(total)}.` };
+    if (scanned.before) return { text: `Số đếm giờ là ${formatInt(total)}, đã gồm ${formatInt(scanned.before)} đếm từ trước. Muốn đếm lại từ đầu thì bấm Đếm lại ở bảng dưới.`, warn: true, figure };
+    return { text: `Vừa cộng 1. Số đếm giờ là ${formatInt(total)}.`, figure };
   }
 
   /** Sends the pieces scanned one by one, all pieces of one variant together. */
@@ -348,10 +333,18 @@ function StocktakeDetailBody({
     setPendingAction("count");
     setApiError(undefined);
     try {
-      const updated = await saveCount(api, doc, variantId, Number(savedCount(variantId) ?? 0) + pieces);
-      setDoc(updated);
-      queries.setQueryData(inventoryStocktakeKey(updated.document.id), updated);
-      setTally((prev) => ({ ...prev, [variantId]: { ...prev[variantId], unsaved: prev[variantId].unsaved - pieces } }));
+      let seen = doc;
+      if (lost.current.has(variantId.toLowerCase())) {
+        // Reads the session again before sending anything: the lost count may be in it, and is then taken off what is left.
+        seen = await api.getStocktake(doc.document.id);
+        const settled = adopt(seen);
+        if (settled.overtaken.includes(variantId.toLowerCase())) throw new ApiError(409, { code: "concurrency_conflict" });
+        if (settled.recorded.length || seen.document.status !== "counting") return;
+      }
+      const updated = await saveCount({ api, seen, variantId, countedQty: Number(savedCount(variantId, seen) ?? 0) + pieces, lost: lost.current, userId });
+      adopt(updated);
+      setTally((prev) => ({ ...prev, [variantId]: { ...prev[variantId], unsaved: Math.max(0, prev[variantId].unsaved - pieces) } }));
+      changeCount({ type: "counted", variantId, counted: (id) => savedText(id, updated) });
     } catch (error) {
       setTallyStopped(true);
       setApiError(error);
@@ -398,7 +391,7 @@ function StocktakeDetailBody({
       let latest = doc;
       try {
         for (const { item, quantity } of goods) {
-          latest = await saveCount(api, doc, item.variantId, quantity, latest);
+          latest = await saveCount({ api, seen: doc, latest, variantId: item.variantId, countedQty: quantity, lost: lost.current, userId });
           saved.push(item.variantId);
           onProgress(saved.length);
         }
@@ -413,8 +406,9 @@ function StocktakeDetailBody({
           : error instanceof ApiError ? error.message : "Chưa rõ đã lưu món này hay chưa. Kiểm tra mạng, xem lại số bên dưới rồi bấm lưu tiếp.";
         return { saved, problem: `Đã lưu ${formatInt(saved.length)} món, dừng ở ${failed.sku}. ${reason}` };
       } finally {
-        setDoc(latest);
-        queries.setQueryData(inventoryStocktakeKey(latest.document.id), latest);
+        adopt(latest);
+        forgetScans(saved);
+        for (const id of saved) changeCount({ type: "counted", variantId: id, counted: (other) => savedText(other, latest) });
         busy.current = false;
         setPendingAction(null);
       }
@@ -460,9 +454,9 @@ function StocktakeDetailBody({
     busy.current = true;
     setPendingAction("count");
     try {
-      const updated = await saveCount(api, doc, selectedVariantId, parsedQty);
-      setDoc(updated);
-      queries.setQueryData(inventoryStocktakeKey(updated.document.id), updated);
+      const updated = await saveCount({ api, seen: doc, variantId: selectedVariantId, countedQty: parsedQty, lost: lost.current, userId });
+      adopt(updated);
+      forgetScans([selectedVariantId]);
       changeCount({ type: "saved", variantId: selectedVariantId, counted: (variantId) => savedText(variantId, updated) });
       entry.current?.focus();
       toast.success(
@@ -493,7 +487,7 @@ function StocktakeDetailBody({
   }
 
   async function handleTransition(action: "submit" | "approve" | "cancel") {
-    if (busy.current || staleConflict) return;
+    if (busy.current || staleConflict || (action === "submit" && unfinished.length > 0)) return;
     setApiError(undefined);
     busy.current = true;
     setPendingAction(action);
@@ -554,7 +548,13 @@ function StocktakeDetailBody({
     busy.current = true;
     setPendingAction("reload");
     try {
-      await onReloadLatest();
+      const view = await api.getStocktake(doc.document.id);
+      adopt(view);
+      // What was scanned stays: only the number typed against the old copy goes.
+      changeCount({ type: "reload", counted: (variantId) => savedText(variantId, view) });
+      setStaleConflict(false);
+      setApiError(undefined);
+      setQtyError("");
       toast.info("Đã tải phiên bản mới nhất của phiên kiểm kê.");
     } catch (error) {
       setApiError(error);
@@ -592,7 +592,7 @@ function StocktakeDetailBody({
             }
           : null;
 
-  const activeLineMenu = useMemo(() => {
+  const activeLineMenu = (() => {
     const line = lineContextMenu.state?.payload;
     if (!line) return null;
     const label = labels[line.variantId.toLowerCase()];
@@ -667,24 +667,14 @@ function StocktakeDetailBody({
               disabled: pendingAction !== null || staleConflict,
               dividerBefore: !perms.canViewMovements,
               onSelect: () => {
-                setOneByOne(false);
-                setQtyError("");
-                changeCount({ type: "open", variantId: line.variantId, counted: String(line.countedQty) });
+                openCount(line.variantId);
               }
             }
           ]
         : [])
     ];
     return { title: label?.sku ?? shortVariantId(line.variantId), items };
-  }, [
-    doc.document.code,
-    isCounting,
-    labels,
-    lineContextMenu.state,
-    pendingAction,
-    perms.canViewMovements,
-    staleConflict
-  ]);
+  })();
 
   return (
     <div className="space-y-5">
@@ -792,6 +782,7 @@ function StocktakeDetailBody({
                     disabled={staleConflict || (pendingAction !== null && pendingAction !== "count")}
                     onAdd={receiveGoods}
                     describe={describeGoods}
+                    onPending={setHangingCodes}
                     list={goodsList}
                     paused={!oneByOne && selectedVariantId ? "Nhập số đếm rồi lưu, camera sẽ quét tiếp." : undefined}
                   />
@@ -811,15 +802,18 @@ function StocktakeDetailBody({
                     <Alert
                       tone="bad"
                       role="alert"
-                      action={!staleConflict ? <Button size="sm" onClick={() => setTallyStopped(false)}>Lưu lại</Button> : undefined}
+                      action={!staleConflict ? <div className="flex gap-1.5">
+                        <Button size="sm" onClick={() => { setApiError(undefined); setTallyStopped(false); }}>Lưu lại</Button>
+                        <Button size="sm" onClick={() => { forgetScans(unsavedIds); setApiError(undefined); setTallyStopped(false); }}>Bỏ</Button>
+                      </div> : undefined}
                     >
                       Chưa lưu được:{" "}
                       {unsavedIds.map((id) => `${labels[id.toLowerCase()]?.sku ?? shortVariantId(id)} +${tally[id].unsaved}`).join(", ")}.
-                      {staleConflict && " Tải phiên bản mới, xem số đếm ở bảng dưới rồi quét lại phần còn thiếu."}
+                      {staleConflict ? " Tải phiên bản mới để xem số đếm hiện tại, phần chưa lưu này vẫn được giữ." : " Bấm Lưu lại để cộng vào số đếm ở bảng dưới, hoặc Bỏ nếu số đó đã đủ. Không cần quét lại."}
                     </Alert>
                   )}
                 </div>
-                {!oneByOne && waiting.length > 0 && (
+                {waiting.length > 0 && (
                   <WaitingGoods
                     title="Chờ nhập số đếm"
                     ids={waiting}
@@ -829,7 +823,7 @@ function StocktakeDetailBody({
                     onDrop={(variantId) => changeCount({ type: "drop", variantId })}
                   />
                 )}
-                <form onSubmit={handleSaveCount} noValidate hidden={oneByOne} className="space-y-4">
+                <form onSubmit={handleSaveCount} noValidate hidden={oneByOne && !selectedVariantId} className="space-y-4">
                   {lineLimit.warning && (
                     <Alert tone="warn" role="status">
                       {lineLimit.warning}
@@ -859,6 +853,7 @@ function StocktakeDetailBody({
                             </span>
                           )}
                         </div>
+                        {selectedVariantId && <Button variant="ghost" size="md" onClick={() => { setQtyError(""); changeCount({ type: "skip", counted: savedText }); }}>Bỏ món này</Button>}
                         <Button
                           variant="outline"
                           size="md"
@@ -1279,7 +1274,7 @@ function StocktakeDetailBody({
                         disabled={
                           pendingAction !== null ||
                           staleConflict ||
-                          unsavedIds.length > 0 ||
+                          unfinished.length > 0 ||
                           doc.lines.length === 0
                         }
                         onClick={() => setConfirmAction("submit")}
@@ -1287,6 +1282,11 @@ function StocktakeDetailBody({
                         <Send size={14} aria-hidden="true" />
                         <span>Gửi duyệt</span>
                       </Button>
+                      {unfinished.length > 0 && (
+                        <p role="status" className="text-[12.5px] text-[var(--warn-fg)]">
+                          Chưa gửi duyệt được: còn {unfinished.join(", ")}.
+                        </p>
+                      )}
                       {doc.lines.length === 0 && (
                         <p className="text-[12px] text-[var(--muted)]">
                           Cần ghi nhận ít nhất 1 biến thể trước khi gửi duyệt.
@@ -1372,11 +1372,15 @@ function StocktakeDetailBody({
           if (items[0]) {
             const chosen = items[0];
             setPicked((prev) => ({ ...prev, [chosen.variantId.toLowerCase()]: toVariantLabel(chosen) }));
-            openCount(chosen.variantId);
+            // "Đổi biến thể": the number was typed for the wrong goods, so it must not be saved for them.
+            setOneByOne(false);
+            setQtyError("");
+            changeCount({ type: "open", variantId: chosen.variantId, counted: savedText(chosen.variantId) });
           }
         }}
       />
 
+      {/* eslint-disable react-hooks/refs -- the menu reads refs when an item is chosen, not while it is drawn */}
       <RowContextMenu
         open={Boolean(lineContextMenu.state && activeLineMenu)}
         position={lineContextMenu.state?.position ?? null}
@@ -1384,6 +1388,7 @@ function StocktakeDetailBody({
         items={activeLineMenu?.items ?? []}
         onClose={lineContextMenu.close}
       />
+      {/* eslint-enable react-hooks/refs */}
     </div>
   );
 }

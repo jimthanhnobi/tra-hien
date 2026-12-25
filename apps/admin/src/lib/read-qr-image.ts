@@ -6,6 +6,10 @@ interface Corner { x: number; y: number; module: number; seen: number }
 
 const MAX_SIDE = 2000;
 const MAX_TRIES = 800;
+/** A picture full of squares, such as a tiled floor, must not hold up the others. */
+const MAX_MS = 8_000;
+/** The page answers taps in between. */
+const SLICE_MS = 30;
 /** Pixels drawn for each module of a straightened code, and the white border around it in modules. */
 const SCALE = 4;
 const BORDER = 4;
@@ -49,7 +53,7 @@ function cornerModule(runs: readonly number[]): number {
   return unit >= 1 && near(runs[0], 1) && near(runs[1], 1) && near(runs[2], 3) && near(runs[3], 1) && near(runs[4], 1) ? unit : 0;
 }
 
-function findCorners(dark: Uint8Array, width: number, height: number): Corner[] {
+function* findCorners(dark: Uint8Array, width: number, height: number): Generator<void, Corner[]> {
   const corners: Corner[] = [];
   const at = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height ? dark[y * width + x] : 0;
   /** The same pattern crossed downwards through its middle. */
@@ -65,6 +69,7 @@ function findCorners(dark: Uint8Array, width: number, height: number): Corner[] 
     return unit ? { y: y + (down[0] - up[0]) / 2, module: unit } : undefined;
   };
   for (let y = 0; y < height; y++) {
+    if (y % 16 === 0) yield;
     const runs: number[] = [];
     let start = 0;
     for (let x = 1; x <= width; x++) {
@@ -113,13 +118,14 @@ function straighten(even: Uint8ClampedArray, width: number, height: number, orig
   return { data, width: side, height: side };
 }
 
-/** One entry for each label in the picture, so two labels of the same goods give the same text twice. */
-export function readQrCodes(picture: Pixels, decode: QrDecoder): string[] {
+/** Puts each label found into `codes`, and stops for breath at every `yield`. */
+function* readSteps(picture: Pixels, decode: QrDecoder, codes: string[]): Generator<void, void> {
   const { width, height } = picture;
   const { even, dark } = level(toGray(picture), width, height);
-  const corners = findCorners(dark, width, height);
+  const corners = yield* findCorners(dark, width, height);
   const tries: { origin: Corner; right: Corner; below: Corner; span: number }[] = [];
   for (const origin of corners) {
+    yield;
     const near = corners.map(corner => ({ corner, dx: corner.x - origin.x, dy: corner.y - origin.y, length: Math.hypot(corner.x - origin.x, corner.y - origin.y) }))
       .filter(({ corner, length }) => corner !== origin && Math.max(corner.module, origin.module) < 1.5 * Math.min(corner.module, origin.module)
         && length > 11 * origin.module && length < 60 * origin.module);
@@ -135,23 +141,45 @@ export function readQrCodes(picture: Pixels, decode: QrDecoder): string[] {
   }
   tries.sort((a, b) => a.span - b.span);
   const used = new Set<Corner>();
-  const codes: string[] = [];
   let tried = 0;
   for (const { origin, right, below, span } of tries) {
     if (used.has(origin) || used.has(right) || used.has(below)) continue;
     if (++tried > MAX_TRIES) break;
+    yield;
     const upright = straighten(even, width, height, origin, right, below, span);
     const code = decode(upright.data, upright.width, upright.height, { inversionAttempts: "dontInvert" })?.data;
     if (!code) continue;
     codes.push(code);
     for (const corner of [origin, right, below]) used.add(corner);
   }
-  if (codes.length) return codes;
+  if (codes.length) return;
   const whole = decode(picture.data, width, height, { inversionAttempts: "dontInvert" })?.data;
-  return whole ? [whole] : [];
+  if (whole) codes.push(whole);
 }
 
-export async function readQrFile(file: Blob): Promise<string[]> {
+/** One entry for each label in the picture, so two labels of the same goods give the same text twice. */
+export function readQrCodes(picture: Pixels, decode: QrDecoder): string[] {
+  const codes: string[] = [];
+  for (const steps = readSteps(picture, decode, codes); !steps.next().done;);
+  return codes;
+}
+
+/** The same in short slices with pauses; when the time is up it gives what was read so far. */
+export async function readQrCodesInTime(picture: Pixels, decode: QrDecoder, maxMs = MAX_MS): Promise<{ codes: string[]; timedOut: boolean }> {
+  const codes: string[] = [];
+  const steps = readSteps(picture, decode, codes);
+  const end = performance.now() + maxMs;
+  for (let slice = performance.now(); !steps.next().done;) {
+    const now = performance.now();
+    if (now >= end) return { codes, timedOut: true };
+    if (now - slice < SLICE_MS) continue;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    slice = performance.now();
+  }
+  return { codes, timedOut: false };
+}
+
+export async function readQrFile(file: Blob): Promise<{ codes: string[]; timedOut: boolean }> {
   const [{ default: decode }, bitmap] = await Promise.all([import("jsqr"), createImageBitmap(file)]);
   try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -163,7 +191,7 @@ export async function readQrFile(file: Blob): Promise<string[]> {
     context.fillStyle = "white";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return readQrCodes(context.getImageData(0, 0, canvas.width, canvas.height), decode);
+    return await readQrCodesInTime(context.getImageData(0, 0, canvas.width, canvas.height), decode);
   } finally {
     bitmap.close();
   }
