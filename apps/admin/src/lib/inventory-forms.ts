@@ -298,6 +298,35 @@ export interface ReceiptLineDraft {
   isExisting: boolean;
 }
 
+/**
+ * Adds scanned or pasted goods: a new line, or more pieces on the line that is already there. A price already on the line
+ * stays, and one hidden from the reader is not replaced; `keptPrices` counts the pasted prices left out for that reason.
+ */
+export function addReceiptGoods(
+  lines: readonly ReceiptLineDraft[],
+  goods: readonly { variantId: string; isUniquePiece: boolean; quantity: number; price?: string }[],
+  options: { currency: ReceiptCurrency; canReadCosts: boolean }
+): { lines: ReceiptLineDraft[]; keptPrices: number } {
+  const next = [...lines];
+  const field = options.currency === "CNY" ? "unitCostCny" as const : "unitCostVnd" as const;
+  let keptPrices = 0;
+  for (const { variantId, isUniquePiece, quantity, price = "" } of goods) {
+    const at = next.findIndex(line => line.variantId.toLowerCase() === variantId.toLowerCase());
+    if (at < 0) {
+      if (next.length >= MAX_RECEIPT_LINES) continue;
+      next.push({ variantId, quantity: String(quantity), unitCostVnd: "", [field]: price, isExisting: false });
+      continue;
+    }
+    const line = next[at];
+    const before = /^\d+$/.test(line.quantity.trim()) ? Number(line.quantity) : 0;
+    const current = (line[field] ?? "").trim();
+    const mayPrice = current === "" && (options.canReadCosts || !line.isExisting);
+    if (price && !mayPrice && price !== current) keptPrices++;
+    next[at] = { ...line, quantity: isUniquePiece ? "1" : String(Math.min(INT32_MAX, before + quantity)), ...(price && mayPrice ? { [field]: price } : {}) };
+  }
+  return { lines: next, keptPrices };
+}
+
 export interface ReceiptFormDraft {
   supplierName: string;
   receivedAt: string;

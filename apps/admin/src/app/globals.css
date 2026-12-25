@@ -150,6 +150,9 @@
     animation: ui-indeterminate-bar 1.15s cubic-bezier(0.4, 0, 0.2, 1) 200ms infinite backwards;
   }
 
+  /* Green frame over the camera picture for each label received. */
+  .ui-scan-flash { animation: ui-fade-out 700ms ease-in forwards; }
+
   .ui-toast-enter {
     animation: ui-toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }

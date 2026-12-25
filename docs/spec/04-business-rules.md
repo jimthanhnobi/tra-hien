@@ -132,6 +132,14 @@
   - Thứ tự khớp: tem QR → SKU đúng nguyên mã, không phân biệt hoa thường → tên đúng nguyên tên sau khi bỏ dấu, dấu câu và khoảng trắng thừa. Còn lại chỉ gợi ý, tối đa 5 món.
   - Có từ hai cách hiểu trở lên (tên trùng, một sản phẩm nhiều biến thể, mã và tên không khớp nhau, mã lạ đi kèm tên đúng) thì không tự chọn, nhân viên chọn.
   - Số tồn chỉ trả cho người có `inventory.write`; không bao giờ trả giá vốn.
+- **BR-INV-18** **Khối chọn hàng dùng chung** ở tồn kho, phiếu nhập, kiểm kê, điều chỉnh (*Owner-approved 2026-12-25*; cách xử lý chi tiết đánh dấu *P* là `PROPOSED`, chưa hỏi Owner):
+  - Năm cách vào cùng một chỗ: gõ mã hoặc tên; quét liên tục bằng camera; máy quét cầm tay; chọn ảnh có mã QR, một ảnh nhiều tem đọc được bao nhiêu báo bấy nhiêu; dán nhiều dòng. Dán hoặc ảnh nhiều tem luôn qua bảng xem trước, sửa được từng dòng, chỉ dòng đã rõ món và đúng số mới được thêm, dòng còn lại không bị mất.
+  - Camera: một tem đang nằm trong khung chỉ tính một lần; đưa ra ngoài hơn 1,5 giây rồi đưa vào lại mới tính tiếp *(P)*.
+  - Dòng dán: có hàng tiêu đề thì đọc theo tên cột; không có thì số đầu tiên sau tên món là số lượng, số kế tiếp là giá nhập. Cột "Giá bán", hay số tiền đứng trước số lượng, không bao giờ được hiểu là giá nhập *(P)*. Cùng một món ở nhiều dòng thì cộng số lượng; giá khác nhau thì phải sửa.
+  - Phiếu nhập: quét lại món đã có thì cộng 1; giá dán theo loại tiền của phiếu (BR-INV-15); món đã có giá trong phiếu thì giữ giá cũ và báo *(P)*. Vẫn tối đa 500 dòng, hàng độc bản tối đa 1 (BR-INV-09).
+  - Kiểm kê: quét thì mở ô đếm của món đó; quét món kế tiếp thì số vừa gõ được lưu trước *(P)*. Chế độ "Mỗi lần quét cộng 1" cộng vào số đếm đã lưu và lưu ngay; số tồn lúc đếm theo lần lưu cuối của món (BR-INV-10) *(P)*. Số dán vào thay số đếm cũ. Người khác vừa đếm cùng món thì dừng lại hỏi, không ghi đè.
+  - Điều chỉnh nhiều món: từng món vào danh sách chờ, mỗi món vẫn có lý do riêng (BR-INV-08), một yêu cầu và một `Idempotency-Key` riêng; không ghi hàng loạt.
+  - Nút "Quét mã" ở thanh trên cùng, cần `inventory.read`; chỉ hiện các việc người đó được làm.
 
 ## 4. PRC — Giá và khuyến mãi
 

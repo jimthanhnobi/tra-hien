@@ -11,6 +11,8 @@ import {
   History,
   MoreHorizontal,
   PackagePlus,
+  ScanLine,
+  SlidersHorizontal,
   X
 } from "lucide-react";
 import { cn } from "../../lib/cn";
@@ -31,6 +33,7 @@ import {
   stockCostVnd,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
+import { inventoryQrHref } from "../../lib/inventory-qr";
 import { stockAddress, useListAddress } from "../../lib/list-address";
 import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
@@ -55,6 +58,7 @@ import {
   type SummarySegment
 } from "../ui/index";
 import { AlertsPanel } from "./alerts-panel";
+import { ChosenStock, useChosenStock } from "./chosen-stock";
 import { PurchaseHistoryDialog, yuanPrice } from "./purchase-history-dialog";
 
 const SEARCH_DEBOUNCE_MS = 450;
@@ -361,10 +365,12 @@ function LastPurchase({ item, onOpen }: { item: StockRow; onOpen: (item: StockRo
 const StockRowActions = memo(function StockRowActions({
   item,
   canUseReceipts,
+  canAdjust,
   onCopySku
 }: {
   item: StockRow;
   canUseReceipts: boolean;
+  canAdjust: boolean;
   onCopySku: (sku: string) => void;
 }) {
   return (
@@ -394,6 +400,17 @@ const StockRowActions = memo(function StockRowActions({
             sideOffset={6}
             className="z-40 min-w-[176px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[var(--shadow-popover)]"
           >
+            {canAdjust && (
+              <DropdownMenu.Item asChild>
+                <Link
+                  href={inventoryQrHref(item)}
+                  className="flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-[var(--fg)] outline-none hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" className="text-[var(--muted)]" />
+                  <span>Điều chỉnh tồn</span>
+                </Link>
+              </DropdownMenu.Item>
+            )}
             {canUseReceipts && (
               <DropdownMenu.Item asChild>
                 <Link
@@ -428,6 +445,10 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const toast = useToast();
 
+  // The adjustment page reads the product name from the catalogue.
+  const canAdjust = perms.canAdjust && perms.canReadCatalog;
+  const [chosen, setChosen] = useChosenStock();
+  const [finding, setFinding] = useState(false);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [typeId, setTypeId] = useState("");
@@ -565,6 +586,16 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
               }
             ]
           : []),
+        ...(canAdjust
+          ? [
+              {
+                id: "adjust-stock",
+                label: "Điều chỉnh tồn",
+                href: inventoryQrHref(item),
+                icon: <SlidersHorizontal size={14} aria-hidden="true" className="opacity-70" />
+              }
+            ]
+          : []),
         ...(perms.canUseReceipts
           ? [
               {
@@ -615,7 +646,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         ]
       };
     },
-    [perms.canReadCosts, perms.canUseReceipts, perms.canViewMovements]
+    [canAdjust, perms.canReadCosts, perms.canUseReceipts, perms.canViewMovements]
   );
 
   const handleRefresh = useCallback(() => {
@@ -793,6 +824,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           <StockRowActions
             item={item}
             canUseReceipts={perms.canUseReceipts}
+            canAdjust={canAdjust}
             onCopySku={handleCopySku}
           />
         )
@@ -800,12 +832,32 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     }
 
     return base;
-  }, [perms, typeMap, handleCopySku]);
+  }, [perms, canAdjust, typeMap, handleCopySku]);
+
+  // A product named in the address wins over goods scanned earlier.
+  const showChosen = chosen.length > 0 && !productId;
+  const finder = finding || showChosen ? (
+    <ChosenStock
+      ids={productId ? [] : chosen}
+      onChange={(ids) => { changeAddress({ productId: undefined }); setChosen(ids); }}
+      onClose={() => { setChosen([]); setFinding(false); }}
+      perms={perms}
+      canAdjust={canAdjust}
+    />
+  ) : (
+    <Button onClick={() => setFinding(true)}>
+      <ScanLine size={15} aria-hidden="true" />
+      <span>Quét hoặc dán mã để tìm</span>
+    </Button>
+  );
 
   const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus || productId);
 
+  // The same component stays in place when the first goods arrive, so its camera and messages do too.
   return (
     <div className="space-y-4">
+      {finder}
+      {!showChosen && <>
       <StockSummaryBar
         canWrite={perms.canWrite}
         activeStatus={effectiveStatus}
@@ -1048,6 +1100,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           }}
         />
       </section>
+      </>}
 
       {purchasesOf && (
         <PurchaseHistoryDialog

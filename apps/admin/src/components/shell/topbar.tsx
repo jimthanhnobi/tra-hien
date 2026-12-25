@@ -9,6 +9,7 @@ import {
   HelpCircle,
   Menu,
   PanelLeft,
+  ScanLine,
   Search,
   ShieldCheck
 } from "lucide-react";
@@ -23,6 +24,7 @@ export interface TopbarProps {
   onOpenMobileDrawer: () => void;
   mobileDrawerTriggerRef?: RefObject<HTMLButtonElement | null>;
   onOpenCommandSearch: () => void;
+  onOpenScan: () => void;
 }
 
 export function Topbar({
@@ -33,7 +35,8 @@ export function Topbar({
   onToggleCollapse,
   onOpenMobileDrawer,
   mobileDrawerTriggerRef,
-  onOpenCommandSearch
+  onOpenCommandSearch,
+  onOpenScan
 }: TopbarProps) {
   const canReadInventory = permissions.includes("inventory.read");
   const canReadCustomers = permissions.includes("customers.read");
@@ -132,6 +135,19 @@ export function Topbar({
       >
         <Search size={16} aria-hidden="true" />
       </button>
+
+      {canReadInventory && (
+        <button
+          type="button"
+          onClick={onOpenScan}
+          aria-label="Quét mã"
+          title="Quét mã sản phẩm"
+          className="inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] text-[13px] font-medium text-[var(--fg)] transition-colors hover:bg-[var(--accent)] lg:border lg:border-[var(--border)] lg:px-2.5"
+        >
+          <ScanLine size={16} aria-hidden="true" />
+          <span aria-hidden="true" className="hidden lg:inline">Quét mã</span>
+        </button>
+      )}
 
       {/* Right utility icons: Notifications & Help */}
       <div className="flex shrink-0 items-center gap-1">
