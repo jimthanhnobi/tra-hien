@@ -103,6 +103,7 @@ builder.Services.AddScoped<TeaPremium.Application.Catalog.IStoreCatalogRead, EfS
 builder.Services.AddScoped<IWebVitalsStore, EfWebVitalsStore>();
 builder.Services.AddScoped<IInventoryStockStore, EfInventoryStockStore>();
 builder.Services.AddScoped<IInventoryQueries, EfInventoryQueries>();
+builder.Services.AddScoped<IStockReportQuery, EfStockReportQuery>();
 builder.Services.AddScoped<InventoryMutation>();
 builder.Services.AddScoped<IInventoryDocumentStore, EfInventoryDocumentStore>();
 builder.Services.AddScoped<ICostCorrectionStore, EfCostCorrectionStore>();
@@ -231,6 +232,7 @@ app.MapProducts();
 app.MapSalePrices();
 app.MapInventory();
 app.MapInventoryDocuments();
+app.MapStockReports();
 app.MapStoreCatalog();
 app.MapStoreProductReviews();
 app.MapAdminProductReviews();
