@@ -8,11 +8,13 @@ import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   BookOpen,
   Copy,
+  History,
   MoreHorizontal,
   PackagePlus,
   X
 } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { formatCny } from "../../lib/cny";
 import {
   InventoryApi,
   cacheVariantLabels,
@@ -53,6 +55,7 @@ import {
   type SummarySegment
 } from "../ui/index";
 import { AlertsPanel } from "./alerts-panel";
+import { PurchaseHistoryDialog, yuanPrice } from "./purchase-history-dialog";
 
 const SEARCH_DEBOUNCE_MS = 450;
 
@@ -64,6 +67,7 @@ const STOCK_COLUMN_LABELS: Readonly<Record<string, string>> = {
   reserved: "Đang giữ",
   available: "Khả dụng",
   avgCostVnd: "Giá vốn BQ",
+  lastPurchase: "Giá nhập gần nhất",
   actions: "Thao tác"
 };
 
@@ -331,6 +335,29 @@ const StockTotals = memo(function StockTotals({
   );
 });
 
+/** The latest price, with the yuan price and rate behind it; opens every purchase of the goods. */
+function LastPurchase({ item, onOpen }: { item: StockRow; onOpen: (item: StockRow) => void }) {
+  if (!item.lastPurchase) return <span className="text-[13px] text-[var(--muted)]">Chưa nhập</span>;
+  const { unitCostCny, exchangeRate } = item.lastPurchase;
+  return (
+    <button
+      type="button"
+      aria-label={`Lịch sử giá nhập ${item.sku}`}
+      onClick={() => onOpen(item)}
+      className="cursor-pointer whitespace-nowrap rounded-[var(--radius-sm)] text-inherit tabular-nums"
+    >
+      <span className="text-[13px] text-[var(--fg-2)] underline decoration-[var(--border)] underline-offset-4">
+        {formatCostVnd(item.lastPurchase.unitCostVnd)}
+      </span>
+      {unitCostCny !== null && (
+        <span className="block text-[11.5px] text-[var(--muted)]" title={yuanPrice(unitCostCny, exchangeRate) ?? undefined}>
+          {formatCny(unitCostCny)}
+        </span>
+      )}
+    </button>
+  );
+}
+
 const StockRowActions = memo(function StockRowActions({
   item,
   canUseReceipts,
@@ -492,6 +519,8 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     changeAddress({ productId: undefined });
   }, [changeAddress]);
 
+  const [purchasesOf, setPurchasesOf] = useState<StockRow | null>(null);
+
   const handleCopySku = useCallback(
     (sku: string) => {
       void copyTextToClipboard(sku).then((ok) => {
@@ -514,6 +543,17 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         ? `${item.productName} · ${item.variantName}`
         : item.productName;
       const navItems: RowContextMenuItem[] = [
+        ...(perms.canReadCosts
+          ? [
+              {
+                id: "purchase-history",
+                label: "Lịch sử giá nhập",
+                onSelect: () => setPurchasesOf(item),
+                icon: <History size={14} aria-hidden="true" className="opacity-70" />,
+                dividerBefore: true
+              }
+            ]
+          : []),
         ...(perms.canViewMovements
           ? [
               {
@@ -575,7 +615,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         ]
       };
     },
-    [perms.canUseReceipts, perms.canViewMovements]
+    [perms.canReadCosts, perms.canUseReceipts, perms.canViewMovements]
   );
 
   const handleRefresh = useCallback(() => {
@@ -621,7 +661,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
             ? `${item.productName} · ${item.variantName}`
             : item.productName;
           return (
-            <div className="min-w-[190px] max-w-[260px] min-[1440px]:max-w-[320px] space-y-1">
+            <div className="min-w-[170px] max-w-[210px] min-[1440px]:max-w-[320px] space-y-1">
               <div>
                 <CopyableText
                   variant="code-badge"
@@ -735,6 +775,12 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           );
         }
       });
+      base.push({
+        id: "lastPurchase",
+        header: "Nhập gần nhất",
+        meta: { align: "right" as const },
+        cell: ({ row: { original: item } }) => <LastPurchase item={item} onOpen={setPurchasesOf} />
+      });
     }
 
     if (perms.canViewMovements) {
@@ -802,6 +848,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         )}
 
         <DataTable<StockRow>
+          density="compact"
           caption="Danh sách tồn kho theo biến thể"
           data={stock.data?.items ?? []}
           columns={columns}
@@ -948,6 +995,14 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
                         </p>
                       </div>
                     )}
+                    {perms.canReadCosts && (
+                      <div className="col-span-2">
+                        <span className="text-[var(--muted)]">Giá nhập gần nhất</span>
+                        <div className="[&_button]:text-left">
+                          <LastPurchase item={item} onOpen={setPurchasesOf} />
+                        </div>
+                      </div>
+                    )}
                     {perms.canWrite && perms.canReadCosts && (
                       <div className="col-span-2">
                         <span className="text-[var(--muted)]">Tiền hàng tồn</span>
@@ -993,6 +1048,15 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           }}
         />
       </section>
+
+      {purchasesOf && (
+        <PurchaseHistoryDialog
+          key={purchasesOf.variantId}
+          variantId={purchasesOf.variantId}
+          title={`${purchasesOf.sku} · ${purchasesOf.productName}`}
+          onClose={() => setPurchasesOf(null)}
+        />
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { isConcurrencyConflict } from "../../lib/api";
+import { cnyToVnd, decimalText, formatCny, formatRate, parseCny, parseRate, rateWarning } from "../../lib/cny";
 import {
   InventoryApi,
   inventoryCostCorrectionsKey,
@@ -19,7 +20,7 @@ import {
   writeUnsettled
 } from "../../lib/inventory-forms";
 import { useAdmin } from "../providers";
-import { Alert, Button, FormErrorBanner, FormField, Input, Modal, Textarea, useToast } from "../ui/index";
+import { Alert, Button, FormErrorBanner, FormField, Input, Modal, Select, Textarea, useToast } from "../ui/index";
 
 export interface CostCorrectionTarget {
   readonly movementId: string;
@@ -29,6 +30,8 @@ export interface CostCorrectionTarget {
   readonly quantity: number | string;
   /** Cost in force: the latest correction, or the cost on the document. */
   readonly unitCostVnd: number | string | null | undefined;
+  /** Rate of the yuan receipt the line came from; the right price is then typed in yuan. */
+  readonly exchangeRate?: number | string | null;
 }
 
 function Figure({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -56,9 +59,12 @@ export function CostCorrectionDialog({ target, onClose }: {
   const toast = useToast();
 
   const [cost, setCost] = useState("");
+  const lastRate = target.exchangeRate == null ? null : Number(target.exchangeRate);
+  const [yuan, setYuan] = useState(target.exchangeRate != null);
+  const [rate, setRate] = useState(decimalText(target.exchangeRate));
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<CostCorrectionPreview | null>(null);
-  const [errors, setErrors] = useState<{ cost?: string; reason?: string }>({});
+  const [errors, setErrors] = useState<{ cost?: string; rate?: string; reason?: string }>({});
   const [apiError, setApiError] = useState<unknown>();
   const [pending, setPending] = useState<"preview" | "save" | null>(null);
   // A request whose answer was lost. It is repeated unchanged, with the same key, until its result is known.
@@ -87,15 +93,27 @@ export function CostCorrectionDialog({ target, onClose }: {
     }
   }
 
-  function readCost(): number | null {
+  type Price = { unitCostVnd: number } | { unitCostCny: number; exchangeRate: number };
+
+  function readCost(): Price | null {
+    let exchangeRate = 0;
+    if (yuan) {
+      try {
+        exchangeRate = parseRate(rate);
+      } catch (error) {
+        setErrors({ rate: error instanceof Error ? error.message : "Tỷ giá không hợp lệ." });
+        return null;
+      }
+    }
     try {
-      const value = parseCostVnd(cost);
+      const price: Price = yuan ? { unitCostCny: parseCny(cost), exchangeRate } : { unitCostVnd: parseCostVnd(cost) };
+      const value = "unitCostVnd" in price ? price.unitCostVnd : cnyToVnd(cost, rate);
       if (currentCost !== null && currentCost !== undefined && value === Number(currentCost)) {
         setErrors({ cost: "Giá vốn mới phải khác giá đang ghi." });
         return null;
       }
       setErrors({});
-      return value;
+      return price;
     } catch (error) {
       setErrors({ cost: error instanceof Error ? error.message : "Giá vốn không hợp lệ." });
       return null;
@@ -103,11 +121,11 @@ export function CostCorrectionDialog({ target, onClose }: {
   }
 
   function showPreview() {
-    const unitCostVnd = readCost();
-    if (unitCostVnd === null) return;
+    const price = readCost();
+    if (price === null) return;
     void run("preview", async () => {
       try {
-        setPreview(await api.previewCostCorrection({ movementId: target.movementId, unitCostVnd }));
+        setPreview(await api.previewCostCorrection({ movementId: target.movementId, ...price }));
       } catch (error) {
         setApiError(error);
       }
@@ -117,7 +135,8 @@ export function CostCorrectionDialog({ target, onClose }: {
   function save() {
     let request = unanswered;
     if (!request) {
-      if (!preview) return;
+      const price = readCost();
+      if (!preview || price === null) return;
       const text = reason.trim();
       if (Array.from(text).length < 3) {
         setErrors({ reason: "Nhập lý do sửa giá vốn, tối thiểu 3 ký tự." });
@@ -129,7 +148,7 @@ export function CostCorrectionDialog({ target, onClose }: {
         body: {
           movementId: target.movementId,
           expectedUnitCostVnd: preview.oldUnitCostVnd,
-          unitCostVnd: preview.newUnitCostVnd,
+          ...price,
           reason: text
         }
       };
@@ -139,7 +158,7 @@ export function CostCorrectionDialog({ target, onClose }: {
       try {
         await api.correctCost(sent.body, sent.key);
         void queries.invalidateQueries({ queryKey: inventoryKey });
-        toast.success("Đã sửa giá vốn", `${target.title} · ${formatCostVnd(sent.body.unitCostVnd)}`);
+        toast.success("Đã sửa giá vốn", `${target.title} · ${formatCostVnd(sent.body.unitCostVnd ?? cnyToVnd(cost, rate))}`);
         onClose();
       } catch (error) {
         setApiError(error);
@@ -210,17 +229,36 @@ export function CostCorrectionDialog({ target, onClose }: {
             <Figure label="Số lượng của dòng" value={formatInt(target.quantity)} />
             <Figure label="Giá vốn đang ghi" value={formatCostVnd(currentCost)} />
           </dl>
+          <FormField id="cost-correction-currency" label="Gõ giá bằng" className="sm:col-span-2">
+            <Select
+              id="cost-correction-currency"
+              ariaLabel="Gõ giá bằng"
+              searchable={false}
+              disabled={locked}
+              value={yuan ? "CNY" : "VND"}
+              onValueChange={next => {
+                setYuan(next === "CNY");
+                setCost("");
+                setPreview(null);
+                setErrors({});
+              }}
+              options={[
+                { value: "VND", label: "Việt Nam đồng (VND)" },
+                { value: "CNY", label: "Tệ (CNY) và tỷ giá" }
+              ]}
+            />
+          </FormField>
           <FormField
             id="cost-correction-cost"
-            label="Giá vốn đúng (VND)"
+            label={yuan ? "Giá nhập đúng (tệ)" : "Giá vốn đúng (VND)"}
             required
             error={errors.cost}
-            className="sm:col-span-2"
+            className={yuan ? undefined : "sm:col-span-2"}
           >
             <Input
               id="cost-correction-cost"
               type="text"
-              inputMode="numeric"
+              inputMode={yuan ? "decimal" : "numeric"}
               autoComplete="off"
               value={cost}
               disabled={locked}
@@ -232,6 +270,30 @@ export function CostCorrectionDialog({ target, onClose }: {
               }}
             />
           </FormField>
+          {yuan && (
+            <FormField id="cost-correction-rate" label="Tỷ giá (đồng cho 1 tệ)" required error={errors.rate}>
+              <Input
+                id="cost-correction-rate"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                value={rate}
+                disabled={locked}
+                invalid={Boolean(errors.rate)}
+                onChange={event => {
+                  setRate(event.target.value);
+                  setPreview(null);
+                  setErrors({});
+                }}
+              />
+            </FormField>
+          )}
+          {yuan && cnyToVnd(cost, rate) !== null && (
+            <p role="status" className="m-0 text-[13px] tabular-nums text-[var(--fg-2)] sm:col-span-2">
+              Giá vốn mới: <strong className="font-semibold">{formatCostVnd(cnyToVnd(cost, rate))}</strong>
+              {rateWarning(rate, lastRate) ? ` · Tỷ giá: ${rateWarning(rate, lastRate)}` : ""}
+            </p>
+          )}
         </div>
 
         {preview && (
@@ -291,6 +353,7 @@ export function CostCorrectionDialog({ target, onClose }: {
                   <span className="tabular-nums">
                     {formatVnDateTime(item.occurredAt)} · {formatCostVnd(item.oldUnitCostVnd)} →{" "}
                     <strong className="font-semibold text-[var(--fg)]">{formatCostVnd(item.newUnitCostVnd)}</strong>
+                    {item.newUnitCostCny != null && ` (${formatCny(item.newUnitCostCny)} × ${formatRate(item.newExchangeRate)})`}
                   </span>
                   <span className="mt-0.5 block break-words text-[var(--muted)]">{item.reason}</span>
                 </li>

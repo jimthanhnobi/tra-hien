@@ -19,6 +19,7 @@ import { OpeningImportPanel } from "./opening-import-panel";
 import { ReceiptCreate, ReceiptDetail } from "./receipt-editor";
 import { ReceiptsPanel } from "./receipts-panel";
 import { StockListPanel } from "./stock-list-panel";
+import { StockReportPanel } from "./stock-report-panel";
 import { StocktakeDetail } from "./stocktake-detail";
 import { StocktakesPanel } from "./stocktakes-panel";
 
@@ -26,6 +27,7 @@ export type InventoryPage =
   | "stock"
   | { kind: "movements"; variantId: string }
   | "opening-import"
+  | "reports"
   | "receipts"
   | { kind: "receipt-new"; variantId?: string }
   | { kind: "receipt-detail"; id: string }
@@ -55,6 +57,9 @@ export function InventoryScreen({ page, user, inventoryQr, invalidInventoryQr }:
   ) {
     return <StatusPage status={403} embedded />;
   }
+  if (page === "reports" && !perms.canViewReport) {
+    return <StatusPage status={403} embedded />;
+  }
   if (page === "adjustments" && !perms.canAdjust) {
     return <StatusPage status={403} embedded />;
   }
@@ -72,6 +77,7 @@ export function InventoryScreen({ page, user, inventoryQr, invalidInventoryQr }:
         <MovementsPanel variantId={page.variantId} perms={perms} />
       )}
       {page === "opening-import" && <OpeningImportPanel />}
+      {page === "reports" && <StockReportPanel perms={perms} />}
       {page === "receipts" && <ReceiptsPanel />}
       {typeof page === "object" && page.kind === "receipt-new" && (
         <ReceiptCreate perms={perms} initialVariantId={page.variantId} />
@@ -105,7 +111,9 @@ export function InventoryScreen({ page, user, inventoryQr, invalidInventoryQr }:
           : page === "stocktakes" ||
               (typeof page === "object" && page.kind === "stocktake-detail")
             ? "stocktakes"
-            : "opening-import";
+            : page === "reports"
+              ? "reports"
+              : "opening-import";
 
   const isHubPage = typeof page === "string";
   const showCreateReceiptCta =
@@ -124,6 +132,9 @@ export function InventoryScreen({ page, user, inventoryQr, invalidInventoryQr }:
       : []),
     ...(perms.canOpenImport
       ? [{ value: "opening-import", href: "/inventory/opening-import", label: "Tồn đầu kỳ" }]
+      : []),
+    ...(perms.canViewReport
+      ? [{ value: "reports", href: "/inventory/reports", label: "Báo cáo" }]
       : [])
   ];
 

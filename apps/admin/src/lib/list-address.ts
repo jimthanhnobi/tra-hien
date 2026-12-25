@@ -6,6 +6,7 @@ import { contactStatusLabels, customerGroups, customerSortOptions, isValidVnDate
 import { isUuid } from "./inventory-forms";
 import { orderStatuses, salesChannels } from "./orders-forms";
 import { productIdPattern } from "./products-api";
+import { REPORT_KINDS } from "./report-period";
 
 /**
  * Filters and page number of a list live in the page address, so F5, Back and a copied link show the same list.
@@ -61,6 +62,21 @@ export const customersAddress = {
 } satisfies Rules<string>;
 
 export const stockAddress = { productId: isUuid } satisfies Rules<string>;
+
+export const stockReportAddress = {
+  period: oneOf(REPORT_KINDS),
+  date: isValidVnDate,
+  from: isValidVnDate,
+  to: isValidVnDate,
+  tab: oneOf(["product", "type", "category", "discrepancies"]),
+  q: value => value.trim() === value && value.length > 0 && value.length <= 200,
+  type: isId,
+  category: value => value === "none" || isId(value),
+  show: oneOf(["in_stock", "out_of_stock", "discrepancy", "missing_cost"]),
+  sort: oneOf(["name", "closing", "value", "received", "sold", "discrepancy", "margin"]),
+  page: isPage,
+  pageSize: isPageSize
+} satisfies Rules<string>;
 
 export function readListAddress<K extends string>(search: string, rules: Rules<K>): ListAddress<K> {
   const params = new URLSearchParams(search);

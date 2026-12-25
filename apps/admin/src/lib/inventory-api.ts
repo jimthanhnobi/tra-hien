@@ -1,6 +1,7 @@
 import type { components, paths } from "@teapremium/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 import { AdminApi, ApiError } from "./api";
+import { xlsxFileName } from "./download";
 import { isUuid } from "./inventory-forms";
 
 type Schemas = components["schemas"];
@@ -24,6 +25,14 @@ export type AdjustmentRequest = Schemas["InventoryAdjustmentRequest"];
 export type CostCorrectionView = Schemas["CostCorrectionView"];
 export type CostCorrectionPreview = Schemas["CostCorrectionPreview"];
 export type CostCorrectionRequest = Schemas["CostCorrectionRequest"];
+export type PurchaseHistoryItem = Schemas["PurchaseHistoryItem"];
+export type PurchaseHistoryPage = Schemas["CatalogPageOfPurchaseHistoryItem"];
+export type LatestExchangeRate = Schemas["LatestExchangeRate"];
+export type StockReport = Schemas["StockReportView"];
+export type StockReportItem = Schemas["StockReportItem"];
+export type StockFigures = Schemas["StockFigures"];
+export type StockReportStep = Schemas["StockReportStep"];
+export type StockDiscrepancy = Schemas["StockDiscrepancy"];
 export type StocktakeSummary = Schemas["StocktakeSummary"];
 export type StocktakeView = Schemas["StocktakeView"];
 export type StocktakeLineView = Schemas["StocktakeLineView"];
@@ -33,6 +42,8 @@ export type StockQuery = NonNullable<paths["/api/v1/admin/inventory"]["get"]["pa
 export type StockSummaryQuery = NonNullable<paths["/api/v1/admin/inventory/summary"]["get"]["parameters"]["query"]>;
 export type MovementQuery = NonNullable<paths["/api/v1/admin/inventory/{variantId}/movements"]["get"]["parameters"]["query"]>;
 export type ReceiptListQuery = NonNullable<paths["/api/v1/admin/receipts"]["get"]["parameters"]["query"]>;
+export type StockReportQuery = NonNullable<paths["/api/v1/admin/inventory/report"]["get"]["parameters"]["query"]>;
+export type StockReportFilters = NonNullable<paths["/api/v1/admin/inventory/report/export"]["get"]["parameters"]["query"]>;
 export type StocktakeListQuery = NonNullable<paths["/api/v1/admin/stocktakes"]["get"]["parameters"]["query"]>;
 
 export const inventoryKey = ["inventory"] as const;
@@ -41,7 +52,10 @@ export const inventoryAlertsKey = [...inventoryKey, "alerts"] as const;
 export const inventoryProductTypesKey = [...inventoryKey, "product-types"] as const;
 export const inventoryMovementsKey = (variantId: string) => [...inventoryKey, "movements", variantId] as const;
 export const inventoryCostCorrectionsKey = (variantId: string) => [...inventoryKey, "cost-corrections", variantId] as const;
+export const inventoryPurchasesKey = (variantId: string) => [...inventoryKey, "purchases", variantId] as const;
+export const inventoryReportKey = [...inventoryKey, "report"] as const;
 export const inventoryReceiptsKey = [...inventoryKey, "receipts"] as const;
+export const inventoryLatestRateKey = [...inventoryReceiptsKey, "latest-rate"] as const;
 export const inventoryReceiptKey = (id: string) => [...inventoryReceiptsKey, "detail", id] as const;
 export const inventoryStocktakesKey = [...inventoryKey, "stocktakes"] as const;
 export const inventoryStocktakeKey = (id: string) => [...inventoryStocktakesKey, "detail", id] as const;
@@ -182,6 +196,10 @@ export class InventoryApi {
     })).data);
   }
 
+  async latestExchangeRate(signal?: AbortSignal): Promise<LatestExchangeRate> {
+    return required((await this.admin.client.GET("/api/v1/admin/receipts/latest-exchange-rate", { signal })).data);
+  }
+
   async createReceipt(body: CreateReceiptRequest): Promise<ReceiptView> {
     return required((await this.admin.client.POST("/api/v1/admin/receipts", { body })).data);
   }
@@ -216,6 +234,31 @@ export class InventoryApi {
       params: { header: { "Idempotency-Key": idempotencyKey } },
       body
     })).data);
+  }
+
+  async listPurchases(variantId: string, query: { page: number; pageSize: number }, signal?: AbortSignal): Promise<PurchaseHistoryPage> {
+    assertUuid(variantId);
+    return required((await this.admin.client.GET("/api/v1/admin/inventory/{variantId}/purchase-prices", {
+      params: { path: { variantId }, query },
+      signal
+    })).data);
+  }
+
+  async stockReport(query: StockReportQuery, signal?: AbortSignal): Promise<StockReport> {
+    return required((await this.admin.client.GET("/api/v1/admin/inventory/report", { params: { query }, signal })).data);
+  }
+
+  async stockDiscrepancies(query: StockReportFilters & { page: number; pageSize: number }, signal?: AbortSignal) {
+    return required((await this.admin.client.GET("/api/v1/admin/inventory/report/discrepancies", { params: { query }, signal })).data);
+  }
+
+  async exportStockReport(query: StockReportFilters): Promise<{ blob: Blob; fileName: string }> {
+    const { data, response } = await this.admin.client.GET("/api/v1/admin/inventory/report/export", {
+      params: { query },
+      parseAs: "blob"
+    });
+    if (!(data instanceof Blob)) throw new ApiError(502, {});
+    return { blob: data, fileName: xlsxFileName(response.headers.get("content-disposition"), "bao-cao-kho.xlsx") };
   }
 
   async listCostCorrections(variantId: string, signal?: AbortSignal): Promise<CostCorrectionView[]> {

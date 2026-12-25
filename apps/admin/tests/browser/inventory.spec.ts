@@ -212,7 +212,7 @@ async function setupFixture(
         createdAt: stamp,
         createdBy: actorId,
         postedAt: null,
-        postedBy: null,
+        postedBy: null, currency: "VND",
         rowVersion: "rcpt-v1"
       },
       lines: [
@@ -230,7 +230,7 @@ async function setupFixture(
         createdAt: stamp,
         createdBy: actorId,
         postedAt: null,
-        postedBy: null,
+        postedBy: null, currency: "VND",
         rowVersion: "rcpt-cancel-v1"
       },
       lines: [
@@ -560,7 +560,7 @@ async function setupFixture(
           createdAt: stamp,
           createdBy: actorId,
           postedAt: null,
-          postedBy: null,
+          postedBy: null, currency: "VND",
           rowVersion: `rcpt-v${versionSeq}`
         },
         lines
@@ -596,7 +596,7 @@ async function setupFixture(
       }
       if (action === "post") {
         expect(headers["idempotency-key"]).toBeTruthy();
-        doc.document = { ...doc.document, status: "posted", postedAt: stamp, postedBy: actorId, rowVersion: `rcpt-v${++versionSeq}` };
+        doc.document = { ...doc.document, status: "posted", postedAt: stamp, postedBy: actorId, currency: "VND", rowVersion: `rcpt-v${++versionSeq}` };
         return fulfill({ id: doc.document.id, status: "posted", rowVersion: doc.document.rowVersion });
       }
       if (action === "cancel") {
@@ -1606,7 +1606,7 @@ test("P1-13-B16 F3 receipt, stocktake and ledger name their goods beyond 500 var
           createdAt: stamp,
           createdBy: actorId,
           postedAt: null,
-          postedBy: null,
+          postedBy: null, currency: "VND",
           rowVersion: "early-v1"
         },
         lines: [{ variantId: beyond500VarId, quantity: 2, unitCostVnd: 100_000 }]
@@ -1622,7 +1622,7 @@ test("P1-13-B16 F3 receipt, stocktake and ledger name their goods beyond 500 var
           createdAt: stamp,
           createdBy: actorId,
           postedAt: null,
-          postedBy: null,
+          postedBy: null, currency: "VND",
           rowVersion: "fb-v1"
         },
         lines: [{ variantId: unknownVarId, quantity: 1, unitCostVnd: 100_000 }]
@@ -1675,7 +1675,7 @@ test("a receipt tells how many of its 500 lines are left and stops at the limit"
   await setupFixture(page, {
     stockRows: goods,
     receipts: { [nearlyFullId]: {
-      document: { ...summary, id: nearlyFullId, code: "PN-261123-84", status: "draft", supplierName: null, receivedAt: null, postedAt: null, postedBy: null, rowVersion: "max-v1" },
+      document: { ...summary, id: nearlyFullId, code: "PN-261123-84", status: "draft", supplierName: null, receivedAt: null, postedAt: null, postedBy: null, currency: "VND", rowVersion: "max-v1" },
       lines: goods.slice(2, 501).map(row => ({ variantId: row.variantId, quantity: 1, unitCostVnd: 1000 }))
     } }
   });
@@ -1725,7 +1725,7 @@ function postedReceipt(costs = true): Record<string, ReceiptView> {
     [receiptDraftId]: {
       document: {
         id: receiptDraftId, code: "PN-261123-1", status: "posted", supplierName: "Xưởng gốm Phù Lãng", note: null,
-        receivedAt: stamp, createdAt: stamp, createdBy: actorId, postedAt: stamp, postedBy: actorId, rowVersion: "rcpt-v1"
+        receivedAt: stamp, createdAt: stamp, createdBy: actorId, postedAt: stamp, postedBy: actorId, currency: "VND", rowVersion: "rcpt-v1"
       },
       lines: [{ variantId: varA, quantity: 10, movementId: postedMovementId, ...(costs ? { unitCostVnd: 100_000 } : {}) }]
     }

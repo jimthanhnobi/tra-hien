@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -18,9 +18,11 @@ import {
 import { isConcurrencyConflict } from "../../lib/api";
 import { useRefusal } from "../../lib/use-refusal";
 import { cn } from "../../lib/cn";
+import { cnyToVnd, decimalText, formatCny, formatRate, parseHundredths, rateWarning, type ReceiptCurrency } from "../../lib/cny";
 import {
   InventoryApi,
   inventoryAlertsKey,
+  inventoryLatestRateKey,
   inventoryReceiptKey,
   inventoryReceiptsKey,
   inventoryStockKey,
@@ -68,6 +70,7 @@ import {
   SectionCard,
   SectionCardBody,
   SectionCardHeader,
+  Select,
   StatusBadge,
   Textarea,
   buttonClassName,
@@ -76,13 +79,25 @@ import {
   type RowContextMenuItem
 } from "../ui/index";
 import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
+import { yuanPrice } from "./purchase-history-dialog";
 import { VariantIdentity, VariantPicker, useVariantNames } from "./variant-picker";
+
+const CURRENCY_OPTIONS = [
+  { value: "CNY", label: "Tệ (CNY)" },
+  { value: "VND", label: "Việt Nam đồng (VND)" }
+];
+
+function savedCurrency(doc: ReceiptView | undefined): ReceiptCurrency {
+  return doc?.document.currency === "CNY" ? "CNY" : "VND";
+}
 
 function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDraft {
   return {
     supplierName: doc.document.supplierName ?? "",
     receivedAt: toVnDateTimeLocal(doc.document.receivedAt),
     note: doc.document.note ?? "",
+    currency: savedCurrency(doc),
+    exchangeRate: canReadCosts ? decimalText(doc.document.exchangeRate) : "",
     lines: doc.lines.map((line) => ({
       variantId: line.variantId,
       quantity: String(line.quantity),
@@ -90,6 +105,7 @@ function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDra
         canReadCosts && line.unitCostVnd !== null && line.unitCostVnd !== undefined
           ? String(line.unitCostVnd)
           : "",
+      unitCostCny: canReadCosts ? decimalText(line.unitCostCny) : "",
       isExisting: true
     }))
   };
@@ -99,7 +115,9 @@ function draftsEqual(a: ReceiptFormDraft, b: ReceiptFormDraft): boolean {
   if (
     a.supplierName !== b.supplierName ||
     a.receivedAt !== b.receivedAt ||
-    a.note !== b.note
+    a.note !== b.note ||
+    (a.currency ?? "VND") !== (b.currency ?? "VND") ||
+    (a.exchangeRate ?? "") !== (b.exchangeRate ?? "")
   ) {
     return false;
   }
@@ -110,6 +128,7 @@ function draftsEqual(a: ReceiptFormDraft, b: ReceiptFormDraft): boolean {
       line.variantId === other.variantId &&
       line.quantity === other.quantity &&
       line.unitCostVnd === other.unitCostVnd &&
+      (line.unitCostCny ?? "") === (other.unitCostCny ?? "") &&
       line.isExisting === other.isExisting
     );
   });
@@ -270,6 +289,47 @@ function ReceiptEditorBody({
     [prefilled, prefilledId, picked, doc]
   );
 
+  const yuan = draft.currency === "CNY";
+  const rateText = draft.exchangeRate ?? "";
+  const latestRate = useQuery({
+    queryKey: inventoryLatestRateKey,
+    queryFn: ({ signal }) => api.latestExchangeRate(signal),
+    enabled: isDraft && perms.canReadCosts && perms.canUseReceipts,
+    refetchOnWindowFocus: false
+  });
+  const suggestedRate = latestRate.data?.exchangeRate == null ? null : Number(latestRate.data.exchangeRate);
+  const rateNote = yuan ? rateWarning(rateText, suggestedRate) : null;
+
+  // A shop that bought in yuan last time starts the next receipt in yuan at that rate, unless a price was typed first.
+  const suggested = useRef(false);
+  useEffect(() => {
+    if (mode !== "create" || suggestedRate === null || suggested.current) return;
+    suggested.current = true;
+    const start = (prev: ReceiptFormDraft): ReceiptFormDraft =>
+      prev.currency || prev.lines.some((line) => line.unitCostVnd.trim())
+        ? prev
+        : { ...prev, currency: "CNY", exchangeRate: decimalText(suggestedRate) };
+    setBaseline(start);
+    setDraft(start);
+  }, [mode, suggestedRate]);
+
+  function changeCurrency(currency: ReceiptCurrency) {
+    setFieldErrors({ lineFields: {} });
+    setDraft((prev) => ({
+      ...prev,
+      currency,
+      exchangeRate: currency === "CNY" ? prev.exchangeRate || decimalText(suggestedRate) : ""
+    }));
+  }
+
+  /** Đồng cost of one piece as the server will work it out; null while a number is missing. */
+  function lineCostVnd(line: ReceiptFormDraft["lines"][number]): number | null {
+    // A saved document already carries the server's figure.
+    if (yuan && isDraft) return cnyToVnd(line.unitCostCny ?? "", rateText);
+    const cost = Number(line.unitCostVnd.replaceAll(".", ""));
+    return line.unitCostVnd.trim() !== "" && Number.isFinite(cost) ? cost : null;
+  }
+
   useProductNavigationGuard(dirty, pendingAction !== null);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -309,7 +369,7 @@ function ReceiptEditorBody({
     }
 
     if (!doc) return;
-    const built = buildEditReceiptPayload(doc.document.rowVersion, draft, perms.canReadCosts);
+    const built = buildEditReceiptPayload(doc.document.rowVersion, draft, perms.canReadCosts, savedCurrency(doc));
     if (built.errors || !built.payload) {
       setFieldErrors(built.errors ?? { lineFields: {} });
       return;
@@ -450,16 +510,16 @@ function ReceiptEditorBody({
   const totalReceiptVnd = perms.canReadCosts
     ? draft.lines.reduce((sum, line) => {
         const qty = Number(line.quantity);
-        const cost = Number(line.unitCostVnd.replaceAll(".", ""));
-        if (
-          !Number.isFinite(qty) ||
-          !Number.isFinite(cost) ||
-          line.unitCostVnd.trim() === ""
-        ) {
-          return sum;
-        }
-        return sum + qty * cost;
+        const cost = lineCostVnd(line);
+        return !Number.isFinite(qty) || cost === null ? sum : sum + qty * cost;
       }, 0)
+    : null;
+  const totalReceiptCny = perms.canReadCosts && yuan
+    ? draft.lines.reduce((sum, line) => {
+        const qty = Number(line.quantity);
+        const price = parseHundredths(line.unitCostCny ?? "");
+        return !Number.isFinite(qty) || price === null ? sum : sum + qty * price;
+      }, 0) / 100
     : null;
   const correctedTotalVnd =
     totalReceiptVnd !== null &&
@@ -704,6 +764,51 @@ function ReceiptEditorBody({
                   </FormField>
                 </div>
 
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <FormField id="receipt-currency" label="Giá nhập tính bằng">
+                    <Select
+                      id="receipt-currency"
+                      ariaLabel="Giá nhập tính bằng"
+                      searchable={false}
+                      disabled={!isDraft || pendingAction !== null}
+                      value={yuan ? "CNY" : "VND"}
+                      onValueChange={(next) => changeCurrency(next === "CNY" ? "CNY" : "VND")}
+                      options={CURRENCY_OPTIONS}
+                    />
+                  </FormField>
+
+                  {yuan && (isDraft || perms.canReadCosts) && (
+                    <div className="min-w-0">
+                      <FormField
+                        id="receipt-rate"
+                        label="Tỷ giá (đồng cho 1 tệ)"
+                        required={perms.canReadCosts || mode === "create"}
+                        error={fieldErrors.exchangeRate}
+                      >
+                        <Input
+                          id="receipt-rate"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={rateText}
+                          placeholder={perms.canReadCosts || mode === "create" ? "Ví dụ: 3650,5" : "Để trống để giữ tỷ giá cũ"}
+                          invalid={Boolean(fieldErrors.exchangeRate)}
+                          onChange={(event) =>
+                            setDraft((prev) => ({ ...prev, exchangeRate: event.target.value }))
+                          }
+                        />
+                      </FormField>
+                      {isDraft && rateNote ? (
+                        <p role="status" className="mt-1.5 text-[12.5px] text-[var(--warn-fg)]">{rateNote}</p>
+                      ) : isDraft && suggestedRate !== null ? (
+                        <p className="mt-1.5 text-[12.5px] text-[var(--muted)]">
+                          Lần trước: {formatRate(suggestedRate)} (phiếu {latestRate.data?.receiptCode}). Đổi tỷ giá thì mọi dòng tự tính lại.
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
                 <FormField id="receipt-note" label="Ghi chú" error={fieldErrors.note}>
                   <Textarea
                     id="receipt-note"
@@ -803,14 +908,14 @@ function ReceiptEditorBody({
                       const costRequired =
                         mode === "create" || !line.isExisting || perms.canReadCosts;
                       const lineQty = Number(line.quantity);
-                      const lineCost = Number(line.unitCostVnd.replaceAll(".", ""));
+                      const lineCost = lineCostVnd(line);
                       const subtotal =
-                        perms.canReadCosts &&
-                        line.unitCostVnd.trim() !== "" &&
-                        Number.isFinite(lineQty) &&
-                        Number.isFinite(lineCost)
+                        perms.canReadCosts && lineCost !== null && Number.isFinite(lineQty)
                           ? lineQty * lineCost
                           : null;
+                      const linePrice = parseHundredths(line.unitCostCny ?? "");
+                      const costField = yuan ? "unitCostCny" as const : "unitCostVnd" as const;
+                      const costUnit = yuan ? "tệ" : "VND";
 
                       return (
                         <li
@@ -915,28 +1020,28 @@ function ReceiptEditorBody({
                                     id={`cost-${line.variantId}`}
                                     label={
                                       costRequired
-                                        ? "Đơn giá vốn (VND)"
-                                        : "Đơn giá vốn mới (VND, để trống để giữ giá cũ)"
+                                        ? yuan ? "Giá nhập (tệ)" : "Đơn giá vốn (VND)"
+                                        : `Đơn giá vốn mới (${costUnit}, để trống để giữ giá cũ)`
                                     }
                                     required={costRequired}
-                                    error={localLineErr?.unitCostVnd}
+                                    error={localLineErr?.[costField]}
                                   >
                                     <Input
                                       id={`cost-${line.variantId}`}
                                       type="text"
-                                      inputMode="numeric"
-                                      value={line.unitCostVnd}
+                                      inputMode={yuan ? "decimal" : "numeric"}
+                                      value={line[costField] ?? ""}
                                       placeholder={
                                         costRequired ? "0" : "Giữ nguyên giá cũ"
                                       }
-                                      invalid={Boolean(localLineErr?.unitCostVnd)}
+                                      invalid={Boolean(localLineErr?.[costField])}
                                       onChange={(event) => {
                                         const value = event.target.value;
                                         setDraft((prev) => ({
                                           ...prev,
                                           lines: prev.lines.map((item) =>
                                             item.variantId === line.variantId
-                                              ? { ...item, unitCostVnd: value }
+                                              ? { ...item, [costField]: value }
                                               : item
                                           )
                                         }));
@@ -955,6 +1060,11 @@ function ReceiptEditorBody({
                                         ? formatCostVnd(subtotal)
                                         : "Chưa tính"}
                                     </strong>
+                                    {yuan && subtotal !== null && linePrice !== null && (
+                                      <span className="mt-0.5 text-[12px] tabular-nums text-[var(--muted)]">
+                                        {formatCny((lineQty * linePrice) / 100)} · mỗi cái {formatCostVnd(lineCost)}
+                                      </span>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -974,6 +1084,9 @@ function ReceiptEditorBody({
                                     <strong className="font-semibold text-[var(--fg)]">
                                       {formatCostVnd(line.unitCostVnd)}
                                     </strong>
+                                    {yuan && linePrice !== null && (
+                                      <> ({yuanPrice(linePrice / 100, doc?.document.exchangeRate)})</>
+                                    )}
                                   </span>
                                   {postedLine?.correctedUnitCostVnd != null && (
                                     <span className="tabular-nums">
@@ -1008,7 +1121,8 @@ function ReceiptEditorBody({
                                         : shortVariantId(line.variantId),
                                       quantity: postedLine.quantity,
                                       unitCostVnd:
-                                        postedLine.correctedUnitCostVnd ?? postedLine.unitCostVnd
+                                        postedLine.correctedUnitCostVnd ?? postedLine.unitCostVnd,
+                                      exchangeRate: doc?.document.exchangeRate
                                     })
                                   }
                                   className="sm:ml-auto"
@@ -1063,6 +1177,14 @@ function ReceiptEditorBody({
                   </dd>
                 </div>
 
+                {totalReceiptCny !== null && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-[var(--muted)]">Tổng tiền tệ</dt>
+                    <dd className="font-semibold tabular-nums text-[var(--fg)]">
+                      {formatCny(totalReceiptCny)}
+                    </dd>
+                  </div>
+                )}
                 {perms.canReadCosts && (
                   <div className="flex items-center justify-between gap-3 border-t border-[var(--border-soft)] pt-2.5">
                     <dt className="font-medium text-[var(--fg)]">
