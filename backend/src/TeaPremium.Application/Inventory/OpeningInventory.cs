@@ -7,7 +7,7 @@ using TeaPremium.Domain.Inventory;
 
 namespace TeaPremium.Application.Inventory;
 
-public sealed record OpeningInput(int Row, string Sku, string Quantity, string UnitCostVnd);
+public sealed record OpeningInput(int Row, string Sku, string Quantity, string UnitCostVnd, string UnitCostCny = "", string ExchangeRate = "");
 public sealed record OpeningError(string Column, string Code, string Message);
 public sealed record OpeningRow(int Row, string? Sku, Guid? VariantId, IReadOnlyList<OpeningError> Errors);
 public sealed record OpeningResult(bool DryRun, bool Committed, int ValidRows, int InvalidRows, IReadOnlyList<OpeningRow> Rows,
@@ -20,7 +20,7 @@ public sealed record OpeningResult(bool DryRun, bool Committed, int ValidRows, i
 public sealed record PreviewOpening(OpeningInput[] Lines, Guid ActorId) : IQuery<OpeningResult>;
 public sealed record ApplyOpening(OpeningInput[] Lines, Guid[] PreviewedVariants, Guid ActorId) : ICommand<OpeningResult>;
 
-internal sealed record OpeningLine(OpeningInput Input, int Quantity, long Cost, OpeningError[] Errors);
+internal sealed record OpeningLine(OpeningInput Input, int Quantity, long Cost, OpeningError[] Errors, CnyPrice? Cny = null);
 
 internal static class OpeningValidation
 {
@@ -36,12 +36,34 @@ internal static class OpeningValidation
             if (!int.TryParse(row.Quantity, NumberStyles.None, CultureInfo.InvariantCulture, out var quantity) || quantity <= 0
                 || !row.Quantity.All(char.IsAsciiDigit))
                 errors.Add(new("quantity", "invalid_quantity", "Số lượng phải là số nguyên dương trong phạm vi cho phép."));
-            if (!long.TryParse(row.UnitCostVnd, NumberStyles.None, CultureInfo.InvariantCulture, out var cost)
-                || !row.UnitCostVnd.All(char.IsAsciiDigit))
-                errors.Add(new("unit_cost_vnd", "invalid_cost", "Giá vốn phải là số nguyên VND không âm trong phạm vi cho phép."));
-            return new OpeningLine(row, quantity, cost, errors.ToArray());
+            // BR-INV-15: a yuan price and its rate replace the đồng cost; old files leave both columns out.
+            CnyPrice? yuan = null;
+            var inYuan = row.UnitCostCny.Length != 0 || row.ExchangeRate.Length != 0;
+            if (inYuan)
+            {
+                if (!TryDecimal(row.UnitCostCny, out var cny) || !CnyCosts.ValidUnitCost(cny))
+                    errors.Add(new("unit_cost_cny", "invalid_cost_cny", "Giá tệ phải là số không âm, tối đa 2 số lẻ sau dấu chấm."));
+                else if (!TryDecimal(row.ExchangeRate, out var rate) || !CnyCosts.ValidRate(rate))
+                    errors.Add(new("exchange_rate", "invalid_exchange_rate", "Dòng có giá tệ phải có tỷ giá từ 1000 đến 10000 đồng, tối đa 2 số lẻ sau dấu chấm."));
+                else yuan = new(cny, rate);
+            }
+            var cost = yuan?.UnitCostVnd ?? 0;
+            if (!inYuan || row.UnitCostVnd.Length != 0)
+            {
+                if (!long.TryParse(row.UnitCostVnd, NumberStyles.None, CultureInfo.InvariantCulture, out var typed)
+                    || !row.UnitCostVnd.All(char.IsAsciiDigit))
+                    errors.Add(new("unit_cost_vnd", "invalid_cost", "Giá vốn phải là số nguyên VND không âm trong phạm vi cho phép."));
+                else if (yuan is not null && typed != cost)
+                    errors.Add(new("unit_cost_vnd", "cost_mismatch", "Giá vốn khác giá tệ nhân tỷ giá. Hãy để trống cột giá vốn hoặc sửa lại."));
+                else cost = typed;
+            }
+            return new OpeningLine(row, quantity, cost, errors.ToArray(), yuan);
         }).ToArray();
     }
+
+    private static bool TryDecimal(string value, out decimal result) =>
+        decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result)
+            && value.All(x => char.IsAsciiDigit(x) || x == '.');
 
     public static (OpeningRow Row, StockPosting? Posting) Plan(OpeningLine line, InventoryPosition? position,
         Guid actor, Guid? reference, bool apply)
@@ -55,7 +77,7 @@ internal static class OpeningValidation
                 : new("sku", "sku_not_found", "Không tìm thấy SKU.")]), null);
 
         var error = InventoryMutation.Plan(position,
-            new StockChange("opening", line.Quantity, line.Cost, "import", reference, null, "staff", actor), out var posting);
+            new StockChange("opening", line.Quantity, line.Cost, "import", reference, null, "staff", actor, line.Cny), out var posting);
         return (new(line.Input.Row, sku, position.Variant.Id, error is null ? [] : [error switch
         {
             "opening_already_recorded" => new("sku", error, "SKU đã có biến động kho."),

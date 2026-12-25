@@ -21,7 +21,10 @@ public sealed partial class InventoryApiTests
         var createLine = LineSchema(Receipts, "post", false);
         var editLine = LineSchema(Receipts + "/{id}", "patch", true);
         AssertNumber(createLine, "quantity", true, false, 1);
-        AssertNumber(createLine, "unitCostVnd", true, false, 0);
+        // BR-INV-15: a line carries unitCostVnd or unitCostCny depending on the receipt, so neither can be required here.
+        // The payloads below prove that a line without a cost is still refused.
+        AssertNumber(createLine, "unitCostVnd", false, true, 0);
+        Assert.False(Required(createLine, "unitCostCny"));
         AssertNumber(editLine, "quantity", true, false, 1);
         AssertNumber(editLine, "unitCostVnd", false, true, 0);
         var adjustment = Request(Adjustments, "post");

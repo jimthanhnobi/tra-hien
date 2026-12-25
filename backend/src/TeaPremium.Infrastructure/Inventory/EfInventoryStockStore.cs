@@ -90,6 +90,8 @@ public sealed class EfInventoryStockStore(AppDbContext db) : IInventoryStockStor
             MovementType = change.Type,
             Quantity = change.Quantity,
             UnitCostVnd = change.UnitCostVnd,
+            UnitCostCny = change.Cny?.UnitCostCny,
+            ExchangeRate = change.Cny?.ExchangeRate,
             OnHandAfter = level.OnHand,
             RefType = change.RefType,
             RefId = change.RefId,

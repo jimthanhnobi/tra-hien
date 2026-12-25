@@ -436,6 +436,8 @@ CREATE TABLE inventory.stock_movements (
                    ('opening','receipt','sale','return_restock','adjustment','stocktake','damage','replacement_out')),
   quantity       int NOT NULL CHECK (quantity <> 0),   -- dương = vào kho, âm = ra kho
   unit_cost_vnd  bigint CHECK (unit_cost_vnd IS NULL OR unit_cost_vnd >= 0),
+  unit_cost_cny  numeric(12,2),                 -- giá tệ lúc nhập (BR-INV-15, Owner-approved 2026-12-25)
+  exchange_rate  numeric(7,2),                  -- đồng cho 1 tệ
   on_hand_after  int NOT NULL CHECK (on_hand_after >= 0),
   ref_type       text CHECK (ref_type IN ('receipt','order','return','adjustment','stocktake','import')),
   ref_id         uuid,
@@ -448,6 +450,10 @@ CREATE TABLE inventory.stock_movements (
     (movement_type IN ('opening','receipt','return_restock') AND quantity > 0) OR
     (movement_type IN ('sale','damage','replacement_out') AND quantity < 0) OR
     (movement_type IN ('adjustment','stocktake'))),
+  CONSTRAINT ck_mv_cny CHECK (
+    num_nonnulls(unit_cost_cny, exchange_rate) = 0 OR
+    (num_nonnulls(unit_cost_cny, exchange_rate, unit_cost_vnd) = 3 AND movement_type IN ('receipt','opening') AND unit_cost_cny >= 0
+     AND exchange_rate BETWEEN 1000 AND 10000 AND unit_cost_vnd = round(unit_cost_cny * exchange_rate))),
   CONSTRAINT ck_mv_reason CHECK (movement_type NOT IN ('adjustment','damage') OR length(trim(coalesce(reason,''))) >= 3)
 );
 CREATE INDEX ix_mv_variant_time ON inventory.stock_movements(variant_id, occurred_at DESC);
@@ -460,13 +466,19 @@ CREATE TABLE inventory.cost_corrections (
   movement_id         uuid NOT NULL REFERENCES inventory.stock_movements(id) ON DELETE RESTRICT,  -- movement receipt hoặc opening
   old_unit_cost_vnd   bigint NOT NULL CHECK (old_unit_cost_vnd >= 0),
   new_unit_cost_vnd   bigint NOT NULL CHECK (new_unit_cost_vnd >= 0 AND new_unit_cost_vnd <> old_unit_cost_vnd),
+  new_unit_cost_cny   numeric(12,2),            -- khi giá đúng được gõ bằng tệ (BR-INV-15)
+  new_exchange_rate   numeric(7,2),
   avg_cost_before_vnd bigint CHECK (avg_cost_before_vnd IS NULL OR avg_cost_before_vnd >= 0),
   avg_cost_after_vnd  bigint NOT NULL CHECK (avg_cost_after_vnd >= 0),
   on_hand             int NOT NULL CHECK (on_hand >= 0),
   expensed_vnd        bigint NOT NULL,          -- chênh lệch của phần đã rời kho; dương = tăng chi phí của kỳ sửa
   reason              text NOT NULL CHECK (length(trim(reason)) >= 3),
   actor_id            uuid NOT NULL,
-  occurred_at         timestamptz NOT NULL
+  occurred_at         timestamptz NOT NULL,
+  CONSTRAINT ck_cost_corrections_cny CHECK (
+    num_nonnulls(new_unit_cost_cny, new_exchange_rate) = 0 OR
+    (num_nonnulls(new_unit_cost_cny, new_exchange_rate) = 2 AND new_unit_cost_cny >= 0
+     AND new_exchange_rate BETWEEN 1000 AND 10000 AND new_unit_cost_vnd = round(new_unit_cost_cny * new_exchange_rate)))
 );
 CREATE INDEX ix_cost_corrections_variant_time ON inventory.cost_corrections(variant_id, occurred_at DESC);
 CREATE INDEX ix_cost_corrections_movement ON inventory.cost_corrections(movement_id);
@@ -477,20 +489,25 @@ CREATE TABLE inventory.receipts (
   code           text NOT NULL UNIQUE,          -- PN-261116-001
   supplier_name  text,
   note           text,
+  currency       text NOT NULL DEFAULT 'VND' CHECK (currency IN ('VND','CNY')),   -- BR-INV-15, Owner-approved 2026-12-25
+  exchange_rate  numeric(7,2),                  -- đồng cho 1 tệ, một tỷ giá cho cả phiếu
   status         text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','posted','cancelled')),
   received_at    timestamptz,
   posted_at      timestamptz,
   posted_by      uuid,
   created_by     uuid NOT NULL,
   created_at     timestamptz NOT NULL DEFAULT now(),
-  CHECK ((status = 'posted') = (posted_at IS NOT NULL))
+  CHECK ((status = 'posted') = (posted_at IS NOT NULL)),
+  CONSTRAINT ck_receipts_exchange_rate CHECK (
+    (currency = 'CNY') = (exchange_rate IS NOT NULL) AND (exchange_rate IS NULL OR exchange_rate BETWEEN 1000 AND 10000))
 );
 CREATE TABLE inventory.receipt_lines (
   id             uuid PRIMARY KEY,
   receipt_id     uuid NOT NULL REFERENCES inventory.receipts(id) ON DELETE CASCADE,
   variant_id     uuid NOT NULL REFERENCES catalog.variants(id),
   quantity       int NOT NULL CHECK (quantity > 0),
-  unit_cost_vnd  bigint NOT NULL CHECK (unit_cost_vnd >= 0),
+  unit_cost_vnd  bigint NOT NULL CHECK (unit_cost_vnd >= 0),   -- phiếu tệ: round(unit_cost_cny × exchange_rate)
+  unit_cost_cny  numeric(12,2) CHECK (unit_cost_cny IS NULL OR unit_cost_cny >= 0),
   UNIQUE (receipt_id, variant_id)
 );
 

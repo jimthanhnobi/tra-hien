@@ -297,6 +297,8 @@ public sealed class StockMovement
     public string MovementType { get; set; } = null!;
     public int Quantity { get; set; }
     public long? UnitCostVnd { get; set; }
+    public decimal? UnitCostCny { get; set; }
+    public decimal? ExchangeRate { get; set; }
     public int OnHandAfter { get; set; }
     public string? RefType { get; set; }
     public Guid? RefId { get; set; }
@@ -315,6 +317,8 @@ public sealed class CostCorrection
     public Guid MovementId { get; set; }
     public long OldUnitCostVnd { get; set; }
     public long NewUnitCostVnd { get; set; }
+    public decimal? NewUnitCostCny { get; set; }
+    public decimal? NewExchangeRate { get; set; }
     public long? AvgCostBeforeVnd { get; set; }
     public long AvgCostAfterVnd { get; set; }
     public int OnHand { get; set; }
@@ -331,6 +335,8 @@ public sealed class Receipt
     public string Code { get; set; } = null!;
     public string? SupplierName { get; set; }
     public string? Note { get; set; }
+    public string Currency { get; set; } = "VND";
+    public decimal? ExchangeRate { get; set; }
     public string Status { get; set; } = null!;
     public DateTime? ReceivedAt { get; set; }
     public DateTime? PostedAt { get; set; }
@@ -348,6 +354,7 @@ public sealed class ReceiptLine
     public Guid VariantId { get; set; }
     public int Quantity { get; set; }
     public long UnitCostVnd { get; set; }
+    public decimal? UnitCostCny { get; set; }
 }
 
 [Audited]

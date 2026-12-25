@@ -11,28 +11,33 @@ using TeaPremium.Application.Results;
 
 namespace TeaPremium.Api.Inventory;
 
+// A đồng receipt sends unitCostVnd, a yuan receipt unitCostCny; the server works out the đồng cost (BR-INV-15).
 public sealed record CreateReceiptLineRequest(Guid VariantId,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long UnitCostVnd)
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? UnitCostVnd = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? UnitCostCny = null)
 {
-    internal ReceiptLineInput ToInput() => new(VariantId, Quantity, UnitCostVnd);
+    internal ReceiptLineInput ToInput() => new(VariantId, Quantity, UnitCostVnd, UnitCostCny);
 }
 public sealed record EditReceiptLineRequest(Guid VariantId,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int Quantity,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? UnitCostVnd = null)
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? UnitCostVnd = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? UnitCostCny = null)
 {
-    internal ReceiptLineInput ToInput() => new(VariantId, Quantity, UnitCostVnd);
+    internal ReceiptLineInput ToInput() => new(VariantId, Quantity, UnitCostVnd, UnitCostCny);
 }
 
 public sealed record CreateReceiptRequest(string? SupplierName = null, string? Note = null,
-    DateTimeOffset? ReceivedAt = null, CreateReceiptLineRequest[]? Lines = null)
+    DateTimeOffset? ReceivedAt = null, CreateReceiptLineRequest[]? Lines = null,
+    string? Currency = null, [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? ExchangeRate = null)
 {
-    internal ReceiptDraft Draft => new(SupplierName, Note, ReceivedAt?.UtcDateTime, Lines?.Select(x => x.ToInput()).ToArray());
+    internal ReceiptDraft Draft => new(SupplierName, Note, ReceivedAt?.UtcDateTime, Lines?.Select(x => x.ToInput()).ToArray(), Currency, ExchangeRate);
 }
 public sealed record EditReceiptRequest(string RowVersion, string? SupplierName = null, string? Note = null,
-    DateTimeOffset? ReceivedAt = null, EditReceiptLineRequest[]? Lines = null)
+    DateTimeOffset? ReceivedAt = null, EditReceiptLineRequest[]? Lines = null,
+    string? Currency = null, [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? ExchangeRate = null)
 {
-    internal ReceiptDraft Draft => new(SupplierName, Note, ReceivedAt?.UtcDateTime, Lines?.Select(x => x.ToInput()).ToArray());
+    internal ReceiptDraft Draft => new(SupplierName, Note, ReceivedAt?.UtcDateTime, Lines?.Select(x => x.ToInput()).ToArray(), Currency, ExchangeRate);
 }
 public sealed record InventoryDocumentVersion(string RowVersion);
 public sealed record CreateStocktakeRequest(string? Note = null);
@@ -40,11 +45,17 @@ public sealed record CountStocktakeRequest(string RowVersion,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int CountedQty);
 public sealed record InventoryAdjustmentRequest(Guid VariantId,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int QuantityDelta, string Type, string Reason);
+// Exactly one way to give the right cost: unitCostVnd, or unitCostCny together with exchangeRate.
 public sealed record CostCorrectionPreviewRequest(Guid MovementId,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long UnitCostVnd);
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? UnitCostVnd = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? UnitCostCny = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? ExchangeRate = null);
 public sealed record CostCorrectionRequest(Guid MovementId,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] long ExpectedUnitCostVnd,
-    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long UnitCostVnd, string Reason);
+    string Reason,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long? UnitCostVnd = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? UnitCostCny = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] decimal? ExchangeRate = null);
 
 public static class InventoryDocumentEndpoints
 {
@@ -69,6 +80,10 @@ public static class InventoryDocumentEndpoints
         receipts.MapGet("/{id:guid}", async (Guid id, HttpContext http, IInventoryDocumentStore db, CancellationToken ct) =>
             await db.ReceiptAsync(id, false, ct) is { } doc ? Results.Ok(doc.View(Costs(http))) : Missing(http))
             .Produces<ReceiptView>().ReadErrors();
+        receipts.MapGet("/latest-exchange-rate", async (IInventoryDocumentStore db, CancellationToken ct) =>
+            Results.Ok(await db.LatestExchangeRateAsync(ct))).RequireAuthorization("costs.read")
+            .WithDescription("Rate of the newest yuan receipt that was not cancelled, as a suggestion for a new one (BR-INV-15). Fields are null when there is none.")
+            .Produces<LatestExchangeRate>().ReadErrors();
         receipts.MapPost("", async (HttpContext http, InventoryDocuments service, CancellationToken ct) =>
         {
             var (input, json) = await ReadAsync<CreateReceiptRequest>(http.Request, ct);
@@ -81,7 +96,8 @@ public static class InventoryDocumentEndpoints
             var (input, json) = await ReadAsync<EditReceiptRequest>(http.Request, ct);
             if (input is null || ExplicitNullLines(json) || input.Lines?.Any(x => x is null) == true) return Invalid("body", http);
             return Respond(await service.EditReceiptAsync(id, input.RowVersion, new(input.Draft,
-                json.TryGetProperty("supplierName", out _), json.TryGetProperty("note", out _), json.TryGetProperty("receivedAt", out _)),
+                json.TryGetProperty("supplierName", out _), json.TryGetProperty("note", out _), json.TryGetProperty("receivedAt", out _),
+                json.TryGetProperty("exchangeRate", out _)),
                 Costs(http), ct), http);
         }).Write<EditReceiptRequest, ReceiptView>();
         receipts.MapPost("/{id:guid}/post", async (Guid id, HttpContext http, InventoryDocuments service, CancellationToken ct) =>
@@ -144,13 +160,16 @@ public static class InventoryDocumentEndpoints
         corrections.MapPost("/cost-corrections/preview", async (HttpContext http, CostCorrections service, CancellationToken ct) =>
         {
             var (input, _) = await ReadAsync<CostCorrectionPreviewRequest>(http.Request, ct);
-            return input is null ? Invalid("body", http) : Respond(await service.PreviewAsync(input.MovementId, input.UnitCostVnd, ct), http);
+            if (input is null) return Invalid("body", http);
+            return TypedCost.From(input.UnitCostVnd, input.UnitCostCny, input.ExchangeRate) is { } cost
+                ? Respond(await service.PreviewAsync(input.MovementId, cost.UnitCostVnd, ct), http) : Invalid("unitCostVnd", http);
         }).Write<CostCorrectionPreviewRequest, CostCorrectionPreview>();
         corrections.MapPost("/cost-corrections", async (HttpContext http, CostCorrections service, CancellationToken ct) =>
         {
             var (input, _) = await ReadAsync<CostCorrectionRequest>(http.Request, ct);
             if (input is null) return (object)Invalid("body", http);
-            var result = await service.CorrectAsync(input.MovementId, input.ExpectedUnitCostVnd, input.UnitCostVnd, input.Reason, Actor(http), ct);
+            if (TypedCost.From(input.UnitCostVnd, input.UnitCostCny, input.ExchangeRate) is not { } cost) return Invalid("unitCostVnd", http);
+            var result = await service.CorrectAsync(input.MovementId, input.ExpectedUnitCostVnd, cost, input.Reason, Actor(http), ct);
             return result.IsSuccess ? (object)new IdempotentResponse(200, result.Value) : result.Error.ToProblem(http);
         }).Write<CostCorrectionRequest, CostCorrected>()
             .WithIdempotency(new("inventory.cost-correction.create.v1",
@@ -227,6 +246,19 @@ public static class InventoryDocumentEndpoints
         SetMinimum(nameof(CostCorrectionPreviewRequest), "unitCostVnd", "0");
         SetMinimum(nameof(CostCorrectionRequest), "unitCostVnd", "0");
         SetMinimum(nameof(CostCorrectionRequest), "expectedUnitCostVnd", "0");
+        foreach (var name in new[] { nameof(CreateReceiptLineRequest), nameof(EditReceiptLineRequest),
+            nameof(CostCorrectionPreviewRequest), nameof(CostCorrectionRequest) })
+            SetMinimum(name, "unitCostCny", "0");
+        foreach (var name in new[] { nameof(CreateReceiptRequest), nameof(EditReceiptRequest),
+            nameof(CostCorrectionPreviewRequest), nameof(CostCorrectionRequest) })
+            SetMinimum(name, "exchangeRate", "1000");
+        foreach (var name in new[] { nameof(CreateReceiptRequest), nameof(EditReceiptRequest) })
+        {
+            var currency = (OpenApiSchema)schemas[name].Properties!["currency"].CreateShallowCopy();
+            currency.Type = JsonSchemaType.String;
+            currency.Enum = [System.Text.Json.Nodes.JsonValue.Create("VND"), System.Text.Json.Nodes.JsonValue.Create("CNY")];
+            schemas[name].Properties!["currency"] = currency;
+        }
         var adjustment = schemas[nameof(InventoryAdjustmentRequest)].Properties!;
         var kind = (OpenApiSchema)adjustment["type"].CreateShallowCopy();
         kind.Enum = [System.Text.Json.Nodes.JsonValue.Create("adjustment"), System.Text.Json.Nodes.JsonValue.Create("damage")];

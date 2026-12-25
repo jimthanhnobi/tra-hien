@@ -15,6 +15,7 @@ internal static class ExpectedMigrationHistory
     internal const string ProductReviews = "202612081000_P5_07_ProductReviews";
     internal const string StockCostAndLoss = "202612241159_StockCostAndLoss";
     internal const string NamedProductSku = "202612241300_P1_05_NamedProductSku";
+    internal const string CnyPurchasePrices = "202612250421_P1_09_CnyPurchasePrices";
 
     internal static IReadOnlyList<string> Baseline { get; } =
     [
@@ -29,7 +30,7 @@ internal static class ExpectedMigrationHistory
         CrmSalesFinanceFixture.P207Head
     ];
 
-    // Frozen historical milestones through name-based product SKUs. Future migrations may only append after this prefix.
+    // Frozen historical milestones through yuan purchase prices. Future migrations may only append after this prefix.
     internal static IReadOnlyList<string> UpToContent { get; } = [.. Baseline, Content];
     internal static IReadOnlyList<string> UpToLandingPages { get; } = [.. UpToContent, LandingPages];
     internal static IReadOnlyList<string> UpToWebVitalsSamples { get; } = [.. UpToLandingPages, WebVitalsSamples];
@@ -38,7 +39,8 @@ internal static class ExpectedMigrationHistory
     internal static IReadOnlyList<string> UpToProductReviews { get; } = [.. UpToMarketingFoundation, ProductReviews];
     internal static IReadOnlyList<string> UpToStockCostAndLoss { get; } = [.. UpToProductReviews, StockCostAndLoss];
     internal static IReadOnlyList<string> UpToNamedProductSku { get; } = [.. UpToStockCostAndLoss, NamedProductSku];
-    internal static IReadOnlyList<string> FrozenMilestones => UpToNamedProductSku;
+    internal static IReadOnlyList<string> UpToCnyPurchasePrices { get; } = [.. UpToNamedProductSku, CnyPurchasePrices];
+    internal static IReadOnlyList<string> FrozenMilestones => UpToCnyPurchasePrices;
 
     private static readonly Lazy<IReadOnlyList<string>> AllDefinedLazy = new(() =>
     {

@@ -17,6 +17,16 @@ public sealed class CatalogInventoryParityTests(CatalogInventoryFixture fixture)
     private const string NamedSkuBase = "sku_base ~ '^[A-Z0-9][A-Z0-9-]{1,39}$'";
     private const string NumberedSkuBase = "sku_base ~ '^[A-Z]{2,4}-[A-Z]{2,3}-[0-9]{4,}$' AND length(sku_base) <= 40";
 
+    // BR-INV-15 added these after the P1 milestone compared here; CnyPurchasePricesMigrationTests checks them.
+    private static readonly string[] YuanColumns =
+    [
+        @"\n  unit_cost_cny  numeric\(12,2\),[^\n]*\n  exchange_rate  numeric\(7,2\),[^\n]*",
+        @"\n  CONSTRAINT ck_mv_cny CHECK \(\n[^\n]*\n[^\n]*\n[^\n]*\),",
+        @"\n  currency       text NOT NULL[^\n]*\n  exchange_rate  numeric\(7,2\),[^\n]*",
+        @",\n  CONSTRAINT ck_receipts_exchange_rate CHECK \(\n[^\n]*\)",
+        @"\n  unit_cost_cny  numeric\(12,2\) CHECK[^\n]*"
+    ];
+
     [Fact]
     public async Task NamedSkuMigrationMatchesApprovedDdlAndDownRefusesToDiscardNamedSkus()
     {
@@ -87,7 +97,12 @@ public sealed class CatalogInventoryParityTests(CatalogInventoryFixture fixture)
     private async Task<string> ReferenceAsync()
     {
         var c = await fixture.DatabaseAsync(migrate: false);
-        var ddl = (await DdlAsync()).Replace(NamedSkuBase, NumberedSkuBase, StringComparison.Ordinal);
+        var ddl = (await DdlAsync()).Replace("\r\n", "\n", StringComparison.Ordinal).Replace(NamedSkuBase, NumberedSkuBase, StringComparison.Ordinal);
+        foreach (var added in YuanColumns)
+        {
+            Assert.Single(Regex.Matches(ddl, added));
+            ddl = Regex.Replace(ddl, added, "");
+        }
         await ExecuteAsync(c, "CREATE EXTENSION IF NOT EXISTS unaccent; CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS btree_gist; CREATE SCHEMA media; CREATE SCHEMA catalog; CREATE SCHEMA inventory; CREATE SCHEMA pricing; CREATE SCHEMA content;");
         // Parse only statement boundaries from the committed DDL, never EF/model SQL.
         var statements = Regex.Matches(Regex.Replace(ddl, @"--[^\n]*", ""), @"CREATE (?:TABLE|(?:UNIQUE )?INDEX|SEQUENCE)\s+.*?;", RegexOptions.Singleline)

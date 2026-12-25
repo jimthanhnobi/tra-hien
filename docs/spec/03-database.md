@@ -67,6 +67,7 @@ platform.settings, audit_logs, outbox_messages, idempotency_keys, inbound_webhoo
 - `reservations` gắn từng `order_line`; tổng `quantity` của reservation `active` theo variant = `stock_levels.reserved` (kiểm hằng đêm).
 - Giá vốn bình quân `avg_cost_vnd` cập nhật khi nhập kho (BR-INV-05). `order_lines.unit_cost_vnd` chốt lúc xuất kho → báo cáo lãi không đổi khi giá nhập sau này thay đổi.
 - `cost_corrections` là sổ append-only ghi các lần sửa đơn giá vốn đã chốt sai (BR-INV-14, *Owner-approved 2026-12-24*); movement, phiếu nhập và đơn cũ không bị sửa.
+- Giá nhập bằng tệ (BR-INV-15, *Owner-approved 2026-12-25*, migration `202612250421_P1_09_CnyPurchasePrices`): `receipts.currency` + `exchange_rate`, `receipt_lines.unit_cost_cny`, `stock_movements.unit_cost_cny` + `exchange_rate`, `cost_corrections.new_unit_cost_cny` + `new_exchange_rate`. Không thêm bảng. CHECK buộc phiếu tệ có tỷ giá, và ở sổ kho, lần sửa giá: `giá VND = round(giá tệ × tỷ giá)`.
 
 ### 3.4 Đơn hàng
 - Snapshot đầy đủ người đặt, người nhận, địa chỉ, tên/SKU/giá → sửa sản phẩm/khách sau này không làm sai đơn cũ.
