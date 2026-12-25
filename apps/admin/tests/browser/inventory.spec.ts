@@ -1856,7 +1856,8 @@ test("nhân viên thiếu quyền không thấy nút sửa giá vốn; hộp tho
   await phone.goto(new URL(`/inventory/receipts/${receiptDraftId}`, page.url()).href);
   await phone.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
   const dialog = getModal(phone, "Sửa giá vốn đã nhập");
-  await dialog.getByLabel("Giá vốn đúng (VND)").fill("9007199254740991");
+  // The dearest cost the screen accepts (BR-INV-15).
+  await dialog.getByLabel("Giá vốn đúng (VND)").fill("99999999900");
   await dialog.getByRole("button", { name: "Tính thử" }).click();
   await expect(dialog.getByRole("region", { name: "Kết quả tính thử" })).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
