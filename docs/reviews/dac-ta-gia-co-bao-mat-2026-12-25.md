@@ -33,7 +33,7 @@ Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
 | Q2 | Khách đổi email tài khoản phải nhập mật khẩu hiện tại? Tài khoản chỉ dùng Google thì đặt mật khẩu trước. | Có |
 | Q3 | Đơn COD trên web: giới hạn số món độc bản mỗi đơn và báo nhân viên khi đơn chờ quá lâu, hay tự hủy? (`BR-CRT-09`, `BR-ORD-05`) | Tối đa 3 món độc bản mỗi đơn, báo trong tin tổng hợp sáng khi chờ quá 24 giờ, chưa tự hủy |
 | Q4 | Khi xóa dữ liệu khách, xóa thêm những trường nào? Bảng ở mục 3.5 (`BR-CRM-11`) | Theo cột "Cách xử lý" của bảng; phần chứng từ hỏi thêm tư vấn thuế và pháp lý (`G24`) |
-| Q5 | Khách vãng lai đặt bằng SĐT đã có hồ sơ: còn được điền email trống và bật nhận tin cho hồ sơ đó không? (`BR-CRT-07`, `BR-CRM-09`) Khách đã đăng nhập, chưa có đơn nào, có được ghi người giới thiệu không? (`BR-MKT-05`) | Vãng lai: không, chỉ khi hồ sơ mới tạo. Đã đăng nhập đúng tài khoản: có |
+| Q5 | Khách vãng lai đặt bằng SĐT đã có hồ sơ: còn được điền email trống và bật nhận tin cho hồ sơ đó không? (`BR-CRT-07`, `BR-CRM-09`) Khách đã đăng nhập, chưa có đơn nào đã giao, có được ghi người giới thiệu không? (`BR-MKT-05`) | Vãng lai: không, chỉ khi hồ sơ mới tạo. Đã đăng nhập đúng tài khoản: có |
 | Q6 | Ảnh của đánh giá bị từ chối giữ bao lâu? | Xóa sau 30 ngày; duyệt lại sau đó thì không còn ảnh |
 | Q7 | Ảnh khách gửi trong đánh giá không đi qua bộ tối ưu ảnh? (ngoại lệ của `BR-SEO-84`) | Có, chỉ riêng ảnh đánh giá |
 | Q8 | Web bán hàng dùng CSP có nonce như `06-infrastructure.md` mục 4 yêu cầu? Hồ sơ P3-18 từng chọn không dùng. | Có, sau khi đo tốc độ không giảm |
@@ -256,11 +256,11 @@ Không tự hủy đơn COD. Owner đã chọn chỉ giới hạn và báo nhân
 **File:** `backend/src/TeaPremium.Infrastructure/Crm/EfStoreCheckoutCustomerPort.cs`
 
 **Làm:**
-- `EnsureCustomerForWebCheckoutAsync`: chỉ gán `ReferredByCustomerId` khi hồ sơ vừa được tạo trong lần đặt này. Áp dụng cho đơn **vãng lai**. Khách đăng nhập mà `IsProfileOwnerAsync` đúng, chưa có người giới thiệu và chưa từng mua thì vẫn được gán, vì khách vừa đăng ký rồi mới đặt đơn đầu cũng có thể được giới thiệu. Ghi rõ cả hai trường hợp vào `BR-MKT-05`.
+- `EnsureCustomerForWebCheckoutAsync`: chỉ gán `ReferredByCustomerId` khi hồ sơ vừa được tạo trong lần đặt này. Áp dụng cho đơn **vãng lai**. Khách đăng nhập mà `IsProfileOwnerAsync` đúng, chưa có người giới thiệu và đủ điều kiện theo `ReferralRules.IsEligibleReferee` thì vẫn được gán, vì khách vừa đăng ký rồi mới đặt đơn đầu cũng có thể được giới thiệu. Hàm này tính theo đơn **đã giao** và theo việc đã từng được giới thiệu: đơn đầu bị hủy mà không dùng mã thì lần sau vẫn được gán; đơn đầu bị hủy mà đã dùng mã thì không, vì bản ghi `marketing.referrals` vẫn còn. Ghi rõ cả hai trường hợp vào `BR-MKT-05`.
 - `GrantCheckoutMarketingConsentAsync`: đồng ý đang là `granted` thì thoát, không ghi đè nguồn, bằng chứng, thời điểm.
 - Chỉ gọi `FillMissingEmailIfProvidedAsync` và tạo đồng ý mới khi hồ sơ vừa tạo hoặc `IsProfileOwnerAsync` đúng. Sửa `BR-CRT-07` và `BR-CRM-09`. Email đơn hàng vẫn gửi tới email ghi trên đơn như cũ.
 
-**Test:** đơn vãng lai bằng SĐT có sẵn không đổi người giới thiệu, đồng ý, email của hồ sơ; khách mới vẫn được ghi đủ; khách đăng nhập đúng tài khoản đã mở khóa vẫn cập nhật được.
+**Test:** đơn vãng lai bằng SĐT có sẵn không đổi người giới thiệu, đồng ý, email của hồ sơ; khách mới vẫn được ghi đủ; khách đăng nhập đúng tài khoản đã mở khóa vẫn cập nhật được; khách vừa đăng ký, chưa mở khóa, đặt đơn đầu có mã giới thiệu thì được ghi người giới thiệu; khách có đơn đầu không dùng mã bị hủy, đặt lại có mã thì vẫn được ghi; khách có đơn đầu đã dùng mã bị hủy, hoặc đã có đơn giao, thì trả `referral_not_eligible` như hiện nay.
 
 ### 3.4 Mã giao dịch ngân hàng được chuẩn hóa · P3
 
