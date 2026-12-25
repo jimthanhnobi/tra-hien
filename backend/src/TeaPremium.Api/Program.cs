@@ -229,6 +229,7 @@ app.MapMedia();
 app.MapCatalogReference();
 app.MapCatalog();
 app.MapProducts();
+app.MapVariantCodes();
 app.MapSalePrices();
 app.MapInventory();
 app.MapInventoryDocuments();

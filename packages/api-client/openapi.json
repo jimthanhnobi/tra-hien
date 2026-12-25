@@ -15663,6 +15663,133 @@
         ],
         "type": "object"
       },
+      "ProductLabel": {
+        "properties": {
+          "onHand": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "priceVnd": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productStatus": {
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ],
+            "type": "string"
+          },
+          "qrUrl": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "variantId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "variantStatus": {
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "variantId",
+          "productId",
+          "sku",
+          "productName",
+          "variantName",
+          "qrUrl",
+          "priceVnd",
+          "variantStatus",
+          "productStatus"
+        ],
+        "type": "object"
+      },
+      "ProductLabelRequest": {
+        "properties": {
+          "productIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "variantIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ProductLabelSheet": {
+        "properties": {
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLabel"
+            },
+            "type": "array"
+          },
+          "missingIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "storeBaseUrl": {
+            "type": "string"
+          },
+          "testAddress": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "storeBaseUrl",
+          "testAddress",
+          "labels",
+          "missingIds"
+        ],
+        "type": "object"
+      },
       "ProductMediaCreate": {
         "additionalProperties": false,
         "description": "Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields.",
@@ -22028,6 +22155,24 @@
         ],
         "type": "object"
       },
+      "StoreQrTarget": {
+        "properties": {
+          "sku": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "sku"
+        ],
+        "type": "object"
+      },
       "StoreReference": {
         "properties": {
           "name": {
@@ -23236,6 +23381,178 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "VariantLookupItem": {
+        "properties": {
+          "availability": {
+            "enum": [
+              "in_stock",
+              "out_of_stock"
+            ],
+            "type": "string"
+          },
+          "available": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "isUniquePiece": {
+            "type": "boolean"
+          },
+          "onHand": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productStatus": {
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ],
+            "type": "string"
+          },
+          "reserved": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "sku": {
+            "type": "string"
+          },
+          "variantId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "variantStatus": {
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "variantId",
+          "productId",
+          "sku",
+          "productName",
+          "variantName",
+          "isUniquePiece",
+          "variantStatus",
+          "productStatus",
+          "availability"
+        ],
+        "type": "object"
+      },
+      "VariantLookupLine": {
+        "properties": {
+          "index": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "match": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VariantLookupItem"
+              }
+            ]
+          },
+          "matchedBy": {
+            "enum": [
+              "qr",
+              "sku",
+              "name"
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "choose",
+              "not_found"
+            ],
+            "type": "string"
+          },
+          "suggestionTotal": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/VariantLookupItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "status",
+          "matchedBy",
+          "match",
+          "suggestions",
+          "suggestionTotal"
+        ],
+        "type": "object"
+      },
+      "VariantLookupRequest": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "type": "object"
+      },
+      "VariantLookupResult": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/VariantLookupLine"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
         "type": "object"
       },
       "VariantPatch": {
@@ -33432,6 +33749,66 @@
         ]
       }
     },
+    "/api/v1/admin/inventory/lookup": {
+      "post": {
+        "description": "Finds the variant meant by each pasted or scanned line (BR-INV-17); reads only. Answers keep the order of the lines. Stock numbers require inventory.write.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantLookupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantLookupResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
     "/api/v1/admin/inventory/opening-import": {
       "post": {
         "description": "Preview validates all rows. Apply requires a preview token, the same file, and the same staff identity. All rows commit together.",
@@ -39686,6 +40063,76 @@
               }
             },
             "description": "Forbidden"
+          }
+        },
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/api/v1/admin/products/labels": {
+      "post": {
+        "description": "What to print on the QR labels of up to 500 products or variants (BR-CAT-16); reads only. The server builds the address from the configured shop address. onHand requires inventory.read and inventory.write.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLabelSheet"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "tags": [
@@ -48398,6 +48845,46 @@
         ]
       }
     },
+    "/api/v1/store/qr/{code}": {
+      "get": {
+        "description": "Product page behind a printed label (BR-CAT-16). Unknown codes and products never published give the same 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreQrTarget"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "tags": [
+          "Store catalog"
+        ]
+      }
+    },
     "/api/v1/store/redirects": {
       "get": {
         "parameters": [
@@ -48929,7 +49416,13 @@
       "name": "Store settings"
     },
     {
+      "name": "Store catalog"
+    },
+    {
       "name": "Inventory"
+    },
+    {
+      "name": "Products"
     },
     {
       "name": "CustomerInteractions"
@@ -48980,9 +49473,6 @@
       "name": "Catalog"
     },
     {
-      "name": "Products"
-    },
-    {
       "name": "SalePrices"
     },
     {
@@ -48990,9 +49480,6 @@
     },
     {
       "name": "Stocktakes"
-    },
-    {
-      "name": "Store catalog"
     },
     {
       "name": "Store reviews"
