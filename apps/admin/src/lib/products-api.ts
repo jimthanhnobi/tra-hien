@@ -1,5 +1,6 @@
 import type { components, paths } from "@teapremium/api-client";
 import { AdminApi, ApiError } from "./api";
+import { xlsxFileName } from "./download";
 
 type Schemas = components["schemas"];
 export type Product = Schemas["ProductData"];
@@ -41,6 +42,13 @@ function variantPriceRange(variants?: readonly Variant[]) {
   };
 }
 
+/** The codes to copy for a product: what is for sale, or every variant when nothing is. */
+function productCodes(variants: readonly Variant[] | undefined, skuBase: string | null | undefined): { sku: string; name?: string | null }[] {
+  const active = (variants ?? []).filter((variant) => variant.status === "active");
+  const codes = (active.length > 0 ? active : variants ?? []).flatMap((variant) => (variant.sku ? [{ sku: variant.sku, name: variant.name }] : []));
+  return codes.length > 0 ? codes : skuBase ? [{ sku: skuBase }] : [];
+}
+
 export const productsKey = ["products-admin"] as const;
 export const editorKey = (id: string) => [...productsKey, "detail", id] as const;
 /** The most ids one label request takes. */
@@ -74,6 +82,18 @@ export class ProductsApi {
       body: { productIds: [...ids.productIds ?? []], variantIds: [...ids.variantIds ?? []] },
       signal
     })).data);
+  }
+
+  /** The first 500 products of the list with these filters, only their names and codes, to tick them all at once. */
+  async selection(query: NonNullable<paths["/api/v1/admin/products/selection"]["get"]["parameters"]["query"]>, signal?: AbortSignal) {
+    return required((await this.admin.client.GET("/api/v1/admin/products/selection", { params: { query }, signal })).data);
+  }
+
+  /** The chosen products as an Excel list; stock columns only for those who may see them. */
+  async exportList(productIds: readonly string[]): Promise<{ blob: Blob; fileName: string }> {
+    const { data, response } = await this.admin.client.POST("/api/v1/admin/products/export", { body: { productIds: [...productIds] }, parseAs: "blob" });
+    if (!(data instanceof Blob)) throw new ApiError(502, {});
+    return { blob: data, fileName: xlsxFileName(response.headers.get("content-disposition"), "danh-sach-san-pham.xlsx") };
   }
 
   async list(query: ProductQuery, signal?: AbortSignal) {
@@ -136,7 +156,8 @@ export class ProductsApi {
           updatedAt,
           cover: media?.find((image) => image.isCover) ?? media?.[0],
           variantsCount: variants?.length ?? 0,
-          activeCount: variants?.filter((variant) => variant.status === "active").length ?? 0
+          activeCount: variants?.filter((variant) => variant.status === "active").length ?? 0,
+          codes: productCodes(variants, skuBase)
         };
       })
     };

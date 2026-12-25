@@ -57,26 +57,66 @@ function sheetStyle(size: LabelSize, paper: LabelPaper): string {
     ? `@page{size:${width}mm ${height}mm;margin:0}.sheet{width:${width}mm;height:${height}mm}`
     // A hair less than the page, so rounding never adds an empty one.
     : `@page{size:A4 portrait;margin:0}.sheet{box-sizing:border-box;width:${A4.width}mm;height:${A4.height - 0.5}mm;padding:${(A4.height - rows * height) / 2 - 0.25}mm ${(A4.width - columns * width) / 2}mm;display:grid;grid-template-columns:repeat(${columns},${width}mm);grid-auto-rows:${height}mm;align-content:start}.sheet>div{outline:.1mm dashed #9a9a9a;outline-offset:-.05mm}.sheet>.empty{outline:0}`;
-  return `${page}body{margin:0;font:15px/1.5 'Segoe UI',Roboto,Arial,sans-serif}.sheet{overflow:hidden;break-after:page;break-inside:avoid}.sheet:last-child{break-after:auto}.sheet svg{display:block}.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid #ccc}.bar button{font:inherit;padding:6px 16px}@media print{.bar{display:none}}`;
+  return page;
 }
 
 export type LabelPrintOutcome = "printed" | "cancelled" | "blocked";
+export interface PrintOptions {
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+}
 
-/**
- * Opens a print window and fills it page by page, giving the browser a turn in between so nothing freezes.
- * Call it straight from a click, otherwise the browser blocks the window. Aborting or closing the window cancels.
- */
-export async function printLabels(pen: Pick<LabelPen, "sheetSvg" | "logoSvg">, job: LabelPrintJob, { signal, onProgress }: {
-  signal?: AbortSignal; onProgress?: (done: number, total: number) => void;
-} = {}): Promise<LabelPrintOutcome> {
+export interface PrintPages {
+  readonly title: string;
+  /** Page size and what is on a page; the window's own look is added. */
+  readonly style: string;
+  /** SVG the pages point to, put into the window once. */
+  readonly shared?: string;
+  /** Drawn one by one. The HTML must already be escaped. */
+  readonly pages: Iterable<{ html: string; items: number }>;
+  readonly total: number;
+  readonly unit: string;
+}
+
+const WINDOW_STYLE = "body{margin:0;font:15px/1.5 'Segoe UI',Roboto,Arial,sans-serif}.sheet{overflow:hidden;break-after:page;break-inside:avoid}.sheet:last-child{break-after:auto}.sheet svg{display:block}.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid #ccc}.bar button{font:inherit;padding:6px 16px}@media print{.bar{display:none}}";
+
+/** Call it straight from a click, otherwise the browser blocks the window. Aborting or closing the window cancels. */
+export function printLabels(pen: Pick<LabelPen, "sheetSvg" | "logoSvg">, job: LabelPrintJob, options?: PrintOptions): Promise<LabelPrintOutcome> {
+  return printPages({
+    title: "Tem QR Trà Tâm Giao",
+    style: sheetStyle(job.size, job.paper),
+    shared: pen.logoSvg,
+    pages: labelHtml(pen, job),
+    total: countLabels(job.labels),
+    unit: "tem"
+  }, options);
+}
+
+function* labelHtml(pen: Pick<LabelPen, "sheetSvg">, job: LabelPrintJob): Generator<{ html: string; items: number }> {
+  const drawn = new Map<LabelContent, string>();
+  for (const labels of labelPages(job)) {
+    let items = 0;
+    const html = labels.map(label => {
+      if (!label) return '<div class="empty"></div>';
+      let svg = drawn.get(label);
+      if (!svg) drawn.set(label, svg = pen.sheetSvg(job.size, label));
+      items++;
+      return `<div>${svg}</div>`;
+    }).join("");
+    yield { html, items };
+  }
+}
+
+/** Opens a print window and fills it page by page, giving the browser a turn in between so nothing freezes. */
+export async function printPages({ title, style: pageStyle, shared = "", pages, total, unit }: PrintPages, { signal, onProgress }: PrintOptions = {}): Promise<LabelPrintOutcome> {
   const popup = window.open("", "_blank", "popup,width=760,height=720");
   if (!popup) return "blocked";
   popup.opener = null;
   const { document: page } = popup;
   page.documentElement.lang = "vi";
-  page.title = "Tem QR Trà Tâm Giao";
+  page.title = title;
   const style = page.createElement("style");
-  style.textContent = sheetStyle(job.size, job.paper);
+  style.textContent = pageStyle + WINDOW_STYLE;
   page.head.append(style);
   const bar = page.createElement("div");
   bar.className = "bar";
@@ -89,16 +129,14 @@ export async function printLabels(pen: Pick<LabelPen, "sheetSvg" | "logoSvg">, j
   bar.append(status, button);
   const sheets = page.createElement("main");
   const logo = page.createElement("div");
-  logo.innerHTML = pen.logoSvg;
+  logo.innerHTML = shared;
   page.body.replaceChildren(bar, logo, sheets);
 
-  const total = countLabels(job.labels);
-  const drawn = new Map<LabelContent, string>();
   let done = 0;
   // A phone slows down the timers of the tab behind, a closed window has none: whichever comes first.
   const turn = () => new Promise<void>(resolve => { window.setTimeout(resolve, 0); if (!popup.closed) popup.setTimeout(resolve, 0); });
   const report = async () => {
-    status.textContent = `Đang vẽ tem ${done}/${total}…`;
+    status.textContent = `Đang vẽ ${unit} ${done}/${total}…`;
     onProgress?.(done, total);
     await turn();
     return !popup.closed && !signal?.aborted;
@@ -107,17 +145,12 @@ export async function printLabels(pen: Pick<LabelPen, "sheetSvg" | "logoSvg">, j
   try {
     let live = await report();
     let since = performance.now();
-    for (const labels of labelPages(job)) {
+    for (const { html, items } of pages) {
       if (!live) break;
       const sheet = page.createElement("section");
       sheet.className = "sheet";
-      sheet.innerHTML = labels.map(label => {
-        if (!label) return '<div class="empty"></div>';
-        let svg = drawn.get(label);
-        if (!svg) drawn.set(label, svg = pen.sheetSvg(job.size, label));
-        done++;
-        return `<div>${svg}</div>`;
-      }).join("");
+      sheet.innerHTML = html;
+      done += items;
       sheets.append(sheet);
       if (performance.now() - since < 40) continue;
       live = await report();
@@ -135,7 +168,7 @@ export async function printLabels(pen: Pick<LabelPen, "sheetSvg" | "logoSvg">, j
     throw error;
   }
   if (popup.closed) return "cancelled";
-  status.textContent = `Đã vẽ xong ${total} tem. Trong hộp in, để Tỷ lệ 100% và Lề: Không.`;
+  status.textContent = `Đã vẽ xong ${total} ${unit}. Trong hộp in, để Tỷ lệ 100% và Lề: Không.`;
   button.textContent = "In lại";
   button.onclick = () => popup.print();
   popup.focus();

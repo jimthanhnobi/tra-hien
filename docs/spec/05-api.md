@@ -139,6 +139,8 @@ Tạo thêm owner (không bắt buộc) dùng POST `admin/staff` với `roles=["
 | GET | `admin/products?q=&status=&type=&category=&material=&artisan=&stock=low\|out\|in` | `catalog.read` |
 | GET | `admin/products/insights?ids=` (tối đa 100: giá sau giảm, tồn kho theo quyền kho, điểm SEO từ lần chấm gần nhất, tổng số theo mức) | `catalog.read` |
 | POST | `admin/products/labels` `{productIds?, variantIds?}` (tối đa 500 mã, chỉ đọc) → `{storeBaseUrl, testAddress, labels[], missingIds[]}` (BR-CAT-16, *Owner-approved 2026-12-25*) | `catalog.read`; `onHand` cần thêm `inventory.read` + `inventory.write` |
+| GET | `admin/products/selection?q=&status=&type=&category=&material=&artisan=&stock=` → `{items[{id, name, codes[{sku, name}]}], totalItems}`: 500 sản phẩm đầu của danh sách cùng bộ lọc, cùng thứ tự (BR-CAT-17, *Owner-approved 2026-12-25*) | `catalog.read`; `stock=low` cần `inventory.write` |
+| POST | `admin/products/export` `{productIds[]}` (1–500, chỉ đọc) → xlsx, `no-store` (BR-CAT-17, *Owner-approved 2026-12-25*) | `catalog.read`; cột tồn cần `inventory.read` + `inventory.write` |
 | POST | `admin/products` `{productTypeId, name, ...}` → tạo draft + 1 variant mặc định | `catalog.write` |
 | GET/PATCH | `admin/products/{id}` (thông tin, thuộc tính, danh mục, SEO, quan hệ) | `catalog.read`/`write` |
 | POST | `admin/products/{id}/publish` → 200 kèm warnings[] (thin_description_noindex) hoặc 422 publish_requirements_not_met kèm **toàn bộ** lỗi BR-CAT-04; metadata không nới | `catalog.publish` |

@@ -108,7 +108,7 @@ export function ProductTableDesign({ design, hiddenIds }: {
       ariaLabel="Thiết kế bảng"
       className="w-[312px] p-3.5"
       trigger={
-        <Button variant="outline" size="sm" aria-label="Thiết kế bảng">
+        <Button variant="outline" size="md" aria-label="Thiết kế bảng">
           <SlidersHorizontal size={14} aria-hidden="true" />
           <span>Thiết kế bảng</span>
         </Button>

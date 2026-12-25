@@ -88,8 +88,8 @@ public sealed class ProductOutboxContractTests(PlatformDatabaseFixture fixture) 
         var all = document.RootElement.GetProperty("paths");
         var paths = all.EnumerateObject().Where(p => p.Name.StartsWith(ProductApiTests.Root, StringComparison.Ordinal)).ToArray();
         var existing = paths.Where(p => p.Name != ProductApiTests.Root + "/import").ToArray();
-        Assert.Equal(13, existing.Length);
-        Assert.Equal(18, existing.Sum(p => p.Value.EnumerateObject().Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete")));
+        Assert.Equal(15, existing.Length);
+        Assert.Equal(20, existing.Sum(p => p.Value.EnumerateObject().Count(o => o.Name is "get" or "post" or "patch" or "put" or "delete")));
         var import = Assert.Single(Assert.Single(paths, p => p.Name == ProductApiTests.Root + "/import").Value.EnumerateObject());
         Assert.Equal("post", import.Name);
         var mode = Assert.Single(import.Value.GetProperty("parameters").EnumerateArray());

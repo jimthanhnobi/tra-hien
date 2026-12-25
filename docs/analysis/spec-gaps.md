@@ -258,7 +258,7 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 
 | Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
 |---|---|---|---|---|
-| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `OWNER_APPROVED` (25/12/2026): chọn A, không làm nút xuất Excel |
+| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `SUPERSEDED` (25/12/2026): trước đó Owner chọn A, không làm nút xuất Excel. Cùng ngày Owner yêu cầu trực tiếp chọn nhiều sản phẩm và xuất file, nên làm theo B: `FR-CAT-13`, `BR-CAT-17` |
 
 ## Ngân sách JS của trang giao dịch (`25/12/2026`)
 
@@ -301,3 +301,5 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-INV-SCAN-COUNT-01` | `DESIGN_RISK` | "Mỗi lần quét cộng 1" cộng vào số đếm đã lưu; tồn hệ thống được chụp lại ở lần lưu cuối của món (`BR-INV-10`). Bán hàng xen giữa lúc quét cùng một món có thể làm lệch 1 cái. | A (đang dùng): lưu ngay từng lần để không mất số khi tắt máy. B: đếm tạm trên máy, bấm lưu một lần khi xong; tắt máy giữa chừng thì mất. | `PROPOSED` |
 | `GAP-INV-SCAN-AUTOSAVE-01` | `MISSING_CONTRACT` | Owner chưa nói quét món kế tiếp khi đã gõ số nhưng chưa bấm lưu thì sao. | A (đang dùng): lưu số vừa gõ rồi mới mở món kế tiếp. B: hỏi lại mỗi lần. | `PROPOSED` |
 | `GAP-INV-SCAN-BULKADJ-01` | `MISSING_CONTRACT` | Owner muốn làm nhanh nhiều món; điều chỉnh bắt buộc có lý do (`BR-INV-08`). | A (đang dùng): dán nhiều món vào danh sách chờ, ghi từng món với lý do riêng. B: một lý do chung cho cả danh sách, cần API ghi hàng loạt trong một giao dịch. | `PROPOSED` |
+| `GAP-QR-EXPORT-IMAGE-01` | `MISSING_CONTRACT` | Owner muốn file xuất có mã QR để in. Phần ghi xlsx hiện có chỉ ghi chữ và số; máy chủ không có thư viện vẽ QR. | A (đang dùng): Excel có địa chỉ QR, còn hình QR nằm ở danh sách A4 để in hoặc lưu PDF. B: thêm phần vẽ QR và chèn ảnh vào Excel trên máy chủ. | `PROPOSED` |
+| `GAP-QR-EXPORT-STATUS-01` | `MISSING_CONTRACT` | Owner chưa nói Excel có gồm hàng chưa bán, ngừng bán không. | A (đang dùng): xuất đúng những gì đã tích, có cột trạng thái, gồm cả biến thể ngừng bán. B: chỉ hàng đang bán. | `PROPOSED` |
