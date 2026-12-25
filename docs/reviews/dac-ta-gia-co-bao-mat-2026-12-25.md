@@ -1,6 +1,6 @@
 # Đặc tả gia cố bảo mật Trà Hiên V2
 
-- **Ngày:** 25/12/2026 · **Trạng thái:** 15 quyết định ở mục 3 đã `OWNER_APPROVED` ngày 25/12/2026, chưa code
+- **Ngày:** 25/12/2026 · **Trạng thái:** Q1 đến Q15 đã `OWNER_APPROVED`, Q16 đến Q19 do người viết spec chốt theo ủy quyền của Owner, cùng ngày 25/12/2026; chưa code
 - **Code đã đọc:** `main` tại `74b3e8d` và PR #113 tại `eddd463`. Mọi đường dẫn và tên hàm dưới đây lấy theo PR #113.
 - **Phạm vi:** kho, đơn hàng, tài khoản, web bán hàng, trang quản trị, máy chủ, GitHub.
 - **Người đọc:** người code và test phần này.
@@ -14,9 +14,9 @@ Kết quả đến từ việc đọc code, chưa chạy thử tấn công. Mụ
 ## 2. Trước khi bắt đầu
 
 1. **Chờ PR #113 merge vào `main`**, rồi mới tạo nhánh từ `main`. Nhiều file và test nhắc ở đây chỉ có trong PR đó.
-2. Mỗi gói ở mục 4 là **một nhánh và một PR**. Làm theo thứ tự gói; gói 5 và 7 độc lập; gói 6 độc lập trừ mục 6.5 và 6.6, cần lệnh ở mục 1.4.
+2. Mỗi gói ở mục 4 là **một nhánh và một PR**. Làm theo thứ tự gói; gói 5, 7 và 8 độc lập; gói 6 độc lập trừ mục 6.5 và 6.6, cần lệnh ở mục 1.4.
 3. Đọc `AGENTS.md` và `docs/WORKFLOW.md`. Tất cả các gói thuộc **Tier A**, nên cần người soát độc lập trước khi publish.
-4. Mã **Q1 đến Q15** ở tiêu đề mỗi mục trỏ tới quyết định của Owner ở mục 3. Tất cả đã được duyệt, không phải chờ. Riêng Q8 và Q10 có điều kiện, xem cột "Quyết định".
+4. Mã **Q** ở tiêu đề mỗi mục trỏ tới quyết định của Owner ở mục 3. Tất cả đã chốt, không phải chờ. Riêng Q8 và Q10 có điều kiện, xem cột "Quyết định".
 5. Owner đã cho sửa `docs/spec/` đúng theo các quyết định này. Sửa trong cùng PR với code, chỉ ở dòng quy tắc được nêu. Muốn đổi thêm chỗ khác thì hỏi Owner.
 6. Đổi API thì chạy `./scripts/verify-linux.ps1 -Mode api -WriteBack` để sinh lại `packages/api-client`, rồi cập nhật test trong `backend/tests/TeaPremium.IntegrationTests/OpenApi/`.
 7. Thêm migration thì tạo file mới có `Down`, cập nhật `docs/spec/schema.sql`, `docs/spec/03-database.md` và `ExpectedMigrationHistory.cs`. Không sửa migration cũ.
@@ -25,7 +25,7 @@ Kết quả đến từ việc đọc code, chưa chạy thử tấn công. Mụ
 
 ## 3. Quyết định của Owner
 
-Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
+Q1 đến Q15: Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
 
 | Mã | Nội dung | Quyết định |
 |---|---|---|
@@ -45,6 +45,15 @@ Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
 | Q14 | Màn Cảnh báo kho hiện cả lệch số đang giữ? | Có |
 | Q15 | Đồng ý thêm vào spec các quy định mới: giới hạn số lần gọi ở mục 3.2 và 5.3d (`02-architecture.md` mục 6), mã chống ghi trùng bắt buộc ở mục 7.1 (`05-api.md`), tin Telegram và thư báo mới ở mục 1.3 và 2.1 (`BR-PLT-03`)? | Có |
 
+Bốn câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. Ngày 25/12/2026 Owner giao người viết spec tự chọn cách hợp lý cho phần logic kho, web và thiết kế rồi ghi rõ, riêng phần dữ liệu cá nhân thì theo luật Việt Nam hiện hành và bảo mật. Các câu dưới đây chốt theo đó, Owner không duyệt từng câu:
+
+| Mã | Nội dung | Quyết định và lý do |
+|---|---|---|
+| Q16 | Từ chối hoàn tiền có ngày sớm hơn ngày giao hàng? (`BR-PAY-07`) | Có, với hoàn do trả hàng và điều chỉnh; hoàn cùng ngày giao vẫn được. Lý do: hoàn tiền không sửa được, gõ nhầm năm làm sai doanh thu hai kỳ |
+| Q17 | Làm sao để nhập lại tệp khách cũ không tạo lại người đã xóa, đã gộp hoặc đã đổi SĐT? (`BR-CRM-03`, `BR-CRM-11`, `05-api.md`, `06-infrastructure.md` mục 8) | **Người đã yêu cầu xóa:** không giữ lại gì, kể cả dấu mã hóa của SĐT; chặn bằng bước xác nhận khi nhập tệp. **Người đã gộp hoặc đổi SĐT:** lưu dấu mã hóa của số cũ, xóa cùng lúc khi khách yêu cầu xóa. Lý do và căn cứ luật ở mục 8.5 |
+| Q18 | Đổi các API ở mục 8.1, 8.3, 8.6 và thêm giới hạn báo cáo nặng ở mục 8.9? (`05-api.md`, `02-architecture.md` mục 6) | Có. Lý do: ghi trùng tiền và ghi đè dữ liệu chỉ chặn chắc được ở máy chủ |
+| Q19 | Trần cho một khoản chi phí là bao nhiêu? | 100 tỷ đồng. Lý do: cao hơn nhiều so với chi phí thật của shop, chỉ để chặn gõ nhầm và tràn số |
+
 ## 4. Các gói việc
 
 | Gói | Nội dung | Phần code | Migration |
@@ -56,6 +65,7 @@ Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
 | 5 | Web bán hàng | Web, một phần backend | Không |
 | 6 | Máy chủ, GitHub, sao lưu | `infra/`, `.github/`, tài liệu | Không |
 | 7 | Kho | Backend, admin | Không |
+| 8 | Thao tác nhân viên, nhập tệp, báo cáo | Backend, admin | Có, ở mục 8.5 phần 2 |
 
 ---
 
@@ -499,6 +509,18 @@ Khôi phục bản cũ cũng đưa vai trò, mật khẩu và trạng thái khó
 - **Thư viện npm** (P3): thêm `pnpm audit --prod --audit-level high` vào đường phát hành. Owner bật Dependabot security updates trong cài đặt GitHub.
 - **Dọn dữ liệu cũ** (Q10): ghi `DataRetention__DeletionEnabled` vào file mẫu cấu hình và hướng dẫn, mặc định **tắt**. Chỉ bật khi tư vấn pháp lý đã chốt thời hạn (`G24`). Trước khi bật, chạy chế độ đếm và đưa Owner xem số dòng.
 
+### 6.8 CI chặn bí mật lọt vào repo · P3
+
+Repo đang công khai. Bước kiểm tên file bí mật nằm trong `check-golive-repo.sh`, hiện chỉ chạy tay. Chưa có bước nào quét mật khẩu hay token nằm trong nội dung file.
+
+**Làm:**
+- Tách phần kiểm tên file trong `infra/release/check-golive-repo.sh` thành script riêng, gọi lại từ script cũ, và chạy trong job `scope` của `.github/workflows/ci.yml` cho **mọi** loại thay đổi, kể cả chỉ sửa tài liệu.
+- Thêm bước quét nội dung bằng `gitleaks`, ghim phiên bản và mã SHA-256. Mật khẩu giả trong test đưa vào danh sách bỏ qua theo từng dòng cụ thể, không bỏ qua cả thư mục.
+- Quét toàn bộ lịch sử Git một lần. Có bí mật thật thì đổi bí mật đó trước, rồi mới bàn chuyện lịch sử. Không đưa kết quả quét lên repo.
+- **Owner tự bật trên GitHub:** secret scanning và push protection.
+
+**Test:** nhánh thử có file `.env` hoặc chuỗi giả dạng khóa thì CI đỏ; file `.example` vẫn qua.
+
 ---
 
 ## Gói 7. Kho
@@ -552,6 +574,157 @@ Thêm một test bảng chạy qua **mọi** API kho với ba vai trò và một
 
 ---
 
+## Gói 8. Thao tác nhân viên, nhập tệp và báo cáo
+
+Phần này không phải lỗ hổng cho người ngoài. Đây là các chỗ nhân viên làm đúng thao tác mà dữ liệu vẫn có thể sai: ghi trùng, đè nhau, rơi sai kỳ.
+
+**Quy ước "chưa rõ kết quả"** dùng cho cả gói: yêu cầu ghi bị mất phản hồi (`isLostAnswer` trong `apps/admin/src/lib/lost-answer.ts`) thì màn hình không được báo "thất bại". Phải ghi "Chưa rõ đã lưu hay chưa", tải lại danh sách liên quan, và bắt người dùng đối chiếu trước khi gửi lại.
+
+### 8.1 Không ghi thu tiền hai lần từ màn hình đã cũ · P2 · Q18
+
+Đơn còn phải thu 500.000đ, hai nhân viên cùng mở. Người thứ nhất ghi thu 500.000đ; form của người thứ hai vẫn điền sẵn 500.000đ và bấm ghi. Hai lần có mã chống ghi trùng khác nhau, tiền mặt lại không có mã giao dịch, nên hệ thống nhận cả hai.
+
+**File:** `RecordOrderPayment` trong `backend/src/TeaPremium.Application/Payments/PaymentUseCases.cs`, `apps/admin/src/components/orders/order-payments.tsx`
+
+**Làm:**
+- API nhận thêm hai trường bắt buộc, lấy từ số màn hình đang hiện: `expectedPaidVnd` (đã thu) và `expectedRemainingVnd` (còn phải thu). Cần cả hai: đơn đã hủy hoặc đã thu đủ luôn có số còn phải thu bằng 0, nên chỉ so số đó thì không chặn được ghi trùng; số còn phải thu bắt trường hợp tổng đơn vừa bị sửa.
+- Sau khi khóa đơn, so với `ConfirmedPaidVnd` và `RemainingToPayVnd` tính từ sổ thu. Một trong hai lệch thì trả 409 `payment_remaining_changed` và không ghi gì.
+- Form tải lại đơn khi mở. Gặp 409 thì hiện số mới, giữ nội dung đã gõ, để người dùng tự bấm lại.
+- Vẫn cho thu thừa có chủ ý: số tiền lớn hơn số còn thu thì hiện `ConfirmDialog` ghi rõ số thừa. Với đơn đã hủy hoặc giao thất bại thì ghi "Khoản này sẽ cần hoàn lại cho khách".
+
+**Test:** hai yêu cầu khác mã, cùng số đang hiện, gửi song song: một thành công, một nhận 409, chỉ có một dòng thu; làm lại trên đơn đã hủy cũng chỉ một dòng; gửi lại cùng mã vẫn trả kết quả cũ; thu thừa sau khi xác nhận vẫn được.
+
+### 8.2 Ngày hoàn tiền không sớm hơn ngày giao · P2 · Q16
+
+Hệ thống chỉ chặn ngày hoàn ở tương lai. Đơn 1.000.000đ giao ngày 10/12/2026, hoàn 300.000đ ngày 20/12/2026 nhưng gõ nhầm năm 2025: doanh thu tháng 12/2026 cao hơn thật 300.000đ, tháng 12/2025 bị trừ 300.000đ. Mọi báo cáo sai giống nhau nên đối chiếu không ra, và không có cách sửa vì hoàn tiền chỉ ghi thêm.
+
+**File:** `CreateOrderRefund` trong `backend/src/TeaPremium.Application/Payments/PaymentUseCases.cs`
+
+**Làm:**
+- Với `return` và `adjustment`, từ chối 422 `refunded_at_before_delivery` khi **ngày theo giờ Việt Nam** của `RefundedAt` sớm hơn ngày giao. Hoàn cùng ngày giao vẫn được. Không áp dụng cho `overpayment` và `cancellation`.
+- Form báo lỗi ngay tại ô ngày. Thêm một câu vào `BR-PAY-07`.
+- Dữ liệu cũ: chạy câu lệnh **chỉ đọc** liệt kê khoản hoàn sai ngày, đưa Owner xem. Không tự sửa.
+
+**Test:** hoàn trước ngày giao trả 422 và không thêm dòng; hoàn cùng ngày được, kể cả sát 0 giờ Việt Nam; hai loại không áp dụng vẫn như cũ. `PaymentVoidAndRefundTests.cs` đang dùng ngày cố định, cần chỉnh dữ liệu mẫu.
+
+### 8.3 Tạo chi phí không bị ghi hai lần · P2 · Q18
+
+`POST admin/expenses` chưa có mã chống ghi trùng. Máy chủ đã ghi mà mất phản hồi, người dùng bấm Lưu lại thì có hai khoản, lãi ròng thấp hơn thật.
+
+**File:** `backend/src/TeaPremium.Api/Finance/ExpenseEndpoints.cs`, `apps/admin/src/components/finance/expenses-tab.tsx`
+
+**Làm:**
+- Bắt buộc `Idempotency-Key`, theo mẫu `copy-from-month` trong cùng file. Thêm `[idem]` vào `05-api.md`.
+- Phản hồi được lưu để phát lại không được chứa mô tả. Vì vậy API trả `{id, rowVersion}` thay cho cả `ExpenseView`; form ghép với nội dung vừa gửi để hiện danh sách "vừa tạo".
+- Form giữ nguyên mã khi gửi lại **cùng nội dung**; sửa nội dung thì tạo mã mới.
+- Bỏ mã cố định `00000000-0000-4000-8000-000000000000` trong `generateIdempotencyKey`. Trình duyệt không tạo được mã thì báo lỗi, không gửi.
+
+**Test:** gửi hai lần cùng mã chỉ có một dòng; thiếu mã bị từ chối; dữ liệu lưu để phát lại không có mô tả; người chỉ có `marketing.spend` vẫn tạo được.
+
+### 8.4 Nhập tệp bị mất phản hồi · P2
+
+- **Sản phẩm:** mỗi nhóm lưu riêng. Rớt mạng giữa chừng thì các nhóm trước đã lưu, màn hình chỉ báo lỗi. Nhập lại thì dòng trống cả slug và SKU tạo thêm bản nháp trùng.
+- **Khách:** cả tệp lưu một lần. Đã lưu mà mất phản hồi, nhập lại thì khách có SĐT được bỏ qua, khách **chỉ có Zalo** bị tạo trùng.
+
+**File:** `product-import-panel.tsx`, `customer-import-panel.tsx`, `backend/src/TeaPremium.Api/Catalog/ProductImportEndpoint.cs`, `backend/src/TeaPremium.Application/Catalog/ProductImport.cs`
+
+**Làm:**
+- Hai màn dùng quy ước "chưa rõ kết quả", kèm link tới danh sách bản nháp hoặc danh sách khách, và luôn làm mới danh sách.
+- Chạy thử sản phẩm thêm cảnh báo `name_already_in_catalog` cho nhóm trống slug có tên trùng sản phẩm đã có.
+- Yêu cầu bị hủy giữa chừng: máy chủ ghi log số nhóm đã lưu và mã tra cứu, không ghi tên sản phẩm.
+- Nhóm lỗi lạ: log thêm loại lỗi và `SqlState`. Hiện log không có nguyên nhân.
+
+**Test:** hủy yêu cầu sau nhóm 1, chạy thử lại phải cảnh báo đúng nhóm 1; giả lập lỗi mạng ở hai màn, phải thấy câu đối chiếu và danh sách được tải lại.
+
+### 8.5 Nhập khách cũ không làm sống lại người đã xóa · P2 · Q17
+
+Import dò trùng theo SĐT đang lưu. Hồ sơ đã xóa dữ liệu hoặc đã gộp không còn SĐT, nên nhập lại tệp cũ sẽ tạo hồ sơ mới đủ tên, SĐT, ghi chú. Người đã gộp mà từng yêu cầu ngừng liên hệ cũng có thêm một hồ sơ ở trạng thái được liên hệ.
+
+**Vì sao không lưu dấu SĐT của người đã xóa.** Cách dễ nhất là giữ một dấu mã hóa một chiều (HMAC) để nhận ra số cũ. Nhưng shop giữ khóa thì thử từng số là dò ra được người, nên dấu đó nhiều khả năng vẫn là dữ liệu cá nhân. Người viết spec không thấy ngoại lệ nào rõ ràng cho phép giữ nó sau khi khách yêu cầu xóa, nên chọn cách chặt hơn.
+
+**Làm, phần 1: người đã yêu cầu xóa**
+- Hộp thoại xóa dữ liệu nhắc: "Xóa người này khỏi mọi tệp khách cũ đang giữ." Tệp cũ cũng là dữ liệu của khách, nên đây là một phần của việc xóa, không chỉ để tránh nhập lại.
+- Từng có yêu cầu xóa thì màn nhập khách hiện ô phải tích: "Tệp này đã bỏ những người yêu cầu xóa dữ liệu (N người, gần nhất ngày …)". N là số `customer_id` khác nhau trong `crm.data_requests` có `request_type = 'erase'` và `status = 'completed'`, ngày lấy theo `completed_at`; bảng này còn chứa loại yêu cầu khác nên phải lọc. Không hiện tên hay SĐT.
+- Máy chủ cũng kiểm: nhập thật mà thiếu xác nhận thì trả 422 `erased_customers_confirmation_required` và không ghi gì. Chạy thử không cần xác nhận. Gửi xác nhận bằng tham số trên URL như `dryRun`, vì `ReadUploadAsync` từ chối mọi trường ngoài `file`.
+- Thêm vào hướng dẫn vận hành: trả lời khách trong **2 ngày làm việc**, xóa xong trong **20 ngày**, gia hạn tối đa một lần và không quá 20 ngày, có báo lý do. Dữ liệu nằm ở dịch vụ ngoài phải nhờ họ xóa thì thời hạn là 30 ngày.
+- `BR-CRM-11` đang chặn xóa khi còn đơn mở, đổi trả mở hoặc COD chưa đối soát. Gặp trường hợp này phải báo khách lý do chưa xóa được, và xóa ngay khi hết vướng.
+
+**Làm, phần 2: người đã gộp hoặc đổi SĐT** (khách chưa yêu cầu xóa)
+- Lưu HMAC-SHA256 của số cũ vào bảng riêng, gắn với hồ sơ đang dùng, kèm ngày và phiên bản khóa. Khóa là bí mật riêng trên máy chủ, không nằm trong database, thêm vào bảng ở mục 6.6. Khóa **không xoay định kỳ**, vì không còn số gốc để tính lại; buộc phải đổi do lộ khóa thì giữ khóa cũ để đối chiếu. Sửa dòng xoay secret mỗi 6 tháng trong `06-infrastructure.md`, thêm ngoại lệ cho khóa này.
+- Import gặp số trùng dấu thì bỏ qua với mã `phone_needs_review`: "Dòng này cần kiểm tra lại với khách trước khi thêm". Số cũ gõ nhầm có thể là của khách khác, nên nhân viên vẫn tạo tay được sau khi xác nhận.
+- Khách yêu cầu xóa thì xóa luôn mọi dấu của hồ sơ đó và các hồ sơ đã gộp vào nó, trong cùng transaction.
+- Khách tự đăng ký hoặc tự đặt hàng vẫn bình thường. Số đã đổi trước khi có tính năng này không điền bù được.
+
+**Test:** xóa một khách rồi nhập thật khi chưa xác nhận: 422, không có hồ sơ mới; gộp hoặc đổi SĐT rồi nhập lại tệp cũ: dòng đó bị bỏ qua; xóa khách đã gộp: bảng dấu không còn dòng nào của khách; bảng dấu không chứa SĐT gốc; có yêu cầu rút đồng ý thì N không tăng; đổi khóa thì dấu cũ vẫn nhận ra; tạo tay và tự đặt hàng vẫn được.
+
+**Căn cứ luật** (tra ngày 25/12/2026, chưa có luật sư xác nhận, `G24` vẫn mở):
+
+| Quy định | Nội dung dùng ở đây |
+|---|---|
+| Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, hiệu lực 01/01/2026: [Điều 2](https://hethongphapluat.com/luat-bao-ve-du-lieu-ca-nhan-2025/dieu-2) khoản 1, 11 | Thông tin giúp xác định một người là dữ liệu cá nhân; chỉ khi không còn giúp xác định được ai thì mới coi là đã khử nhận dạng |
+| [Điều 3](https://hethongphapluat.com/luat-bao-ve-du-lieu-ca-nhan-2025/dieu-3) khoản 2, 3 | Xử lý đúng mục đích, lưu trong thời gian phù hợp với mục đích |
+| [Điều 12](https://hethongphapluat.com/luat-bao-ve-du-lieu-ca-nhan-2025/dieu-12) khoản 1 | Dữ liệu đã mã hóa vẫn là dữ liệu cá nhân |
+| [Điều 14](https://hethongphapluat.com/luat-bao-ve-du-lieu-ca-nhan-2025/dieu-14) khoản 1 đến 5 | Phải xóa khi khách yêu cầu, trừ các trường hợp ở Điều 19 hoặc khi việc xóa trái khoản 3 Điều 4; phải ngăn khôi phục trái phép; có lý do chính đáng không xóa được thì phải báo khách |
+| [Nghị định 356/2025/NĐ-CP](https://luatvietnam.vn/dan-su/nghi-dinh-356-2025-nd-cp-quy-dinh-chi-tiet-luat-bao-ve-du-lieu-ca-nhan-422896-d1.html), Điều 3 khoản 7 và Điều 5 khoản 4 | SĐT là dữ liệu cá nhân cơ bản; các thời hạn trả lời và xóa nêu ở phần 1 |
+
+- Đọc từ trang tra cứu luật, chưa đối chiếu Công báo. Chưa đọc được nguyên văn phần lớn Nghị định 356 từ Điều 6 trở đi, và chưa đọc nguyên văn quy định xử phạt.
+- Nghị định 356 thay Nghị định 13/2023 từ 01/01/2026. `05-api.md` mục 3 còn nhắc Nghị định 13/2023, sửa câu đó khi làm gói này. Mốc 72 giờ trong hồ sơ cũ `p2-12-implementation.md` không dùng nữa.
+
+### 8.6 Người lưu sau không đè người lưu trước · P2 · Q18
+
+| Nơi | Hiện nay | Làm |
+|---|---|---|
+| Tương tác với khách (`InteractionEndpoints.cs`, `buildPatchInteractionPayload`) | Chỉ đổi giờ hẹn vẫn gửi cả nội dung cũ, xóa phần người khác vừa thêm | Chỉ gửi trường đã đổi; API trả và bắt buộc `rowVersion`, lệch thì 409 |
+| Sản phẩm của chiến dịch (`CampaignEndpoints.cs`, `campaigns-tab.tsx`) | Màn hình gửi `rowVersion` mới nhất cùng danh sách cũ; API nhận cả khi thiếu | Giữ `rowVersion` từ lúc bắt đầu chọn; API bắt buộc trường này |
+| Link theo dõi (`TrackingLinkEndpoints.cs`) | Không kiểm phiên bản, có thể đè trang đích của mã QR đã in | Form gửi kèm giá trị ban đầu của `targetPath`, `channel`, `label`, `expiresAt`; API so sau khi khóa dòng, lệch thì 409 |
+
+Tương tác và chiến dịch dùng cách `xmin` như các bảng khác. **Link theo dõi không dùng `xmin`**, vì mỗi lượt khách bấm link đều cập nhật `click_count` trên chính dòng đó, nhân viên sẽ gặp 409 dù không ai sửa. Cả ba dùng mã `concurrency_conflict` và không cần thêm cột. Gặp 409 thì giữ nội dung đang gõ và cho xem bản mới.
+
+**Test:** với từng dòng, hai người sửa từ cùng một bản: người sau nhận 409, thay đổi của người trước còn nguyên; thiếu `rowVersion` hoặc giá trị ban đầu bị từ chối; có khách bấm link giữa lúc mở và lúc lưu thì vẫn lưu được; `buildPatchInteractionPayload` khi chỉ đổi giờ hẹn không có `content`.
+
+### 8.7 Sinh người nhận chiến dịch đúng bộ lọc đã xem · P2
+
+**File:** `apps/admin/src/components/marketing/campaigns-tab.tsx`, `manual-send-panel.tsx`
+
+Đổi bộ lọc thì số khách trên màn hình vẫn là của bộ lọc cũ. Mở chiến dịch khác thì bộ lọc của chiến dịch trước còn nguyên. Nút "Sinh người nhận" không cần xem trước, không hỏi lại, và bộ lọc trống nghĩa là mọi khách đủ điều kiện.
+
+**Làm:**
+- Đổi bộ lọc thì xóa kết quả xem trước. Đổi chiến dịch thì đặt lại bộ lọc.
+- Nút chỉ bật khi có kết quả xem trước khớp bộ lọc hiện tại. Bấm thì hiện `ConfirmDialog` ghi tên chiến dịch và số khách sẽ thêm.
+- Chỉ giữ dữ liệu cũ khi chuyển trang trong **cùng** chiến dịch, để không thoáng hiện người nhận của chiến dịch khác.
+- "Mở Zalo" và "Chép tin" bị khóa khi chiến dịch không `active` hoặc người nhận đã gửi, đã bỏ qua. Tin nhắn ngoài hệ thống không được tính vào khoảng giãn cách 14 ngày.
+
+**Test:** xem trước rồi đổi bộ lọc, nút phải khóa; đổi chiến dịch, bộ lọc phải trống; chiến dịch nháp không mở được Zalo; làm chậm API rồi đổi chiến dịch, không thấy người nhận cũ.
+
+### 8.8 Không mất nội dung hồ sơ khách đang gõ · P2
+
+Trong `apps/admin/src/components/customers/customer-detail-screen.tsx`, form thông tin dùng `key` theo `rowVersion`. Đang gõ ghi chú mà lưu nhãn ở thẻ bên cạnh, xác minh tài khoản hoặc đổi tab thì phần đang gõ mất, không có cảnh báo.
+
+**Làm:** giữ bản nháp ở component cha và ghép với bản mới, theo mẫu `rebaseDraft` trong `lib/settings-forms.ts`. Trường nào người khác vừa đổi mà mình cũng đang sửa thì hỏi.
+
+**Test:** gõ ghi chú, lưu một nhãn, ghi chú vẫn còn; đổi tab rồi quay lại vẫn còn; lưu xong thì hết cảnh báo chưa lưu.
+
+### 8.9 Giới hạn cho chi phí và báo cáo · P3 · Q18, Q19
+
+- **Trần số tiền chi phí** (Q19): đặt trong `ExpenseRules`, dùng cho tạo và sửa, trả 400 khi vượt. Hiện không có trần ở máy chủ; một số quá lớn có thể làm tổng vượt giới hạn và báo cáo của kỳ đó không mở được. Test: đúng bằng trần thì được, vượt 1đ thì bị từ chối.
+- **Báo cáo nặng** (Q18) · cần đo: báo cáo khách, báo cáo sản phẩm và file xuất doanh thu nạp nhiều dòng vào bộ nhớ API, là API dùng chung với web bán hàng. Thêm một `AddConcurrencyLimiter` chung: 2 lượt cùng lúc, 4 lượt chờ, quá thì 429. Theo mẫu `MediaProcessing` trong `AdminSecurity.cs`. Đo bộ nhớ với 50.000 đơn mẫu trước và sau.
+- **Ai đã xuất doanh thu:** thêm `staff_id` vào log `LogRevenueExportGenerated`. Chỉ ghi log, không ghi `audit_logs`, vì spec đã chốt (`BR-FIN-08`, `B01`). Test: log có đúng mã nhân viên, không có tên hay email.
+- **Sao chép chi phí cố định:** tháng đích đã có chi phí cố định thì hiện `ConfirmDialog` ghi số khoản sắp thêm. Hiện nay sửa tiền thuê rồi sao chép lại sẽ thêm khoản cũ lần nữa.
+
+### 8.10 Việc nhỏ · P3
+
+| Việc | File | Làm và test |
+|---|---|---|
+| Gửi lại tương tác, phiếu nhập nháp | `customer-interactions-panel.tsx`, `receipt-editor.tsx` | Dùng quy ước "chưa rõ kết quả". Test: máy chủ đã lưu nhưng mất phản hồi, form không cho gửi lại ngay |
+| Đối chiếu xong form tiền còn số cũ | `order-ui.tsx`, `completeReview` | Chọn "đã ghi nhận" thì xóa form và tải lại đơn. Chọn "không có" mới giữ số. Test cả hai lựa chọn |
+| Giảm thời hạn lưu dữ liệu | `settings-screen.tsx` | Giá trị `retention.*` giảm thì `ConfirmDialog` ghi số cũ, số mới, "không khôi phục được". Test: chưa xác nhận thì chưa gửi |
+| Hàng ẩn trong Excel vẫn được nhập | `TabularImportFile.cs` | Chạy thử báo số hàng ẩn, trang ẩn. Không tự bỏ. Test bằng tệp có một hàng ẩn |
+| 500 dòng cùng tên làm import chậm · cần đo | `ProductImport.cs` | Lấy các slug cùng gốc bằng một truy vấn. Test: số truy vấn mỗi nhóm không tăng theo số dòng trước |
+| Nhập tỉnh/xã có thể khóa chéo với đặt hàng · cần chạy thử | `EfAdministrativeImport.cs` | Khóa `sales.orders` trước `crm.customer_addresses`, và hướng dẫn chỉ chạy khi web đóng |
+| Giờ hiển thị theo máy người dùng | `content-utils.ts`, `seo-screen.tsx`, `product-list-helpers.ts` | Dùng chung một hàm có `timeZone: "Asia/Ho_Chi_Minh"`. Test với `TZ=America/New_York` |
+
+---
+
 ## 5. Những phần đang tốt, không được làm yếu đi
 
 - Mọi API quản trị có kiểm quyền; giá vốn bị ẩn khi thiếu `costs.read`; owner ở Production phải có TOTP; luôn còn ít nhất một owner.
@@ -561,21 +734,25 @@ Thêm một test bảng chạy qua **mọi** API kho với ba vai trò và một
 - Bucket công khai và riêng tư tách nhau; ảnh được giải mã kiểm tra trước khi lưu; bằng chứng đổi trả chỉ mở bằng link 10 phút.
 - Kho: khóa tồn trước khi đọc, ghi sổ và đổi tồn trong cùng transaction; nhập tồn đầu kỳ chỉ ghi khi đã chạy thử đúng tệp, đúng người, trong 30 phút; đọc file CSV và Excel có giới hạn dung lượng, từ chối macro.
 - Chỉ Caddy mở cổng; database ở mạng nội bộ; ba tài khoản database quyền khác nhau; bảng nhật ký và sổ kho chỉ thêm.
+- Báo cáo lãi lỗ, kênh, dashboard và file xuất dùng chung điều kiện nên khớp nhau; mỗi báo cáo đọc trong một snapshot; ngày tính theo giờ Việt Nam; file Excel không có tên, SĐT hay công thức.
+- Import chỉ tạo mới, không ghi đè; sản phẩm luôn là bản nháp; import khách không tạo đồng ý nhận tin.
+- Admin: đăng xuất, đổi tài khoản hay đổi quyền đều xóa dữ liệu đã tải; bộ nhớ trình duyệt không giữ token hay dữ liệu khách; thu tiền, hoàn tiền, tạo đơn giữ nguyên mã khi gửi lại.
 - Sao lưu được mã hóa trước khi ghi đĩa, khóa giải mã không nằm trên máy chủ.
 - Action trong CI ghim theo SHA; SSH deploy chỉ chạy được một lệnh cố định.
 
 ## 6. Thế nào là xong một gói
 
 1. Mỗi mục có test đỏ trước, xanh sau, đúng danh sách ở mục đó.
-2. `./scripts/verify-linux.ps1 -Mode full -Manifest <manifest>` ra `RESULT=PASS`. Gói 1, 2, 3, 5, 7 chạy thêm `-Mode e2e`.
+2. `./scripts/verify-linux.ps1 -Mode full -Manifest <manifest>` ra `RESULT=PASS`. Gói 1, 2, 3, 5, 7, 8 chạy thêm `-Mode e2e`.
 3. Có migration thì đã thử Up, Down, Up trên dữ liệu có sẵn.
 4. Người soát độc lập cho `PASS` trên đúng manifest đó.
-5. Mô tả PR ghi: mục đã làm, mã quyết định (Q1 đến Q15) liên quan, phần chưa kiểm được (`NOT_RUN`). Không mô tả cách khai thác.
+5. Mô tả PR ghi: mục đã làm, mã quyết định (Q1 đến Q19) liên quan, phần chưa kiểm được (`NOT_RUN`). Không mô tả cách khai thác.
 
 ## 7. Phạm vi đã soát
 
-- **Đã đọc:** đăng nhập, phân quyền, tài khoản khách, kho, đặt hàng, thanh toán, đánh giá, ảnh, web, admin, hạ tầng, CI, sao lưu.
+- **Đã đọc:** đăng nhập, phân quyền, tài khoản khách, kho, đặt hàng, thanh toán, đánh giá, ảnh, web, nhập tệp, báo cáo tài chính, màn hình Admin, hạ tầng, CI, sao lưu, script trong `scripts/`.
 - **`NOT_RUN`:** chưa chạy thử tấn công, chưa đo tải.
 - **Chưa kiểm được:** cài đặt GitHub, Cloudflare, R2, kho sao lưu và máy chủ thật.
-- **Chưa đọc kỹ:** phần lớn màn hình Admin, phần ghi dữ liệu của import sản phẩm và khách, truy vấn báo cáo lãi lỗ, script hỗ trợ trong `scripts/`.
+- **Đọc ở mức logic chính, không từng dòng:** phần hiển thị của các màn Admin dài. Vài bảng danh sách chỉ tìm theo từ khóa rủi ro (xem kho, sổ kho, cây danh mục, chỉ số chiến dịch, giới thiệu, bộ chọn ngày). Mọi file Admin đều đã được quét các chỗ chèn HTML, mở cửa sổ, lưu trình duyệt và gọi API ghi.
+- **Biết trước, không sửa:** xem lại báo cáo khách của kỳ cũ có thể khác, vì khách trả hết hàng sau đó không còn tính là đã mua (`BR-RET-04`). Số tiền không bị ảnh hưởng.
 - **Đã sửa sẵn trong PR #113, không làm lại:** chuyển hướng sau đăng nhập, địa chỉ khách sau Caddy, CSP của Admin, giới hạn đổi mật khẩu và báo giá, gom IPv6 theo `/64`, voucher thưởng gửi tới email đã xác minh, tự giới thiệu sau khi gộp hồ sơ, nhật ký 404 bị đầy.
