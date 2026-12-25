@@ -446,6 +446,7 @@ Làm đúng thứ tự, vì việc sau cần việc trước:
 | 6 | Nhập tỉnh thành, rồi bật email (9.5) | Khách chọn được địa chỉ mới đặt được đơn thử để kiểm email |
 | 7 | Quy tắc lưu ảnh ở Cloudflare (9.6) | Giảm việc cho VPS |
 | 8 | Mở đường cho ảnh đánh giá của khách (9.8) | Phải có R2 và website chạy trước; thiếu bước này khách không gửi được ảnh |
+| 9 | Lưu lại nghệ nhân, chất liệu đã lưu trữ từ trước (9.9) | Cần bản mới chạy trước; chỉ làm khi có mục như vậy |
 
 Cả mục này chưa chạy trên VPS thật (`NOT_RUN`). Phần khôi phục trên máy cá nhân ở 9.3 đã chạy với dữ liệu giả.
 
@@ -638,3 +639,14 @@ Chỉ sửa bucket riêng tư. Không dùng `*`, và không cho `PUT` ở bucket
 5. Thử thật: mở một link đánh giá của đơn thử, đính một ảnh, phải thấy ảnh hiện trong form. Nếu lỗi, bấm F12, thẻ **Console**: dòng có `Content Security Policy` là sai bước 2, dòng có `CORS` là sai bước 4.
 
 Chạy trên VPS và R2 thật: `NOT_RUN`.
+
+### 9.9 Nghệ nhân, chất liệu đã lưu trữ từ trước
+
+Bản mới tự chuyển link cũ về trang danh sách khi lưu trữ một nghệ nhân hoặc chất liệu đã từng công khai (`BR-CAT-08` mục 5). Mục lưu trữ từ trước bản này chưa có chuyển hướng nên link cũ vẫn báo không tìm thấy.
+
+1. Vào Admin, mở **Nghệ nhân**, lọc trạng thái **Đã lưu trữ**.
+2. Mở từng mục đã từng công khai, bấm **Lưu thay đổi**, không cần sửa gì.
+3. Mở link cũ của mục đó trên website, phải về trang danh sách nghệ nhân.
+4. Làm tương tự ở **Chất liệu**.
+
+Chạy trên VPS thật: `NOT_RUN`.
