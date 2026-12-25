@@ -4,6 +4,7 @@ using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Finance;
 using TeaPremium.Application.Results;
+using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Domain.Finance;
 
@@ -24,6 +25,13 @@ public static partial class FinanceReportEndpoints
         long orderCount,
         long priorRefundCount,
         int byteLength);
+
+    [LoggerMessage(
+        EventId = 52,
+        Level = LogLevel.Information,
+        Message = "Finance export generated; correlation_id={CorrelationId} period={Period} from={From} to={To} bytes={ByteLength}")]
+    private static partial void LogFinanceExportGenerated(ILogger logger, string correlationId, string period, DateOnly from, DateOnly to, int byteLength);
+
     public static void MapFinanceReports(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/v1/admin/reports")
@@ -261,6 +269,59 @@ public static partial class FinanceReportEndpoints
             .ProducesProblem(400)
             .ProducesProblem(401)
             .ProducesProblem(403);
+
+        group.MapGet("/finance-export", async (
+            string? period,
+            string? date,
+            string? from,
+            string? to,
+            bool? includeBackfilled,
+            IFinanceExportQuery reports,
+            IClock clock,
+            ILoggerFactory loggerFactory,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            var now = clock.UtcNow;
+            http.Response.Headers.CacheControl = "no-store";
+            if (!ReportPeriod.TryParse(period, date, from, to, now, out var selected, out var error)) return error!.ToProblem(http);
+            var result = await reports.ExportAsync(selected, includeBackfilled ?? false, now, ct);
+            if (!result.IsSuccess) return result.Error.ToProblem(http);
+
+            http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"{result.Value.FileName}\"";
+            // Sizes only: expense descriptions are free text and never reach the log.
+            var logger = loggerFactory.CreateLogger("TeaPremium.Api.Finance.FinanceExport");
+            if (logger.IsEnabled(LogLevel.Information))
+                LogFinanceExportGenerated(logger, http.TraceIdentifier, selected.Kind, selected.From, selected.To, result.Value.Content.Length);
+            return Results.Bytes(result.Value.Content, RevenueExportConstants.XlsxContentType);
+        })
+            .RequireAuthorization(AdminSecurity.Ready, "finance.read", "costs.read")
+            .WithDescription(
+                "Every finance report of one period in a single Excel (.xlsx) file (BR-FIN-09), read in one read-only RepeatableRead snapshot by the same queries as the screens. " +
+                "Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. " +
+                "Requires finance.read and costs.read (fail-closed). No customer data; expense descriptions are included as typed. " +
+                "At most 50,000 rows and 32 MiB (422 export_limit_exceeded).")
+            .Produces(StatusCodes.Status200OK, contentType: RevenueExportConstants.XlsxContentType)
+            .ProducesProblem(400)
+            .ProducesProblem(401)
+            .ProducesProblem(403)
+            .ProducesProblem(422)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                if (operation.Parameters?.SingleOrDefault(x => x.Name == "period") is OpenApiParameter kind)
+                    kind.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = ReportPeriod.Kinds.Select(v => (JsonNode)JsonValue.Create(v)!).ToList() };
+                operation.Responses ??= new OpenApiResponses();
+                operation.Responses["200"] = new OpenApiResponse
+                {
+                    Description = "OK",
+                    Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+                    {
+                        [RevenueExportConstants.XlsxContentType] = new OpenApiMediaType { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } }
+                    }
+                };
+                return Task.CompletedTask;
+            });
 
         group.MapGet("/revenue-export", async (
             string? year,
