@@ -1,6 +1,6 @@
 # Đặc tả gia cố bảo mật Trà Hiên V2
 
-- **Ngày:** 25/12/2026 · **Trạng thái:** Q1 đến Q15 đã `OWNER_APPROVED`, Q16 đến Q19 do người viết spec chốt theo ủy quyền của Owner, cùng ngày 25/12/2026; chưa code
+- **Ngày:** 25/12/2026 · **Trạng thái:** Q1 đến Q15 đã `OWNER_APPROVED`, Q16 đến Q22 do người viết spec chốt theo ủy quyền của Owner, cùng ngày 25/12/2026; chưa code
 - **Code đã đọc:** `main` tại `74b3e8d` và PR #113 tại `eddd463`. Mọi đường dẫn và tên hàm dưới đây lấy theo PR #113.
 - **Phạm vi:** kho, đơn hàng, tài khoản, web bán hàng, trang quản trị, máy chủ, GitHub.
 - **Người đọc:** người code và test phần này.
@@ -14,9 +14,9 @@ Kết quả đến từ việc đọc code, chưa chạy thử tấn công. Mụ
 ## 2. Trước khi bắt đầu
 
 1. **Chờ PR #113 merge vào `main`**, rồi mới tạo nhánh từ `main`. Nhiều file và test nhắc ở đây chỉ có trong PR đó.
-2. Mỗi gói ở mục 4 là **một nhánh và một PR**. Làm theo thứ tự gói; gói 5, 7 và 8 độc lập; gói 6 độc lập trừ mục 6.5 và 6.6, cần lệnh ở mục 1.4.
+2. Mỗi gói ở mục 4 là **một nhánh và một PR**. Làm theo thứ tự gói; gói 5, 7, 8 và 9 độc lập; gói 6 độc lập trừ mục 6.5 và 6.6, cần lệnh ở mục 1.4.
 3. Đọc `AGENTS.md` và `docs/WORKFLOW.md`. Tất cả các gói thuộc **Tier A**, nên cần người soát độc lập trước khi publish.
-4. Mã **Q** ở tiêu đề mỗi mục trỏ tới quyết định của Owner ở mục 3. Tất cả đã chốt, không phải chờ. Riêng Q8 và Q10 có điều kiện, xem cột "Quyết định".
+4. Mã **Q** ở tiêu đề mỗi mục trỏ tới quyết định ở mục 3 (Q16 đến Q22 do người viết spec chốt theo ủy quyền, riêng Q19 Owner tự chọn). Tất cả đã chốt, không phải chờ. Riêng Q8 và Q10 có điều kiện, xem cột "Quyết định".
 5. Owner đã cho sửa `docs/spec/` đúng theo các quyết định này. Sửa trong cùng PR với code, chỉ ở dòng quy tắc được nêu. Muốn đổi thêm chỗ khác thì hỏi Owner.
 6. Đổi API thì chạy `./scripts/verify-linux.ps1 -Mode api -WriteBack` để sinh lại `packages/api-client`, rồi cập nhật test trong `backend/tests/TeaPremium.IntegrationTests/OpenApi/`.
 7. Thêm migration thì tạo file mới có `Down`, cập nhật `docs/spec/schema.sql`, `docs/spec/03-database.md` và `ExpectedMigrationHistory.cs`. Không sửa migration cũ.
@@ -45,7 +45,7 @@ Q1 đến Q15: Owner duyệt toàn bộ theo đề xuất ngày 25/12/2026.
 | Q14 | Màn Cảnh báo kho hiện cả lệch số đang giữ? | Có |
 | Q15 | Đồng ý thêm vào spec các quy định mới: giới hạn số lần gọi ở mục 3.2 và 5.3d (`02-architecture.md` mục 6), mã chống ghi trùng bắt buộc ở mục 7.1 (`05-api.md`), tin Telegram và thư báo mới ở mục 1.3 và 2.1 (`BR-PLT-03`)? | Có |
 
-Bốn câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. Ngày 25/12/2026 Owner giao người viết spec tự chọn cách hợp lý cho phần logic kho, web và thiết kế rồi ghi rõ, riêng phần dữ liệu cá nhân thì theo luật Việt Nam hiện hành và bảo mật. Các câu dưới đây chốt theo đó, Owner không duyệt từng câu; riêng Q19, Owner tự chọn cách hỏi xác nhận:
+Bảy câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. Ngày 25/12/2026 Owner giao người viết spec tự chọn cách hợp lý cho phần logic kho, web và thiết kế rồi ghi rõ, riêng phần dữ liệu cá nhân thì theo luật Việt Nam hiện hành và bảo mật. Các câu dưới đây chốt theo đó, Owner không duyệt từng câu; riêng Q19, Owner tự chọn cách hỏi xác nhận:
 
 | Mã | Nội dung | Quyết định và lý do |
 |---|---|---|
@@ -53,6 +53,9 @@ Bốn câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. 
 | Q17 | Làm sao để nhập lại tệp khách cũ không tạo lại người đã xóa, đã gộp hoặc đã đổi SĐT? (`BR-CRM-03`, `BR-CRM-11`, `05-api.md`, `06-infrastructure.md` mục 8) | **Người đã yêu cầu xóa:** đơn hàng và số liệu báo cáo vẫn giữ ở dạng ẩn danh như hiện nay (`FR-CRM-11`); không giữ thêm dấu mã hóa của SĐT; chặn bằng bước xác nhận khi nhập tệp. **Người đã gộp hoặc đổi SĐT:** lưu dấu mã hóa của số cũ, xóa cùng lúc khi khách yêu cầu xóa. Lý do và căn cứ luật ở mục 8.5 |
 | Q18 | Đổi các API ở mục 8.1, 8.3, 8.6 và thêm giới hạn báo cáo nặng ở mục 8.9? (`05-api.md`, `02-architecture.md` mục 6) | Có. Lý do: ghi trùng tiền và ghi đè dữ liệu chỉ chặn chắc được ở máy chủ |
 | Q19 | Chặn gõ nhầm số tiền chi phí thế nào? | **Hỏi xác nhận** khi khoản chi từ 100 triệu đồng (Owner chọn cách hỏi xác nhận; mức 100 triệu do người viết spec đề xuất). Máy chủ vẫn giữ trần 100 tỷ đồng để tránh tràn số |
+| Q20 | Sửa loại sản phẩm, thuộc tính thì hàng đang bán xử lý thế nào? (`BR-CAT-04`, `05-api.md`) | Loại đã tắt chỉ chặn tạo mới, đổi sang loại đó và công khai. Đổi trục biến thể không khóa hàng đang bán. Không cho đổi mã mà trang chủ đề đang dùng. Lý do: sửa một chỗ trong danh mục không được làm kẹt hàng đang bán hay làm trống trang |
+| Q21 | Thêm vào `05-api.md`: tra tồn theo mã (mục 9.3), tên người làm trong sổ kho (mục 9.7), bỏ trống thời điểm thì dùng giờ máy chủ (mục 9.5)? | Có. Lý do: số tồn, ngày tiền và người chịu trách nhiệm phải lấy đúng từ máy chủ |
+| Q22 | Hàng đã ngừng bán có báo tồn thấp không? (`BR-INV-11`) | Không. Lý do: không nhập thêm nữa nên cảnh báo chỉ che mất hàng cần nhập |
 
 ## 4. Các gói việc
 
@@ -66,6 +69,7 @@ Bốn câu thêm sau khi đọc nốt phần Admin, nhập tệp và báo cáo. 
 | 6 | Máy chủ, GitHub, sao lưu | `infra/`, `.github/`, tài liệu | Không |
 | 7 | Kho | Backend, admin | Không |
 | 8 | Thao tác nhân viên, nhập tệp, báo cáo | Backend, admin | Có, ở mục 8.5 phần 2 |
+| 9 | Danh mục, ô ngày giờ, số liệu Admin | Backend, admin | Không |
 
 ---
 
@@ -539,7 +543,7 @@ Repo đang công khai. Bước kiểm tên file bí mật nằm trong `check-gol
 
 ### 7.2 Chủ shop thấy các lần giảm kho bằng tay · P3 · Q13
 
-Nhân viên có `inventory.write` được giảm tồn và báo vỡ hỏng, đúng `BR-INV-08`. Mỗi lần có lý do và tên người làm trong sổ kho, nhưng chủ shop phải tự mở từng mặt hàng mới biết.
+Nhân viên có `inventory.write` được giảm tồn và báo vỡ hỏng, đúng `BR-INV-08`. Mỗi lần có lý do trong sổ kho và mã người làm trong database, nhưng màn hình sổ kho chưa hiện tên (mục 9.7), và chủ shop phải tự mở từng mặt hàng mới biết.
 
 **File:** tin tổng hợp sáng, phần dựng nội dung ở `backend/src/TeaPremium.Application/Notifications/NotificationTemplates.cs`.
 
@@ -683,7 +687,7 @@ Import dò trùng theo SĐT đang lưu. Hồ sơ đã xóa dữ liệu hoặc đ
 | Sản phẩm của chiến dịch (`CampaignEndpoints.cs`, `campaigns-tab.tsx`) | Màn hình gửi `rowVersion` mới nhất cùng danh sách cũ; API nhận cả khi thiếu | Giữ `rowVersion` từ lúc bắt đầu chọn; API bắt buộc trường này |
 | Link theo dõi (`TrackingLinkEndpoints.cs`) | Không kiểm phiên bản, có thể đè trang đích của mã QR đã in | Form gửi kèm giá trị ban đầu của `targetPath`, `channel`, `label`, `expiresAt`; API so sau khi khóa dòng, lệch thì 409 |
 
-Tương tác và chiến dịch dùng cách `xmin` như các bảng khác. **Link theo dõi không dùng `xmin`**, vì mỗi lượt khách bấm link đều cập nhật `click_count` trên chính dòng đó, nhân viên sẽ gặp 409 dù không ai sửa. Cả ba dùng mã `concurrency_conflict` và không cần thêm cột. Gặp 409 thì giữ nội dung đang gõ và cho xem bản mới.
+Tương tác và chiến dịch dùng cách `xmin` như các bảng khác. Giá trị ban đầu của `expiresAt` phải lấy thẳng từ API, không lấy từ ô ngày giờ, vì ô này cắt mất giây. **Link theo dõi không dùng `xmin`**, vì mỗi lượt khách bấm link đều cập nhật `click_count` trên chính dòng đó, nhân viên sẽ gặp 409 dù không ai sửa. Cả ba dùng mã `concurrency_conflict` và không cần thêm cột. Gặp 409 thì giữ nội dung đang gõ và cho xem bản mới.
 
 **Test:** với từng dòng, hai người sửa từ cùng một bản: người sau nhận 409, thay đổi của người trước còn nguyên; thiếu `rowVersion` hoặc giá trị ban đầu bị từ chối; có khách bấm link giữa lúc mở và lúc lưu thì vẫn lưu được; `buildPatchInteractionPayload` khi chỉ đổi giờ hẹn không có `content`.
 
@@ -733,6 +737,101 @@ Trong `apps/admin/src/components/customers/customer-detail-screen.tsx`, form th�
 
 ---
 
+## Gói 9. Danh mục, ô ngày giờ và số liệu trên màn hình Admin
+
+Kết quả đọc từng dòng các màn Admin trước đây mới quét theo từ khóa. Không có lỗ hổng phân quyền.
+
+### 9.1 Sửa loại sản phẩm, thuộc tính không khóa hàng đang bán · P2 · Q20
+
+- **Tắt một loại sản phẩm:** mọi thao tác trên sản phẩm thuộc loại đó đều trả 400, kể cả sửa giá, đổi ảnh và **lưu trữ**. Màn hình không nói lý do, hàng vẫn hiện trên web.
+- **Tắt trục biến thể duy nhất** (ví dụ "Dung tích"): các biến thể đang bán bị coi là trùng nhau, sửa mô tả hay giá đều trả 422.
+- **Thêm trục mới:** mỗi lần chỉ sửa được một biến thể, nên điền biến thể 1 vẫn bị từ chối vì biến thể 2 còn thiếu. Muốn sửa phải tạm ngừng bán.
+
+**File:** `backend/src/TeaPremium.Application/Catalog/ProductWorkflow.cs`, `VariantAxisErrors` trong `ProductRules.cs`, `apps/admin/src/components/catalog/reference-panel.tsx`
+
+**Làm:**
+- Loại đã tắt chỉ chặn ba việc: tạo sản phẩm mới, đổi sản phẩm sang loại đó, và công khai. Trả 422 `product_type_inactive` kèm câu "Loại sản phẩm này đã ngừng dùng". Riêng công khai thì đưa mã này vào danh sách lỗi của `publish_requirements_not_met`, ở trường `productTypeId`, để vẫn trả đủ mọi lỗi một lần. Các thao tác khác, gồm lưu trữ, vẫn chạy.
+- Sản phẩm đang bán: tính lỗi trục **trước** và **sau** thao tác theo cùng định nghĩa thuộc tính, chỉ từ chối khi thao tác làm **phát sinh thêm** lỗi. Lỗi thiếu so theo từng cặp biến thể và trục. Lỗi trùng so theo **cặp biến thể**: cặp nào trước chưa trùng mà sau thao tác lại trùng thì từ chối. Không so theo số lỗi hay mã lỗi, vì `variant_axis_duplicate` hiện không cho biết biến thể nào trùng với biến thể nào. Lệnh công khai vẫn kiểm đủ như cũ.
+- Màn hình hỏi `ConfirmDialog` khi tắt loại, và khi thêm, bật hoặc tắt trục biến thể.
+- Ghi hai quy tắc này vào `04-business-rules.md` mục CAT, bổ sung cho `BR-CAT-04` điểm 6.
+
+**Test:** tắt loại: sửa giá và lưu trữ được, tạo mới bị từ chối với mã mới, công khai trả mã mới cùng các lỗi khác; ấm đang bán có hai biến thể: thêm trục rồi điền lần lượt từng biến thể được, tắt trục rồi sửa mô tả được; ba biến thể, tắt trục cũ, thêm trục mới, điền biến thể 1 bằng 100 được, điền tiếp biến thể 2 cũng bằng 100 thì 422; tạo thêm một tổ hợp trùng vẫn 422.
+
+### 9.2 Đổi mã thuộc tính không làm rỗng trang chủ đề · P2 · Q20
+
+Trang chủ đề lưu bộ lọc bằng **mã** thuộc tính và mã lựa chọn. Đổi mã, tắt, bỏ "Dùng để lọc" hoặc bỏ "Hiển thị" thì màn hình báo đã lưu, còn trang chủ đề mất sản phẩm và có thể rơi khỏi sitemap (cần ít nhất 4 sản phẩm).
+
+**File:** `CreateAttributeAsync`, `PatchAttributeAsync`, `PatchOptionAsync` trong `EfCatalogReference.cs`
+
+**Làm:** trước khi lưu một trong các thay đổi trên, tìm trang chủ đề ở trạng thái nháp hoặc đã công khai đang dùng mã đó (trang không giới hạn loại sản phẩm, hoặc có gồm loại này). Có thì trả 409 `reference_in_use_by_landing` kèm tên tối đa 5 trang để nhân viên sửa trang trước. Đổi tên hiển thị và thứ tự vẫn tự do.
+
+Trang chủ đề cũng rỗng khi một mã có hai định nghĩa khác nhau về kiểu, đơn vị hoặc phạm vi ở hai loại sản phẩm. Vì vậy kiểm cả khi tạo, bật lại, bật lọc, hoặc đổi kiểu, đơn vị, phạm vi của thuộc tính trùng mã; làm trang đang dùng bị rỗng thì cũng trả 409 như trên.
+
+**Test:** đổi mã hoặc tắt lựa chọn đang dùng: 409, trang giữ nguyên số sản phẩm; mã không trang nào dùng thì đổi được; trang đã lưu trữ không chặn; tạo thuộc tính trùng mã nhưng khác đơn vị ở loại khác: 409 khi có trang đang dùng.
+
+### 9.3 Đúng tên hàng và số tồn khi có hơn 500 biến thể · P2 · Q21
+
+Admin chỉ dò 500 SKU đầu. `NFR-01` đặt mốc 2.000 biến thể. Vượt mốc thì phiên kiểm kê mở bằng link chỉ hiện mã rút gọn thay cho tên hàng, và màn Sản phẩm có thể cộng thiếu số tồn.
+
+**File:** `hydrateVariantLabels` trong `apps/admin/src/lib/inventory-api.ts`, `product-references.tsx`, `EfInventoryQueries.cs`
+
+**Làm:** `GET admin/inventory` nhận thêm `variantIds` và `productIds`, tối đa 100 mã mỗi lần, dùng chung phân trang và phần che số liệu theo quyền đang có. Màn hình chỉ hỏi các mã đang hiện, chia lô, và đọc **đủ mọi trang** của kết quả. Thiếu trang thì hiện "—", không hiện tổng chưa đủ. Việc này thay `GAP-P1-13-01`.
+
+**Test:** 501 biến thể: phiên kiểm kê có SKU cuối vẫn hiện đúng tên; sản phẩm có biến thể nằm hai bên mốc 500 cộng đủ; 101 mã bị từ chối; người thiếu quyền vẫn không thấy số lượng.
+
+### 9.4 Không mất nội dung đang gõ khi chuyển trang · P2
+
+- **Tìm nhanh (Ctrl+K):** kết quả gọi `router.push`, còn bộ chặn "chưa lưu" chỉ bắt thẻ `a[href]`. Đang sửa sản phẩm mà chọn một kết quả thì mất hết, không có cảnh báo.
+- **Form loại sản phẩm, thuộc tính:** đóng form lúc đang lưu rồi mở form khác, khi lượt lưu trước xong thì form mới bị đóng theo.
+
+**File:** `apps/admin/src/components/ui/command-search.tsx`, `reference-panel.tsx`
+
+**Làm:**
+- Kết quả tìm nhanh là `Link` thật. Phím Enter gọi `.click()` trên link đó để đi qua bộ chặn có sẵn. Hộp hỏi phải nằm trên hộp tìm kiếm.
+- Chỉ hiện sản phẩm khi kết quả thuộc đúng chữ đang gõ; hiện nay gõ nhanh rồi Enter có thể mở sản phẩm của từ khóa trước. Đổi `đ` thành `d` khi so chữ, để "don hang" ra "Đơn hàng".
+- Form tham chiếu không cho đóng khi đang lưu, theo mẫu `metadataBusy` trong `taxonomy-panel.tsx`.
+
+**Test:** sửa tên sản phẩm, Ctrl+K, chọn bằng Enter rồi bằng chuột: đều hỏi trước, chọn "Ở lại" thì chữ còn nguyên; đổi từ khóa rồi Enter ngay không mở sản phẩm cũ; làm chậm API, form đang lưu không đóng được.
+
+### 9.5 Ô ngày giờ không tự đổi giá trị · P2 · Q21
+
+| Hiện nay | Làm |
+|---|---|
+| Bấm hoặc Tab qua ô Giờ, Phút đang trống thì ô tự nhận **giờ hiện tại**. Với link theo dõi không có hạn, link hết hạn ngay, mã QR đã in ngừng chạy | `date-picker.tsx`: chỉ ghi khi người dùng đã đổi chữ trong ô đó |
+| Chọn ngày kết thúc thì lấy giờ hiện tại, ví dụ 31/12 lúc 14:37. Khuyến mãi tắt giữa chiều ngày cuối | Thêm thuộc tính giờ mặc định, dùng **23:59** cho mọi ô kết thúc và hết hạn: giá khuyến mãi, voucher, chiến dịch, link. Ô đã có giờ thì giữ nguyên |
+| Màn Chi phí nhớ "hôm nay" từ lúc mở. Để qua đêm thì khoản mới rơi vào ngày cũ, có thể sang tháng hay năm trước | `expenses-tab.tsx`: lấy lại ngày mỗi lần mở hộp thoại tạo hoặc sao chép |
+| Để trống thời điểm thu tiền, hoàn tiền, đối soát, vận đơn thì lấy đồng hồ **máy nhân viên** (`transactionTime` trong `orders-forms.ts`) | Bốn API cho phép bỏ trống; để trống thì máy chủ dùng giờ của mình. Vẫn áp mục 8.2 cho giờ này |
+
+Khi sửa link theo dõi, hạn mới đã qua thì hỏi xác nhận "Link sẽ ngừng chạy ngay".
+
+**Test:** ô trống, Tab hết hộp rồi "Xong": vẫn trống; gõ 09:30 vẫn đúng; chọn ngày kết thúc ra 23:59; đồng hồ giả qua 0 giờ Việt Nam, form chi phí ra ngày mới; đồng hồ trình duyệt lệch 24 giờ, để trống: lưu giờ máy chủ; ba API tiền gửi lại cùng mã không đổi giờ (API sự kiện vận đơn chưa có mã chống ghi trùng nên không áp câu này). Chạy thử thêm trên điện thoại: gõ một chữ số rồi chạm ra ngoài không mất số.
+
+### 9.6 Số liệu hiện đúng nghĩa · P2, P3
+
+- **Mức thưởng giới thiệu** (P2, `referrals-tab.tsx`): màn hình viết cứng voucher thưởng 150.000đ, trong khi mặc định là 100.000đ và Owner đổi được trong Cài đặt. Bỏ mọi con số viết cứng, ghi "theo mức trong Cài đặt giới thiệu". Nhãn `yearly_reward_cap_reached` cũng bỏ số 20. Test: màn hình không còn các số này.
+- **Lượt click của chiến dịch cũ** (P2, `EfCampaignMetricsQuery.cs`): bật dọn dữ liệu (Q10) thì sau 400 ngày số click về 0, còn đơn và doanh thu vẫn đủ. Tính từ `tracking_links.click_count`: người đã click là người nhận có link với số này lớn hơn 0. **Làm trước khi bật Q10.** Test: ghi click, chạy dọn, chỉ số không đổi.
+- **Hàng thiếu giá vốn** (P3, `products-customers-tab.tsx`): đang hiện giá vốn 0đ và lãi bằng đúng doanh thu. Dòng có `missingCostLinesCount` lớn hơn 0 thì gắn nhãn "Thiếu giá vốn (N dòng)" và không tô màu lãi, cả trên bảng và thẻ điện thoại.
+- **Số của kỳ cũ dưới tên kỳ mới** (P3, `products-customers-tab.tsx`, `expenses-tab.tsx`): chỉ giữ dữ liệu cũ khi đổi trang hoặc cách sắp xếp. Đổi kỳ hay bộ lọc thì hiện khung chờ. Test: làm chậm API rồi đổi kỳ, không còn số cũ.
+- **Nhãn sai nghĩa** (P3):
+  - `campaign-metrics-panel.tsx`: "Người nhận / Đã gửi" đổi thành "Đã gửi / Người nhận". "Chuyển đổi từ lượt click" đổi thành "Đơn đã giao / người nhận đã click", ghi chú có thể vượt 100% khi link được chia sẻ.
+  - `products-customers-tab.tsx`: "Số ngày tồn" đổi thành "Số ngày chưa bán". Công thức giữ nguyên theo `BR-FIN-07`.
+  - `category-tree-view.tsx`: thẻ "Nghệ nhân & Chất liệu" không đếm chữ của phần tóm tắt, đúng `05-api.md`.
+  - `stock-list-panel.tsx`: "Tồn thấp" không cộng vào thanh tỷ lệ (`inBar: false`), vì đã nằm trong "Còn hàng" hoặc "Hết hàng".
+
+### 9.7 Việc nhỏ về kho và danh sách · P3
+
+| Việc | File | Làm và test |
+|---|---|---|
+| Sổ kho không hiện người làm (Q21) | `InventoryQueries.cs`, `movements-panel.tsx` | API trả thêm `actorName`, thêm cột "Người làm"; việc tự động ghi "Hệ thống". Test: nhân viên A điều chỉnh, dòng sổ hiện tên A |
+| Hàng ngừng bán vẫn báo tồn thấp (Q22) | `EfInventoryQueries.cs`, `EfDailyDigestRead.cs`, `EfDashboardQueries.cs`, `InventoryAlertHandler.cs`, `EfProductStore.cs` | Chỉ báo khi cả sản phẩm và biến thể đang `active`; sửa cùng lúc cảnh báo, tin sáng, tổng quan, log cảnh báo nội bộ và bộ lọc tồn thấp ở cả màn Kho và màn Sản phẩm. Vẫn báo lệch sổ cho hàng ngừng bán. Test: lưu trữ sản phẩm thì các nơi cùng giảm 1 |
+| Tạo phiên kiểm kê mất phản hồi rồi tạo lại ra hai phiên | `stocktakes-panel.tsx` | Dùng quy ước "chưa rõ kết quả" của gói 8. Test: máy chủ đã lưu nhưng cắt phản hồi, danh sách được tải lại |
+| Cảnh báo kho chỉ hiện 50 dòng mà không nói | `alerts-panel.tsx` | Ghi "Đang hiện 50/120", kèm nút mở danh sách lọc "Tồn thấp". Làm chung mục 7.3. Test: tổng 51 thì thấy câu báo |
+| Màn Sản phẩm còn số tồn cũ sau khi ghi kho | `adjustments-panel.tsx`, `receipt-editor.tsx`, `stocktake-detail.tsx` | Làm mới `inventoryKey` như `create-order.tsx`. Test: điều chỉnh rồi quay lại, có lần tải mới |
+| Danh sách ngắn lại, trang đang xem báo trống | `data-table.tsx` | Tải xong mà vượt trang cuối thì lùi về trang cuối. Test: đang ở trang 2, tổng từ 21 còn 20 |
+| Loại sản phẩm mới tạo chưa hiện ở màn khác tới 5 phút | `reference-panel.tsx` | Lưu xong thì làm mới `product-references` và `inventoryProductTypesKey`. Test: tạo loại rồi quay lại, thấy ngay |
+
+---
+
 ## 5. Những phần đang tốt, không được làm yếu đi
 
 - Mọi API quản trị có kiểm quyền; giá vốn bị ẩn khi thiếu `costs.read`; owner ở Production phải có TOTP; luôn còn ít nhất một owner.
@@ -744,6 +843,7 @@ Trong `apps/admin/src/components/customers/customer-detail-screen.tsx`, form th�
 - Chỉ Caddy mở cổng; database ở mạng nội bộ; ba tài khoản database quyền khác nhau; bảng nhật ký và sổ kho chỉ thêm.
 - Báo cáo lãi lỗ, kênh, dashboard và file xuất dùng chung điều kiện nên khớp nhau; mỗi báo cáo đọc trong một snapshot; ngày tính theo giờ Việt Nam; file Excel không có tên, SĐT hay công thức.
 - Import chỉ tạo mới, không ghi đè; sản phẩm luôn là bản nháp; import khách không tạo đồng ý nhận tin.
+- Ô ngày tính lịch đúng, "Hôm nay" theo giờ Việt Nam; menu chuột phải và nút trên dòng luôn dùng mã của đúng dòng đó; danh mục, tác giả lưu có `rowVersion`.
 - Admin: đăng xuất, đổi tài khoản hay đổi quyền đều xóa dữ liệu đã tải; bộ nhớ trình duyệt không giữ token hay dữ liệu khách; thu tiền, hoàn tiền, tạo đơn giữ nguyên mã khi gửi lại.
 - Sao lưu được mã hóa trước khi ghi đĩa, khóa giải mã không nằm trên máy chủ.
 - Action trong CI ghim theo SHA; SSH deploy chỉ chạy được một lệnh cố định.
@@ -751,16 +851,17 @@ Trong `apps/admin/src/components/customers/customer-detail-screen.tsx`, form th�
 ## 6. Thế nào là xong một gói
 
 1. Mỗi mục có test đỏ trước, xanh sau, đúng danh sách ở mục đó.
-2. `./scripts/verify-linux.ps1 -Mode full -Manifest <manifest>` ra `RESULT=PASS`. Gói 1, 2, 3, 5, 7, 8 chạy thêm `-Mode e2e`.
+2. `./scripts/verify-linux.ps1 -Mode full -Manifest <manifest>` ra `RESULT=PASS`. Gói 1, 2, 3, 5, 7, 8, 9 chạy thêm `-Mode e2e`.
 3. Có migration thì đã thử Up, Down, Up trên dữ liệu có sẵn.
 4. Người soát độc lập cho `PASS` trên đúng manifest đó.
-5. Mô tả PR ghi: mục đã làm, mã quyết định (Q1 đến Q19) liên quan, phần chưa kiểm được (`NOT_RUN`). Không mô tả cách khai thác.
+5. Mô tả PR ghi: mục đã làm, mã quyết định (Q1 đến Q22) liên quan, phần chưa kiểm được (`NOT_RUN`). Không mô tả cách khai thác.
 
 ## 7. Phạm vi đã soát
 
 - **Đã đọc:** đăng nhập, phân quyền, tài khoản khách, kho, đặt hàng, thanh toán, đánh giá, ảnh, web, nhập tệp, báo cáo tài chính, màn hình Admin, hạ tầng, CI, sao lưu, script trong `scripts/`.
 - **`NOT_RUN`:** chưa chạy thử tấn công, chưa đo tải.
 - **Chưa kiểm được:** cài đặt GitHub, Cloudflare, R2, kho sao lưu và máy chủ thật.
-- **Đọc ở mức logic chính, không từng dòng:** phần hiển thị của các màn Admin dài. Vài bảng danh sách chỉ tìm theo từ khóa rủi ro (xem kho, sổ kho, cây danh mục, chỉ số chiến dịch, giới thiệu, bộ chọn ngày). Mọi file Admin đều đã được quét các chỗ chèn HTML, mở cửa sổ, lưu trình duyệt và gọi API ghi.
+- **Đọc từng dòng ở lượt cuối:** kho (xem kho, sổ kho, cảnh báo, danh sách phiếu nhập và kiểm kê), danh mục (cây danh mục, loại sản phẩm, bộ chọn sản phẩm và ảnh), báo cáo sản phẩm và khách, chỉ số chiến dịch, giới thiệu, form tác giả, và phần lớn thành phần dùng chung, gồm bộ chọn ngày.
+- **Đọc phần xử lý, không đọc từng dòng phần hiển thị:** các màn Admin dài còn lại, như chi tiết đơn, chi tiết khách, sửa sản phẩm, chiến dịch, bài viết, tổng quan. Mọi file Admin đều đã được quét các chỗ chèn HTML, mở cửa sổ, lưu trình duyệt và gọi API ghi.
 - **Biết trước, không sửa:** xem lại báo cáo khách của kỳ cũ có thể khác, vì khách trả hết hàng sau đó không còn tính là đã mua (`BR-RET-04`). Số tiền không bị ảnh hưởng.
 - **Đã sửa sẵn trong PR #113, không làm lại:** chuyển hướng sau đăng nhập, địa chỉ khách sau Caddy, CSP của Admin, giới hạn đổi mật khẩu và báo giá, gom IPv6 theo `/64`, voucher thưởng gửi tới email đã xác minh, tự giới thiệu sau khi gộp hồ sơ, nhật ký 404 bị đầy.
