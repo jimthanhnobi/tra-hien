@@ -87,10 +87,9 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         try
         {
             Sanitize(entry);
-            var returning = entry.FirstPublishedAt is not null;
             if (TaxonomyRules.IsPublic(entry.Status)) entry.FirstPublishedAt ??= clock.UtcNow.UtcDateTime;
             entry.UpdatedAt = clock.UtcNow.UtcDateTime;
-            var redirectTag = await RoutingAsync(command.Kind, create ? null : oldSlug, entry, returning, ct);
+            var redirectTag = await RoutingAsync(command.Kind, create ? null : oldSlug, entry, ct);
             await store.PersistAsync(command.Kind, entry, create, ct);
             if (entry.RobotsNoindex && !oldNoindex && command.Kind == CatalogKind.Category) store.NoindexReason(entry.Id, command.Kind, reason!);
             if (!create && oldName != entry.Name && command.Kind is CatalogKind.Material or CatalogKind.Artisan)
@@ -130,9 +129,8 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         try
         {
             Sanitize(entry);
-            var returning = entry.FirstPublishedAt is not null;
             entry.Status = "published"; entry.FirstPublishedAt ??= clock.UtcNow.UtcDateTime; entry.UpdatedAt = clock.UtcNow.UtcDateTime;
-            var redirectTag = await RoutingAsync(command.Kind, null, entry, returning, ct);
+            var redirectTag = await RoutingAsync(command.Kind, null, entry, ct);
             await store.PersistAsync(command.Kind, entry, false, ct);
             EnqueueTaxonomyInvalidation(command.Kind, entry.Slug, null, redirectTag);
             await store.FlushAsync(ct);
@@ -225,11 +223,8 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
         if (entry.BodyJson is not null || entry.BodyHtml is not null)
         { var body = content.Sanitize(entry.BodyJson, entry.BodyHtml); entry.BodyJson = body.Json; entry.BodyHtml = body.Html; }
     }
-    /// <summary>
-    /// Returns the cache tag to clear when the redirects of a material or artisan changed.
-    /// <paramref name="returning"/>: the entry had been public before this save.
-    /// </summary>
-    private async Task<string?> RoutingAsync(CatalogKind kind, string? oldSlug, CatalogEntry entry, bool returning, CancellationToken ct)
+    /// <summary>Returns the cache tag to clear when the redirects of a material or artisan changed.</summary>
+    private async Task<string?> RoutingAsync(CatalogKind kind, string? oldSlug, CatalogEntry entry, CancellationToken ct)
     {
         if (entry.FirstPublishedAt is null) return null;
         var prefix = TaxonomyRules.Prefix(kind);
@@ -250,8 +245,7 @@ public sealed partial class CatalogWorkflow(ICatalogStore store, ICatalogContent
                 if (!before.ContainsKey(source) || !await store.IsManualRedirectAsync(source, ct))
                     after = TaxonomyRules.Redirects(after, source, prefix.TrimEnd('/'));
         }
-        else if (oldPath is not null || entry.Status == "published" && before.ContainsKey(path)
-            && !(returning && await store.IsManualRedirectAsync(path, ct)))
+        else if (oldPath is not null || entry.Status == "published")
             after = TaxonomyRules.Redirects(before, oldPath, path);
         await store.SaveRedirectsAsync(before, after, ct);
         return before.Count == after.Count && before.All(x => after.TryGetValue(x.Key, out var target) && target == x.Value) ? null : "redirects";

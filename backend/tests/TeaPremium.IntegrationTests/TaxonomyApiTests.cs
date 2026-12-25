@@ -147,7 +147,7 @@ CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EA
         Assert.Null(await LookupAsync(h, list + "/b"));
         Assert.Contains("redirects", await LastTagsAsync(h));
 
-        // A redirect that staff put in place of the automatic one survives edits, publication and the next archive.
+        // A redirect that staff put in place of the automatic one stays while the page is archived; an open page has none.
         h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
         entry = await h.PatchAsync(resource, entry, new { status = "archived" });
         using (var removed = await h.App.MutateAsync(HttpMethod.Delete, Root + "redirects" + list + "/b", new { }))
@@ -156,12 +156,15 @@ CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EA
         await RedirectByHandAsync(h, list + "/b", "/cua-hang");
         entry = await h.PatchAsync(resource, entry, new { name = "B" });
         Assert.Equal("/cua-hang", await LookupAsync(h, list + "/b"));
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
         entry = await h.PublishViewAsync(resource, entry);
-        entry = await h.PatchAsync(resource, entry, new { name = "C" });
-        Assert.Equal("/cua-hang", (await RedirectsAsync(h))[list + "/b"]);
-        Assert.Null(await LookupAsync(h, list + "/b"));
+        Assert.False((await RedirectsAsync(h)).ContainsKey(list + "/b"));
+        Assert.Contains("redirects", await LastTagsAsync(h));
+        // Nothing stands in the way of the open page, so staff can send other addresses to it again.
+        await RedirectByHandAsync(h, "/bai-khac", list + "/b");
+        Assert.Equal(list + "/b", await LookupAsync(h, "/bai-khac"));
         await h.PatchAsync(resource, entry, new { status = "archived" });
-        Assert.Equal("/cua-hang", await LookupAsync(h, list + "/b"));
+        Assert.Equal((list, list), (await LookupAsync(h, list + "/b"), await LookupAsync(h, "/bai-khac")));
     }
     private static async Task<Dictionary<string, string>> RedirectsAsync(Harness h)
     {
