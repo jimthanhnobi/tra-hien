@@ -52,6 +52,16 @@ export function cnyToVnd(cny: string, rate: string): number | null {
   return Number((BigInt(price) * BigInt(exchange) + BigInt(5_000)) / BigInt(10_000));
 }
 
+/** The same sum, but only at a rate the server would take: a mistyped rate must not leave a believable đồng price. */
+export function cnyToVndAtValidRate(cny: string, rate: string): number | null {
+  try {
+    parseRate(rate);
+  } catch {
+    return null;
+  }
+  return cnyToVnd(cny, rate);
+}
+
 /** For an input box: 3650.5 → "3650,5". */
 export function decimalText(value: number | string | null | undefined): string {
   return value === null || value === undefined || value === "" ? "" : String(Number(value)).replace(".", ",");

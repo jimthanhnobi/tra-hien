@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cnyToVnd, decimalText, formatCny, parseCny, parseHundredths, parseRate, rateWarning } from "../src/lib/cny";
+import { cnyToVnd, cnyToVndAtValidRate, decimalText, formatCny, parseCny, parseHundredths, parseRate, rateWarning } from "../src/lib/cny";
 import { xlsxFileName } from "../src/lib/download";
 import { waterfallLayout } from "../src/lib/finance-utils";
 import { MAX_UNIT_COST_VND, parseCostVnd, buildCreateReceiptPayload, buildEditReceiptPayload, inventoryPermissions, type ReceiptFormDraft } from "../src/lib/inventory-forms";
@@ -59,6 +59,8 @@ test("BR-INV-15 yuan input is read the Vietnamese way and shown at the server's 
   assert.equal(cnyToVnd("0,01", "1049"), 10);
   assert.equal(cnyToVnd("9999999,99", "10000"), 99_999_999_900);
   assert.equal(cnyToVnd("", "3650"), null);
+  assert.equal(cnyToVndAtValidRate("100", "3650"), 365_000);
+  for (const bad of ["", "365", "36500", "3650,555", "abc"]) assert.equal(cnyToVndAtValidRate("100", bad), null, bad);
   assert.equal(parseCny("128,5"), 128.5);
   assert.throws(() => parseCny("-1"));
   assert.equal(parseRate("3.650,55"), 3650.55);
@@ -96,6 +98,10 @@ test("editing keeps what a person without costs cannot see, and names the curren
   const added = { ...blind, lines: [...blind.lines, { variantId: other, quantity: "1", unitCostVnd: "", unitCostCny: "", isExisting: false }] };
   assert.ok(buildEditReceiptPayload("v1", added, false, "CNY").errors!.lineFields[other].unitCostCny);
   assert.equal(buildEditReceiptPayload("v1", yuanDraft, true, "VND").payload!.currency, "CNY");
+  // Yuan to đồng: the hidden yuan price cannot stand in for the missing đồng one.
+  const blankDong = { ...blind, currency: "VND" as const, lines: [{ ...blind.lines[0], unitCostVnd: "" }] };
+  assert.ok(buildEditReceiptPayload("v1", blankDong, false, "CNY").errors!.lineFields[variant].unitCostVnd);
+  assert.deepEqual(buildEditReceiptPayload("v1", blankDong, false, "VND").payload!.lines, [{ variantId: variant, quantity: 2 }]);
   const back = buildEditReceiptPayload("v1", { ...yuanDraft, currency: "VND" }, true, "CNY").payload!;
   assert.deepEqual([back.currency, back.exchangeRate, back.lines], ["VND", undefined, [{ variantId: variant, quantity: 2, unitCostVnd: 999 }]]);
 });

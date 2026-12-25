@@ -286,8 +286,20 @@ test("đổi tệ sang VND rồi về tệ không mất tỷ giá hay giá đang
   await page.getByLabel(/Giá nhập \(tệ\)/).fill("200");
   await choose("Việt Nam đồng (VND)");
   await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("740000");
+  // A rate with a missing or an extra digit, or none, leaves no converted figure behind.
+  for (const wrong of ["370", "37000", ""]) {
+    await choose("Tệ (CNY)");
+    await rate.fill(wrong);
+    await choose("Việt Nam đồng (VND)");
+    await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("");
+  }
+  await choose("Tệ (CNY)");
+  await rate.fill("3700");
+  await choose("Việt Nam đồng (VND)");
+  await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("740000");
   await page.getByLabel(/Đơn giá vốn \(VND\)/).fill("500000");
   await choose("Tệ (CNY)");
+  await rate.fill("370");
   await choose("Việt Nam đồng (VND)");
   await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("500000");
 });
@@ -323,6 +335,17 @@ test("tạo phiếu mà mất phản hồi: báo chưa rõ, dẫn sang danh sác
   await expect(list).toHaveAttribute("href", "/inventory/receipts");
   await expect(list).toHaveAttribute("target", "_blank");
   await expect(create).toBeDisabled();
+  for (const width of [390, 360, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `page at ${width}`).toBeLessThanOrEqual(0);
+    const notice = page.getByRole("status").filter({ hasText: "Chưa rõ máy chủ đã tạo phiếu này hay chưa" });
+    // Some ancestors clip, so the buttons themselves must also sit inside the notice.
+    const edge = (await notice.boundingBox())!;
+    for (const button of [list, page.getByRole("button", { name: "Chưa có phiếu, cho tạo lại" })]) {
+      const box = (await button.boundingBox())!;
+      expect(box.x >= edge.x && box.x + box.width <= edge.x + edge.width, `button at ${width}`).toBe(true);
+    }
+  }
   await expect(page.getByLabel(/Giá nhập \(tệ\)/)).toHaveValue("100");
   fx.onCreate("save");
   await page.getByRole("button", { name: "Chưa có phiếu, cho tạo lại" }).click();
@@ -341,4 +364,7 @@ test("người không xem được giá vốn: đổi loại tiền thì phải 
   await page.getByRole("option", { name: "Việt Nam đồng (VND)" }).click();
   await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveAttribute("placeholder", "0");
   await expect(page.getByText(/để trống để giữ giá cũ/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+  await expect(page.getByText("Nhập giá vốn nguyên không âm (VND).")).toBeVisible();
+  expect(fx.saved).toHaveLength(0);
 });

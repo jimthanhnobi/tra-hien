@@ -19,7 +19,7 @@ import {
 import { isConcurrencyConflict } from "../../lib/api";
 import { useRefusal } from "../../lib/use-refusal";
 import { cn } from "../../lib/cn";
-import { cnyToVnd, decimalText, formatCny, formatRate, parseHundredths, rateWarning, type ReceiptCurrency } from "../../lib/cny";
+import { cnyToVnd, cnyToVndAtValidRate, decimalText, formatCny, formatRate, parseHundredths, rateWarning, type ReceiptCurrency } from "../../lib/cny";
 import {
   InventoryApi,
   inventoryAlertsKey,
@@ -339,8 +339,10 @@ function ReceiptEditorBody({
       exchangeRate: currency === "CNY" ? prev.exchangeRate || decimalText(suggestedRate) : prev.exchangeRate,
       lines: currency === "CNY" ? prev.lines : prev.lines.map((line) => {
         if (line.unitCostVnd !== "" && line.unitCostVnd !== line.convertedVnd) return line;
-        const converted = cnyToVnd(line.unitCostCny ?? "", prev.exchangeRate ?? "");
-        return converted === null ? line : { ...line, unitCostVnd: String(converted), convertedVnd: String(converted) };
+        const converted = cnyToVndAtValidRate(line.unitCostCny ?? "", prev.exchangeRate ?? "");
+        return converted === null
+          ? { ...line, unitCostVnd: "", convertedVnd: undefined }
+          : { ...line, unitCostVnd: String(converted), convertedVnd: String(converted) };
       })
     }));
   }
@@ -689,27 +691,26 @@ function ReceiptEditorBody({
           tone="warn"
           role="status"
           title="Chưa rõ máy chủ đã tạo phiếu này hay chưa"
-          action={
-            <div className="flex flex-wrap gap-2">
-              <a
-                href="/inventory/receipts"
-                target="_blank"
-                rel="noopener"
-                className={buttonClassName({ variant: "outline", size: "sm" })}
-              >
-                <ExternalLink size={13} aria-hidden="true" />
-                <span>Mở danh sách phiếu</span>
-              </a>
-              <Button variant="outline" size="sm" onClick={() => {
-                setCreateUnanswered(false);
-                setApiError(undefined);
-              }}>
-                Chưa có phiếu, cho tạo lại
-              </Button>
-            </div>
-          }
         >
-          Mở danh sách phiếu ở thẻ mới và xem đã có phiếu nháp này chưa. Có rồi thì dùng phiếu đó, đừng tạo thêm. Nội dung đang gõ vẫn còn ở đây.
+          <p>Mở danh sách phiếu ở thẻ mới và xem đã có phiếu nháp này chưa. Có rồi thì dùng phiếu đó, đừng tạo thêm. Nội dung đang gõ vẫn còn ở đây.</p>
+          {/* Two buttons side by side are wider than a phone as the alert's action, so they wrap here. */}
+          <div className="flex flex-wrap gap-2 pt-1.5">
+            <a
+              href="/inventory/receipts"
+              target="_blank"
+              rel="noopener"
+              className={buttonClassName({ variant: "outline", size: "sm" })}
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              <span>Mở danh sách phiếu</span>
+            </a>
+            <Button variant="outline" size="sm" onClick={() => {
+              setCreateUnanswered(false);
+              setApiError(undefined);
+            }}>
+              Chưa có phiếu, cho tạo lại
+            </Button>
+          </div>
         </Alert>
       )}
 

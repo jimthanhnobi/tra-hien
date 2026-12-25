@@ -453,11 +453,11 @@ export function buildEditReceiptPayload(
       } catch (e) {
         errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], unitCostVnd: e instanceof Error ? e.message : "Giá vốn không hợp lệ." };
       }
-    } else if (canReadCosts) {
-      // When user can read costs, clearing an existing line's cost is invalid.
+    } else if (canReadCosts || !sameCurrency) {
+      // A visible cost cannot be cleared, and a price saved in yuan does not answer for a đồng receipt.
       errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], unitCostVnd: "Nhập giá vốn nguyên không âm (VND)." };
     }
-    // When !canReadCosts and line.isExisting and costRaw === "", omit unitCostVnd so server preserves existing cost.
+    // When !canReadCosts, the currency is unchanged, line.isExisting and costRaw === "", omit unitCostVnd so server preserves existing cost.
     if (quantity !== undefined && !errors.lineFields[line.variantId]) {
       lines.push(includeCost ? { variantId: line.variantId, quantity, unitCostVnd } : { variantId: line.variantId, quantity });
     }
