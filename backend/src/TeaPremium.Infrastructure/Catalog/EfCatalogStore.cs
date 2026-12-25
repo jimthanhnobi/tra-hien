@@ -179,6 +179,14 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
             else db.Add(new Redirect { SourcePath = source, TargetPath = target, CreatedAt = clock.UtcNow.UtcDateTime });
         }
     }
+    public async Task<bool> IsManualRedirectAsync(string source, CancellationToken ct)
+    {
+        // Only redirects made by hand are audited under their own path. The row must be the one that entry created.
+        var created = await db.Set<Redirect>().Where(x => x.SourcePath == source).Select(x => (DateTime?)x.CreatedAt).SingleOrDefaultAsync(ct);
+        var last = await db.AuditLogs.Where(x => x.EntityType == "content.redirects" && x.EntityKey == source)
+            .OrderByDescending(x => x.OccurredAt).Select(x => new { x.Action, x.OccurredAt }).FirstOrDefaultAsync(ct);
+        return created is not null && last is { Action: "create" } && last.OccurredAt >= created;
+    }
     public async Task<IReadOnlyList<CollectionProductView>> ProductsAsync(Guid id, CancellationToken ct) => await db.Set<CollectionProduct>().AsNoTracking().Where(x => x.CollectionId == id)
         .OrderBy(x => x.SortOrder).ThenBy(x => x.ProductId).Select(x => new CollectionProductView(x.ProductId, x.SortOrder)).ToArrayAsync(ct);
     public async Task<bool> ProductsExistAsync(IReadOnlyList<Guid> ids, CancellationToken ct) => await db.Set<Product>().CountAsync(x => ids.Contains(x.Id), ct) == ids.Count;

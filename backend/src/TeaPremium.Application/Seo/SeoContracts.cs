@@ -72,6 +72,7 @@ public static class SeoAuditCodes
     public const string MissingProductMaterial = "missing_product_material";
     public const string MissingProductArtisan = "missing_product_artisan";
     public const string MissingFocusKeyword = "missing_focus_keyword";
+    public const string RedirectTargetNotPublic = "redirect_target_not_public";
 
     public static string Label(string code) => code switch
     {
@@ -101,6 +102,7 @@ public static class SeoAuditCodes
         MissingProductMaterial => "Sản phẩm chưa gắn chất liệu đã xuất bản",
         MissingProductArtisan => "Sản phẩm chưa gắn nghệ nhân đã xuất bản",
         MissingFocusKeyword => "Thiếu từ khóa chính (focus keyword)",
+        RedirectTargetNotPublic => "Chuyển hướng tới trang không công khai",
         _ => code
     };
 }

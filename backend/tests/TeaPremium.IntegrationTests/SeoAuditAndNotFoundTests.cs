@@ -413,7 +413,10 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
                    ('/cu-buoc-2', '/danh-muc/am-tu-sa'),
                    ('/vong-1', '/vong-2'),
                    ('/vong-2', '/vong-1'),
-                   ('/san-pham/am-van-lo-b', '/danh-muc/am-tu-sa');
+                   ('/san-pham/am-van-lo-b', '/danh-muc/am-tu-sa'),
+                   ('/cu-cua-hang', '/cua-hang'),
+                   ('/cu-am-a', '/san-pham/am-van-lo-a'),
+                   ('/cu-nghe-nhan', '/nghe-nhan/da-luu-tru');
             """);
 
         using var runRes = await app.MutateAsync(HttpMethod.Post, "/api/v1/admin/seo/audit/run", new { });
@@ -433,6 +436,7 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.CorePageUnexpectedNoindex && i.EntityId == catCoreNoindexId);
 
         // BR-SEO-60 warning assertions
+        Assert.Equal("/cu-nghe-nhan", Assert.Single(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.RedirectTargetNotPublic).Path);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.OrphanPage && i.EntityId == prodOrphanId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.CoverImageTooSmall && i.EntityId == prodAId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.FewProductImages && i.EntityId == prodAId);

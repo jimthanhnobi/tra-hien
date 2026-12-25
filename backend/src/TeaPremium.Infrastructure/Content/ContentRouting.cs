@@ -14,7 +14,7 @@ namespace TeaPremium.Infrastructure.Content;
 public sealed class ContentRouting(AppDbContext db, ICatalogStore graphStore, IUnitOfWork work, IOutboxWriter outbox,
     IClock clock, IAuditContext actor, RedirectLookupCache cache, RedirectHits hits)
 {
-    private static readonly HashSet<string> LiveRoots = new(StringComparer.Ordinal)
+    internal static readonly IReadOnlySet<string> LiveRoots = new HashSet<string>(StringComparer.Ordinal)
         { "/", "/cua-hang", "/chat-lieu", "/nghe-nhan", "/kien-thuc", "/tim-kiem", "/gio-hang", "/thanh-toan", "/tai-khoan", "/tra-cuu-don" };
 
     public static bool CanonicalPath(string? path)

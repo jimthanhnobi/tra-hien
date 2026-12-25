@@ -140,6 +140,8 @@ public interface ICatalogStore
     Task PersistAsync(CatalogKind kind, CatalogEntry entry, bool create, CancellationToken ct);
     Task<IReadOnlyDictionary<string, string>> RedirectsAsync(CancellationToken ct);
     Task SaveRedirectsAsync(IReadOnlyDictionary<string, string> before, IReadOnlyDictionary<string, string> after, CancellationToken ct);
+    /// <summary>True when the current redirect of this path was made by hand, not by a slug change or an archive.</summary>
+    Task<bool> IsManualRedirectAsync(string source, CancellationToken ct);
     Task<IReadOnlyList<CollectionProductView>> ProductsAsync(Guid id, CancellationToken ct);
     Task<bool> ProductsExistAsync(IReadOnlyList<Guid> ids, CancellationToken ct);
     Task ReplaceProductsAsync(Guid id, IReadOnlyList<CollectionProductView> items, CancellationToken ct);

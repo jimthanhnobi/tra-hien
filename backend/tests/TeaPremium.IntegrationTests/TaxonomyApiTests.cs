@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Iam;
+using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Infrastructure.Outbox;
@@ -103,7 +104,9 @@ CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EA
         await using (var db = h.App.OwnerContext())
         {
             var redirects = await db.Set<Redirect>().ToDictionaryAsync(x => x.SourcePath, x => x.TargetPath);
-            Assert.Equal(prefix + "c", redirects[prefix + "a"]); Assert.Equal(prefix + "c", redirects[prefix + "b"]);
+            // An archived material or artisan sends every old address to its list page (Owner 25/12/2026).
+            var hiddenTarget = hiddenStatus == "archived" ? prefix.TrimEnd('/') : prefix + "c";
+            Assert.Equal(hiddenTarget, redirects[prefix + "a"]); Assert.Equal(hiddenTarget, redirects[prefix + "b"]);
         }
         entry = await h.PatchAsync(resource, entry, new { slug = "a" });
         entry = resource is "materials" or "artisans" ? await h.PublishViewAsync(resource, entry) : await h.PatchAsync(resource, entry, new { status = publicStatus });
@@ -111,11 +114,76 @@ CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EA
         await using (var db = h.App.OwnerContext())
         {
             var redirects = await db.Set<Redirect>().ToDictionaryAsync(x => x.SourcePath, x => x.TargetPath);
-            Assert.False(redirects.ContainsKey(prefix + "a")); Assert.Equal(prefix + "a", redirects[prefix + "c"]);
+            Assert.False(redirects.ContainsKey(prefix + "a")); Assert.Equal(hiddenStatus == "archived" ? prefix.TrimEnd('/') : prefix + "a", redirects[prefix + "c"]);
             Assert.All(redirects, r => Assert.False(redirects.ContainsKey(r.Value)));
             var audits = await db.AuditLogs.Where(x => x.EntityId == entry.Id).ToArrayAsync(); Assert.NotEmpty(audits);
             Assert.All(audits, log => Assert.DoesNotContain("biography@example.test", log.Changes, StringComparison.Ordinal));
         }
+    }
+
+    // GAP-SEO-ARCHIVE-01 (Owner 25/12/2026).
+    [Theory]
+    [InlineData("materials", "/chat-lieu")]
+    [InlineData("artisans", "/nghe-nhan")]
+    public async Task ArchivedPageSendsOldLinksToItsListAndOpensAgainWhenRepublished(string resource, string list)
+    {
+        await using var h = await Harness.CreateAsync(fixture);
+        var draft = await h.CreateAsync(resource, new { name = "Nháp", slug = "nhap", kind = "clay" });
+        await h.PatchAsync(resource, draft, new { status = "archived" });
+        Assert.Empty(await RedirectsAsync(h));
+
+        var entry = await h.PublishViewAsync(resource, await h.CreateAsync(resource, new { name = "A", slug = "a", kind = "clay" }));
+        entry = await h.PatchAsync(resource, entry, new { slug = "b" });
+        await RedirectByHandAsync(h, "/bai-cu", list + "/b");
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PatchAsync(resource, entry, new { status = "archived" });
+        Assert.Equal(new Dictionary<string, string> { [list + "/a"] = list, [list + "/b"] = list, ["/bai-cu"] = list }, await RedirectsAsync(h));
+        Assert.Equal(list, await LookupAsync(h, list + "/b"));
+        Assert.Contains("redirects", await LastTagsAsync(h));
+
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PublishViewAsync(resource, entry);
+        Assert.Equal(new Dictionary<string, string> { [list + "/a"] = list, ["/bai-cu"] = list }, await RedirectsAsync(h));
+        Assert.Null(await LookupAsync(h, list + "/b"));
+        Assert.Contains("redirects", await LastTagsAsync(h));
+
+        // A redirect that staff put in place of the automatic one survives edits, publication and the next archive.
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PatchAsync(resource, entry, new { status = "archived" });
+        using (var removed = await h.App.MutateAsync(HttpMethod.Delete, Root + "redirects" + list + "/b", new { }))
+            Assert.True(removed.IsSuccessStatusCode, await removed.Content.ReadAsStringAsync());
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        await RedirectByHandAsync(h, list + "/b", "/cua-hang");
+        entry = await h.PatchAsync(resource, entry, new { name = "B" });
+        Assert.Equal("/cua-hang", await LookupAsync(h, list + "/b"));
+        entry = await h.PublishViewAsync(resource, entry);
+        entry = await h.PatchAsync(resource, entry, new { name = "C" });
+        Assert.Equal("/cua-hang", (await RedirectsAsync(h))[list + "/b"]);
+        Assert.Null(await LookupAsync(h, list + "/b"));
+        await h.PatchAsync(resource, entry, new { status = "archived" });
+        Assert.Equal("/cua-hang", await LookupAsync(h, list + "/b"));
+    }
+    private static async Task<Dictionary<string, string>> RedirectsAsync(Harness h)
+    {
+        await using var db = h.App.OwnerContext();
+        return await db.Set<Redirect>().ToDictionaryAsync(x => x.SourcePath, x => x.TargetPath);
+    }
+    private static async Task RedirectByHandAsync(Harness h, string sourcePath, string targetPath)
+    {
+        using var made = await h.App.MutateAsync(HttpMethod.Post, Root + "redirects", new { sourcePath, targetPath });
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+    }
+    private static async Task<string?> LookupAsync(Harness h, string path)
+    {
+        using var found = await h.App.Client.GetAsync("/api/v1/store/redirects?path=" + Uri.EscapeDataString(path));
+        return found.StatusCode == HttpStatusCode.NotFound ? null
+            : (await found.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("targetPath").GetString();
+    }
+    private static async Task<IReadOnlyList<string>> LastTagsAsync(Harness h)
+    {
+        await using var db = h.App.OwnerContext();
+        var payload = await db.Set<OutboxMessage>().Where(x => x.Type == StorefrontInvalidate.Message).OrderByDescending(x => x.OccurredAt).Select(x => x.Payload).FirstAsync();
+        return JsonSerializer.Deserialize<StorefrontInvalidate>(payload)!.Tags;
     }
 
     [Theory]

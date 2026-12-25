@@ -1371,8 +1371,12 @@ public sealed class SeoAuditService(
             }
         }
 
-        // 8. Redirect Chains & Loops (BR-SEO-03 / BR-SEO-60 / AC-P3-15, full audit only)
+        // 8. Redirect Chains & Loops, dead targets (BR-SEO-03 / BR-SEO-60 / AC-P3-15, full audit only)
         if (target is null)
+        {
+            var publicPaths = pages.Where(p => p.IsPublicLive).Select(p => p.Path)
+                .Concat(await db.Set<ArticleCategory>().AsNoTracking().Select(c => "/kien-thuc/chuyen-muc/" + c.Slug).ToArrayAsync(ct))
+                .ToHashSet(StringComparer.Ordinal);
             foreach (var (source, directTarget) in redirects.OrderBy(r => r.Key, StringComparer.Ordinal))
             {
                 if (source == directTarget)
@@ -1391,6 +1395,19 @@ public sealed class SeoAuditService(
 
                 if (!redirects.ContainsKey(directTarget))
                 {
+                    if (!publicPaths.Contains(directTarget) && !ContentRouting.LiveRoots.Contains(directTarget))
+                    {
+                        issues.Add(new SeoAuditIssue(
+                            SeoAuditLevels.Warning,
+                            SeoAuditCodes.RedirectTargetNotPublic,
+                            "redirect",
+                            null,
+                            source,
+                            source,
+                            $"Đường cũ {source} chuyển hướng tới {directTarget}, nhưng trang đó không công khai nên khách gặp lỗi 404.",
+                            $"{source} -> {directTarget}"));
+                    }
+
                     continue;
                 }
 
@@ -1434,6 +1451,7 @@ public sealed class SeoAuditService(
                         : $"Phát hiện chuỗi chuyển hướng nhiều bước: {chainText}.",
                     chainText));
             }
+        }
 
         // 9. Build page-check result if requested
         SeoPageCheckResult? targetResult = null;
