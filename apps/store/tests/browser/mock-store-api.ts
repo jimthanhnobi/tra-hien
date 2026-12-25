@@ -998,7 +998,9 @@ const server = http.createServer(async (req, res) => {
           name: "Chén trà",
           slug: "chen-tra",
           children: [{ name: "Tống trà", slug: "tong-tra", children: [{ name: "Tống sứ", slug: "tong-su", children: [] }] }]
-        }
+        },
+        // More than ten parents: the desktop menu uses two columns, as in the real shop.
+        ...Array.from({ length: 10 }, (_, i) => ({ name: `Nhóm hàng ${i + 3}`, slug: `nhom-hang-${i + 3}`, children: [] }))
       ],
       collections: [
         { name: "Quà tặng cao cấp", slug: "qua-tang-cao-cap" }

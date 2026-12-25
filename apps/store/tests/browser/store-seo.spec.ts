@@ -21,6 +21,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     // 2. 301 redirect via GET /api/v1/store/redirects?path= (BR-SEO-03)
     const redirectRes = await request.get("/san-pham/am-cu-da-doi-slug", { maxRedirects: 0 });
     expect(redirectRes.status()).toBe(301);
+    expect(redirectRes.headers()["cache-control"]).toBe("private, max-age=300");
     expect(redirectRes.headers()["location"]).toMatch(/\/san-pham\/am-van-lo-chu-ne$/);
 
     // Campaign parameters survive the 301 (first from the lookup, then from its cache); the rest is dropped.

@@ -13,6 +13,43 @@ async function login(page: Page) {
   await expect(page.getByTestId("account-tab-profile")).toBeVisible();
 }
 
+test("menu máy tính hơn 10 danh mục: hiện mục con, nằm trong màn hình, thấy rõ viền khi dùng bàn phím", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await page.goto("/", { waitUntil: "networkidle" });
+  const trigger = page.getByTestId("header-category-trigger");
+  const menu = page.getByTestId("header-category-menu");
+  await trigger.hover();
+  await expect(menu.getByRole("link", { name: "Tống trà" })).toBeVisible();
+  const box = (await menu.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(600);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1366);
+
+  await page.mouse.move(5, 500);
+  await trigger.focus();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("Tab");
+  const child = menu.getByRole("link", { name: "Tống trà" });
+  await expect(child).toBeFocused();
+  await expect(child).toBeVisible();
+  const { style, width, ratio } = await child.evaluate((node) => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const luminance = (color: string) => {
+      canvas.fillStyle = color;
+      canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const css = getComputedStyle(node);
+    const [dark, light] = [luminance(css.outlineColor), luminance("#F6F5F1")].sort((a, b) => a - b);
+    return { style: css.outlineStyle, width: parseFloat(css.outlineWidth), ratio: (light! + 0.05) / (dark! + 0.05) };
+  });
+  expect(style).toBe("solid");
+  expect(width).toBeGreaterThanOrEqual(2);
+  expect(ratio).toBeGreaterThanOrEqual(3);
+});
+
 test.describe("Trên điện thoại", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

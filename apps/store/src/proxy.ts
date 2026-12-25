@@ -49,7 +49,10 @@ function nextWithCleanedHeaders(request: NextRequest, normalizedPath?: string): 
 function redirectTo(targetPath: string, from: URL): NextResponse {
   const destination = new URL(targetPath, from.origin);
   copyTrackingParams(from.searchParams, destination.searchParams);
-  return NextResponse.redirect(destination, 301);
+  const response = NextResponse.redirect(destination, 301);
+  // Without a limit a browser keeps a 301 for good, also after the page has been published again.
+  response.headers.set("Cache-Control", "private, max-age=300");
+  return response;
 }
 
 type RedirectLookup = { answered: boolean; targetPath: string | null; cacheable: boolean };
