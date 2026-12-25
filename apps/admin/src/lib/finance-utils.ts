@@ -17,7 +17,6 @@ export const EXPENSE_MAX_SUBCATEGORY_LEN = 100;
 export const BR_FIN_08_ACCOUNTING_NOTE = "Căn cứ ghi nhận do kế toán xác nhận";
 
 export type FinanceTabId = "pnl" | "channels-cashflow" | "products-customers" | "expenses" | "export";
-export type PeriodMode = "month" | "year" | "custom";
 
 export interface FinancePeriod {
   /** Half-open start date YYYY-MM-DD (inclusive, Vietnam calendar) */
