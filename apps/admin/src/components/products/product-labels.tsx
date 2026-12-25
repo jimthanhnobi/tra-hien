@@ -6,7 +6,7 @@ import { Download, Minus, Plus, Printer } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { formatInt } from "../../lib/inventory-forms";
 import { MAX_COPIES, MAX_PRINTED_LABELS, countLabels, countPages, labelsPerSheet, printLabels, type LabelPaper } from "../../lib/label-sheet";
-import { MAX_LABEL_IDS, ProductsApi, labelsKey, type ProductLabel } from "../../lib/products-api";
+import { MAX_LABEL_IDS, ProductsApi, labelsKey, type ProductLabel, type ProductLabelSheet } from "../../lib/products-api";
 import { LABEL_SIZES, createLabelPen, svgDataUrl, type LabelContent, type LabelPen, type LabelSize } from "../../lib/qr-label";
 import { BRAND_MARK_URL } from "../shell/brand-mark";
 import { useAdmin } from "../providers";
@@ -37,7 +37,7 @@ export function ProductLabelsDialog({ open, onOpenChange, productIds = none, var
   </Modal>;
 }
 
-function contentOf(label: ProductLabel, showPrice: boolean): LabelContent {
+export function contentOf(label: ProductLabel, showPrice: boolean): LabelContent {
   return {
     url: label.qrUrl,
     name: label.productName,
@@ -45,6 +45,20 @@ function contentOf(label: ProductLabel, showPrice: boolean): LabelContent {
     sku: label.sku,
     price: showPrice && label.priceVnd != null ? formatVndCompact(Number(label.priceVnd)) : null
   };
+}
+
+/** What staff must know before the codes go on goods. */
+export function LabelNotices({ sheet, chosen = sheet.labels }: { sheet: ProductLabelSheet; chosen?: readonly ProductLabel[] }) {
+  const hidden = new Set(chosen.filter(row => row.productStatus !== "active").map(row => row.productId)).size;
+  const missing = sheet.missingIds.length;
+  const oneProduct = new Set(sheet.labels.map(row => row.productId)).size === 1;
+  return <>
+    {sheet.testAddress && <Alert tone="warn" role="alert" title="Đừng dán tem in từ đây lên hàng">
+      Đây là bản chạy thử, hoặc địa chỉ cửa hàng đang là địa chỉ thử ({sheet.storeBaseUrl}). Khách quét tem có thể không mở được sản phẩm.
+    </Alert>}
+    {missing > 0 && <Alert tone="warn">{formatInt(missing)} mục đã chọn không có phân loại đang bán nên không có tem.</Alert>}
+    {hidden > 0 && <Alert tone="info">{oneProduct ? "Sản phẩm này" : `${formatInt(hidden)} sản phẩm`} chưa hiện trên web. In tem trước được, khách quét thì chưa xem được cho tới khi đăng bán.</Alert>}
+  </>;
 }
 
 function LabelPrinter({ productIds, variantIds }: { productIds: readonly string[]; variantIds: readonly string[] }) {
@@ -120,16 +134,10 @@ function LabelPrinter({ productIds, variantIds }: { productIds: readonly string[
   if (penFailed) return <p role="alert">Không tải được phần vẽ mã QR. Hãy đóng hộp này rồi mở lại.</p>;
 
   const { width, height } = LABEL_SIZES[size];
-  const hidden = new Set(chosen.filter(row => row.productStatus !== "active").map(row => row.productId)).size;
-  const missing = sheet.data.missingIds.length;
   const oneProduct = new Set(all.map(row => row.productId)).size === 1;
   const busy = progress !== undefined;
   return <div className="space-y-4">
-    {sheet.data.testAddress && <Alert tone="warn" role="alert" title="Đừng dán tem in từ đây lên hàng">
-      Đây là bản chạy thử, hoặc địa chỉ cửa hàng đang là địa chỉ thử ({sheet.data.storeBaseUrl}). Khách quét tem có thể không mở được sản phẩm.
-    </Alert>}
-    {missing > 0 && <Alert tone="warn">{formatInt(missing)} mục đã chọn không có phân loại đang bán nên không có tem.</Alert>}
-    {hidden > 0 && <Alert tone="info">{oneProduct ? "Sản phẩm này" : `${formatInt(hidden)} sản phẩm`} chưa hiện trên web. In tem trước được, khách quét thì chưa xem được cho tới khi đăng bán.</Alert>}
+    <LabelNotices sheet={sheet.data} chosen={chosen} />
     <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_232px]">
       <div className="flex min-h-[250px] flex-col items-center justify-center rounded-[var(--radius-lg)] bg-[var(--canvas)] p-5">
         {preview && first ? <figure className="w-full">

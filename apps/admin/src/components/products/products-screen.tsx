@@ -7,21 +7,21 @@ import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { functionalUpdate, type Updater } from "@tanstack/react-table";
-import type { ColumnDef, PaginationState, VisibilityState } from "@tanstack/react-table";
+import type { ColumnDef, PaginationState, RowSelectionState, VisibilityState } from "@tanstack/react-table";
 import {
-  Check,
   Copy,
   ExternalLink,
   Filter,
   MoreHorizontal,
   Pencil,
   Plus,
-  PlusCircle,
   Upload,
   Warehouse,
   X
 } from "lucide-react";
 import type { Auth } from "../../lib/api";
+import { saveBlob } from "../../lib/download";
+import { MAX_SELECTED, pickProducts, pickedText, type PickedProduct, type PickedProducts } from "../../lib/product-selection";
 import { categoryPath } from "../../lib/catalog-forms";
 import { cn } from "../../lib/cn";
 import { productsAddress, useAddressDraft, useExistingPage, useListAddress, useSearchSettling } from "../../lib/list-address";
@@ -76,6 +76,9 @@ import {
   productInsightsKey,
   type ProductSeoInsight
 } from "../../lib/product-insights";
+import { ProductLabelsDialog } from "./product-labels";
+import { ProductQrListDialog } from "./product-qr-list";
+import { ProductSelectionBar } from "./product-selection-bar";
 import { ProductTableDesign, useProductTableLayout } from "./product-table-design";
 import {
   ListPriceCell,
@@ -299,73 +302,32 @@ interface FilterOption {
   readonly label: string;
 }
 
-const FacetedDropdownFilter = memo(function FacetedDropdownFilter({
-  label,
-  value,
-  options,
-  onChange,
-  disabled = false
-}: {
-  label: string;
-  value: string;
-  options: readonly FilterOption[];
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  const selectedLabel = options.find((opt) => opt.value === value && opt.value !== "")?.label;
+/** One filter in use, with its value written out and a button that drops only this one. */
+function FilterChip({ label, value, onRemove }: { label: string; value: string; onRemove: () => void }) {
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          className={cn(
-            selectedLabel &&
-              "border-[var(--primary-border)] bg-[var(--primary-soft)]/60 text-[var(--primary-ink)]"
-          )}
-        >
-          <PlusCircle size={13} aria-hidden="true" />
-          <span>{label}</span>
-          {selectedLabel && (
-            <>
-              <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-[var(--primary-border)]" />
-              <span className="max-w-[110px] truncate font-semibold text-[var(--primary)]">
-                {selectedLabel}
-              </span>
-            </>
-          )}
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          sideOffset={6}
-          className="z-40 max-h-[280px] min-w-[200px] overflow-y-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[var(--shadow-popover)]"
-        >
-          {options.map((opt) => {
-            const isSelected = value === opt.value;
-            return (
-              <DropdownMenu.Item
-                key={opt.value || "_all"}
-                onSelect={() => onChange(opt.value)}
-                className={cn(
-                  "flex cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] outline-none hover:bg-[var(--accent)] focus:bg-[var(--accent)]",
-                  isSelected ? "font-semibold text-[var(--fg)]" : "text-[var(--fg-2)]"
-                )}
-              >
-                <span className="truncate">{opt.label}</span>
-                {isSelected && (
-                  <Check size={14} className="shrink-0 text-[var(--primary)]" aria-hidden="true" />
-                )}
-              </DropdownMenu.Item>
-            );
-          })}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <span className="inline-flex max-w-full items-center rounded-[var(--radius-pill)] border border-[var(--primary-border)] bg-[var(--primary-soft)] pl-3 text-xs text-[var(--primary-ink)]">
+      <span className="min-w-0 truncate" title={`${label}: ${value}`}>
+        {label}: <strong className="font-semibold">{value}</strong>
+      </span>
+      <button
+        type="button"
+        aria-label={`Bỏ lọc ${label}`}
+        onClick={onRemove}
+        className="ml-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-[var(--primary-border)] max-md:w-11"
+      >
+        <X size={13} aria-hidden="true" />
+      </button>
+    </span>
   );
-});
+}
+
+const rowLabel = (row: ProductListRow) => row.name || row.skuBase || "sản phẩm";
+
+function toPicked(row: ProductListRow): PickedProduct | null {
+  return row.id ? { id: row.id, name: row.name ?? "", codes: row.codes } : null;
+}
+
+const NOTHING_PICKED: PickedProducts = new Map();
 
 const ProductRowActions = memo(function ProductRowActions({
   row,
@@ -578,6 +540,53 @@ function ProductList({
   // Scoring reads the whole shop, so it runs from the button or the nightly job, never by itself when the page opens.
   const staleScores = !insights.isPlaceholderData && (insights.data?.items ?? []).some((item) => item.seo?.stale);
 
+  /* Ticked products: kept while the page, filters or search change. */
+  const [picked, setPicked] = useState<PickedProducts>(NOTHING_PICKED);
+  const [pickedAll, setPickedAll] = useState<{ filters: string; picked: PickedProducts }>();
+  const [printing, setPrinting] = useState<"labels" | "list" | null>(null);
+  const rowSelection = useMemo<RowSelectionState>(() => Object.fromEntries([...picked.keys()].map((id) => [id, true])), [picked]);
+  const pickedIds = useMemo(() => [...picked.keys()], [picked]);
+  const addPicked = (base: PickedProducts, rows: Iterable<PickedProduct>) => {
+    const next = pickProducts(base, rows);
+    setPicked(next.picked);
+    if (next.left > 0) {
+      toast.warning(`Mỗi lần chọn được tối đa ${MAX_SELECTED} sản phẩm`, `${countFormat.format(next.left)} sản phẩm chưa được chọn thêm. Hãy làm xong nhóm này rồi chọn tiếp.`);
+    }
+    return next.picked;
+  };
+  const changeSelection = (updater: Updater<RowSelectionState>) => {
+    const wanted = functionalUpdate(updater, rowSelection);
+    addPicked(
+      new Map([...picked].filter(([id]) => wanted[id])),
+      (products.data?.items ?? []).flatMap((row) => (row.id && wanted[row.id] ? toPicked(row) ?? [] : []))
+    );
+  };
+  const listFilters = useMemo(() => ({ ...filters, q: q || undefined }), [filters, q]);
+  const filtersKey = JSON.stringify(listFilters);
+  const selectAll = useMutation({
+    mutationFn: (query: typeof listFilters) => api.selection(query),
+    // The filters may have changed while the answer was on its way.
+    onSuccess: (result, query) => setPickedAll({ filters: JSON.stringify(query), picked: addPicked(picked, result.items) }),
+    onError: (error) => toast.error("Chưa chọn được tất cả", error.message)
+  });
+  const exportExcel = useMutation({
+    mutationFn: () => api.exportList(pickedIds),
+    onSuccess: ({ blob, fileName }) => {
+      saveBlob(blob, fileName);
+      toast.success("Đã tải Excel danh sách sản phẩm", fileName);
+    },
+    onError: (error) => toast.error("Chưa xuất được Excel", error.message)
+  });
+  const copyPicked = (withNames: boolean) => {
+    // Names and codes just edited are on screen already; the rest are as they were when ticked.
+    const shown = new Map((products.data?.items ?? []).map((row) => [row.id, toPicked(row)]));
+    const { text, lines } = pickedText([...picked.values()].map((product) => shown.get(product.id) ?? product), withNames);
+    void copyTextToClipboard(text).then((ok) => {
+      if (ok) toast.success(`Đã sao chép ${countFormat.format(lines)} ${withNames ? "mã và tên" : "mã"}`, "Dán vào Excel hoặc ô dán danh sách của Kho.");
+      else toast.error("Không sao chép được", "Trình duyệt chặn truy cập bộ nhớ tạm.");
+    });
+  };
+
   const setFilter = useCallback(
     (key: keyof typeof filters, value: string) => changeAddress({ [key]: value || undefined }),
     [changeAddress]
@@ -768,6 +777,15 @@ function ProductList({
       filters.artisan
   );
 
+  const chips = [
+    { key: "status", label: "Trạng thái", options: STATUS_FILTER_OPTIONS },
+    { key: "category", label: "Danh mục", options: categoryOptions },
+    { key: "stock", label: "Tồn kho", options: STOCK_FILTER_OPTIONS },
+    { key: "type", label: "Loại", options: typeOptions },
+    { key: "material", label: "Chất liệu", options: materialOptions },
+    { key: "artisan", label: "Nghệ nhân", options: artisanOptions }
+  ] as const;
+
   const extraFilterCount = [
     filters.stock,
     filters.type,
@@ -800,7 +818,7 @@ function ProductList({
         cell: ({ row: { original: row } }) => {
           const validId = Boolean(row.id && productIdPattern.test(row.id));
           return (
-            <div className="flex w-[256px] items-center gap-2.5 min-[1600px]:w-[270px]">
+            <div className="flex w-[228px] items-center gap-2.5 min-[1600px]:w-[270px]">
               {imageSize > 0 && (
                 <ProductThumbnail
                   url={row.cover?.url}
@@ -968,6 +986,12 @@ function ProductList({
   const readError = [types, categories, materials, artisans].find((query) => query.isError);
   const isInitialLoading = products.isPending && !products.data;
   const isBackgroundFetching = products.isFetching || searchPending;
+  const listed = products.data?.items ?? [];
+  const listedTotal = Number(products.data?.totalItems ?? 0);
+  const nothingMore =
+    listedTotal === 0 ||
+    (listedTotal <= listed.length && listed.every((row) => row.id && picked.has(row.id))) ||
+    (pickedAll?.filters === filtersKey && pickedAll.picked === picked);
 
   return (
     <div className="space-y-4">
@@ -1010,6 +1034,10 @@ function ProductList({
         onRefresh={handleRefresh}
         columns={columns}
         showRowNumbers
+        enableRowSelection
+        rowSelection={rowSelection}
+        onRowSelectionChange={changeSelection}
+        getRowLabel={rowLabel}
         getRowContextMenu={getProductContextMenu}
         density={layout.density}
         columnVisibility={columnVisibility}
@@ -1018,6 +1046,24 @@ function ProductList({
           <div className="hidden md:block">
             <ProductTableDesign design={design} hiddenIds={forbiddenColumns} />
           </div>
+        }
+        toolbarSplit
+        toolbarChips={
+          hasActiveFilters && (
+            <>
+              {q && <FilterChip label="Tìm" value={q} onRemove={() => { setSearch(""); applySearch(""); }} />}
+              {chips.map(({ key, label, options }) => {
+                const value = filters[key];
+                return value && (
+                  <FilterChip key={key} label={label} value={options.find((option) => option.value === value)?.label ?? "…"} onRemove={() => setFilter(key, "")} />
+                );
+              })}
+              <Button variant="ghost" size="sm" onClick={clearAllFilters}>
+                <X size={13} aria-hidden="true" />
+                <span>Xóa lọc</span>
+              </Button>
+            </>
+          )
         }
         searchValue={search}
         onSearchChange={setSearch}
@@ -1031,23 +1077,29 @@ function ProductList({
         }
         toolbarFilters={
           <>
-            <FacetedDropdownFilter
-              label="Trạng thái"
-              value={filters.status ?? ""}
-              options={STATUS_FILTER_OPTIONS}
-              onChange={(value) => setFilter("status", value)}
-            />
-            <Select
-              size="sm"
-              searchable
-              searchPlaceholder="Tìm danh mục…"
-              ariaLabel="Danh mục"
-              className="w-[190px]"
-              value={filters.category ?? ""}
-              onValueChange={(value) => setFilter("category", value)}
-              options={categoryOptions}
-              disabled={categories.isPending}
-            />
+            {/* The wrappers set the widths: Select is always as wide as its place. */}
+            <div className="min-w-0 max-sm:w-[calc(50%-4px)] sm:w-[145px]">
+              <Select
+                size="sm"
+                searchable={false}
+                ariaLabel="Trạng thái"
+                value={filters.status ?? ""}
+                onValueChange={(value) => setFilter("status", value)}
+                options={STATUS_FILTER_OPTIONS}
+              />
+            </div>
+            <div className="min-w-0 max-sm:w-[calc(50%-4px)] sm:w-[190px]">
+              <Select
+                size="sm"
+                searchable
+                searchPlaceholder="Tìm danh mục…"
+                ariaLabel="Danh mục"
+                value={filters.category ?? ""}
+                onValueChange={(value) => setFilter("category", value)}
+                options={categoryOptions}
+                disabled={categories.isPending}
+              />
+            </div>
 
             <Popover
               align="start"
@@ -1056,7 +1108,7 @@ function ProductList({
               trigger={
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   className={cn(
                     extraFilterCount > 0 &&
                       "border-[var(--primary-border)] bg-[var(--primary-soft)]/60 text-[var(--primary-ink)]"
@@ -1161,13 +1213,6 @@ function ProductList({
                 </div>
               </div>
             </Popover>
-
-            {hasActiveFilters && (
-              <Button variant="ghost" size="sm" onClick={clearAllFilters}>
-                <X size={13} aria-hidden="true" />
-                <span>Xóa lọc</span>
-              </Button>
-            )}
           </>
         }
         renderMobileCard={(row, meta) => {
@@ -1258,6 +1303,25 @@ function ProductList({
           );
         }}
       />
+      {picked.size > 0 && (
+        <ProductSelectionBar
+          selected={picked.size}
+          max={MAX_SELECTED}
+          selectAll={nothingMore ? undefined : {
+            total: listedTotal,
+            busy: selectAll.isPending || searchPending || products.isPlaceholderData,
+            run: () => selectAll.mutate(listFilters)
+          }}
+          onClear={() => setPicked(NOTHING_PICKED)}
+          onCopy={copyPicked}
+          onPrintLabels={() => setPrinting("labels")}
+          onExportExcel={() => exportExcel.mutate()}
+          exporting={exportExcel.isPending}
+          onPrintList={() => setPrinting("list")}
+        />
+      )}
+      <ProductLabelsDialog open={printing === "labels"} onOpenChange={(open) => setPrinting(open ? "labels" : null)} productIds={pickedIds} title="In tem QR các sản phẩm đã chọn" />
+      <ProductQrListDialog open={printing === "list"} onOpenChange={(open) => setPrinting(open ? "list" : null)} productIds={pickedIds} />
       <SeoDetailModal selected={seoDetail} onClose={() => setSeoDetail(null)} />
     </div>
   );

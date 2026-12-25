@@ -258,7 +258,7 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 
 | Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
 |---|---|---|---|---|
-| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `OWNER_APPROVED` (25/12/2026): chọn A, không làm nút xuất Excel |
+| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `SUPERSEDED` (25/12/2026): trước đó Owner chọn A, không làm nút xuất Excel. Cùng ngày Owner yêu cầu trực tiếp chọn nhiều sản phẩm và xuất file, nên làm theo B: `FR-CAT-13`, `BR-CAT-17` |
 
 ## Ngân sách JS của trang giao dịch (`25/12/2026`)
 
@@ -297,3 +297,5 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-QR-DOMAIN-01` | `DESIGN_RISK` | Tem mang tên miền cửa hàng. Đổi tên miền thì tem đã dán của khách chỉ chạy nếu tên miền cũ còn chuyển hướng. | A (đang dùng): Admin đọc tem theo mã biến thể, không so tên miền, mã không có trong shop thì báo không tìm thấy; khi đổi tên miền phải giữ chuyển hướng của tên miền cũ. B: chỉ nhận đúng tên miền đang dùng. | `PROPOSED` |
 | `GAP-QR-DRAFT-01` | `MISSING_CONTRACT` | Owner chưa nói có in tem cho hàng nháp không. | A (đang dùng): in được, có nhắc khách quét chưa xem được tới khi đăng bán. B: chỉ in cho hàng đang bán. | `PROPOSED` |
 | `GAP-QR-LIMIT-01` | `MISSING_CONTRACT` | Owner chưa nói một lần in bao nhiêu tem. | A (đang dùng): tối đa 500 sản phẩm và 2.000 tem mỗi lần, mỗi biến thể tối đa 100 tem khi dùng số chung. B: mức khác. | `PROPOSED` |
+| `GAP-QR-EXPORT-IMAGE-01` | `MISSING_CONTRACT` | Owner muốn file xuất có mã QR để in. Phần ghi xlsx hiện có chỉ ghi chữ và số; máy chủ không có thư viện vẽ QR. | A (đang dùng): Excel có địa chỉ QR, còn hình QR nằm ở danh sách A4 để in hoặc lưu PDF. B: thêm phần vẽ QR và chèn ảnh vào Excel trên máy chủ. | `PROPOSED` |
+| `GAP-QR-EXPORT-STATUS-01` | `MISSING_CONTRACT` | Owner chưa nói Excel có gồm hàng chưa bán, ngừng bán không. | A (đang dùng): xuất đúng những gì đã tích, có cột trạng thái, gồm cả biến thể ngừng bán. B: chỉ hàng đang bán. | `PROPOSED` |

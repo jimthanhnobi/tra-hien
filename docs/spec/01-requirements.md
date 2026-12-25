@@ -74,6 +74,7 @@ Quyền chi tiết ở `02-architecture.md §7`. Một người có thể có nh
 - **FR-CAT-10** Storefront: danh sách sản phẩm lọc theo danh mục, type, material, artisan, khoảng giá, dung tích, còn hàng; sắp xếp mới nhất/giá.
 - **FR-CAT-11** Tìm kiếm không dấu tiếng Việt theo tên, SKU, nghệ nhân, chất liệu.
 - **FR-CAT-12** Tem QR cho từng biến thể: khách quét thì mở trang sản phẩm, nhân viên quét trong Admin thì ra đúng biến thể; in một hoặc nhiều sản phẩm một lần (BR-CAT-16, *Owner-approved 2026-12-25*).
+- **FR-CAT-13** Danh sách sản phẩm quản trị: chọn nhiều sản phẩm qua các trang và bộ lọc, rồi sao chép mã, tên, in tem QR, xuất Excel, in danh sách mã QR (BR-CAT-17, *Owner-approved 2026-12-25*).
 
 ### 4.3 INV — Kho
 

@@ -1,7 +1,10 @@
+using Microsoft.OpenApi;
 using TeaPremium.Api.Iam;
 using TeaPremium.Api.Middleware;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Results;
+using TeaPremium.Application.Time;
+using TeaPremium.Domain.Finance;
 using TeaPremium.Domain.Marketing;
 using TeaPremium.Infrastructure.Notifications;
 
@@ -12,6 +15,9 @@ public sealed record VariantLookupRequest(string[] Lines);
 /// <param name="ProductIds">Every active variant of these products.</param>
 /// <param name="VariantIds">These variants, whatever their status.</param>
 public sealed record ProductLabelRequest(Guid[]? ProductIds = null, Guid[]? VariantIds = null);
+
+/// <param name="ProductIds">1 to 500 products; every variant of them becomes a row.</param>
+public sealed record ProductExportRequest(Guid[] ProductIds);
 
 public static class VariantCodeEndpoints
 {
@@ -43,14 +49,49 @@ public static class VariantCodeEndpoints
         {
             var (products, variants) = (Ids(request.ProductIds), Ids(request.VariantIds));
             if (products.Length + variants.Length is 0 or > MaxLabelIds) return ProductRules.Bad("productIds").ToProblem(http);
-            var store = string.IsNullOrWhiteSpace(options.StoreBaseUrl) ? CampaignRules.DefaultStoreBaseUrl : options.StoreBaseUrl.Trim().TrimEnd('/');
+            var (store, test) = Store(options, environment);
             var (labels, missing) = await codes.LabelsAsync(products, variants, store, Quantities(http), ct);
             if (labels.Length > MaxLabels)
                 return new Error("label_limit_exceeded", "Quá nhiều biến thể trong một lần in. Hãy chọn ít sản phẩm hơn.", ErrorType.BusinessRule).ToProblem(http);
-            return Results.Ok(new ProductLabelSheet(store, !environment.IsProduction() || ProductQrCode.IsTestAddress(store), labels, missing));
+            return Results.Ok(new ProductLabelSheet(store, test, labels, missing));
         }).WithTags("Products").RequireAuthorization(AdminSecurity.Ready, "catalog.read")
             .WithDescription("What to print on the QR labels of up to 500 products or variants (BR-CAT-16); reads only. The server builds the address from the configured shop address. onHand requires inventory.read and inventory.write.")
             .Produces<ProductLabelSheet>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(422);
+
+        endpoints.MapPost("/api/v1/admin/products/export", async (ProductExportRequest request, HttpContext http, IProductListRead products,
+            NotificationOptions options, IHostEnvironment environment, IClock clock, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var ids = Ids(request.ProductIds);
+            if (ids.Length is 0 or > MaxLabelIds) return ProductRules.Bad("productIds").ToProblem(http);
+            var (store, test) = Store(options, environment);
+            var file = new ProductListWorkbook(await products.ReadAsync(ids, ct), store, test, Quantities(http), clock.UtcNow).Write();
+            if (!file.IsSuccess) return file.Error.ToProblem(http);
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            http.Response.Headers.ContentDisposition = $"attachment; filename=\"{file.Value.FileName}\"";
+            return Results.Bytes(file.Value.Content, RevenueExportConstants.XlsxContentType);
+        }).WithTags("Products").RequireAuthorization(AdminSecurity.Ready, "catalog.read")
+            .WithDescription("Up to 500 products as an Excel list with the address of each QR code (BR-CAT-17); reads only. Stock columns require inventory.read and inventory.write; purchase costs are never included.")
+            .Produces(StatusCodes.Status200OK, contentType: RevenueExportConstants.XlsxContentType).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(422)
+            .AddOpenApiOperationTransformer((operation, _, _) =>
+            {
+                operation.Responses ??= new OpenApiResponses();
+                operation.Responses["200"] = new OpenApiResponse
+                {
+                    Description = "OK",
+                    Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+                    {
+                        [RevenueExportConstants.XlsxContentType] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } }
+                    }
+                };
+                return Task.CompletedTask;
+            });
+    }
+
+    private static (string BaseUrl, bool Test) Store(NotificationOptions options, IHostEnvironment environment)
+    {
+        var store = string.IsNullOrWhiteSpace(options.StoreBaseUrl) ? CampaignRules.DefaultStoreBaseUrl : options.StoreBaseUrl.Trim().TrimEnd('/');
+        return (store, !environment.IsProduction() || ProductQrCode.IsTestAddress(store));
     }
 
     private static Guid[] Ids(Guid[]? ids) => ids?.Distinct().ToArray() ?? [];

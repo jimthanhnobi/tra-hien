@@ -174,6 +174,10 @@ export interface DataTableProps<T> {
   searchLabel?: string;
   toolbarFilters?: ReactNode;
   toolbarEnd?: ReactNode;
+  /** Active filters, on their own line under the toolbar. */
+  toolbarChips?: ReactNode;
+  /** Many filters: they take a line of their own under the search box until the screen is wide enough for one line. */
+  toolbarSplit?: boolean;
   enableColumnVisibility?: boolean;
   initialColumnVisibility?: VisibilityState;
   columnLabels?: Readonly<Record<string, string>>;
@@ -191,7 +195,10 @@ export interface DataTableProps<T> {
   ) => { title?: string; items: readonly RowContextMenuItem[] } | null;
 
   /** Row selection */
+  /** The screen owns the selection and shows what can be done with it; rows of other pages stay selected. */
   enableRowSelection?: boolean;
+  /** What a row is called when its box is read aloud. */
+  getRowLabel?: (row: T) => string;
   rowSelection?: RowSelectionState;
   onRowSelectionChange?: OnChangeFn<RowSelectionState>;
 
@@ -244,6 +251,38 @@ function useIsDesktop(): boolean {
   );
 }
 
+/** A tick box with room around it, so a finger does not need to hit 16 pixels. */
+function SelectBox({ label, text, checked, indeterminate = false, disabled, onChange }: {
+  label: string;
+  text?: string;
+  checked: boolean;
+  indeterminate?: boolean;
+  disabled?: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label
+      className={cn(
+        "inline-flex cursor-pointer items-center",
+        text ? "min-h-11 gap-2.5 pr-3 text-[13px] font-medium text-[var(--fg)]" : "h-9 w-7 justify-center align-middle"
+      )}
+    >
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        ref={(el) => {
+          if (el) el.indeterminate = indeterminate;
+        }}
+        onChange={onChange}
+        className={cn("cursor-pointer accent-[var(--primary)]", text ? "h-5 w-5" : "h-4 w-4")}
+      />
+      {text && <span aria-hidden="true">{text}</span>}
+    </label>
+  );
+}
+
 export function DataTable<T>({
   data,
   columns,
@@ -264,6 +303,8 @@ export function DataTable<T>({
   searchLabel = "Tìm kiếm trong bảng",
   toolbarFilters,
   toolbarEnd,
+  toolbarChips,
+  toolbarSplit = false,
   enableColumnVisibility = false,
   initialColumnVisibility,
   columnLabels,
@@ -275,6 +316,7 @@ export function DataTable<T>({
   rowNumberHeader = "STT",
   getRowContextMenu,
   enableRowSelection = false,
+  getRowLabel,
   rowSelection: controlledSelection,
   onRowSelectionChange,
   enableSorting = false,
@@ -326,37 +368,29 @@ export function DataTable<T>({
     if (enableRowSelection) {
       const selectCol: ColumnDef<T> = {
         id: "_select",
+        meta: { headerClassName: "w-10 pr-0!", cellClassName: "w-10 pr-0!" },
         enableHiding: false,
         enableSorting: false,
         header: ({ table }) => {
-          const allSelected = table.getIsAllRowsSelected();
-          const someSelected = table.getIsSomeRowsSelected();
+          // Counts this page only: other pages may hold selected rows too.
+          const allSelected = table.getIsAllPageRowsSelected();
+          const someSelected = table.getIsSomePageRowsSelected();
           return (
-            <div className="flex items-center justify-center">
-              <input
-                type="checkbox"
-                aria-label="Chọn tất cả dòng trên trang này"
-                checked={allSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = someSelected && !allSelected;
-                }}
-                onChange={table.getToggleAllRowsSelectedHandler()}
-                className="h-4 w-4 cursor-pointer rounded-[4px] border border-[var(--border)] accent-[var(--primary)]"
-              />
-            </div>
+            <SelectBox
+              label="Chọn tất cả dòng trên trang này"
+              checked={allSelected}
+              indeterminate={someSelected && !allSelected}
+              onChange={() => table.toggleAllPageRowsSelected(!allSelected)}
+            />
           );
         },
         cell: ({ row }) => (
-          <div className="flex items-center justify-center">
-            <input
-              type="checkbox"
-              aria-label={`Chọn dòng ${row.id}`}
-              checked={row.getIsSelected()}
-              disabled={!row.getCanSelect()}
-              onChange={row.getToggleSelectedHandler()}
-              className="h-4 w-4 cursor-pointer rounded-[4px] border border-[var(--border)] accent-[var(--primary)]"
-            />
-          </div>
+          <SelectBox
+            label={`Chọn ${getRowLabel?.(row.original) ?? `dòng ${row.id}`}`}
+            checked={row.getIsSelected()}
+            disabled={!row.getCanSelect()}
+            onChange={() => row.toggleSelected()}
+          />
         ),
         size: 36
       };
@@ -386,7 +420,7 @@ export function DataTable<T>({
     }
 
     return prefixCols.length > 0 ? [...prefixCols, ...columns] : columns;
-  }, [columns, enableRowSelection, showRowNumbers, rowNumberHeader]);
+  }, [columns, enableRowSelection, getRowLabel, showRowNumbers, rowNumberHeader]);
 
   // TanStack's API returns callable helpers; no React Compiler optimization here.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -447,11 +481,12 @@ export function DataTable<T>({
   }
 
   return (
-    <SectionCard className={cn("overflow-hidden", className)}>
+    <SectionCard className={cn(!hasToolbar && "overflow-hidden", className)}>
+      {/* With a toolbar on top nothing reaches the rounded corners, and the filter panel must not be cut off by a short list. */}
       {hasToolbar && (
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-soft)] px-4 py-3">
           {onSearchChange && (
-            <div className="relative w-full sm:w-64">
+            <div className={cn("relative", toolbarSplit ? "min-w-0 flex-1 min-[1360px]:w-64 min-[1360px]:flex-none" : "w-full sm:w-64")}>
               {searchLoading ? (
                 <Loader2
                   size={14}
@@ -491,7 +526,9 @@ export function DataTable<T>({
           )}
 
           {toolbarFilters && (
-            <div className="flex flex-wrap items-center gap-2">{toolbarFilters}</div>
+            <div className={cn("flex flex-wrap items-center gap-2", toolbarSplit && "order-1 w-full min-[1360px]:order-none min-[1360px]:w-auto")}>
+              {toolbarFilters}
+            </div>
           )}
 
           <div className="ml-auto flex items-center gap-2">
@@ -500,7 +537,7 @@ export function DataTable<T>({
             {onRefresh && (
               <Button
                 variant="outline"
-                size="sm"
+                size="md"
                 onClick={onRefresh}
                 aria-label="Làm mới danh sách"
                 title="Làm mới dữ liệu"
@@ -518,7 +555,7 @@ export function DataTable<T>({
               <div className={cn(renderMobileCard && "hidden md:block")}>
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger asChild>
-                    <Button variant="outline" size="sm" aria-label="Cột hiển thị">
+                    <Button variant="outline" size="md" aria-label="Cột hiển thị">
                       <SlidersHorizontal size={14} aria-hidden="true" />
                       <span>Cột hiển thị</span>
                     </Button>
@@ -564,23 +601,8 @@ export function DataTable<T>({
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* Contextual selection strip */}
-      {enableRowSelection && selectedCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--primary-border)] bg-[var(--primary-soft)]/70 px-4 py-2 text-xs text-[var(--primary-ink)]">
-          <span>
-            Đang chọn <strong className="font-semibold tabular-nums">{selectedCount}</strong>{" "}
-            {itemUnitLabel} trên trang này
-          </span>
-          <button
-            type="button"
-            onClick={() => handleSelectionChange({})}
-            className="font-semibold text-[var(--primary)] underline underline-offset-2 hover:text-[var(--primary-hover)]"
-          >
-            Bỏ chọn tất cả
-          </button>
+          {toolbarChips && <div className="order-2 flex w-full flex-wrap items-center gap-2">{toolbarChips}</div>}
         </div>
       )}
 
@@ -731,6 +753,17 @@ export function DataTable<T>({
             isUpdatingInPlace && "opacity-55 delay-200"
           )}
         >
+          {enableRowSelection && visibleRows.length > 0 && (
+            <div className="px-3.5">
+              <SelectBox
+                label="Chọn tất cả dòng trên trang này"
+                text="Chọn cả trang này"
+                checked={table.getIsAllPageRowsSelected()}
+                indeterminate={table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()}
+                onChange={() => table.toggleAllPageRowsSelected(!table.getIsAllPageRowsSelected())}
+              />
+            </div>
+          )}
           {isInitialSkeleton ? (
             Array.from({ length: 4 }).map((_, index) => (
               <div key={`m-skel-${index}`} className="flex items-center gap-3 p-3.5">
@@ -763,14 +796,23 @@ export function DataTable<T>({
                       : undefined
                   }
                 >
-                  {shouldShowMobileRowNumber && (
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <span
+                  {(shouldShowMobileRowNumber || enableRowSelection) && (
+                    <div className={cn("flex items-center justify-between gap-2", enableRowSelection ? "-mt-2" : "mb-1.5")}>
+                      {enableRowSelection && (
+                        <SelectBox
+                          label={`Chọn ${getRowLabel?.(row.original) ?? `dòng ${rowNumber}`}`}
+                          text="Chọn"
+                          checked={row.getIsSelected()}
+                          disabled={!row.getCanSelect()}
+                          onChange={() => row.toggleSelected()}
+                        />
+                      )}
+                      {shouldShowMobileRowNumber && <span
                         data-mobile-row-number={rowNumber}
                         className="inline-flex items-center rounded-[5px] border border-[var(--border-soft)] bg-[var(--canvas)] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 tabular-nums text-[var(--muted)]"
                       >
                         #{rowNumber}
-                      </span>
+                      </span>}
                     </div>
                   )}
                   {renderMobileCard(row.original, {
@@ -801,17 +843,10 @@ export function DataTable<T>({
                 <Loader2 size={13} className="animate-spin" aria-hidden="true" />
                 Đang tải danh sách…
               </span>
-            ) : enableRowSelection ? (
-              <>
-                Đã chọn{" "}
-                <strong className="font-semibold text-[var(--fg)] tabular-nums">
-                  {selectedCount}
-                </strong>{" "}
-                / {totalItems} · đang hiện {visibleRows.length} {itemUnitLabel}
-              </>
             ) : (
               <>
                 Trang {currentPage} / {pageCount} · {totalItems} {itemUnitLabel}
+                {enableRowSelection && selectedCount > 0 && ` · đã chọn ${selectedCount}`}
               </>
             )}
           </p>

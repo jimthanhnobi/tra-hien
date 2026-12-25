@@ -1,8 +1,10 @@
 using System.Data.Common;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Xml.Linq;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using TeaPremium.Application.Catalog;
 using Xunit.Abstractions;
@@ -15,6 +17,8 @@ public sealed class VariantCodesApiTests(PlatformDatabaseFixture fixture, ITestO
     private const string Lookup = "/api/v1/admin/inventory/lookup";
     private const string Labels = "/api/v1/admin/products/labels";
     private const string Qr = "/api/v1/store/qr/";
+    private const string Selection = "/api/v1/admin/products/selection";
+    private const string Export = "/api/v1/admin/products/export";
 
     [Fact]
     public async Task ScannedLabelLeadsToThePageCustomersMaySeeAndHidesDrafts()
@@ -148,6 +152,92 @@ INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{large}
             using var response = await h.App.MutateAsync(HttpMethod.Post, Labels, body);
             Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
             return (await response.Content.ReadFromJsonAsync<ProductLabelSheet>())!;
+        }
+    }
+
+    [Fact]
+    public async Task SelectionFollowsTheFiltersOfTheListAndGivesTheCodesForSale()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var pot = await h.Create("Ấm Tây Thi");
+        var cup = await h.Create("Chén Đức Hóa");
+        await h.App.ExecuteAsync($"""
+INSERT INTO catalog.variants(id,product_id,sku,name,position,status) VALUES (gen_random_uuid(),'{pot.Id}','AM-LON','300ml',1,'active'),(gen_random_uuid(),'{pot.Id}','AM-NGUNG','500ml',2,'inactive');
+UPDATE catalog.variants SET status='inactive' WHERE product_id='{cup.Id}';
+""");
+        var all = await Read("");
+        Assert.Equal((2, 2), (all.TotalItems, all.Items.Count));
+        Assert.Equal((await h.App.Client.GetFromJsonAsync<CatalogPage<ProductData>>(ProductApiTests.Root))!.Items.Select(x => x.Id), all.Items.Select(x => x.Id));
+        Assert.Equal([pot.SkuBase, "AM-LON"], all.Items.Single(x => x.Id == pot.Id).Codes.Select(x => x.Sku));
+        // Nothing for sale: its codes are still given, so that copying never leaves a product out.
+        Assert.Equal([cup.SkuBase], all.Items.Single(x => x.Id == cup.Id).Codes.Select(x => x.Sku));
+        Assert.Equal(cup.Id, Assert.Single((await Read("?q=chen%20duc&status=draft")).Items).Id);
+        Assert.Empty((await Read("?status=active")).Items);
+
+        await h.App.ExecuteAsync($"""
+INSERT INTO catalog.products(id,product_type_id,sku_base,slug,name,status) SELECT gen_random_uuid(),'{h.OtherType}','NHIEU-'||i,'nhieu-'||i,'Nhiều '||i,'draft' FROM generate_series(1,600) i;
+""");
+        var many = await Read("?type=" + h.OtherType);
+        Assert.Equal((600, 500), (many.TotalItems, many.Items.Count));
+
+        using (var bad = await h.App.Client.GetAsync(Selection + "?status=khac")) Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        await h.App.LoginAsync(await ProductImportTests.CreateStaff(h, "content", true), P009Harness.Password + "-Changed");
+        using (var low = await h.App.Client.GetAsync(Selection + "?stock=low")) Assert.Equal(HttpStatusCode.Forbidden, low.StatusCode);
+        await h.App.LoginAsync(await ProductImportTests.CreateStaff(h, "sales", false), P009Harness.Password);
+        using (var refused = await h.App.Client.GetAsync(Selection)) Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+
+        async Task<ProductSelection> Read(string query) => (await h.App.Client.GetFromJsonAsync<ProductSelection>(Selection + query))!;
+    }
+
+    [Fact]
+    public async Task ExportListsEveryVariantInTheOrderAskedAndTellsStockOnlyToThoseWhoMaySeeIt()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var pot = await h.Create("Ấm Tây Thi");
+        var cup = await h.Create("=HYPERLINK(1)");
+        var cupVariant = Assert.Single(cup.Variants);
+        await h.App.ExecuteAsync($"""
+INSERT INTO catalog.categories(id,slug,name,parent_id,status) VALUES ('{h.OtherType}','p105-pots','Ấm tử sa','{h.Category}','visible');
+UPDATE catalog.products SET primary_category_id='{h.OtherType}' WHERE id='{pot.Id}';
+INSERT INTO catalog.variants(id,product_id,sku,name,position,price_vnd,status) VALUES (gen_random_uuid(),'{pot.Id}','AM-NGUNG','500ml',1,2500000,'inactive');
+INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved,avg_cost_vnd) VALUES ('{cupVariant.Id}',87,20,123456);
+""");
+        var body = new { productIds = new[] { cup.Id, pot.Id, Guid.CreateVersion7() } };
+        var rows = await Read(body);
+        Assert.Equal(4, rows.Length);
+        Assert.Equal(["STT", "Mã", "Tên sản phẩm", "Biến thể", "Loại", "Danh mục", "Trạng thái", "Giá niêm yết (đ)", "Tồn kho", "Bán được", "Địa chỉ QR (bản thử, đừng in tem)"], rows[0].Values);
+        Assert.Equal((cup.SkuBase, "87", "67"), (rows[1]["B"], rows[1]["I"], rows[1]["J"]));
+        Assert.EndsWith("/q/" + ProductQrCode.Encode(cupVariant.Id), rows[1]["K"], StringComparison.Ordinal);
+        Assert.False(rows[1]["C"].StartsWith('='));
+        Assert.Equal((pot.SkuBase, "Ấm tử sa", "Trà cụ / Ấm tử sa", "Chưa bán"), (rows[2]["B"], rows[2]["E"], rows[2]["F"], rows[2]["G"]));
+        Assert.Equal(("AM-NGUNG", "500ml", "Chưa bán, biến thể ngừng bán", "2500000"), (rows[3]["B"], rows[3]["D"], rows[3]["G"], rows[3]["H"]));
+        Assert.DoesNotContain(rows, x => x.ContainsValue("123456"));
+
+        foreach (var bad in new object[] { new { }, new { productIds = Array.Empty<Guid>() }, new { productIds = Enumerable.Range(0, 501).Select(_ => Guid.CreateVersion7()) } })
+        {
+            using var refused = await h.App.MutateAsync(HttpMethod.Post, Export, bad);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        await h.App.LoginAsync(await ProductImportTests.CreateStaff(h, "content", true), P009Harness.Password + "-Changed");
+        rows = await Read(body);
+        Assert.Equal(9, rows[0].Count);
+        Assert.DoesNotContain(rows, x => x.Values.Any(v => v is "87" or "67" or "Tồn kho" or "Bán được"));
+
+        await h.App.LoginAsync(await ProductImportTests.CreateStaff(h, "sales", false), P009Harness.Password);
+        using (var refused = await h.App.MutateAsync(HttpMethod.Post, Export, body)) Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+
+        async Task<Dictionary<string, string>[]> Read(object request)
+        {
+            using var response = await h.App.MutateAsync(HttpMethod.Post, Export, request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            Assert.Matches("^attachment; filename=\"?danh-sach-san-pham_[0-9]{8}-[0-9]{4}\\.xlsx\"?$", response.Content.Headers.ContentDisposition!.ToString());
+            using var zip = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+            using var sheet = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            return XDocument.Load(sheet).Descendants(ns + "row")
+                .Select(row => row.Elements(ns + "c").ToDictionary(x => x.Attribute("r")!.Value.TrimEnd("0123456789".ToCharArray()), x => x.Value)).ToArray();
         }
     }
 

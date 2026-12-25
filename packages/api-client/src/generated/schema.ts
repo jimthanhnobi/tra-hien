@@ -15163,6 +15163,82 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/admin/products/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Up to 500 products as an Excel list with the address of each QR code (BR-CAT-17); reads only. Stock columns require inventory.read and inventory.write; purchase costs are never included. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProductExportRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/products/import": {
         parameters: {
             query?: never;
@@ -15383,6 +15459,77 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The first 500 products of the list with the same filters and order, only their names and SKUs, to select them in one go (FR-CAT-13). */
+        get: {
+            parameters: {
+                query?: {
+                    artisan?: string;
+                    category?: string;
+                    material?: string;
+                    q?: string;
+                    status?: string;
+                    stock?: string;
+                    type?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductSelection"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -26708,6 +26855,9 @@ export interface components {
             variants?: components["schemas"]["VariantData"][];
             warnings?: components["schemas"]["ContentWarning"][];
         };
+        ProductExportRequest: {
+            productIds: string[];
+        };
         ProductImage: {
             altText?: string;
             /** Format: uuid */
@@ -26955,6 +27105,11 @@ export interface components {
             /** Format: int32 */
             totalItems: number;
             totals: components["schemas"]["ProductReportTotalsView"];
+        };
+        ProductSelection: {
+            items: components["schemas"]["SelectedProduct"][];
+            /** Format: int32 */
+            totalItems: number;
         };
         ProductSeoInsight: {
             grade: string;
@@ -27461,6 +27616,16 @@ export interface components {
             sort?: null | string;
             /** Format: uuid */
             tag?: null | string;
+        };
+        SelectedProduct: {
+            codes: components["schemas"]["SelectedVariant"][];
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        SelectedVariant: {
+            name: null | string;
+            sku: string;
         };
         SeoAuditIssue: {
             code: string;

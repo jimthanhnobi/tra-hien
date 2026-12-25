@@ -9,7 +9,7 @@ const shortDate = new Intl.DateTimeFormat("vi-VN", {
 });
 
 export const STATUS_FILTER_OPTIONS = [
-  { value: "", label: "Tất cả trạng thái" },
+  { value: "", label: "Mọi trạng thái" },
   { value: "active", label: "Đang bán" },
   { value: "draft", label: "Chưa bán" },
   { value: "archived", label: "Ngừng bán" }

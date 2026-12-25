@@ -69,7 +69,7 @@ export function qrPath({ size, data }: Pick<QrMatrix, "size" | "data">): string 
   return path;
 }
 
-const escape = (text: string) => text.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+export const escapeXml = (text: string) => text.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
 const round = (value: number) => Number(value.toFixed(3));
 
 export function labelSvg(qr: Pick<QrMatrix, "size" | "data">, size: LabelSize, content: LabelContent, logo: string | null, measure: MeasureText): string {
@@ -78,7 +78,7 @@ export function labelSvg(qr: Pick<QrMatrix, "size" | "data">, size: LabelSize, c
   const room = width - TEXT_X - 2.6;
   const text = (value: string, x: number, y: number, fontSize: number, weight: number, fill: string, max: number, anchor = "") => {
     const length = measure(value, fontSize, weight);
-    return `<text x="${x}" y="${round(y)}" font-size="${fontSize}" font-weight="${weight}" fill="${fill}"${anchor}${length > max ? ` textLength="${round(max)}" lengthAdjust="spacingAndGlyphs"` : ""}>${escape(value)}</text>`;
+    return `<text x="${x}" y="${round(y)}" font-size="${fontSize}" font-weight="${weight}" fill="${fill}"${anchor}${length > max ? ` textLength="${round(max)}" lengthAdjust="spacingAndGlyphs"` : ""}>${escapeXml(value)}</text>`;
   };
   const middle = QR_BOX.x + QR_BOX.size / 2;
   const scale = QR_BOX.size / (qr.size + 2 * QUIET_ZONE);
@@ -90,7 +90,7 @@ export function labelSvg(qr: Pick<QrMatrix, "size" | "data">, size: LabelSize, c
     `<path transform="translate(${QR_BOX.x} ${QR_BOX.y}) scale(${scale}) translate(${QUIET_ZONE} ${QUIET_ZONE})" d="${qrPath(qr)}" fill="#000000" shape-rendering="crispEdges"/>`,
     text("Quét để xem sản phẩm", middle, 26.4, 1.7, 500, SOFT_INK, QR_BOX.size, ' text-anchor="middle"'),
     logo === SHARED_LOGO ? `<use href="${SHARED_LOGO}" x="${LOGO.x}" y="${LOGO.y}"/>`
-      : logo ? `<image x="${LOGO.x}" y="${LOGO.y}" width="${LOGO.size}" height="${LOGO.size}" href="${escape(logo)}"/>` : "",
+      : logo ? `<image x="${LOGO.x}" y="${LOGO.y}" width="${LOGO.size}" height="${LOGO.size}" href="${escapeXml(logo)}"/>` : "",
     text("TÂM GIAO", brandX, 6.3, 2.1, 700, INK, TEXT_X + room - brandX),
     `<path d="M${TEXT_X} 9.2h${round(room)}" stroke="${LINE}" stroke-width="0.2"/>`
   ];
@@ -100,7 +100,7 @@ export function labelSvg(qr: Pick<QrMatrix, "size" | "data">, size: LabelSize, c
   });
   if (content.price) parts.push(text(content.price, TEXT_X, 26.6, 2.7, 700, INK, room));
   parts.push(text(content.sku, TEXT_X, content.price ? 23.2 : 26.6, 1.75, 600, SOFT_INK, room));
-  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escape(`Tem QR ${content.sku}`)}" width="${mmWidth}mm" height="${mmHeight}mm" viewBox="0 0 ${width} ${HEIGHT}" font-family="${FONT}">${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeXml(`Tem QR ${content.sku}`)}" width="${mmWidth}mm" height="${mmHeight}mm" viewBox="0 0 ${width} ${HEIGHT}" font-family="${FONT}">${parts.join("")}</svg>`;
 }
 
 export function svgDataUrl(svg: string): string {
