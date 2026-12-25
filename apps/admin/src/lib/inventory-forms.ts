@@ -14,6 +14,8 @@ export type InventoryAdjustmentRequest = Schemas["InventoryAdjustmentRequest"];
 export const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const vnDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 export const INT32_MAX = 2_147_483_647;
+/** The server takes no higher đồng cost for one piece. */
+export const MAX_UNIT_COST_VND = 99_999_999_900;
 /** The server takes at most this many lines in one receipt or stocktake. */
 export const MAX_RECEIPT_LINES = 500;
 /** From here on the screen warns that the document is almost full. */
@@ -204,12 +206,15 @@ export function validateMovementDateRange(from: string, to: string): string | nu
 export function parseCostVnd(value: string): number {
   const raw = value.trim();
   if (!raw) throw new Error("Nhập giá vốn nguyên không âm (VND).");
-  const digits = /^\d{1,3}(?:\.\d{3})+$/.test(raw) ? raw.replaceAll(".", "") : raw;
+  const digits = /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(raw) ? raw.replaceAll(".", "") : raw;
   if (!/^\d+$/.test(digits)) throw new Error("Giá vốn phải là số nguyên không âm (VND).");
   const normalized = digits.replace(/^0+(?=\d)/, "");
   const amount = Number(normalized);
   if (!Number.isSafeInteger(amount) || amount < 0 || String(amount) !== normalized) {
     throw new Error("Giá vốn vượt quá giới hạn số nguyên hợp lệ.");
+  }
+  if (amount > MAX_UNIT_COST_VND) {
+    throw new Error("Giá vốn tối đa 99.999.999.900 đồng mỗi cái. Kiểm tra lại có gõ thừa số không.");
   }
   return amount;
 }
@@ -288,6 +293,8 @@ export interface ReceiptLineDraft {
   unitCostVnd: string;
   /** Price in yuan, used instead of unitCostVnd on a yuan receipt. */
   unitCostCny?: string;
+  /** The đồng figure the screen filled in when the currency changed; replaced next time unless it was edited. */
+  convertedVnd?: string;
   isExisting: boolean;
 }
 

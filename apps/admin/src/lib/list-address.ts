@@ -72,6 +72,8 @@ export const stockReportAddress = {
   q: value => value.trim() === value && value.length > 0 && value.length <= 200,
   type: isId,
   category: value => value === "none" || isId(value),
+  /** Without the categories below it: the goods behind one line of the category view. */
+  direct: oneOf(["1"]),
   show: oneOf(["in_stock", "out_of_stock", "discrepancy", "missing_cost"]),
   sort: oneOf(["name", "closing", "value", "received", "sold", "discrepancy", "margin"]),
   page: isPage,

@@ -3,7 +3,7 @@ import { currentSelection, REPORT_KINDS, type ReportKind, type ReportSelection }
 import type { ListAddress } from "./list-address";
 import type { StockReportFilters, StockReportStep } from "./inventory-api";
 
-type Address = ListAddress<"period" | "date" | "from" | "to" | "tab" | "q" | "type" | "category" | "show" | "sort" | "page" | "pageSize">;
+type Address = ListAddress<"period" | "date" | "from" | "to" | "tab" | "q" | "type" | "category" | "direct" | "show" | "sort" | "page" | "pageSize">;
 
 /** The period named in the page address; this month when there is none. */
 export function reportSelection(address: Address, today = getVietnamToday().isoDate): ReportSelection {
@@ -23,6 +23,7 @@ export function reportFilters(address: Address): Omit<StockReportFilters, "perio
     q: address.q,
     typeId: address.type,
     categoryId: address.category && address.category !== "none" ? address.category : undefined,
+    categoryOnly: address.direct && address.category && address.category !== "none" ? true : undefined,
     uncategorized: address.category === "none" ? true : undefined,
     show: address.show as StockReportFilters["show"]
   };

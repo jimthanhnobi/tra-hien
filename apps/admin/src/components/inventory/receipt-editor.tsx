@@ -11,6 +11,7 @@ import {
   FileX2,
   Loader2,
   PackagePlus,
+  ExternalLink,
   PencilLine,
   Plus,
   Trash2
@@ -41,10 +42,12 @@ import {
   formatVnDateTime,
   isInvalidStatusTransition,
   isUuid,
+  parseCostVnd,
   receiptStatusLabels,
   resolvePostIdempotencyKey,
   shortVariantId,
   toVnDateTimeLocal,
+  writeUnsettled,
   type InventoryPermissions,
   type PostIdempotencyState,
   type ReceiptFormDraft,
@@ -91,7 +94,17 @@ function savedCurrency(doc: ReceiptView | undefined): ReceiptCurrency {
   return doc?.document.currency === "CNY" ? "CNY" : "VND";
 }
 
+function costVnd(text: string): number | null {
+  try {
+    return parseCostVnd(text);
+  } catch {
+    return null;
+  }
+}
+
 function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDraft {
+  const cost = (line: ReceiptView["lines"][number]) =>
+    canReadCosts && line.unitCostVnd !== null && line.unitCostVnd !== undefined ? String(line.unitCostVnd) : "";
   return {
     supplierName: doc.document.supplierName ?? "",
     receivedAt: toVnDateTimeLocal(doc.document.receivedAt),
@@ -101,10 +114,8 @@ function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDra
     lines: doc.lines.map((line) => ({
       variantId: line.variantId,
       quantity: String(line.quantity),
-      unitCostVnd:
-        canReadCosts && line.unitCostVnd !== null && line.unitCostVnd !== undefined
-          ? String(line.unitCostVnd)
-          : "",
+      unitCostVnd: cost(line),
+      convertedVnd: savedCurrency(doc) === "CNY" ? cost(line) : undefined,
       unitCostCny: canReadCosts ? decimalText(line.unitCostCny) : "",
       isExisting: true
     }))
@@ -116,19 +127,20 @@ function draftsEqual(a: ReceiptFormDraft, b: ReceiptFormDraft): boolean {
     a.supplierName !== b.supplierName ||
     a.receivedAt !== b.receivedAt ||
     a.note !== b.note ||
-    (a.currency ?? "VND") !== (b.currency ?? "VND") ||
-    (a.exchangeRate ?? "") !== (b.exchangeRate ?? "")
+    (a.currency ?? "VND") !== (b.currency ?? "VND")
   ) {
     return false;
   }
+  // Prices kept from the currency not in use are not part of the receipt.
+  const yuan = a.currency === "CNY";
+  if (yuan && (a.exchangeRate ?? "") !== (b.exchangeRate ?? "")) return false;
   if (a.lines.length !== b.lines.length) return false;
   return a.lines.every((line, i) => {
     const other = b.lines[i];
     return (
       line.variantId === other.variantId &&
       line.quantity === other.quantity &&
-      line.unitCostVnd === other.unitCostVnd &&
-      (line.unitCostCny ?? "") === (other.unitCostCny ?? "") &&
+      (yuan ? (line.unitCostCny ?? "") === (other.unitCostCny ?? "") : line.unitCostVnd === other.unitCostVnd) &&
       line.isExisting === other.isExisting
     );
   });
@@ -253,6 +265,8 @@ function ReceiptEditorBody({
   const [pendingAction, setPendingAction] = useState<
     "save" | "post" | "cancel" | "reload" | null
   >(null);
+  // The answer to "create" was lost: the draft may exist, and sending again could make a second one.
+  const [createUnanswered, setCreateUnanswered] = useState(false);
   const lineContextMenu = useRowContextMenu<string>();
   const busy = useRef(false);
   const postIdemRef = useRef<PostIdempotencyState | null>(null);
@@ -291,9 +305,12 @@ function ReceiptEditorBody({
 
   const yuan = draft.currency === "CNY";
   const rateText = draft.exchangeRate ?? "";
+  // Someone who may not read costs may leave a saved price blank only while the currency stays the same.
+  const keepsHidden = mode === "detail" && !perms.canReadCosts && yuan === (savedCurrency(doc) === "CNY");
+  const receiptId = doc?.document.id;
   const latestRate = useQuery({
-    queryKey: inventoryLatestRateKey,
-    queryFn: ({ signal }) => api.latestExchangeRate(signal),
+    queryKey: [...inventoryLatestRateKey, receiptId ?? "new"],
+    queryFn: ({ signal }) => api.latestExchangeRate(receiptId, signal),
     enabled: isDraft && perms.canReadCosts && perms.canUseReceipts,
     refetchOnWindowFocus: false
   });
@@ -318,7 +335,13 @@ function ReceiptEditorBody({
     setDraft((prev) => ({
       ...prev,
       currency,
-      exchangeRate: currency === "CNY" ? prev.exchangeRate || decimalText(suggestedRate) : ""
+      // Both sets of prices stay as typed, so changing back loses nothing.
+      exchangeRate: currency === "CNY" ? prev.exchangeRate || decimalText(suggestedRate) : prev.exchangeRate,
+      lines: currency === "CNY" ? prev.lines : prev.lines.map((line) => {
+        if (line.unitCostVnd !== "" && line.unitCostVnd !== line.convertedVnd) return line;
+        const converted = cnyToVnd(line.unitCostCny ?? "", prev.exchangeRate ?? "");
+        return converted === null ? line : { ...line, unitCostVnd: String(converted), convertedVnd: String(converted) };
+      })
     }));
   }
 
@@ -326,15 +349,14 @@ function ReceiptEditorBody({
   function lineCostVnd(line: ReceiptFormDraft["lines"][number]): number | null {
     // A saved document already carries the server's figure.
     if (yuan && isDraft) return cnyToVnd(line.unitCostCny ?? "", rateText);
-    const cost = Number(line.unitCostVnd.replaceAll(".", ""));
-    return line.unitCostVnd.trim() !== "" && Number.isFinite(cost) ? cost : null;
+    return costVnd(line.unitCostVnd);
   }
 
   useProductNavigationGuard(dirty, pendingAction !== null);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy.current || staleConflict) return;
+    if (busy.current || staleConflict || createUnanswered) return;
     setApiError(undefined);
 
     if (mode === "create") {
@@ -351,14 +373,15 @@ function ReceiptEditorBody({
         queries.setQueryData(inventoryReceiptKey(created.document.id), created);
         void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "list"] });
         void queries.invalidateQueries({ queryKey: [...inventoryReceiptsKey, "summary"] });
+        void queries.invalidateQueries({ queryKey: inventoryLatestRateKey });
         toast.success("Đã tạo phiếu nhập nháp", created.document.code);
         router.replace(`/inventory/receipts/${created.document.id}`);
       } catch (error) {
         setApiError(error);
+        const unsettled = writeUnsettled(error, false);
+        setCreateUnanswered(unsettled);
         toast.error(
-          isConcurrencyConflict(error)
-            ? "Xung đột phiên bản phiếu nhập"
-            : "Thao tác phiếu nhập thất bại",
+          unsettled ? "Chưa rõ phiếu đã được tạo hay chưa" : "Thao tác phiếu nhập thất bại",
           "Kiểm tra thông báo chi tiết trên màn hình."
         );
       } finally {
@@ -661,6 +684,35 @@ function ReceiptEditorBody({
 
       <FormErrorBanner error={apiError} />
 
+      {createUnanswered && (
+        <Alert
+          tone="warn"
+          role="status"
+          title="Chưa rõ máy chủ đã tạo phiếu này hay chưa"
+          action={
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="/inventory/receipts"
+                target="_blank"
+                rel="noopener"
+                className={buttonClassName({ variant: "outline", size: "sm" })}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+                <span>Mở danh sách phiếu</span>
+              </a>
+              <Button variant="outline" size="sm" onClick={() => {
+                setCreateUnanswered(false);
+                setApiError(undefined);
+              }}>
+                Chưa có phiếu, cho tạo lại
+              </Button>
+            </div>
+          }
+        >
+          Mở danh sách phiếu ở thẻ mới và xem đã có phiếu nháp này chưa. Có rồi thì dùng phiếu đó, đừng tạo thêm. Nội dung đang gõ vẫn còn ở đây.
+        </Alert>
+      )}
+
       {(staleConflict || statusChanged) && onReloadLatest && (
         <Alert
           tone="warn"
@@ -782,7 +834,7 @@ function ReceiptEditorBody({
                       <FormField
                         id="receipt-rate"
                         label="Tỷ giá (đồng cho 1 tệ)"
-                        required={perms.canReadCosts || mode === "create"}
+                        required={!keepsHidden}
                         error={fieldErrors.exchangeRate}
                       >
                         <Input
@@ -791,7 +843,7 @@ function ReceiptEditorBody({
                           inputMode="decimal"
                           autoComplete="off"
                           value={rateText}
-                          placeholder={perms.canReadCosts || mode === "create" ? "Ví dụ: 3650,5" : "Để trống để giữ tỷ giá cũ"}
+                          placeholder={keepsHidden ? "Để trống để giữ tỷ giá cũ" : "Ví dụ: 3650,5"}
                           invalid={Boolean(fieldErrors.exchangeRate)}
                           onChange={(event) =>
                             setDraft((prev) => ({ ...prev, exchangeRate: event.target.value }))
@@ -905,8 +957,7 @@ function ReceiptEditorBody({
                         perms.canReadCosts ||
                         !line.isExisting ||
                         isDraft;
-                      const costRequired =
-                        mode === "create" || !line.isExisting || perms.canReadCosts;
+                      const costRequired = !line.isExisting || !keepsHidden;
                       const lineQty = Number(line.quantity);
                       const lineCost = lineCostVnd(line);
                       const subtotal =
@@ -1179,7 +1230,7 @@ function ReceiptEditorBody({
 
                 {totalReceiptCny !== null && (
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-[var(--muted)]">Tổng tiền tệ</dt>
+                    <dt className="text-[var(--muted)]">Tổng số tệ</dt>
                     <dd className="font-semibold tabular-nums text-[var(--fg)]">
                       {formatCny(totalReceiptCny)}
                     </dd>
@@ -1211,7 +1262,7 @@ function ReceiptEditorBody({
                     type="submit"
                     variant="primary"
                     size="md"
-                    disabled={pendingAction !== null || staleConflict}
+                    disabled={pendingAction !== null || staleConflict || createUnanswered}
                     className="w-full"
                   >
                     {pendingAction === "save" && (
@@ -1292,7 +1343,18 @@ function ReceiptEditorBody({
             open={postConfirmOpen}
             onOpenChange={setPostConfirmOpen}
             title={`Chốt phiếu nhập ${doc.document.code}?`}
-            description={`Chốt phiếu nhập sẽ cộng tồn kho và ghi sổ kho cho ${draft.lines.length} dòng biến thể. Thao tác này không thể hoàn tác.`}
+            description={
+              <>
+                Chốt phiếu nhập sẽ cộng tồn kho và ghi sổ kho cho {draft.lines.length} dòng biến thể. Thao tác này không thể hoàn tác.
+                {perms.canReadCosts && (
+                  <span className="mt-2 block tabular-nums text-[var(--fg)]">
+                    {yuan && <>Tỷ giá: <strong>{formatRate(doc.document.exchangeRate)}</strong> đồng cho 1 tệ · Tổng số tệ: <strong>{formatCny(totalReceiptCny)}</strong><br /></>}
+                    Tổng giá trị: <strong>{formatCostVnd(totalReceiptVnd)}</strong>
+                  </span>
+                )}
+                {rateNote && <span className="mt-2 block text-[var(--warn-fg)]">Tỷ giá: {rateNote}</span>}
+              </>
+            }
             confirmLabel="Xác nhận chốt phiếu"
             cancelLabel="Hủy"
             tone="primary"

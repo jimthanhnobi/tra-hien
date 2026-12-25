@@ -59,8 +59,13 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
     if ("period" in result) setPeriod(result.period);
   }
 
+  const offersBackfilled = activeTab !== "expenses";
   const exportFile = useMutation({
-    mutationFn: () => financeApi.downloadFinanceExport({ ...periodQuery(selection), includeBackfilled }),
+    mutationFn: () => financeApi.downloadFinanceExport({
+      ...periodQuery(selection),
+      // Only what the bar shows: the expenses tab has no such choice.
+      includeBackfilled: offersBackfilled && includeBackfilled
+    }),
     onSuccess: ({ blob, fileName }) => {
       saveBlob(blob, fileName);
       toast.success("Đã tải báo cáo tài chính", fileName);
@@ -98,7 +103,7 @@ export function FinanceScreen({ user }: { user: Auth["user"] }) {
 
       {showPeriodBar && (
         <ReportPeriodPicker value={selection} onChange={changeSelection}>
-          {activeTab !== "expenses" && (
+          {offersBackfilled && (
             <CheckboxField
               id="finance-include-backfilled"
               label="Gồm đơn lịch sử"

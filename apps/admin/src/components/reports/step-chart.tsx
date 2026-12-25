@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
 import { SectionCard, SectionCardBody, SectionCardHeader } from "../ui/index";
 
@@ -11,28 +11,39 @@ export interface ChartSeries {
   readonly values: readonly (number | null)[];
 }
 
-/** A round number at or above the largest value, so the axis reads 0, half, whole. */
-export function niceCeiling(value: number): number {
-  if (value <= 0) return 1;
+/** A round number at or above the largest value, so the axis reads 0, half, whole; for counts the half is whole too. */
+export function niceCeiling(value: number, counts = false): number {
+  if (value <= 0) return counts ? 2 : 1;
   const power = 10 ** Math.floor(Math.log10(value));
-  const step = [1, 2, 3, 4, 5, 6, 8, 10].find(candidate => candidate * power >= value) ?? 10;
+  const step = [1, 2, 3, 4, 5, 6, 8, 10].find(candidate => candidate * power >= value && (!counts || (candidate * power) % 2 === 0)) ?? 10;
   return Math.max(step * power, 2);
 }
 
-/** Columns per time step on one axis from zero. Pointing at, touching or tabbing to a step reads out its figures. */
-export function StepChart({ title, note, steps, series, format, formatAxis = format }: {
+/** Columns per time step on one axis from zero. Pointing, touching or the arrow keys (one Tab stop) read out a step. */
+export function StepChart({ title, note, steps, series, format, formatAxis = format, counts = false }: {
   title: string;
   note?: string;
   steps: readonly { readonly short: string; readonly full: string }[];
   series: readonly ChartSeries[];
   format: (value: number) => string;
   formatAxis?: (value: number) => string;
+  /** The values are pieces, never halves. */
+  counts?: boolean;
 }) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const [stop, setStop] = useState(0);
   const [active, setActive] = useState<number | null>(null);
-  const top = niceCeiling(Math.max(0, ...series.flatMap(item => item.values.map(value => value ?? 0))));
+  const top = niceCeiling(Math.max(0, ...series.flatMap(item => item.values.map(value => value ?? 0))), counts);
   const every = Math.ceil(steps.length / 8);
   const spoken = (index: number) =>
     `${steps[index].full}: ${series.map(item => `${item.label.toLowerCase()} ${item.values[index] === null ? "chưa có" : format(item.values[index] ?? 0)}`).join(", ")}`;
+
+  function moveWithKeys(event: KeyboardEvent, index: number) {
+    const target = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: steps.length - 1 }[event.key];
+    if (target === undefined || !steps[target]) return;
+    event.preventDefault();
+    buttons.current[target]?.focus();
+  }
 
   return (
     <SectionCard className="min-w-0 overflow-hidden">
@@ -79,9 +90,15 @@ export function StepChart({ title, note, steps, series, format, formatAxis = for
                   <li key={step.full} className="h-full min-w-0 flex-1">
                     <button
                       type="button"
+                      ref={element => { buttons.current[index] = element; }}
+                      tabIndex={index === Math.min(stop, steps.length - 1) ? 0 : -1}
                       aria-label={spoken(index)}
+                      onKeyDown={event => moveWithKeys(event, index)}
                       onMouseEnter={() => setActive(index)}
-                      onFocus={() => setActive(index)}
+                      onFocus={() => {
+                        setActive(index);
+                        setStop(index);
+                      }}
                       onBlur={() => setActive(null)}
                       onClick={() => setActive(index)}
                       className={cn("flex h-full w-full items-end justify-center gap-[2px] px-[1px]", active === index && "bg-[var(--accent)]")}

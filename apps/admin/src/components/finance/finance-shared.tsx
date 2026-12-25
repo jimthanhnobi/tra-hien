@@ -8,6 +8,7 @@ import {
   formatCompactVnd,
   formatCount,
   formatVnd,
+  waterfallLayout,
   type ComparisonBarItem,
   type FinanceCompletenessView,
   type WaterfallBar
@@ -232,12 +233,8 @@ export function SvgWaterfallChart({
   const paddingBottom = 56;
   const paddingX = 24;
   const chartHeight = height - paddingTop - paddingBottom;
-  const hasNegative = bars.some((bar) => bar.value < 0);
-  const baselineY = hasNegative
-    ? paddingTop + Math.round(chartHeight * 0.58)
-    : paddingTop + chartHeight;
-  const maxPosHeight = baselineY - paddingTop;
-  const maxNegHeight = paddingTop + chartHeight - baselineY;
+  const layout = waterfallLayout(bars, chartHeight);
+  const baselineY = paddingTop + layout.baseline;
   const slotWidth = bars.length > 0 ? (width - paddingX * 2) / bars.length : width;
   const barWidth = Math.min(54, Math.max(24, Math.floor(slotWidth * 0.58)));
 
@@ -296,10 +293,7 @@ export function SvgWaterfallChart({
                 const centerX = paddingX + slotWidth * index + slotWidth / 2;
                 const x = centerX - barWidth / 2;
                 const isNeg = bar.value < 0;
-                const rawHeight = isNeg
-                  ? Math.round(bar.heightRatio * Math.max(24, maxNegHeight - 16))
-                  : Math.round(bar.heightRatio * Math.max(24, maxPosHeight - 18));
-                const barH = bar.value === 0 ? 2 : Math.max(4, rawHeight);
+                const barH = layout.heights[index];
                 const y = isNeg ? baselineY : baselineY - barH;
                 const labelY = isNeg ? y + barH + 13 : y - 6;
 
@@ -310,7 +304,8 @@ export function SvgWaterfallChart({
                       y={y}
                       width={barWidth}
                       height={barH}
-                      rx="4"
+                      rx={Math.min(4, barH / 2)}
+                      data-bar={bar.code}
                       fill={fillByTone[bar.tone]}
                     >
                       <title>{`${bar.label} (${bar.code}): ${formatVnd(bar.value)}`}</title>

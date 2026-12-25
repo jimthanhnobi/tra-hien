@@ -94,7 +94,7 @@ function TaxonomyFilters({ type, category, onChange }: { type?: string; category
       </div>
       <div className="w-full sm:w-[220px]">
         <Select size="sm" searchable="auto" ariaLabel="Danh mục chính" value={category ?? ""} disabled={categories.isPending}
-          onValueChange={value => onChange({ category: value || undefined })} options={categoryOptions} />
+          onValueChange={value => onChange({ category: value || undefined, direct: undefined })} options={categoryOptions} />
       </div>
     </>
   );
@@ -163,7 +163,7 @@ function Charts({ report }: { report: StockReport }) {
   return (
     <section aria-label="Biểu đồ" className="flex min-w-0 flex-col gap-3">
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <StepChart title="Nhập và bán (cái)" note={scope} steps={names} format={value => `${formatInt(value)} cái`} formatAxis={value => formatInt(value)}
+        <StepChart counts title="Nhập và bán (cái)" note={scope} steps={names} format={value => `${formatInt(value)} cái`} formatAxis={value => formatInt(value)}
           series={[{ label: "Nhập", color: "var(--primary)", values: received }, { label: "Bán", color: "var(--tea)", values: sold }]} />
         <StepChart title="Giá trị tồn kho cuối mỗi mốc" note={scope} steps={names} format={value => formatCostVnd(value)} formatAxis={value => formatCompactVnd(value)}
           series={[{ label: "Giá trị tồn", color: "var(--primary)", values: value }]} />
@@ -367,16 +367,25 @@ const discrepancyColumns: ColumnDef<StockDiscrepancy>[] = [
   { id: "actor", header: "Người làm", cell: ({ row }) => <span className="text-[13px]">{row.original.actorName ?? "Hệ thống"}</span> }
 ];
 
+/** An old link, or rows that went away, can point past the end: show the last page instead of an empty table. */
+function useLastPage(page: { totalItems: number | string } | undefined, pagination: PaginationState, setPagination: (next: PaginationState) => void) {
+  const last = page ? Math.max(0, Math.ceil(Number(page.totalItems) / pagination.pageSize) - 1) : null;
+  useEffect(() => {
+    if (last !== null && pagination.pageIndex > last) setPagination({ ...pagination, pageIndex: last });
+  });
+}
+
 function DiscrepancyTable({ api, filters, pagination, setPagination }: {
   api: InventoryApi; filters: StockReportFilters; pagination: PaginationState; setPagination: (next: PaginationState) => void;
 }) {
-  const params = { ...filters, show: undefined, page: pagination.pageIndex + 1, pageSize: pagination.pageSize };
+  const params = { ...filters, page: pagination.pageIndex + 1, pageSize: pagination.pageSize };
   const rows = useQuery({
     queryKey: [...inventoryReportKey, "discrepancies", params],
     queryFn: ({ signal }) => api.stockDiscrepancies(params, signal),
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false
   });
+  useLastPage(rows.isPlaceholderData ? undefined : rows.data, pagination, setPagination);
   return (
     <DataTable<StockDiscrepancy>
       density="compact"
@@ -420,7 +429,9 @@ function Mismatches({ report }: { report: StockReport }) {
           <li key={item.variantId}>
             {item.sku} · {item.productName}: {item.kind === "cost"
               ? "giá vốn trong tồn khác giá vốn tính từ sổ kho"
-              : `tồn hệ thống ${formatInt(item.onHand)}, cộng sổ kho ${formatInt(item.ledgerQuantity)}`}
+              : item.kind === "order"
+                ? "số lượng khớp nhưng thứ tự ghi trong sổ kho bị lệch, nên giá vốn các kỳ cũ chỉ là ước tính"
+                : `tồn hệ thống ${formatInt(item.onHand)}, cộng sổ kho ${formatInt(item.ledgerQuantity)}`}
           </li>
         ))}
       </ul>
@@ -470,6 +481,7 @@ export function StockReportPanel({ perms }: { perms: InventoryPermissions }) {
     refetchOnWindowFocus: false
   });
   const data = report.data;
+  useLastPage(listed && !report.isPlaceholderData ? data?.items : undefined, pagination, setPagination);
 
   const exportFile = useMutation({
     mutationFn: () => api.exportStockReport(filters),
@@ -483,7 +495,7 @@ export function StockReportPanel({ perms }: { perms: InventoryPermissions }) {
   function openGroup(item: StockReportItem) {
     change({
       tab: "product",
-      ...(tab === "type" ? { type: item.id ?? undefined } : { category: item.id ?? "none" })
+      ...(tab === "type" ? { type: item.id ?? undefined } : { category: item.id ?? "none", direct: item.id ? "1" : undefined })
     });
   }
 
@@ -519,12 +531,16 @@ export function StockReportPanel({ perms }: { perms: InventoryPermissions }) {
           {filtered && (
             <Button variant="ghost" size="sm" onClick={() => {
               setSearch("");
-              change({ q: undefined, type: undefined, category: undefined, show: undefined });
+              change({ q: undefined, type: undefined, category: undefined, direct: undefined, show: undefined });
             }}>
               <X size={13} aria-hidden="true" /><span>Xóa lọc</span>
             </Button>
           )}
-          <span className="text-[12px] text-[var(--muted)]">{filtered ? "Mọi số bên dưới tính theo bộ lọc này" : "Đang tính cho toàn kho"}</span>
+          <span className="text-[12px] text-[var(--muted)]">{!filtered
+            ? "Đang tính cho toàn kho"
+            : address.category && address.category !== "none"
+              ? address.direct ? "Chỉ hàng nằm thẳng trong danh mục này, không gồm danh mục con" : "Gồm cả hàng ở các danh mục con"
+              : "Mọi số bên dưới tính theo bộ lọc này"}</span>
         </div>
       </SectionCard>
 
@@ -549,10 +565,10 @@ export function StockReportPanel({ perms }: { perms: InventoryPermissions }) {
         <div className="min-w-0 max-w-full self-start"><SegmentedTabs items={TABS} value={tab} onChange={next => change({ tab: next === "product" ? undefined : next })} ariaLabel="Xem chi tiết theo" /></div>
         <p className="m-0 text-[12.5px] text-[var(--muted)]">
           {tab === "discrepancies"
-            ? "Mỗi lần kiểm kê hoặc điều chỉnh làm đổi số tồn. Hàng vỡ, hỏng xem ở cột Hỏng của các mục khác. Ô “Chỉ xem” không áp dụng ở đây."
-            : `${tab === "category" ? "Mỗi sản phẩm chỉ tính một lần, vào danh mục chính của nó. " : ""}Giá bán là giá niêm yết hiện tại, kể cả khi xem kỳ cũ. Lãi là giá bán trừ giá vốn bình quân cuối kỳ.`}
+            ? "Mỗi lần kiểm kê hoặc điều chỉnh làm đổi số tồn. Hàng vỡ, hỏng xem ở cột Hỏng của các mục khác."
+            : `${tab === "category" ? "Mỗi sản phẩm chỉ tính một lần, vào danh mục chính của nó. " : ""}Giá bán là giá niêm yết hiện tại, chưa trừ khuyến mãi, kể cả khi xem kỳ cũ. Lãi là giá bán trừ giá vốn bình quân cuối kỳ.`}
         </p>
-        {!validPeriod ? null : listed ? (
+        {!validPeriod || (listed && report.isError && !data) ? null : listed ? (
           <DataTable<StockReportItem>
             density="compact"
             caption="Nhập, xuất, tồn trong kỳ"

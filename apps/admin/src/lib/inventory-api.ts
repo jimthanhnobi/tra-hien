@@ -196,8 +196,12 @@ export class InventoryApi {
     })).data);
   }
 
-  async latestExchangeRate(signal?: AbortSignal): Promise<LatestExchangeRate> {
-    return required((await this.admin.client.GET("/api/v1/admin/receipts/latest-exchange-rate", { signal })).data);
+  /** The rate of the last yuan receipt, not counting the one being edited. */
+  async latestExchangeRate(exceptReceiptId?: string, signal?: AbortSignal): Promise<LatestExchangeRate> {
+    return required((await this.admin.client.GET("/api/v1/admin/receipts/latest-exchange-rate", {
+      params: { query: { exceptReceiptId } },
+      signal
+    })).data);
   }
 
   async createReceipt(body: CreateReceiptRequest): Promise<ReceiptView> {

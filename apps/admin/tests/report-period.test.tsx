@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cnyToVnd, decimalText, formatCny, parseCny, parseHundredths, parseRate, rateWarning } from "../src/lib/cny";
 import { xlsxFileName } from "../src/lib/download";
-import { buildCreateReceiptPayload, buildEditReceiptPayload, inventoryPermissions, type ReceiptFormDraft } from "../src/lib/inventory-forms";
+import { waterfallLayout } from "../src/lib/finance-utils";
+import { MAX_UNIT_COST_VND, parseCostVnd, buildCreateReceiptPayload, buildEditReceiptPayload, inventoryPermissions, type ReceiptFormDraft } from "../src/lib/inventory-forms";
 import { readListAddress, stockReportAddress, writeListAddress } from "../src/lib/list-address";
 import { currentSelection, periodQuery, resolvePeriod, shiftSelection, type ReportKind } from "../src/lib/report-period";
 import { changeText, reportFilters, reportSelection, stepNames } from "../src/lib/stock-report";
@@ -51,7 +52,7 @@ test("BR-INV-15 yuan input is read the Vietnamese way and shown at the server's 
   assert.equal(parseHundredths("3650.5"), 365050);
   assert.equal(parseHundredths("3.650"), 365000);
   assert.equal(parseHundredths("128.55"), 12855);
-  for (const bad of ["", "abc", "-1", "1,234", "1.23.4", "1e3", "3,650.5"]) assert.equal(parseHundredths(bad), null, bad);
+  for (const bad of ["0.500", "00.500", "", "abc", "-1", "1,234", "1.23.4", "1e3", "3,650.5"]) assert.equal(parseHundredths(bad), null, bad);
   assert.equal(cnyToVnd("128,55", "3650,5"), 469_272);
   assert.equal(cnyToVnd("1,15", "3650"), 4_198);
   assert.equal(cnyToVnd("0,01", "1050"), 11);
@@ -99,6 +100,23 @@ test("editing keeps what a person without costs cannot see, and names the curren
   assert.deepEqual([back.currency, back.exchangeRate, back.lines], ["VND", undefined, [{ variantId: variant, quantity: 2, unitCostVnd: 999 }]]);
 });
 
+test("a đồng cost stops at the server's ceiling and never reads 0.500 as five hundred", () => {
+  assert.equal(parseCostVnd("99.999.999.900"), MAX_UNIT_COST_VND);
+  assert.throws(() => parseCostVnd("99.999.999.901"), /tối đa 99\.999\.999\.900/);
+  assert.throws(() => parseCostVnd("0.500"));
+});
+
+test("the profit chart draws equal and opposite amounts equally tall, on one scale", () => {
+  const { heights, baseline } = waterfallLayout([{ value: 50, heightRatio: 0.5 }, { value: -50, heightRatio: 0.5 }, { value: 100, heightRatio: 1 }, { value: 0, heightRatio: 0 }], 186);
+  assert.equal(heights[0], heights[1]);
+  assert.ok(Math.abs(heights[2] - 2 * heights[0]) < 1e-9);
+  assert.ok(baseline - heights[2] >= 0 && baseline + heights[1] <= 186);
+  const gains = waterfallLayout([{ value: 5, heightRatio: 1 }], 186);
+  assert.deepEqual([gains.baseline, gains.heights[0]], [186, 168]);
+  const losses = waterfallLayout([{ value: -5, heightRatio: 1 }], 186);
+  assert.ok(losses.baseline + losses.heights[0] <= 186);
+});
+
 test("the stock report opens only with both rights", () => {
   assert.equal(inventoryPermissions(["inventory.read", "costs.read"]).canViewReport, true);
   assert.equal(inventoryPermissions(["inventory.read", "inventory.write"]).canViewReport, false);
@@ -109,7 +127,9 @@ test("report address, filters and words", () => {
   const address = readListAddress("?period=week&date=2026-12-25&category=none&show=missing_cost&tab=nope&page=2", stockReportAddress);
   assert.deepEqual(address, { period: "week", date: "2026-12-25", category: "none", show: "missing_cost", page: "2" });
   assert.equal(writeListAddress(address, stockReportAddress), "period=week&date=2026-12-25&category=none&show=missing_cost&page=2");
-  assert.deepEqual(reportFilters(address), { q: undefined, typeId: undefined, categoryId: undefined, uncategorized: true, show: "missing_cost" });
+  assert.deepEqual(reportFilters(address), { q: undefined, typeId: undefined, categoryId: undefined, categoryOnly: undefined, uncategorized: true, show: "missing_cost" });
+  assert.equal(reportFilters({ category: variant, direct: "1" }).categoryOnly, true);
+  assert.equal(reportFilters({ category: "none", direct: "1" }).categoryOnly, undefined);
   assert.equal(reportSelection({}, "2026-12-25").kind, "month");
   assert.equal(changeText(125, 100), "So kỳ trước: tăng 25%");
   assert.equal(changeText(0, 100), "So kỳ trước: giảm 100%");
@@ -118,6 +138,11 @@ test("report address, filters and words", () => {
   const step = (from: string, to: string) => ({ from, to, receivedQuantity: 0, soldQuantity: 0, closingQuantity: null, closingValueVnd: null });
   assert.deepEqual(stepNames([step("2026-12-05", "2026-12-06"), step("2026-12-01", "2027-01-01"), step("2026-10-01", "2026-10-05")]).map(x => x.short), ["05/12", "T12", "01/10"]);
   for (const [value, top] of [[0, 1], [1, 2], [7, 8], [11, 20], [101, 200], [230_000_000, 300_000_000], [350_000_000, 400_000_000]]) assert.equal(niceCeiling(value), top);
+  // Pieces: the middle of the axis is a whole number too.
+  for (let pieces = 0; pieces <= 2000; pieces++) {
+    const top = niceCeiling(pieces, true);
+    assert.ok(top >= pieces && top % 2 === 0, `${pieces} → ${top}`);
+  }
   assert.equal(xlsxFileName('attachment; filename="bao-cao-kho_2026-12-01_2026-12-31.xlsx"', "x.xlsx"), "bao-cao-kho_2026-12-01_2026-12-31.xlsx");
   for (const bad of [null, 'attachment; filename="../a.xlsx"', 'attachment; filename="a.exe"']) assert.equal(xlsxFileName(bad, "x.xlsx"), "x.xlsx");
 });

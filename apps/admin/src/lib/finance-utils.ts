@@ -416,6 +416,23 @@ export function buildPnlWaterfallBars(pnl: PnlReportView): WaterfallBar[] {
   }));
 }
 
+/**
+ * Pixel heights on one scale: a loss of ten million is as tall as a gain of ten million, so columns can be compared
+ * across the zero line. `room` keeps space for the figure above or below the tallest column.
+ */
+export function waterfallLayout(bars: readonly Pick<WaterfallBar, "value" | "heightRatio">[], chartHeight: number, room = 18) {
+  const tallest = (negative: boolean) =>
+    bars.reduce((max, bar) => (bar.value < 0 === negative ? Math.max(max, bar.heightRatio) : max), 0);
+  const above = tallest(false);
+  const below = tallest(true);
+  const space = chartHeight - room - (below > 0 ? room : 0);
+  const scale = above + below > 0 ? space / (above + below) : 0;
+  return {
+    baseline: below > 0 ? room + above * scale : chartHeight,
+    heights: bars.map(bar => (bar.value === 0 ? 2 : Math.max(2, bar.heightRatio * scale)))
+  };
+}
+
 export interface ComparisonBarItem {
   readonly key: string;
   readonly label: string;

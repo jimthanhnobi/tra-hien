@@ -16,7 +16,8 @@ const decimalFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 
 export function parseHundredths(value: string): number | null {
   const raw = value.trim();
   let match: RegExpExecArray | null;
-  if (/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(raw)) {
+  // Groups of three never start with a zero, so "0.500" is a slip, not five hundred.
+  if (/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(raw)) {
     match = /^([\d.]+)(?:,(\d{1,2}))?$/.exec(raw);
   } else {
     match = /^(\d+)\.(\d{1,2})$/.exec(raw);

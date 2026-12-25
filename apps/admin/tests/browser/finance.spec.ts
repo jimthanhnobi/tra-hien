@@ -1197,3 +1197,23 @@ for (const viewport of [
     }
   });
 }
+
+test("xuất báo cáo tài chính chỉ dùng lựa chọn đang hiện trên màn hình", async ({ page }) => {
+  await mockFinanceBackend(page, fullFinanceAuth);
+  const exports: URL[] = [];
+  await page.route("**/api/v1/admin/reports/finance-export*", async route => {
+    exports.push(new URL(route.request().url()));
+    await route.fulfill({ status: 200, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers: { "content-disposition": 'attachment; filename="bao-cao-tai-chinh_x.xlsx"' }, body: "xlsx" });
+  });
+  await page.goto("/finance");
+  await page.getByLabel("Gồm đơn lịch sử").check();
+  await page.getByRole("button", { name: "Xuất báo cáo" }).click();
+  await expect.poll(() => exports.length).toBe(1);
+  expect(exports[0].searchParams.get("includeBackfilled")).toBe("true");
+
+  await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
+  await expect(page.getByLabel("Gồm đơn lịch sử")).toHaveCount(0);
+  await page.getByRole("button", { name: "Xuất báo cáo" }).click();
+  await expect.poll(() => exports.length).toBe(2);
+  expect(exports[1].searchParams.get("includeBackfilled")).toBe("false");
+});

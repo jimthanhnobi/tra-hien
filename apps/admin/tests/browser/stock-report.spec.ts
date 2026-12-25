@@ -23,10 +23,35 @@ function item(name: string, extra: Partial<Schemas["StockReportItem"]> = {}): Sc
   };
 }
 
+type Line = { variantId: string; quantity: number; unitCostVnd?: number; unitCostCny?: number };
+
+/** A saved draft the way the server answers it, prices worked out from yuan. */
+function draftView(body: Record<string, unknown>, before?: Record<string, unknown>): Record<string, unknown> {
+  const old = before?.document as { currency?: string; exchangeRate?: number } | undefined;
+  const currency = (body.currency ?? old?.currency ?? "VND") as string;
+  const exchangeRate = currency === "CNY" ? ((body.exchangeRate ?? old?.exchangeRate) as number) : undefined;
+  return {
+    document: { id: id(401), code: "PN-261225-009", status: "draft", supplierName: null, note: null, receivedAt: null, postedAt: null, postedBy: null, createdAt: "2026-12-25T03:00:00Z", createdBy: id(901), rowVersion: `v${Math.random()}`, currency, exchangeRate },
+    lines: (body.lines as Line[]).map(line => ({
+      variantId: line.variantId, quantity: line.quantity, sku: "ATS-TAYTHI-LN-200", productName: "Ấm Tây Thi",
+      unitCostCny: exchangeRate ? line.unitCostCny : undefined, unitCostVnd: exchangeRate ? Math.round(line.unitCostCny! * exchangeRate) : line.unitCostVnd
+    }))
+  };
+}
+
+/** Prices and the rate are left out for someone who may not read costs. */
+function visible(draft: Record<string, unknown>, permissions: string[]) {
+  return permissions.includes("costs.read") ? draft : JSON.parse(JSON.stringify(draft, (key, value) => (/^(?:exchangeRate|unitCost)/.test(key) ? undefined : value)));
+}
+
 async function open(page: Page, path: string, permissions = ["inventory.read", "inventory.write", "costs.read", "catalog.read"]) {
   const calls: URL[] = [];
   const saved: Record<string, unknown>[] = [];
   let mismatches = 0;
+  let failReport = false;
+  let totalItems: number | null = null;
+  const drafts = new Map<string, Record<string, unknown>>();
+  let nextCreate: "refuse" | "lose" | "save" = "refuse";
   await page.route("**/api/v1/admin/**", async route => {
     const url = new URL(route.request().url());
     const name = url.pathname.replace("/api/v1/admin/", "");
@@ -58,6 +83,7 @@ async function open(page: Page, path: string, permissions = ["inventory.read", "
         id: id(701), occurredAt: "2026-12-03T03:00:00Z", kind: "stocktake", variantId: id(101), sku: "ATS-TAYTHI-LN-200", productName: "Ấm Tây Thi", variantName: null, stocktakeId: id(501),
         stocktakeCode: "KK-261203-001", systemQuantity: 5, countedQuantity: 3, delta: -2, unitCostVnd: 74_835, valueVnd: -149_670, reason: "Thiếu hai cái", actorName: "Bố"
       }]),
+      // Like the server: the receipt being edited never counts as the last one.
       "receipts/latest-exchange-rate": () => ({ exchangeRate: 3650.5, receiptCode: "PN-261201-001", createdAt: "2026-12-01T03:00:00Z" }),
       "inventory": () => page1([{ variantId: id(101), productId: id(201), productTypeId: teapots, productName: "Ấm Tây Thi", variantName: null, sku: "ATS-TAYTHI-LN-200", availability: "in_stock", onHand: 5, reserved: 0, available: 5, lowStock: false, avgCostVnd: 321_683,
         lastPurchase: { occurredAt: "2026-12-02T03:00:00Z", unitCostVnd: 365_050, unitCostCny: 100, exchangeRate: 3650.5 } }]),
@@ -66,7 +92,29 @@ async function open(page: Page, path: string, permissions = ["inventory.read", "
       [`inventory/${id(101)}/purchase-prices`]: () => page1([{ movementId: id(601), movementType: "receipt", occurredAt: "2026-12-02T03:00:00Z", receiptId: id(401), receiptCode: "PN-261202-001", supplierName: "Nghi Hưng", quantity: 5,
         unitCostVnd: 365_050, unitCostCny: 100, exchangeRate: 3650.5, correctedUnitCostVnd: 370_000, correctedUnitCostCny: null, correctedExchangeRate: null }])
     };
-    if (name === "inventory/report/export") {
+    if (name === "inventory/report" && failReport) {
+      await route.fulfill({ status: 500, contentType: "application/problem+json", body: JSON.stringify({ code: "server_error", status: 500 }) });
+    } else if (name === "inventory/report" && totalItems !== null) {
+      const body = answers[name]() as Schemas["StockReportView"];
+      const wanted = Number(url.searchParams.get("page"));
+      await route.fulfill({ json: { ...body, items: { ...body.items, page: wanted, totalItems, items: wanted > Math.ceil(totalItems / 20) ? [] : body.items.items } } });
+    } else if (name.startsWith("receipts/") && drafts.has(name.slice(9))) {
+      const current = drafts.get(name.slice(9))!;
+      if (route.request().method() === "PATCH") {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        saved.push(body);
+        drafts.set(name.slice(9), draftView(body, current));
+      }
+      await route.fulfill({ json: visible(drafts.get(name.slice(9))!, permissions) });
+    } else if (name === "receipts" && route.request().method() === "POST" && nextCreate !== "refuse") {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      saved.push(body);
+      if (nextCreate === "lose") await route.abort("connectionreset");
+      else {
+        drafts.set(id(401), draftView(body));
+        await route.fulfill({ status: 201, json: visible(drafts.get(id(401))!, permissions) });
+      }
+    } else if (name === "inventory/report/export") {
       await route.fulfill({ status: 200, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers: { "content-disposition": 'attachment; filename="bao-cao-kho_2026-12-01_2026-12-31.xlsx"' }, body: "xlsx" });
     } else if (name === "receipts" && route.request().method() === "POST") {
       saved.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -75,7 +123,8 @@ async function open(page: Page, path: string, permissions = ["inventory.read", "
     else await route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ code: "not_found", status: 404 }) });
   });
   await page.goto(path);
-  return { calls, saved, breakLedger: () => { mismatches = 1; }, reports: () => calls.filter(url => url.pathname.endsWith("/inventory/report")) };
+  return { calls, saved, breakLedger: () => { mismatches = 1; }, failReport: () => { failReport = true; }, shrinkTo: (count: number) => { totalItems = count; },
+    onCreate: (next: typeof nextCreate) => { nextCreate = next; }, keep: (draft: Record<string, unknown>) => drafts.set(id(401), draft), reports: () => calls.filter(url => url.pathname.endsWith("/inventory/report")) };
 }
 
 test("báo cáo kho: đổi kỳ, xem theo nhóm, tồn lệch, xuất Excel", async ({ page }) => {
@@ -113,7 +162,10 @@ test("báo cáo kho: đổi kỳ, xem theo nhóm, tồn lệch, xuất Excel", a
   const exported = fx.calls.find(url => url.pathname.endsWith("/report/export"))!;
   expect([exported.searchParams.get("period"), exported.searchParams.get("typeId")]).toEqual(["quarter", teapots]);
 
+  await page.getByRole("combobox", { name: "Chỉ xem" }).click();
+  await page.getByRole("option", { name: "Có tồn lệch" }).click();
   await page.getByRole("tab", { name: "Tồn lệch" }).click();
+  await expect.poll(() => fx.calls.filter(url => url.pathname.endsWith("/discrepancies")).at(-1)?.searchParams.get("show")).toBe("discrepancy");
   const difference = page.getByRole("row", { name: /Thiếu hai cái/ });
   await expect(difference).toContainText("5 → 3");
   await expect(difference).toContainText("Bố");
@@ -178,4 +230,115 @@ test("danh sách tồn hiện giá nhập gần nhất và mở lịch sử giá
   await expect(dialog).toContainText("Đã sửa thành 370.000 đ");
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
+});
+
+test("báo cáo kho: lỗi tải không nói kho trống, trang quá cuối về trang cuối, biểu đồ chỉ một điểm dừng Tab", async ({ page }) => {
+  const fx = await open(page, "/inventory/reports");
+  const chart = page.getByRole("list", { name: "Nhập và bán (cái)" });
+  await expect(chart.locator("button[tabindex='0']")).toHaveCount(1);
+  await chart.locator("button[tabindex='0']").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(chart.getByRole("button", { name: /Ngày 02\/12\/2026/ })).toBeFocused();
+  await expect(page.getByText("Ngày 02/12/2026: nhập 11 cái, bán 0 cái")).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(chart.getByRole("button", { name: /Ngày 31\/12\/2026/ })).toBeFocused();
+  await expect(chart.locator("button[tabindex='0']")).toHaveCount(1);
+  await expect(page.getByText("chưa trừ khuyến mãi", { exact: false })).toBeVisible();
+
+  fx.shrinkTo(41);
+  await page.goto("/inventory/reports?page=9");
+  await expect(page.getByText("Trang 3 / 3").first()).toBeVisible();
+  await expect(page).toHaveURL(/page=3/);
+  await expect(page.getByRole("row", { name: /Ấm Tây Thi/ })).toBeVisible();
+
+  fx.failReport();
+  await page.goto("/inventory/reports");
+  await expect(page.getByRole("button", { name: "Thử tải lại" })).toBeVisible();
+  await expect(page.getByText(/kho chưa có hàng|Không có hàng nào khớp/)).toHaveCount(0);
+});
+
+test("bấm một danh mục chỉ xem hàng nằm thẳng trong đó; chọn ở bộ lọc thì gồm danh mục con", async ({ page }) => {
+  const fx = await open(page, `/inventory/reports?tab=category`);
+  await page.getByRole("button", { name: "Xem sản phẩm trong Ấm trà" }).click();
+  await expect.poll(() => fx.reports().at(-1)!.searchParams.get("categoryOnly")).toBe("true");
+  await expect(page.getByText("Chỉ hàng nằm thẳng trong danh mục này, không gồm danh mục con")).toBeVisible();
+  await page.goto(`/inventory/reports?category=${teapots}`);
+  await expect(page.getByText("Gồm cả hàng ở các danh mục con")).toBeVisible();
+  expect(fx.reports().at(-1)!.searchParams.has("categoryOnly")).toBe(false);
+});
+
+test("đổi tệ sang VND rồi về tệ không mất tỷ giá hay giá đang gõ", async ({ page }) => {
+  await open(page, `/inventory/receipts/new?variantId=${id(101)}`);
+  const rate = page.getByLabel(/Tỷ giá \(đồng cho 1 tệ\)/);
+  await expect(rate).toHaveValue("3650,5");
+  await rate.fill("3700");
+  await page.getByLabel(/Giá nhập \(tệ\)/).fill("100");
+  const choose = async (option: string) => {
+    await page.getByRole("combobox", { name: "Giá nhập tính bằng" }).click();
+    await page.getByRole("option", { name: option }).click();
+  };
+  await choose("Việt Nam đồng (VND)");
+  await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("370000");
+  await choose("Tệ (CNY)");
+  await expect(rate).toHaveValue("3700");
+  await expect(page.getByLabel(/Giá nhập \(tệ\)/)).toHaveValue("100");
+  // A converted figure follows the yuan price; one typed by hand stays.
+  await page.getByLabel(/Giá nhập \(tệ\)/).fill("200");
+  await choose("Việt Nam đồng (VND)");
+  await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("740000");
+  await page.getByLabel(/Đơn giá vốn \(VND\)/).fill("500000");
+  await choose("Tệ (CNY)");
+  await choose("Việt Nam đồng (VND)");
+  await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveValue("500000");
+});
+
+test("cảnh báo lệch tỷ giá còn nguyên sau khi lưu nháp và hộp chốt phiếu nêu đủ tiền", async ({ page }) => {
+  const fx = await open(page, `/inventory/receipts/new?variantId=${id(101)}`);
+  fx.onCreate("save");
+  await page.getByLabel(/Tỷ giá \(đồng cho 1 tệ\)/).fill("4650");
+  await page.getByLabel(/Giá nhập \(tệ\)/).fill("128,55");
+  await page.getByLabel(/Số lượng/).fill("2");
+  await page.getByRole("button", { name: "Tạo phiếu nhập nháp" }).click();
+  await expect(page.getByRole("heading", { name: "Phiếu nhập PN-261225-009" })).toBeVisible();
+  await expect(page.getByText(/Cao hơn lần trước 27,4%/)).toBeVisible();
+  const asked = fx.calls.filter(url => url.pathname.endsWith("/latest-exchange-rate")).at(-1)!;
+  expect(asked.searchParams.get("exceptReceiptId")).toBe(id(401));
+
+  await page.getByRole("button", { name: "Chốt phiếu nhập" }).click();
+  const confirm = page.getByRole("alertdialog").or(page.getByRole("dialog")).last();
+  await expect(confirm).toContainText("Tỷ giá: 4.650 đồng cho 1 tệ");
+  await expect(confirm).toContainText("Tổng số tệ: 257,1 tệ");
+  await expect(confirm).toContainText("Tổng giá trị: 1.195.516 đ");
+  await expect(confirm).toContainText("Cao hơn lần trước 27,4%");
+});
+
+test("tạo phiếu mà mất phản hồi: báo chưa rõ, dẫn sang danh sách, không gửi lại cho tới khi đã kiểm", async ({ page }) => {
+  const fx = await open(page, `/inventory/receipts/new?variantId=${id(101)}`);
+  fx.onCreate("lose");
+  await page.getByLabel(/Giá nhập \(tệ\)/).fill("100");
+  const create = page.getByRole("button", { name: "Tạo phiếu nhập nháp" });
+  await create.click();
+  await expect(page.getByText("Chưa rõ máy chủ đã tạo phiếu này hay chưa")).toBeVisible();
+  const list = page.getByRole("link", { name: "Mở danh sách phiếu" });
+  await expect(list).toHaveAttribute("href", "/inventory/receipts");
+  await expect(list).toHaveAttribute("target", "_blank");
+  await expect(create).toBeDisabled();
+  await expect(page.getByLabel(/Giá nhập \(tệ\)/)).toHaveValue("100");
+  fx.onCreate("save");
+  await page.getByRole("button", { name: "Chưa có phiếu, cho tạo lại" }).click();
+  await create.click();
+  await expect(page.getByRole("heading", { name: "Phiếu nhập PN-261225-009" })).toBeVisible();
+  expect(fx.saved).toHaveLength(2);
+});
+
+test("người không xem được giá vốn: đổi loại tiền thì phải gõ lại giá, giữ loại tiền thì để trống được", async ({ page }) => {
+  const fx = await open(page, "/inventory", ["inventory.read", "inventory.write"]);
+  fx.keep(draftView({ currency: "CNY", exchangeRate: 3650, lines: [{ variantId: id(101), quantity: 1, unitCostCny: 100 }] }));
+  await page.goto(`/inventory/receipts/${id(401)}`);
+  await expect(page.getByLabel(/Tỷ giá \(đồng cho 1 tệ\)/)).toHaveAttribute("placeholder", "Để trống để giữ tỷ giá cũ");
+  await expect(page.getByLabel(/tệ, để trống để giữ giá cũ/)).toBeVisible();
+  await page.getByRole("combobox", { name: "Giá nhập tính bằng" }).click();
+  await page.getByRole("option", { name: "Việt Nam đồng (VND)" }).click();
+  await expect(page.getByLabel(/Đơn giá vốn \(VND\)/)).toHaveAttribute("placeholder", "0");
+  await expect(page.getByText(/để trống để giữ giá cũ/)).toHaveCount(0);
 });
