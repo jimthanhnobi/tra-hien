@@ -54,12 +54,14 @@
   3. Danh mục còn sản phẩm → chỉ `owner`, phải gõ đúng tên danh mục và chọn danh mục thay thế khi có sản phẩm nhận nó làm danh mục chính (phải đang hiện nếu có sản phẩm đang bán). Sản phẩm không bị xóa, chỉ được chuyển sang danh mục thay thế.
   4. Chất liệu, nghệ nhân còn sản phẩm → chặn.
   5. Mục từng công khai → tạo redirect tới danh mục thay thế, hoặc danh mục cha đang công khai, hoặc trang danh sách tương ứng. Ghi audit.
+  6. Đang được bài viết nhắc tới → vẫn cho xóa (*Owner-approved 2026-12-25*): liên kết trong bài được gỡ, hoặc chuyển sang danh mục thay thế nếu có; màn xóa báo số bài bị ảnh hưởng.
 - **BR-CAT-07** Mỗi product tối đa 1 ảnh bìa; đổi bìa trong 1 transaction. Ảnh gắn variant thì hiện khi khách chọn variant đó.
 - **BR-CAT-08** Đổi slug của nội dung **đã từng công khai** (product, category, collection, material, artisan, article, page, landing_page, author):
   1. Tạo redirect `/<prefix>/<slug-cũ>` → `/<prefix>/<slug-mới>`.
   2. Sửa mọi redirect đang trỏ tới đường cũ thành trỏ tới đường mới (không tạo chuỗi).
   3. Nếu đường mới đang là `source_path` của một redirect → xóa redirect đó (đường được dùng lại).
   4. Tất cả trong cùng transaction với việc đổi slug.
+  5. Lưu trữ chất liệu, nghệ nhân đã từng công khai (*Owner-approved 2026-12-25: `GAP-SEO-ARCHIVE-01`*): trong cùng transaction tạo redirect từ đường của trang tới `/chat-lieu` hoặc `/nghe-nhan`; redirect đang trỏ tới trang đó cũng trỏ thẳng về đích này. Đổi slug khi đang lưu trữ thì đường cũ cũng về trang danh sách. Công khai lại thì xóa redirect tự tạo tại đường của trang, giữ redirect do người tạo tay. Chưa từng công khai → không tạo.
   Prefix: `/san-pham`, `/danh-muc`, `/bo-suu-tap`, `/chat-lieu`, `/nghe-nhan`, `/kien-thuc`, `/trang`, `/chu-de`, `/tac-gia`.
   P3-14 (owner-approved): `content.landing_pages` dùng `published_at IS NOT NULL` bất biến làm mốc đã từng công khai; khi `archive` tạo 301 tới `redirectTo` hợp lệ hoặc fallback danh mục duy nhất → chất liệu duy nhất → `/`, khi xuất bản lại (`archived → published`) xóa redirect chiếm `/chu-de/{slug}`. `content.authors` dùng `status = 'published'`.
   P1-04: categories/collections/materials/artisans lưu `first_published_at` nullable để nhớ vĩnh viễn đã từng public. Set đúng một lần, từ thời gian server, trong transaction đầu tiên chuyển thành `visible` (category/collection) hoặc `published` (material/artisan), gồm tạo mới trực tiếp visible nếu API cho phép. Không reset/ghi đè khi hide/archive/republish/đổi tên/đổi slug. Đổi slug sau hide/archive vẫn áp luật trên. Với dữ liệu trước migration, không coi NULL là bằng chứng chưa từng public nếu lịch sử chưa xác minh; không suy ra quá khứ hoặc tự đặt timestamp từ current status. Xem `03-database.md` §3.10 về assessment/backfill.
@@ -97,7 +99,7 @@
 - **BR-INV-09** Hàng độc bản: `on_hand ≤ 1` luôn đúng. Phiếu nhập/điều chỉnh/kiểm kê làm `on_hand > 1` → lỗi `unique_piece_violation`. Giỏ và đơn web: số lượng tối đa 1.
 - **BR-INV-10** Kiểm kê: khi nhập số đếm của một variant, lưu `system_qty_at_count = on_hand` lúc đó. Duyệt (`inventory.approve`) → với dòng có `delta = counted − system_qty_at_count ≠ 0`, áp delta vào **on_hand hiện tại** (movement `stocktake`, cost = avg). Nếu sau khi áp `on_hand < reserved` hoặc âm → chặn duyệt và liệt kê dòng lỗi.
 - **BR-INV-11** Cảnh báo tồn thấp: `low_stock_threshold > 0` và `available ≤ threshold`. P1-10 xử lý InventoryAlert nội bộ idempotent, hiển thị cảnh báo kho P1-13; retry/backoff tối đa 10 lần theo outbox, quá giới hạn dead và có quan sát, không treo vì thiếu Telegram handler. P2-13 thêm digest 08:00 theo cảnh báo hiện tại, không phát lại cảnh báo P1 cũ.
-- **BR-INV-12** Khi `available` của variant đổi giữa 0 và > 0 → outbox `StorefrontInvalidate([product:{slug}, catalog])`.
+- **BR-INV-12** Khi `available` của variant đổi giữa 0 và > 0 → outbox `StorefrontInvalidate([product:{slug}, stock, feed])` (*Owner-approved 2026-12-25: `GAP-CACHE-01`*), không xóa cache menu, bài viết và sản phẩm khác.
 - **BR-INV-13** Job đêm đối soát `Σ stock_movements.quantity = on_hand`; từ P2-05 có reservations, kiểm thêm `Σ reservations(active).quantity = reserved`. Không truy vấn bảng chưa có ở P1, không tự sửa số dư. Lệch được xử lý cảnh báo nội bộ ở P1 theo BR-INV-11; Telegram khi có P2-13, không replay cảnh báo lỗi thời.
 - **BR-INV-14** **Sửa đơn giá vốn đã chốt sai** của movement `receipt` hoặc `opening` (*Owner-approved 2026-12-24*; cần `inventory.approve` + `costs.read`, lý do ≥ 3 ký tự, `Idempotency-Key`, đơn giá đang có hiệu lực phải khớp đơn giá người sửa nhìn thấy):
   - Ghi 1 dòng append-only `inventory.cost_corrections`. Số lượng tồn, `stock_movements`, phiếu nhập đã chốt và `unit_cost_vnd` của đơn cũ **không đổi**.
@@ -277,7 +279,7 @@
 ## 11. MKT — Marketing và giới thiệu
 
 - **BR-MKT-01** Chọn người nhận chiến dịch: áp bộ lọc (FR-MKT-02) rồi loại: BR-CRM-10; không có kênh liên lạc phù hợp (Zalo cá nhân cần SĐT hoặc `zalo_name`); không thỏa consent (BR-CRM-09); đã nhận tin từ chiến dịch khác trong `marketing.min_days_between_messages` ngày (mặc định 14). Trả số bị loại theo từng lý do.
-- **BR-MKT-02** Mỗi người nhận có 1 `tracking_link` (code 8 ký tự base62 ngẫu nhiên), `target_path = landing_path` của chiến dịch. Tin nhắn render từ template với biến `{ten}`, `{link}`, `{san_pham}` (tên các sản phẩm của chiến dịch). Link đầy đủ: `https://shop.<domain>/r/{code}`.
+- **BR-MKT-02** Mỗi người nhận có 1 `tracking_link` (code 8 ký tự base62 ngẫu nhiên), `target_path = landing_path` của chiến dịch. Đổi `landing_path` thì link của mọi người nhận đổi theo, kể cả link đã gửi; đổi kênh thì chỉ link chưa gửi đổi theo (*Owner-approved 2026-12-25: `GAP-MKT-LINK-01`*). Tin nhắn render từ template với biến `{ten}`, `{link}`, `{san_pham}` (tên các sản phẩm của chiến dịch). Link đầy đủ: `https://shop.<domain>/r/{code}`.
 - **BR-MKT-03** "Đã gửi": `status=sent`, `sent_at`, `sent_by`; tạo interaction `kind=campaign_message`; BR-CRM-07. Bỏ qua: `skipped` + lý do.
 - **BR-MKT-04** `GET /r/{code}`: link không tồn tại/hết hạn → 302 về `/`. Ngược lại: nếu User-Agent là bot (danh sách) → `is_bot=true`, không đặt cookie; nếu không: `click_count + 1`, ghi `link_clicks(visitor_id)`, đặt cookie `tp_attr = {link_code, clicked_at}` 30 ngày (ghi đè — last click), 302 tới `target_path`. Không ghi IP.
 - **BR-MKT-05** Mã giới thiệu ở checkout (*Owner-approved Option A — `GAP-P5-09`*, giữ chặt `G10`):
@@ -291,7 +293,7 @@
 - **BR-MKT-09** Phân bổ nguồn cho đơn web:
   - `tracking_link_id`/`campaign_id` từ cookie `tp_attr` nếu click ≤ 30 ngày.
   - `utm` từ cookie `tp_utm` (lưu `utm_source/medium/campaign` và `referrer_host` của lần vào đầu có tham số, 30 ngày).
-  - `acquisition_source` của **khách mới** (thứ tự ưu tiên): có mã giới thiệu → `referral`; link theo dõi có kênh → kênh đó (`zalo_personal`, `zalo_oa`, `facebook`); `utm_medium ∈ {cpc, paid}` và `utm_source=google` → `google_ads`; `utm_source=facebook` → `facebook`; `referrer_host` là Google → `google_organic`; ngược lại `direct`. Khách cũ giữ nguyên `acquisition_source`.
+  - `acquisition_source` của **khách mới** (thứ tự ưu tiên): có mã giới thiệu → `referral`; link theo dõi có kênh → kênh đó (`zalo_personal`, `zalo_oa`, `facebook`); `utm_medium ∈ {cpc, paid}` và `utm_source=google` → `google_ads`; `utm_source=facebook` → `facebook`; `referrer_host` là Google → `google_organic`; ngược lại `direct`. Khách cũ giữ nguyên `acquisition_source`. Khách được tạo khi tự đăng ký tài khoản (BR-IAM-03) cũng lấy nguồn theo thứ tự này từ cookie lúc đăng ký, trừ mã giới thiệu (*Owner-approved 2026-12-25: `GAP-MKT-SOURCE-01`*).
 - **BR-MKT-10** Chỉ số chiến dịch: số người nhận, đã gửi, đã click (người nhận có ≥ 1 click không phải bot), đơn gắn chiến dịch (đặt trong `[starts_at, ends_at + 14 ngày)`), đơn đã giao, doanh thu thuần, lãi gộp (chỉ `costs.read`), chi phí (expenses có `campaign_id`).
 
 ## 12. CNT — Nội dung và SEO

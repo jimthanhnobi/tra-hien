@@ -155,7 +155,7 @@ Khi `actualWords < 400`, POST /publish thành công trả cảnh báo `content_b
 - **BR-SEO-51** Trang sản phẩm có: link danh mục chính, chất liệu, nghệ nhân, bộ sưu tập chứa nó; "Sản phẩm liên quan" (chọn tay trước, bù tự động cùng nghệ nhân/chất liệu/loại, tối đa 8).
 - **BR-SEO-52** Bài viết nhúng thẻ sản phẩm bằng node Tiptap `productCard(productId)` → render server-side với tên, ảnh, giá hiệu lực, tình trạng hàng hiện tại; sản phẩm bị lưu trữ thì node tự ẩn. Mỗi node tạo `article_links`.
 - **BR-SEO-53** Trang chất liệu/nghệ nhân/danh mục hiện "Bài viết liên quan" (từ `article_links`).
-- **BR-SEO-54** Menu và footer chứa link danh mục cấp 1, trang chất liệu chính, trang kiến thức, chính sách. Mọi trang indexable đến được trong ≤ 3 click từ trang chủ.
+- **BR-SEO-54** Menu và footer chứa link danh mục cấp 1, menu có thêm các danh mục con đang công khai (*Owner-approved 2026-12-25*), trang chất liệu chính, trang kiến thức, chính sách. Mọi trang indexable đến được trong ≤ 3 click từ trang chủ.
 - **BR-SEO-55** Không có trang mồ côi: SEO Audit liệt kê trang indexable không có link nội bộ trỏ tới (sản phẩm không thuộc danh mục/bộ sưu tập visible nào, bài viết không nằm trong chuyên mục, chủ đề không được link).
 - **BR-SEO-56** Anchor text mô tả nội dung đích; không dùng "xem thêm"/"tại đây" làm anchor duy nhất.
 
@@ -191,12 +191,12 @@ Sinh ở server bằng các hàm thuần trong `apps/store/lib/seo/jsonld/*` có
   - Ảnh khác (intent có `folder` + `slugHint`): `{folder}/{slug}/{slug}-{số thứ tự}.{ext}` với `folder` là `danh-muc`, `bo-suu-tap`, `nghe-nhan`, `chat-lieu`, `bai-viet`, `tac-gia`, `chu-de` hoặc `trang`.
   - Số thứ tự tăng dần trong từng thư mục và không cấp lại khi ảnh còn trong thư viện. Intent không gửi `productId`/`folder` (evidence, branding, review) giữ dạng `{purpose}/{slug}/{slug}-{6 ký tự ngẫu nhiên}.{ext}`.
 - **BR-SEO-83** ALT: mô tả đúng ảnh, ≤ 125 ký tự, chứa loại sản phẩm + chất liệu + đặc điểm phân biệt (góc chụp, chi tiết); không nhồi từ khóa; mỗi ảnh ALT khác nhau. Admin gợi ý mẫu `{tên} – {chất liệu} – {góc nhìn}`.
-- **BR-SEO-84** Ảnh bìa ≥ 500 px cạnh ngắn (cảnh báo nếu nhỏ hơn; owner-approved 23/12/2026), ≥ 1200 px là khuyến nghị không cảnh báo, nền trung tính, không chữ chèn. Storefront phục vụ AVIF/WebP qua Next Image với `sizes` đúng; ảnh LCP (ảnh chính sản phẩm, banner trang chủ) `priority` + không lazy; ảnh còn lại lazy; luôn có `width/height` để không giật layout.
+- **BR-SEO-84** Ảnh bìa ≥ 500 px cạnh ngắn (cảnh báo nếu nhỏ hơn; owner-approved 23/12/2026), ≥ 1200 px là khuyến nghị không cảnh báo, nền trung tính, không chữ chèn. Storefront phục vụ AVIF/WebP qua Next Image với `sizes` đúng; ảnh LCP (ảnh chính sản phẩm, banner trang chủ) `priority` + không lazy; ảnh còn lại lazy; luôn có `width/height` để không giật layout. Ngoại lệ (*Owner-approved 2026-12-25: `GAP-REVIEW-PHOTO-01`*): ảnh đánh giá của khách tải thẳng ảnh gốc, không qua Next Image, để khi khách yêu cầu xóa thì không còn bản thu nhỏ (NFR-12); vẫn lazy và có `width/height`.
 
 ## 10. Tốc độ (Core Web Vitals)
 
 - **BR-SEO-85** Ngân sách (đo p75 mobile, dữ liệu thực tế): **LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1**. Kiểm thử lab (CI, Lighthouse mobile) trên trang chủ, danh mục, sản phẩm, bài viết: Performance ≥ 85, SEO = 100, Accessibility ≥ 90, Best Practices ≥ 90 (thay AC-P3-08).
-- **BR-SEO-86** JS tải lần đầu mỗi trang storefront ≤ 150 KB (gzip); trang sản phẩm/danh mục/bài viết là Server Component, chỉ phần tương tác (chọn variant, thêm giỏ, gallery) là Client Component. Không dùng thư viện carousel/animation nặng.
+- **BR-SEO-86** JS tải lần đầu mỗi trang storefront công khai ≤ 150 KB (gzip); riêng giỏ hàng, thanh toán, xác nhận đơn, tra đơn, đăng nhập/tài khoản ≤ 170 KB (*Owner-approved 2026-12-25: `GAP-JS-BUDGET-01`*), CI đo cả hai mức; trang sản phẩm/danh mục/bài viết là Server Component, chỉ phần tương tác (chọn variant, thêm giỏ, gallery) là Client Component. Không dùng thư viện carousel/animation nặng.
 - **BR-SEO-87** Font tự host bằng `next/font`, subset `vietnamese` + `latin`, `display: swap`, tối đa 2 họ font. Script bên thứ ba (GA4) chỉ tải sau consent, chiến lược `afterInteractive`/`lazyOnload`.
 - **BR-SEO-88** TTFB trang có cache ≤ 600 ms. Trang storefront ghi Web Vitals thực tế (thư viện `web-vitals`) gửi về `POST store/vitals` (chỉ metric, path, loại thiết bị; không PII) → bảng tổng hợp theo ngày (P6 hiển thị Admin; P3 chỉ lưu).
 
@@ -215,7 +215,7 @@ Sinh ở server bằng các hàm thuần trong `apps/store/lib/seo/jsonld/*` có
 ## 13. Giám sát và SEO Audit trong Admin
 
 - **BR-SEO-96** Ghi log 404: storefront gửi `POST store/not-found` (path chuẩn hóa, referrer host, có phải bot) → `content.not_found_logs` cộng dồn theo path. Admin "Lỗi 404" sắp xếp theo lượt, nút "Tạo redirect".
-- **BR-SEO-60** **SEO Audit** (Admin, chạy theo yêu cầu + hằng đêm, gửi Telegram tóm tắt hằng tuần). Mức **Lỗi**: trang indexable thiếu title/description, trùng title, thiếu H1, ảnh bìa thiếu ALT, redirect chuỗi/vòng, trang indexable trong sitemap trả ≠ 200, `SITE_INDEXABLE=true` nhưng trang chính có noindex. Noindex do mô tả mỏng đúng BR-SEO-34 là trạng thái dự kiến, không tự báo thêm lỗi noindex ngoài ý muốn; các lỗi khác giữ nguyên. Mức **Cảnh báo**: mô tả < 150 từ (đang noindex, không sitemap/feed), trùng mô tả (> 0,8), trùng `focus_keyword`, title/description ngoài độ dài khuyến nghị, < 3 ảnh, ảnh bìa < 500 px, trang mồ côi, chủ đề < 4 sản phẩm, sản phẩm độc bản đã bán sắp hết hạn giữ, noindex thủ công.
+- **BR-SEO-60** **SEO Audit** (Admin, chạy theo yêu cầu + hằng đêm, gửi Telegram tóm tắt hằng tuần). Mức **Lỗi**: trang indexable thiếu title/description, trùng title, thiếu H1, ảnh bìa thiếu ALT, redirect chuỗi/vòng, trang indexable trong sitemap trả ≠ 200, `SITE_INDEXABLE=true` nhưng trang chính có noindex. Noindex do mô tả mỏng đúng BR-SEO-34 là trạng thái dự kiến, không tự báo thêm lỗi noindex ngoài ý muốn; các lỗi khác giữ nguyên. Mức **Cảnh báo**: mô tả < 150 từ (đang noindex, không sitemap/feed), trùng mô tả (> 0,8), trùng `focus_keyword`, title/description ngoài độ dài khuyến nghị, < 3 ảnh, ảnh bìa < 500 px, trang mồ côi, chủ đề < 4 sản phẩm, sản phẩm độc bản đã bán sắp hết hạn giữ, noindex thủ công, redirect trỏ tới trang không công khai.
 - **BR-SEO-61** Admin form sản phẩm/bài viết có bảng "Điểm SEO" chạy cùng bộ kiểm tra cho riêng trang đó + preview kết quả Google + preview chia sẻ (OG).
 
 ## 14. SEO địa phương và thương hiệu
