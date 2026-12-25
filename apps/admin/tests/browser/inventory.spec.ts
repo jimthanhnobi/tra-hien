@@ -116,6 +116,7 @@ const stocktakeSubmitCancelId = uid(502);
 const actorId = uid(901);
 const stamp = "2026-11-23T03:00:00Z";
 const apiRoot = "/api/v1/admin/";
+const goodsBox = "Quét tem, gõ mã hoặc tên sản phẩm";
 
 const ownerPerms = ["inventory.read", "inventory.write", "inventory.approve", "costs.read", "catalog.read"];
 const salesPerms = ["inventory.read", "inventory.write", "catalog.read"];
@@ -297,6 +298,7 @@ async function setupFixture(
   };
 
   let csrfNonce = 0;
+  const unusedTokens = new Set<string>();
   let versionSeq = 10;
   let authenticated = !options.signedOut;
   let totpRequired = Boolean(options.totpRequired);
@@ -332,7 +334,9 @@ async function setupFixture(
       return fulfill({ ...auth, totpRequired, user: { ...auth.user, totpEnabled: !totpRequired } });
     }
     if (path === "auth/csrf") {
-      return fulfill({ token: `mock-csrf-${++csrfNonce}` });
+      const token = `mock-csrf-${++csrfNonce}`;
+      unusedTokens.add(token);
+      return fulfill({ token });
     }
     if (path === "auth/login" && method === "POST") {
       expect(headers["x-csrf-token"]).toBe(`mock-csrf-${csrfNonce}`);
@@ -342,7 +346,8 @@ async function setupFixture(
     if (!authenticated) return fulfill({ code: "unauthenticated" }, 401);
 
     if (method !== "GET") {
-      expect(headers["x-csrf-token"]).toBe(`mock-csrf-${csrfNonce}`);
+      // Looking up the next scan may overlap with saving the last one: each request still brings a token of its own.
+      expect(unusedTokens.delete(headers["x-csrf-token"])).toBe(true);
     }
     if (path === "auth/totp/setup" && method === "POST" && totpRequired) {
       return fulfill({ provisioningUri: "otpauth://totp/Test?secret=MOCKONLY", sharedKey: "MOCKONLY" });
@@ -382,12 +387,27 @@ async function setupFixture(
 
     if (path === "inventory/lookup" && method === "POST") {
       const { lines } = body as { lines: string[] };
+      expect(perms).toContain("inventory.read");
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.length).toBeLessThanOrEqual(500);
+      const view = (row: StockRow) => ({
+        variantId: row.variantId, productId: row.productId, sku: row.sku, productName: row.productName, variantName: row.variantName ?? null,
+        isUniquePiece: row.productName.includes("độc bản"), variantStatus: "active", productStatus: "active", availability: row.availability,
+        ...(canWrite ? { onHand: row.onHand, reserved: row.reserved, available: row.available } : {})
+      });
       return fulfill({ lines: lines.map((line, index) => {
-        const row = stockRows.find(candidate => line.endsWith(`/q/${encodeVariantCode(candidate.variantId)}`) || candidate.sku === line);
+        // A line copied from a spreadsheet: bare numbers are not goods.
+        const cells = line.split("\t").map(cell => cell.trim()).filter(cell => cell && !/^[\d.,\s]+$/.test(cell));
+        const label = stockRows.find(row => line.endsWith(`/q/${encodeVariantCode(row.variantId)}`) || line.endsWith(inventoryQrHref(row)));
+        const row = label ?? stockRows.find(candidate => cells.some(cell => cell.toUpperCase() === candidate.sku));
+        const words = cells.join(" ").toLowerCase();
+        const close = row || line.includes("/") || !words ? [] : stockRows.filter(candidate => `${candidate.sku} ${candidate.productName} ${candidate.variantName ?? ""}`.toLowerCase().includes(words));
+        const exact = close.filter(candidate => candidate.productName.toLowerCase() === words);
+        const match = row ?? (exact.length === 1 ? exact[0] : undefined);
+        const found = exact.length > 1 ? exact : close;
         return {
-          index, status: row ? "matched" : "not_found", matchedBy: row ? "qr" : null, suggestions: [], suggestionTotal: 0,
-          match: row ? { variantId: row.variantId, productId: row.productId, sku: row.sku, productName: row.productName, variantName: row.variantName ?? null,
-            isUniquePiece: false, variantStatus: "active", productStatus: "active", availability: row.availability } : null
+          index, status: match ? "matched" : found.length ? "choose" : "not_found", matchedBy: label ? "qr" : row ? "sku" : match ? "name" : null,
+          match: match ? view(match) : null, suggestions: match ? [] : found.slice(0, 5).map(view), suggestionTotal: match ? 0 : found.length
         };
       }) });
     }
@@ -1185,7 +1205,7 @@ test("QR mở đúng biến thể sau khi đăng nhập, rồi mới ghi khi xá
 test("máy quét QR qua bàn phím giữ nội dung chưa lưu và từ chối mã sai", async ({ page }) => {
   const fx = await setupFixture(page);
   await page.goto("/inventory/adjustments");
-  const input = page.getByLabel("Quét tem QR hoặc dán đường dẫn");
+  const input = page.getByRole("combobox", { name: goodsBox });
   const origin = new URL(page.url()).origin;
   const scan = async (href: string) => { await input.fill(href); await input.press("Enter"); };
 
@@ -1193,23 +1213,35 @@ test("máy quét QR qua bàn phím giữ nội dung chưa lưu và từ chối m
   await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
   await page.getByLabel(/Lý do điều chỉnh/).fill("Nội dung đang nhập");
   await scan(new URL(inventoryQrHref({ productId: prodB, variantId: varB }), origin).href);
-  await expect(page.getByRole("dialog", { name: "Đổi biến thể từ tem đã quét" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Đổi sang món vừa chọn?" })).toBeVisible();
   await page.getByRole("button", { name: "Giữ nội dung" }).click();
   await expect(page.getByLabel(/Lý do điều chỉnh/)).toHaveValue("Nội dung đang nhập");
   await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
   await scan(new URL(inventoryQrHref({ productId: prodA, variantId: varC }), origin).href);
-  await page.getByRole("button", { name: "Bỏ nội dung và đổi biến thể" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Không tìm thấy biến thể");
+  // A label that names no goods never reaches the form, so nothing typed is given up for it.
+  await expect(page.getByRole("alert").filter({ hasText: "Không tìm thấy sản phẩm của tem này" })).toBeVisible();
+  await expect(page.getByLabel(/Lý do điều chỉnh/)).toHaveValue("Nội dung đang nhập");
   await expect(qrAdjustmentForm(page).getByText("CH-MT-0003", { exact: true })).toHaveCount(0);
+  await scan(new URL(inventoryQrHref({ productId: prodB, variantId: varB }), origin).href);
+  await page.getByRole("button", { name: "Bỏ nội dung và đổi món" }).click();
+  await expect(qrAdjustmentForm(page).getByText("CH-MT-0002", { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/Lý do điều chỉnh/)).toHaveValue("");
   await scan(`https://example.invalid${inventoryQrHref({ productId: prodA, variantId: varA })}`);
   await expect(page.getByRole("alert").filter({ hasText: "Mã không hợp lệ" })).toBeVisible();
   expect(fx.calls.filter(call => call.path === "inventory/adjustments")).toEqual([]);
 });
 
+test("đường dẫn tem cũ ghép sai sản phẩm và biến thể thì báo không tìm thấy", async ({ page }) => {
+  await setupFixture(page);
+  await page.goto(inventoryQrHref({ productId: prodA, variantId: varC }));
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Không tìm thấy biến thể");
+  await expect(qrAdjustmentForm(page).getByText("CH-MT-0003", { exact: true })).toHaveCount(0);
+});
+
 test("tem mới mang địa chỉ cửa hàng mở đúng biến thể trong Admin, không rời trang", async ({ page }) => {
   const fx = await setupFixture(page);
   await page.goto("/inventory/adjustments");
-  const input = page.getByLabel("Quét tem QR hoặc dán đường dẫn");
+  const input = page.getByRole("combobox", { name: goodsBox });
   const scan = async (text: string) => { await input.fill(text); await input.press("Enter"); };
   await scan(`https://tratamgiao.vn/q/${encodeVariantCode(varC)}`);
   await expect(qrAdjustmentForm(page).getByText("CH-MT-0003", { exact: true })).toBeVisible();
@@ -1231,7 +1263,7 @@ test("QR mới được giữ khi phiên hết hạn lúc tra biến thể", asy
   await page.goto(first);
   await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
   fx.expireOnProduct(prodB);
-  const input = page.getByLabel("Quét tem QR hoặc dán đường dẫn");
+  const input = page.getByRole("combobox", { name: goodsBox });
   await input.fill(new URL(next, page.url()).href);
   await input.press("Enter");
   await expect(page.getByLabel("Email công việc")).toBeVisible();
@@ -1250,11 +1282,19 @@ async function mockQrCamera(page: Page, png: string | null = null) {
       const canvas = document.createElement("canvas");
       canvas.width = 512;
       canvas.height = 512;
-      const image = imageUrl ? new Image() : null;
-      if (image && imageUrl) {
-        image.src = imageUrl;
-        await image.decode();
-      }
+      const load = async (url: string) => {
+        const loaded = new Image();
+        loaded.src = url;
+        await loaded.decode();
+        return loaded;
+      };
+      let image = imageUrl ? await load(imageUrl) : null;
+      // Another label, or none, held in front of the camera.
+      document.addEventListener("test-camera-picture", event => {
+        const url = (event as CustomEvent<string | null>).detail;
+        if (url) void load(url).then(loaded => { image = loaded; });
+        else image = null;
+      });
       const context = canvas.getContext("2d")!;
       const draw = () => { if (image) context.drawImage(image, 0, 0); else context.fillRect(0, 0, 512, 512); };
       draw();
@@ -1297,7 +1337,7 @@ test("camera bị ngắt lúc quét QR giải phóng video và giữ cách quét
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Camera đã ngắt kết nối");
   await expect(page.locator("video")).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("data-test-qr-camera-stopped", "true");
-  await expect(page.getByLabel("Quét tem QR hoặc dán đường dẫn")).toBeEnabled();
+  await expect(page.getByRole("combobox", { name: goodsBox })).toBeEnabled();
 });
 
 test("không tra biến thể qua QR khi thiếu quyền Kho hoặc quyền đọc Catalog", async ({ page }) => {
@@ -1931,4 +1971,410 @@ test("an opening import that lost its answer points to the stock ledger instead 
   await apply();
   await expect(page.getByRole("alert").filter({ hasText: "Có thể lần trước đã ghi xong" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "Chưa thể ghi tồn đầu kỳ" })).toHaveCount(0);
+});
+
+const labelOf = (variantId: string) => `https://tratamgiao.vn/q/${encodeVariantCode(variantId)}`;
+const labelPicture = (variantId: string) => QRCode.toDataURL(labelOf(variantId), { width: 512 });
+const holdUp = (page: Page, picture: string | null) => page.evaluate(detail => { document.dispatchEvent(new CustomEvent("test-camera-picture", { detail })); }, picture);
+const writes = (fx: { calls: RecordedCall[] }) => fx.calls.filter(call => call.method !== "GET" && !/^(auth\/|inventory\/lookup)/.test(call.path));
+async function pasteInto(page: Page, text: string) {
+  await page.getByRole("combobox", { name: goodsBox }).evaluate((box, value) => {
+    const data = new DataTransfer();
+    data.setData("text", value);
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+test("phiếu nhập: gõ tên ra gợi ý, quét liên tiếp thì cộng số lượng, không gửi nhầm phiếu", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto("/inventory/receipts/new");
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.fill("chén");
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await box.press("ArrowDown");
+  await box.press("Enter");
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("1");
+  await expect(box).toHaveValue("");
+  await expect(box).toBeFocused();
+
+  // A hand scanner types whole labels, one straight after the other.
+  await page.keyboard.insertText(labelOf(varA));
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText(labelOf(varA));
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("am-td-0001");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("3");
+  await expect(page.getByRole("status").filter({ hasText: "AM-TD-0001" })).toContainText("số lượng 3");
+
+  // One without Enter is taken as soon as it is complete.
+  await page.keyboard.insertText(labelOf(varB));
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("2");
+
+  // Only one of a unique piece, however often it is scanned.
+  for (let i = 0; i < 2; i++) { await page.keyboard.insertText(labelOf(varC)); await page.keyboard.press("Enter"); }
+  await expect(page.getByRole("status").filter({ hasText: "CH-MT-0003" })).toContainText("Hàng độc bản");
+  await expect(page.locator(`#qty-${varC}`)).toHaveValue("1");
+
+  // Nothing certain is found: the staff member chooses, and the unknown code stays on screen.
+  await page.keyboard.insertText("KHONG-CO-1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("list", { name: "Mã cần xem lại" })).toContainText("KHONG-CO-1");
+  expect(writes(fx)).toEqual([]);
+  await expect(page).toHaveURL(/receipts\/new$/);
+});
+
+test("phiếu nhập: dán từ Excel, xem trước, sửa từng dòng rồi mới thêm", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await pasteInto(page, "Mã\tTên\tSố lượng\tGiá nhập\nAM-TD-0001\tẤm\t2\t900.000\nCH-MT-0002\tChén\t12\t45.000\nchén\t\t1\t60000\nMã lạ\t\t4\t1000");
+  const dialog = getModal(page, "Thêm nhiều món vào phiếu nhập");
+  await expect(dialog.getByText("Khớp 2", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Cần chọn 1", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Không thấy 1", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Đã có 3 trong phiếu, sẽ cộng thêm.")).toBeVisible();
+  await dialog.getByRole("list", { name: "Gợi ý cho dòng 3" }).getByRole("button", { name: /CH-MT-0003/ }).click();
+  await dialog.getByRole("textbox", { name: "Số lượng dòng 2" }).fill("1x");
+  await expect(dialog.getByText("Phải là số nguyên từ 1.")).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Số lượng dòng 2" }).fill("10");
+  const scan = await new AxeBuilder({ page }).include('[data-ui-modal-layer="base"]').analyze();
+  expect(scan.violations).toEqual([]);
+  await dialog.getByRole("button", { name: "Thêm 3 món" }).click();
+
+  // The line nobody understood waits in the list; closing asks first.
+  await expect(dialog.getByRole("list", { name: "Danh sách xem trước" }).getByRole("listitem")).toHaveCount(1);
+  await expect(dialog.getByText("Mã lạ").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Đóng hộp thoại" }).click();
+  await getModal(page, "Bỏ danh sách đang xem?").getByRole("button", { name: "Bỏ danh sách" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("5");
+  // A price already in the receipt is not replaced, and the staff member is told.
+  await expect(page.locator(`#cost-${varA}`)).toHaveValue("800000");
+  await expect(page.getByText("1 món đã có giá trong phiếu nên giữ giá cũ.")).toBeVisible();
+  await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+  await expect(page.getByText("Đã lưu bản nháp phiếu nhập", { exact: true })).toBeVisible();
+  expect(writes(fx).map(call => call.body?.lines)).toEqual([[
+    { variantId: varA, quantity: 5, unitCostVnd: 800_000 }, { variantId: varB, quantity: 10, unitCostVnd: 45_000 }, { variantId: varC, quantity: 1, unitCostVnd: 60_000 }
+  ]]);
+});
+
+test("phiếu tệ: cột giá dán vào là giá tệ", async ({ page }) => {
+  await setupFixture(page);
+  await page.goto("/inventory/receipts/new");
+  await selectCustomOption(page, "Giá nhập tính bằng", { value: "CNY" });
+  await page.getByRole("button", { name: "Dán danh sách" }).click();
+  const dialog = getModal(page, "Thêm nhiều món vào phiếu nhập");
+  await dialog.getByLabel("Danh sách mã hoặc tên").fill("CH-MT-0002\t3\t128,5");
+  await dialog.getByRole("button", { name: "Xem trước" }).click();
+  await expect(dialog.getByRole("textbox", { name: "Giá nhập (tệ) dòng 1" })).toHaveValue("128,5");
+  await dialog.getByRole("button", { name: "Thêm 1 món" }).click();
+  await expect(page.locator(`#cost-${varB}`)).toHaveValue("128,5");
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("3");
+});
+
+test("dán quá số dòng còn trống hoặc quá 500 dòng thì báo rõ, không thêm nửa chừng", async ({ page }) => {
+  const goods = manyGoods();
+  const nearlyFullId = uid(486);
+  await setupFixture(page, { stockRows: goods, receipts: { [nearlyFullId]: {
+    document: { ...summary, id: nearlyFullId, code: "PN-261123-86", status: "draft", supplierName: null, receivedAt: null, postedAt: null, postedBy: null, currency: "VND", rowVersion: "max-v1" },
+    lines: goods.slice(2, 501).map(row => ({ variantId: row.variantId, quantity: 1, unitCostVnd: 1000 }))
+  } } });
+  await page.goto(`/inventory/receipts/${nearlyFullId}`);
+  await pasteInto(page, "SKU-MAX-0000\nSKU-MAX-0001\nSKU-MAX-0002");
+  const dialog = getModal(page, "Thêm nhiều món vào phiếu nhập");
+  await expect(dialog.getByText(/chỉ còn thêm được 1 dòng, danh sách có 2 món mới/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Thêm 3 món" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Bỏ dòng 1" }).click();
+  await dialog.getByRole("button", { name: "Thêm 2 món" }).click();
+  await expect(page.getByText(/Phiếu nhập đã đủ 500 dòng/)).toBeVisible();
+  // While it closes the dialog still holds the cursor.
+  await expect(dialog).toBeHidden();
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.fill("SKU-MAX-0000");
+  await box.press("Enter");
+  await expect(page.getByText("Phiếu đã đủ dòng nên chưa thêm món này.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Dán danh sách" }).click();
+  await dialog.getByLabel("Danh sách mã hoặc tên").fill(Array.from({ length: 501 }, (_, i) => `SP-${i}`).join("\n"));
+  await dialog.getByRole("button", { name: "Xem trước" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("danh sách này có 501 dòng");
+});
+
+test("camera quét liên tục nhiều món không phải mở lại, một tem không bị đọc lặp", async ({ page }) => {
+  await setupFixture(page);
+  await mockQrCamera(page, await labelPicture(varA));
+  await page.goto("/inventory/receipts/new");
+  await page.getByRole("button", { name: "Quét bằng camera" }).click();
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("1");
+  // Held still, the same label is not counted again.
+  await page.waitForTimeout(2_500);
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("1");
+  await holdUp(page, await labelPicture(varB));
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("1");
+  await holdUp(page, null);
+  await page.waitForTimeout(1_800);
+  await holdUp(page, await labelPicture(varA));
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("2");
+  await expect(page.locator("video")).toBeVisible();
+  await page.getByRole("button", { name: "Tắt camera" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-test-qr-camera-stopped", "true");
+  await expect(page.locator("video")).toHaveCount(0);
+});
+
+/** One picture with several labels, as photographed on a table. */
+async function pictureOf(page: Page, ids: string[]) {
+  const labels = await Promise.all(ids.map(id => QRCode.toDataURL(labelOf(id), { width: 260 })));
+  const url = await page.evaluate(async sources => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 340 * Math.max(1, sources.length);
+    canvas.height = 360;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#e8e4da";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    for (const [index, source] of sources.entries()) {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      context.drawImage(image, 40 + index * 340, 50);
+    }
+    return canvas.toDataURL("image/png");
+  }, labels);
+  return Buffer.from(url.split(",")[1], "base64");
+}
+
+test("chọn ảnh có sẵn: đọc hết các tem trong ảnh, đếm cả tem trùng, báo ảnh không có mã", async ({ page }) => {
+  await setupFixture(page);
+  await page.goto("/inventory/receipts/new");
+  const several = await pictureOf(page, [varA, varB, varA]);
+  const files = page.getByLabel("Ảnh mã QR", { exact: true });
+  await files.setInputFiles([
+    { name: "ban.png", mimeType: "image/png", buffer: several },
+    { name: "trong.png", mimeType: "image/png", buffer: await pictureOf(page, []) }
+  ]);
+  const dialog = getModal(page, "Thêm nhiều món vào phiếu nhập");
+  await expect(dialog.getByText("Đọc được 3 tem trong 2 ảnh.")).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Số lượng dòng 1" })).toHaveValue("2");
+  await dialog.getByRole("button", { name: "Thêm 2 món" }).click();
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("2");
+  await expect(page.getByRole("list", { name: "Mã cần xem lại" })).toContainText("Không thấy mã QR trong ảnh");
+  // One picture with one label goes straight in, like a scan.
+  await files.setInputFiles({ name: "mot.png", mimeType: "image/png", buffer: await pictureOf(page, [varB]) });
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("2");
+});
+
+test("kiểm kê: quét là mở ô đếm, quét món kế tiếp thì số vừa gõ được lưu trước", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  const box = page.getByRole("combobox", { name: goodsBox });
+  const counted = page.getByLabel(/Số đếm thực tế/);
+  await box.fill(labelOf(varA));
+  await box.press("Enter");
+  await expect(counted).toBeFocused();
+  // The hand scanner types the next label into the box that holds the count.
+  await page.keyboard.type("6");
+  await page.keyboard.insertText(labelOf(varB));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("cell", { name: "+1" })).toBeVisible();
+  await expect(counted).toHaveValue("");
+  await expect(counted).toBeFocused();
+  await expect(page.locator("form").getByText("CH-MT-0002", { exact: true })).toBeVisible();
+
+  // Goods scanned before this one is counted wait; none is forgotten.
+  await box.fill(labelOf(varC));
+  await box.press("Enter");
+  const waiting = page.getByRole("region", { name: "Chờ nhập số đếm" });
+  await expect(waiting).toContainText("CH-MT-0002");
+  await counted.fill("0");
+  await page.getByRole("button", { name: "Lưu số đếm" }).click();
+  await expect(waiting).toHaveCount(0);
+  await expect(page.locator("form").getByText("CH-MT-0002", { exact: true })).toBeVisible();
+  expect(writes(fx).map(call => [call.path.split("/").at(-1), call.body?.countedQty])).toEqual([[varA, 6], [varC, 0]]);
+});
+
+test("kiểm kê: mỗi lần quét cộng 1, mất mạng thì giữ số chưa lưu và lưu lại được", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  await page.getByLabel("Mỗi lần quét cộng 1").check();
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.focus();
+  for (const id of [varA, varA, varB, varA, varC, varC]) { await page.keyboard.insertText(labelOf(id)); await page.keyboard.press("Enter"); }
+  const saved = () => Object.fromEntries(fx.stocktakes[stocktakeId].lines.map(line => [line.variantId, line.countedQty]));
+  await expect.poll(saved).toEqual({ [varA]: 3, [varB]: 1, [varC]: 1 });
+  await expect(page.getByRole("status").filter({ hasText: "CH-MT-0003" })).toContainText("Hàng độc bản");
+
+  // The count is refused before it reaches the session.
+  await page.route("**/stocktakes/*/lines/*", route => route.abort(), { times: 1 });
+  await box.press("Escape");
+  await page.keyboard.insertText(labelOf(varA));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Chưa lưu được" })).toContainText("AM-TD-0001 +1");
+  await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeDisabled();
+  await page.getByRole("button", { name: "Lưu lại" }).click();
+  await expect.poll(saved).toEqual({ [varA]: 4, [varB]: 1, [varC]: 1 });
+  await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeEnabled();
+});
+
+test("kiểm kê: dán kèm số đếm, người khác vừa đếm cùng món thì dừng lại hỏi", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  await pasteInto(page, "AM-TD-0001\t4\nCH-MT-0002\t2\nCH-MT-0003");
+  const dialog = getModal(page, "Ghi số đếm nhiều món");
+  // A count left out is asked for, never taken as nought.
+  await expect(dialog.getByText("Nhập số đếm.", { exact: true })).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Số đếm dòng 3" }).fill("0");
+  fx.mutateStocktakeRemote(stocktakeId, { rowVersion: "st-remote-9" }, { variantId: varB, countedQty: 7, systemQtyAtCount: 2, countedAt: "2026-11-24T09:00:00Z" });
+  await dialog.getByRole("button", { name: "Lưu số đếm 3 món" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Đã lưu 1 món, dừng ở CH-MT-0002. Người khác vừa đếm món này");
+  await expect(dialog.getByText("Đã đếm 7, sẽ thay bằng số này.")).toBeVisible();
+  expect(fx.stocktakes[stocktakeId].lines.find(line => line.variantId === varB)?.countedQty).toBe(7);
+  await dialog.getByRole("button", { name: "Lưu số đếm 2 món" }).click();
+  await expect(dialog).toBeHidden();
+  expect(Object.fromEntries(fx.stocktakes[stocktakeId].lines.map(line => [line.variantId, line.countedQty]))).toEqual({ [varA]: 4, [varB]: 2, [varC]: 0 });
+});
+
+test("điều chỉnh nhiều món: mỗi món một lý do, một yêu cầu với khóa riêng", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto("/inventory/adjustments");
+  await pasteInto(page, "AM-TD-0001\nCH-MT-0002");
+  await getModal(page, "Chọn nhiều món cần điều chỉnh").getByRole("button", { name: "Chọn 2 món" }).click();
+  const waiting = page.getByRole("region", { name: /Chờ điều chỉnh/ });
+  await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
+  await page.getByLabel(/Lý do điều chỉnh/).fill("Lệch khi kiểm kệ một");
+  await page.getByRole("button", { name: "Lưu điều chỉnh" }).click();
+  await expect(waiting.getByRole("button", { name: "AM-TD-0001", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel(/Lý do điều chỉnh/)).toHaveValue("");
+  await waiting.getByRole("button", { name: "CH-MT-0002", exact: true }).click();
+  await expect(qrAdjustmentForm(page).getByText("CH-MT-0002", { exact: true })).toBeVisible();
+  await page.getByLabel(/Lý do điều chỉnh/).fill("Vỡ khi dọn kệ hai");
+  await page.getByRole("button", { name: "Lưu điều chỉnh" }).click();
+  await expect(waiting).toHaveCount(0);
+  const sent = writes(fx);
+  expect(sent.map(call => [call.body?.variantId, call.body?.reason])).toEqual([[varA, "Lệch khi kiểm kệ một"], [varB, "Vỡ khi dọn kệ hai"]]);
+  expect(new Set(sent.map(call => call.headers["idempotency-key"])).size).toBe(2);
+});
+
+test("thiếu quyền đọc danh mục vẫn quét tem để điều chỉnh được", async ({ page }) => {
+  const fx = await setupFixture(page, { permissions: ["inventory.read", "inventory.write"] });
+  await page.goto("/inventory/adjustments");
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.fill(labelOf(varA));
+  await box.press("Enter");
+  await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
+  await page.getByLabel(/Lý do điều chỉnh/).fill("Sứt vòi");
+  await page.getByRole("button", { name: "Lưu điều chỉnh" }).click();
+  await expect.poll(() => writes(fx).map(call => call.body?.variantId)).toEqual([varA]);
+  expect(fx.calls.some(call => call.path.startsWith("products/"))).toBe(false);
+});
+
+test("tồn kho: quét và dán ra đúng các món, đi điều chỉnh rồi quay lại vẫn còn", async ({ page }) => {
+  await setupFixture(page);
+  await page.goto("/inventory");
+  await page.getByRole("button", { name: "Quét hoặc dán mã để tìm" }).click();
+  await pasteInto(page, "AM-TD-0001\nCH-MT-0003");
+  await getModal(page, "Tìm nhiều món trong kho").getByRole("button", { name: "Xem 2 món" }).click();
+  const found = page.getByRole("list", { name: "Các món đã tìm" });
+  await expect(found.getByRole("listitem")).toHaveCount(2);
+  await expect(found).not.toContainText("CH-MT-0002");
+  await expect(page.getByRole("table", { name: "Danh sách tồn kho theo biến thể" })).toHaveCount(0);
+  await found.getByRole("link", { name: "Điều chỉnh AM-TD-0001" }).click();
+  await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(found.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("button", { name: "Xem cả kho" }).click();
+  await expect(page.getByRole("table", { name: "Danh sách tồn kho theo biến thể" })).toBeVisible();
+});
+
+test("người chỉ có quyền xem kho quét được nhưng không thấy số tồn hay việc không được làm", async ({ page }) => {
+  await setupFixture(page, { permissions: readOnlyPerms, roles: ["viewer"] });
+  await page.goto("/inventory");
+  await page.getByRole("button", { name: "Quét hoặc dán mã để tìm" }).click();
+  await page.getByRole("combobox", { name: goodsBox }).fill("AM-TD-0001");
+  await page.keyboard.press("Enter");
+  const found = page.getByRole("list", { name: "Các món đã tìm" });
+  await expect(found.getByRole("listitem")).toContainText("Còn hàng");
+  await expect(found.getByText("Khả dụng")).toHaveCount(0);
+  await expect(found.getByRole("link")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Quét mã", exact: true }).click();
+  const dialog = getModal(page, "Quét mã");
+  await dialog.getByRole("combobox", { name: goodsBox }).fill(labelOf(varA));
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("link")).toHaveText([/Xem tồn kho/, /Xem trang khách thấy/]);
+  await expect(dialog.getByText(/Tồn 5|Khả dụng/)).toHaveCount(0);
+});
+
+test("nút Quét mã trên thanh đầu trang mở món theo quyền và không làm mất phiếu đang gõ", async ({ page }) => {
+  await setupFixture(page, { permissions: [...ownerPerms, "catalog.write"] });
+  await page.goto("/inventory/receipts/new");
+  await page.getByLabel("Ghi chú").fill("Đang gõ dở");
+  await page.getByRole("button", { name: "Quét mã", exact: true }).click();
+  const dialog = getModal(page, "Quét mã");
+  await dialog.getByRole("combobox", { name: goodsBox }).fill(labelOf(varA));
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("link")).toHaveText([/Điều chỉnh tồn/, /Xem tồn kho/, /Lịch sử kho/, /Nhập thêm/, /Sửa sản phẩm/, /Xem trang khách thấy/]);
+  await expect(dialog.getByRole("link", { name: "Xem trang khách thấy" })).toHaveAttribute("href", new RegExp(`/q/${encodeVariantCode(varA)}$`));
+  const axe = await new AxeBuilder({ page }).include('[data-ui-modal-layer="base"]').analyze();
+  expect(axe.violations).toEqual([]);
+  // Leaving would lose the receipt, so it asks; staying keeps everything.
+  await dialog.getByRole("link", { name: "Điều chỉnh tồn" }).click();
+  await getModal(page, "Rời trang và bỏ thay đổi chưa lưu?").getByRole("button", { name: "Ở lại" }).click();
+  await dialog.getByRole("button", { name: "Đóng hộp thoại" }).click();
+  await expect(page.getByLabel("Ghi chú")).toHaveValue("Đang gõ dở");
+});
+
+test("người không có quyền kho không thấy nút Quét mã", async ({ page }) => {
+  await setupFixture(page, { permissions: ["catalog.read"], roles: ["content"] });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Trợ giúp và phím tắt" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Quét mã", exact: true })).toHaveCount(0);
+});
+
+test("các màn có khối quét vừa màn hình 390 và 1366, vùng bấm đủ lớn", async ({ page }) => {
+  test.slow();
+  await setupFixture(page);
+  const shots = process.env.QR_SHOTS;
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    const check = async (name: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${width}`).toBe(true);
+      if (width < 768) expect(await page.locator("[data-goods-entry] button:visible, [data-goods-entry] input:visible").evaluateAll(all => all.filter(el => el.getBoundingClientRect().height < 44).map(el => el.textContent))).toEqual([]);
+      expect((await new AxeBuilder({ page }).include("#main-content").analyze()).violations).toEqual([]);
+      if (shots) await page.screenshot({ path: `${shots}/qr-kho-${name}-${width}.png` });
+    };
+    const box = page.getByRole("combobox", { name: goodsBox });
+    await page.goto(`/inventory/receipts/${receiptDraftId}`);
+    await box.fill("ch");
+    await expect(page.getByRole("option").first()).toBeVisible();
+    await box.scrollIntoViewIfNeeded();
+    await check("phieu-nhap-goi-y");
+    await box.fill("");
+    await pasteInto(page, "AM-TD-0001\t2\t900.000\nchén\t1\nMã lạ\t4\t1000");
+    await expect(page.getByText("Cần chọn 1", { exact: true })).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/qr-kho-dan-danh-sach-${width}.png` });
+    expect(await page.locator('[data-ui-modal-layer="base"]').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+    await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+    for (const id of [varB, varA]) { await box.fill(labelOf(id)); await box.press("Enter"); await expect(page.locator("form").getByText(id === varA ? "AM-TD-0001" : "CH-MT-0002", { exact: true })).toBeVisible(); }
+    await check("kiem-ke");
+    await page.goto("/inventory/adjustments");
+    await box.fill(labelOf(varA));
+    await box.press("Enter");
+    await expect(qrAdjustmentForm(page).getByText("AM-TD-0001", { exact: true })).toBeVisible();
+    await box.fill("KHONG-CO");
+    await box.press("Enter");
+    await expect(page.getByRole("list", { name: "Mã cần xem lại" })).toBeVisible();
+    await check("dieu-chinh");
+    await page.goto("/inventory");
+    await page.getByRole("button", { name: "Quét hoặc dán mã để tìm" }).click();
+    for (const id of [varB, varA]) { await box.fill(labelOf(id)); await box.press("Enter"); }
+    await expect(page.getByRole("list", { name: "Các món đã tìm" }).getByRole("listitem")).toHaveCount(2);
+    await check("ton-kho");
+    await page.getByRole("button", { name: "Quét mã", exact: true }).click();
+    const dialog = getModal(page, "Quét mã");
+    await dialog.getByRole("combobox", { name: goodsBox }).fill("AM-TD-0001");
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("link").first()).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/qr-kho-thanh-tren-${width}.png` });
+  }
 });

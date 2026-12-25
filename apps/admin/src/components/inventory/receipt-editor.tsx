@@ -30,9 +30,11 @@ import {
   lineVariantNames,
   toVariantLabel,
   type ReceiptView,
+  type VariantLookupItem,
   type VariantNames
 } from "../../lib/inventory-api";
 import {
+  addReceiptGoods,
   buildCreateReceiptPayload,
   buildEditReceiptPayload,
   documentLineLimit,
@@ -81,6 +83,7 @@ import {
   useToast,
   type RowContextMenuItem
 } from "../ui/index";
+import { GoodsEntry, type GoodsListTarget } from "./goods-entry";
 import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
 import { yuanPrice } from "./purchase-history-dialog";
 import { VariantIdentity, VariantPicker, useVariantNames } from "./variant-picker";
@@ -353,6 +356,47 @@ function ReceiptEditorBody({
   }
 
   useProductNavigationGuard(dirty, pendingAction !== null);
+
+  const currency: ReceiptCurrency = yuan ? "CNY" : "VND";
+  const lineOf = (variantId: string) => draft.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase());
+
+  function addGoods(goods: readonly { item: VariantLookupItem; quantity: number; price?: string }[]) {
+    setPicked((prev) => ({
+      ...prev,
+      ...Object.fromEntries(goods.map(({ item }) => [item.variantId.toLowerCase(), toVariantLabel(item)]))
+    }));
+    const added = goods.map(({ item, quantity, price }) => ({ variantId: item.variantId, isUniquePiece: item.isUniquePiece, quantity, price }));
+    setDraft((prev) => ({ ...prev, lines: addReceiptGoods(prev.lines, added, { currency, canReadCosts: perms.canReadCosts }).lines }));
+    return addReceiptGoods(draft.lines, added, { currency, canReadCosts: perms.canReadCosts }).keptPrices;
+  }
+
+  function describeGoods(item: VariantLookupItem) {
+    const line = lineOf(item.variantId);
+    if (!line) return lineLimit.full ? { text: "Phiếu đã đủ dòng nên chưa thêm món này.", warn: true } : { text: "Món này không còn trong phiếu.", warn: true };
+    return { text: item.isUniquePiece ? "Hàng độc bản: có trong phiếu, số lượng 1." : `Có trong phiếu, số lượng ${line.quantity}.` };
+  }
+
+  const goodsList: GoodsListTarget = {
+    title: "Thêm nhiều món vào phiếu nhập",
+    columns: { quantity: { label: "Số lượng", min: 1 }, price: { label: yuan ? "Giá nhập (tệ)" : "Đơn giá vốn (VND)", currency } },
+    submitLabel: (count) => `Thêm ${formatInt(count)} món`,
+    note: (item) => {
+      const line = lineOf(item.variantId);
+      return line ? item.isUniquePiece ? "Hàng độc bản, đã có trong phiếu." : `Đã có ${line.quantity || "0"} trong phiếu, sẽ cộng thêm.` : undefined;
+    },
+    refuse: (goods) => {
+      const added = goods.filter(({ item }) => !lineOf(item.variantId)).length;
+      return added > lineLimit.remaining
+        ? `Phiếu chỉ còn thêm được ${lineLimit.remaining} dòng, danh sách có ${added} món mới. Bỏ bớt hoặc để sang phiếu khác.`
+        : undefined;
+    },
+    onAdd: (goods) => {
+      const kept = addGoods(goods);
+      if (kept) toast.warning(`Đã thêm ${formatInt(goods.length)} món`, `${formatInt(kept)} món đã có giá trong phiếu nên giữ giá cũ.`);
+      else toast.success(`Đã thêm ${formatInt(goods.length)} món vào phiếu`);
+      return { saved: goods.map(({ item }) => item.variantId) };
+    }
+  };
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -904,6 +948,14 @@ function ReceiptEditorBody({
             </SectionCardHeader>
 
             <SectionCardBody className="space-y-3">
+              {isDraft && (
+                <GoodsEntry
+                  disabled={staleConflict || pendingAction !== null}
+                  onAdd={(items) => { addGoods(items.map((item) => ({ item, quantity: 1 }))); }}
+                  describe={describeGoods}
+                  list={goodsList}
+                />
+              )}
               {isDraft && lineLimit.warning && (
                 <Alert tone="warn" role="status">
                   {lineLimit.warning}
@@ -928,7 +980,7 @@ function ReceiptEditorBody({
                       Chưa có dòng biến thể nào
                     </p>
                     <p className="mt-1 max-w-sm text-[12.5px] text-[var(--muted)]">
-                      Chọn biến thể sản phẩm để khai báo số lượng và đơn giá vốn nhập kho.
+                      Quét tem, gõ tên hoặc dán danh sách ở trên, rồi điền số lượng và giá nhập.
                     </p>
                     {isDraft && (
                       <Button
