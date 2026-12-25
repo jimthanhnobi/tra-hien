@@ -106,6 +106,8 @@ public sealed partial class InventoryApiTests
         await NewReceipt(h, new ReceiptLineInput(variant, 1, 1));
         var latest = (await h.App.Client.GetFromJsonAsync<LatestExchangeRate>(Receipts + "/latest-exchange-rate"))!;
         Assert.Equal((3650.5m, draft.Document.Code), (latest.ExchangeRate, latest.ReceiptCode));
+        // While that receipt is being edited it is not its own "last time".
+        Assert.Null((await h.App.Client.GetFromJsonAsync<LatestExchangeRate>(Receipts + "/latest-exchange-rate?exceptReceiptId=" + draft.Document.Id))!.ExchangeRate);
 
         var sales = await ProductImportTests.CreateStaff(h, "sales", true);
         await h.App.LoginAsync(sales, P009Harness.Password + "-Changed");
@@ -192,6 +194,40 @@ public sealed partial class InventoryApiTests
             var page = (await h.App.Client.GetFromJsonAsync<CatalogPage<InventoryStockView>>($"{Root}?variantId={variant}"))!;
             var last = Assert.Single(page.Items).LastPurchase!;
             return (last.UnitCostVnd, last.UnitCostCny, last.ExchangeRate);
+        }
+    }
+
+    [Fact]
+    public async Task ADongCostHasACeilingEverywhereItCanBeTyped()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var first = Assert.Single((await h.Create()).Variants);
+        var second = Assert.Single((await h.Create("Second")).Variants);
+        const long top = 99_999_999_900;
+        const string message = "Giá vốn tối đa 99.999.999.900 đồng mỗi cái";
+
+        var (_, movement) = await Receive(h, first.Id, 1, top);
+        using (var receipt = await h.App.MutateAsync(HttpMethod.Post, Receipts, new { lines = new[] { new { variantId = first.Id, quantity = 1, unitCostVnd = top + 1 } } }))
+            await Refused(receipt);
+        using (var preview = await h.App.MutateAsync(HttpMethod.Post, CorrectionPreview, new { movementId = movement, unitCostVnd = top + 1 }))
+            await Refused(preview);
+        using (var correction = await PostCorrection(h.App.Client, movement, top, top + 1))
+            await Refused(correction);
+        var row = Assert.Single((await Preview(h.App.Client, Csv((second.Sku, 1, top + 1)))).Rows);
+        Assert.StartsWith(message, Assert.Single(row.Errors).Message, StringComparison.Ordinal);
+        Assert.Empty(Assert.Single((await Preview(h.App.Client, Csv((second.Sku, 1, top)))).Rows).Errors);
+
+        // A draft from before the ceiling cannot be posted either.
+        var draft = await NewReceipt(h, new ReceiptLineInput(second.Id, 1, 1));
+        await h.App.ExecuteAsync($"UPDATE inventory.receipt_lines SET unit_cost_vnd={top + 1} WHERE receipt_id='{draft.Document.Id}'");
+        using (var posted = await PostReceipt(h, $"{Receipts}/{draft.Document.Id}/post", draft.Document.RowVersion, Guid.CreateVersion7()))
+            await Refused(posted);
+
+        static async Task Refused(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var fields = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+            Assert.StartsWith(message, Assert.Single(fields.EnumerateObject()).Value[0].GetString(), StringComparison.Ordinal);
         }
     }
 

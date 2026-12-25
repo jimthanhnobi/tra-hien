@@ -17,7 +17,7 @@ namespace TeaPremium.Api.Inventory;
 /// <param name="To">Last day of a custom period, included.</param>
 public sealed record StockReportRequest(
     [FromQuery(Name = "period")] string? Period, [FromQuery(Name = "date")] string? Date, [FromQuery(Name = "from")] string? From, [FromQuery(Name = "to")] string? To,
-    [FromQuery(Name = "q")] string? Q, [FromQuery(Name = "typeId")] Guid? TypeId, [FromQuery(Name = "categoryId")] Guid? CategoryId, [FromQuery(Name = "uncategorized")] bool? Uncategorized, [FromQuery(Name = "show")] string? Show);
+    [FromQuery(Name = "q")] string? Q, [FromQuery(Name = "typeId")] Guid? TypeId, [FromQuery(Name = "categoryId")] Guid? CategoryId, [FromQuery(Name = "categoryOnly")] bool? CategoryOnly, [FromQuery(Name = "uncategorized")] bool? Uncategorized, [FromQuery(Name = "show")] string? Show);
 
 /// <summary>BR-INV-16: every answer carries purchase costs, so both rights are required and nothing is cached.</summary>
 public static class StockReportEndpoints
@@ -36,10 +36,10 @@ public static class StockReportEndpoints
             if (view is not null && !StockReportOptions.Views.Contains(view)) return Invalid("view", http);
             if (sort is not null && !StockReportOptions.Sorts.Contains(sort)) return Invalid("sort", http);
             if (!ValidPage(page, pageSize)) return Invalid("page", http);
-            return Results.Ok(await reports.ReadAsync(period, filter, view ?? StockReportOptions.ByProduct, sort ?? "value", descending ?? true, page, pageSize, ct));
+            return Answer(await reports.ReadAsync(period, filter, view ?? StockReportOptions.ByProduct, sort ?? "value", descending ?? true, page, pageSize, ct), http);
         })
-            .WithDescription("Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. Requires inventory.read and costs.read." + PeriodText)
-            .Produces<StockReportView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
+            .WithDescription("Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. categoryId includes the categories below it unless categoryOnly=true. 422 report_total_too_large when the figures cannot be added up. Requires inventory.read and costs.read." + PeriodText)
+            .Produces<StockReportView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(422)
             .AddOpenApiOperationTransformer((operation, _, _) => Enums(operation, ("view", StockReportOptions.Views), ("sort", StockReportOptions.Sorts)));
 
         group.MapGet("/discrepancies", async ([AsParameters] StockReportRequest request, HttpContext http, IStockReportQuery reports, IClock clock, CancellationToken ct,
@@ -47,10 +47,10 @@ public static class StockReportEndpoints
         {
             if (!TryRead(request, clock, http, out var period, out var filter, out var problem)) return problem!;
             if (!ValidPage(page, pageSize)) return Invalid("page", http);
-            return Results.Ok(await reports.DiscrepanciesAsync(period, filter, page, pageSize, ct));
+            return Answer(await reports.DiscrepanciesAsync(period, filter, page, pageSize, ct), http);
         })
-            .WithDescription("Stocktakes and hand adjustments that changed stock in the period, newest first. The show filter does not apply. Requires inventory.read and costs.read." + PeriodText)
-            .Produces<CatalogPage<StockDiscrepancy>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
+            .WithDescription("Stocktakes and hand adjustments that changed stock in the period, newest first. Requires inventory.read and costs.read." + PeriodText)
+            .Produces<CatalogPage<StockDiscrepancy>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(422)
             .AddOpenApiOperationTransformer((operation, _, _) => Enums(operation));
 
         group.MapGet("/export", async ([AsParameters] StockReportRequest request, HttpContext http, IStockReportQuery reports, IClock clock, CancellationToken ct) =>
@@ -83,7 +83,7 @@ public static class StockReportEndpoints
     private static bool TryRead(StockReportRequest request, IClock clock, HttpContext http, out ReportPeriod period, out StockReportFilter filter, out IResult? problem)
     {
         http.Response.Headers.CacheControl = "no-store";
-        filter = new(request.Q, request.TypeId, request.CategoryId, request.Uncategorized == true, request.Show ?? "all");
+        filter = new(request.Q, request.TypeId, request.CategoryId, request.Uncategorized == true, request.Show ?? "all", request.CategoryOnly == true);
         problem = null;
         if (!ReportPeriod.TryParse(request.Period, request.Date, request.From, request.To, clock.UtcNow, out period, out var error)) problem = error!.ToProblem(http);
         else if (request.Q is { } q && (q.Length > 200 || q.Any(char.IsControl))) problem = Invalid("q", http);
@@ -102,6 +102,8 @@ public static class StockReportEndpoints
         }
         return Task.CompletedTask;
     }
+
+    private static IResult Answer<T>(Result<T> result, HttpContext http) => result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
 
     private static bool ValidPage(int page, int pageSize) => page is >= 1 and <= int.MaxValue / 100 && pageSize is >= 1 and <= 100;
 

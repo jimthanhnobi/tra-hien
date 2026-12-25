@@ -20,7 +20,7 @@ public sealed record ReceiptSummary(Guid Id, string Code, string Status, string?
     DateTime? ReceivedAt, DateTime? PostedAt, Guid? PostedBy, DateTime CreatedAt, Guid CreatedBy, string RowVersion,
     string Currency = CnyCosts.Vnd,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonNumberHandling(JsonNumberHandling.Strict)] decimal? ExchangeRate = null);
-/// <summary>Rate of the newest yuan receipt that was not cancelled, offered when a new one is started. Null when there is none.</summary>
+/// <summary>Rate of the newest yuan receipt that was not cancelled, other than the one being edited. Null when there is none.</summary>
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record LatestExchangeRate(decimal? ExchangeRate, string? ReceiptCode, DateTime? CreatedAt);
 public sealed record ReceiptView(ReceiptSummary Document, IReadOnlyList<ReceiptLineView> Lines);
@@ -84,7 +84,7 @@ public interface IInventoryDocumentStore
     Task<CatalogPage<StocktakeSummary>> StocktakesAsync(int page, int pageSize, string? status, CancellationToken ct);
     Task<ReceiptDocument?> ReceiptAsync(Guid id, bool locked, CancellationToken ct);
     Task<StocktakeDocument?> StocktakeAsync(Guid id, bool locked, CancellationToken ct);
-    Task<LatestExchangeRate> LatestExchangeRateAsync(CancellationToken ct);
+    Task<LatestExchangeRate> LatestExchangeRateAsync(Guid? except, CancellationToken ct);
     Task<string?> AllocateCodeAsync(bool receipt, DateOnly day, CancellationToken ct);
     Task SaveReceiptAsync(ReceiptDocument document, bool create, bool linesChanged, CancellationToken ct);
     Task SaveStocktakeAsync(StocktakeDocument document, bool create, StocktakeLineView? count, CancellationToken ct);

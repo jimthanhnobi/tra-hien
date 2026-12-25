@@ -68,6 +68,7 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
             ? x with { UnitCostVnd = x.UnitCostCny is { } cny ? CnyCosts.ToVnd(cny, rate!.Value) : null }
             : x with { UnitCostCny = null }).ToArray();
         if (doc.Lines.Any(x => x.UnitCostVnd is null)) return Fail<ReceiptView>(Invalid(yuan ? "lines.unitCostCny" : "lines.unitCostVnd"));
+        if (TooDear(doc)) return Fail<ReceiptView>(CostTooHigh(yuan ? "lines.unitCostCny" : "lines.unitCostVnd"));
         var repriced = doc.Currency != currency || doc.ExchangeRate != rate;
         doc.Currency = currency;
         doc.ExchangeRate = rate;
@@ -98,6 +99,8 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
             if (CheckVersion(version, doc.Version) is { } error) return Fail<ReceiptPosted>(error);
             if (doc.Status != "draft") return Fail<ReceiptPosted>(WrongState);
             if (doc.Lines.Length == 0) return Fail<ReceiptPosted>(Invalid("lines"));
+            // A draft saved before the limit existed is stopped here.
+            if (TooDear(doc)) return Fail<ReceiptPosted>(CostTooHigh("lines.unitCostVnd"));
             var positions = await stock.LockAsync(doc.Lines.Select(x => x.VariantId).ToArray(), token);
             var postings = new List<StockPosting>();
             var failures = new Dictionary<string, string[]>();
@@ -276,6 +279,12 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
     private static Error CodeExhausted() => new("inventory_document_codes_exhausted", "Đã hết mã chứng từ trong ngày.", ErrorType.Conflict);
     private static Error? CheckVersion(string? supplied, uint current) =>
         !CatalogVersions.TryDecode(supplied, out var version) ? Invalid("rowVersion") : version == current ? null : Stale;
+    private static bool TooDear(ReceiptDocument doc) => doc.Lines.Any(x => x.UnitCostVnd > CnyCosts.MaxUnitCostVnd);
+    public static Error CostTooHigh(string field) => Invalid(field) with
+    {
+        ValidationErrors = new Dictionary<string, string[]> { [field] = [CostTooHighText] }
+    };
+    public const string CostTooHighText = "Giá vốn tối đa 99.999.999.900 đồng mỗi cái. Kiểm tra lại có gõ thừa số không.";
     public static Error Invalid(string field) => ProductRules.Bad(field);
     private static Result<T> Fail<T>(Error error) => Result.Failure<T>(error);
     private static bool ValidText(string? value, int max) => value is null || value.Length <= max && !value.Contains('\0');

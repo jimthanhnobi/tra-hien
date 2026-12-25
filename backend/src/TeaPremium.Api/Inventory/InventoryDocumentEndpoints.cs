@@ -80,9 +80,9 @@ public static class InventoryDocumentEndpoints
         receipts.MapGet("/{id:guid}", async (Guid id, HttpContext http, IInventoryDocumentStore db, CancellationToken ct) =>
             await db.ReceiptAsync(id, false, ct) is { } doc ? Results.Ok(doc.View(Costs(http))) : Missing(http))
             .Produces<ReceiptView>().ReadErrors();
-        receipts.MapGet("/latest-exchange-rate", async (IInventoryDocumentStore db, CancellationToken ct) =>
-            Results.Ok(await db.LatestExchangeRateAsync(ct))).RequireAuthorization("costs.read")
-            .WithDescription("Rate of the newest yuan receipt that was not cancelled, as a suggestion for a new one (BR-INV-15). Fields are null when there is none.")
+        receipts.MapGet("/latest-exchange-rate", async (IInventoryDocumentStore db, CancellationToken ct, Guid? exceptReceiptId = null) =>
+            Results.Ok(await db.LatestExchangeRateAsync(exceptReceiptId, ct))).RequireAuthorization("costs.read")
+            .WithDescription("Rate of the newest yuan receipt that was not cancelled, as a suggestion (BR-INV-15). exceptReceiptId leaves out the receipt being edited. Fields are null when there is none.")
             .Produces<LatestExchangeRate>().ReadErrors();
         receipts.MapPost("", async (HttpContext http, InventoryDocuments service, CancellationToken ct) =>
         {

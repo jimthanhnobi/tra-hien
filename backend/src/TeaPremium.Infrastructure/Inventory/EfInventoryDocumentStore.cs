@@ -95,8 +95,8 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
             .ToDictionaryAsync(x => x.Id, x => new VariantLabel(x.Sku, x.ProductName, x.VariantName), ct);
     }
 
-    public async Task<LatestExchangeRate> LatestExchangeRateAsync(CancellationToken ct) =>
-        await db.Set<Receipt>().AsNoTracking().Where(x => x.Currency == CnyCosts.Cny && x.Status != "cancelled")
+    public async Task<LatestExchangeRate> LatestExchangeRateAsync(Guid? except, CancellationToken ct) =>
+        await db.Set<Receipt>().AsNoTracking().Where(x => x.Currency == CnyCosts.Cny && x.Status != "cancelled" && (except == null || x.Id != except))
             .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Select(x => new LatestExchangeRate(x.ExchangeRate, x.Code, x.CreatedAt)).FirstOrDefaultAsync(ct)
         ?? new(null, null, null);

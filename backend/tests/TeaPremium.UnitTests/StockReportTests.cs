@@ -169,9 +169,51 @@ public sealed class StockReportTests
         Assert.Empty(Report(ReportPeriod.Month, new(2026, 12, 1), "all", healthy).Mismatches);
         Assert.Equal(("quantity", 4, 3L), Assert.Single(Report(ReportPeriod.Month, new(2026, 12, 1), "all", drifted).Mismatches) is var x ? (x.Kind, x.OnHand, x.LedgerQuantity) : default);
         Assert.Equal("cost", Assert.Single(Report(ReportPeriod.Month, new(2026, 12, 1), "all", wrongCost).Mismatches).Kind);
+        // The sum is right, only the order of the rows is not.
         var report = Report(ReportPeriod.Month, new(2026, 12, 1), "all", broken);
-        Assert.Equal("quantity", Assert.Single(report.Mismatches).Kind);
+        Assert.Equal(("order", 3, 3L), (Assert.Single(report.Mismatches).Kind, report.Mismatches[0].OnHand, report.Mismatches[0].LedgerQuantity));
         AssertAddsUp(report.Current);
+    }
+
+    [Fact]
+    public void GoodsSoldOutBeforeThePeriodAreStillOutOfStockButGoodsNotMetYetAreNot()
+    {
+        var soldOut = new Book("OLD", Pots, null, 300_000);
+        soldOut.Move(At(3, 2), "receipt", 2, 100_000);
+        soldOut.Move(At(4, 2), "sale", -2);
+        var left = new Book("LEFT", Pots, null, null);
+        left.Move(At(3, 2), "receipt", 1, 100_000);
+        var later = new Book("LATER", Pots, null, null);
+        later.Move(At(12, 20), "receipt", 1, 100_000);
+        later.Move(At(12, 21), "sale", -1);
+        var never = new Book("NEVER", Pots, null, null);
+        StockReportVariant[] goods = [soldOut.Variant(), left.Variant(), later.Variant(), never.Variant()];
+
+        string[] Shown(string show, int month) => Report(ReportPeriod.Month, new(2026, month, 1), show, goods).Items("product", "name", false).Select(x => x.Sku!).ToArray();
+        Assert.Equal(["OLD"], Shown("out_of_stock", 11));
+        Assert.Equal(["LATER", "OLD"], Shown("out_of_stock", 12));
+        Assert.Equal(["LEFT"], Shown("in_stock", 11));
+        Assert.Equal(["LEFT", "OLD"], Shown("all", 11));
+    }
+
+    [Fact]
+    public void GoodsThatGetTheirFirstCostMoveTheValueWithoutMovingStock()
+    {
+        var book = new Book("A", Pots, null, null);
+        book.Move(At(11, 2), "adjustment", 2);
+        book.Move(At(12, 2), "receipt", 1, 100_000);
+        var figures = Report(ReportPeriod.Month, new(2026, 12, 1), "all", book.Variant()).Current;
+        Assert.Equal((0L, 100_000L, 200_000L, 300_000L), (figures.OpeningValueVnd, figures.ReceivedVnd, figures.RevaluationVnd, figures.ClosingValueVnd));
+        AssertAddsUp(figures);
+    }
+
+    [Fact]
+    public void AMillionPiecesOfTheDearestGoodsStillAddUp()
+    {
+        var book = new Book("A", Pots, null, 1);
+        book.Move(At(12, 2), "receipt", 1_000_000, CnyCosts.MaxUnitCostVnd);
+        Assert.Equal(1_000_000 * CnyCosts.MaxUnitCostVnd, Report(ReportPeriod.Year, new(2026, 1, 1), "all", book.Variant()).Current.ClosingValueVnd);
+        Assert.Equal(CnyCosts.MaxUnitCostVnd, new CnyPrice(CnyCosts.MaxUnitCost, CnyCosts.MaxRate).UnitCostVnd);
     }
 
     [Fact]

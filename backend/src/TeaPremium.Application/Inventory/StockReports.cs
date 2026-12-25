@@ -9,8 +9,10 @@ using static TeaPremium.Application.Export.XlsxRow;
 
 namespace TeaPremium.Application.Inventory;
 
+/// <param name="CategoryId">A main category with everything below it, like the product list.</param>
+/// <param name="CategoryOnly">Only goods filed directly in that category: the goods behind one line of the category view.</param>
 /// <param name="Uncategorized">Only goods without a main category; excludes <paramref name="CategoryId"/>.</param>
-public sealed record StockReportFilter(string? Q, Guid? TypeId, Guid? CategoryId, bool Uncategorized, string Show = "all");
+public sealed record StockReportFilter(string? Q, Guid? TypeId, Guid? CategoryId, bool Uncategorized, string Show = "all", bool CategoryOnly = false);
 
 /// <summary>Stock report of one period (BR-INV-16). <c>To</c> is not included; the previous period ends where this one starts.</summary>
 /// <param name="IsOpen">The period has not ended, so its figures still move and compare with a whole earlier period.</param>
@@ -32,8 +34,11 @@ public sealed record StockReportFile(string FileName, byte[] Content);
 
 public interface IStockReportQuery
 {
-    Task<StockReportView> ReadAsync(ReportPeriod period, StockReportFilter filter, string view, string sort, bool descending, int page, int pageSize, CancellationToken ct);
-    Task<CatalogPage<StockDiscrepancy>> DiscrepanciesAsync(ReportPeriod period, StockReportFilter filter, int page, int pageSize, CancellationToken ct);
+    /// <summary>Money or quantities so large that they cannot be added up; the shop must look for a mistyped figure.</summary>
+    static readonly Error TooLarge = Error.BusinessRule("report_total_too_large", "Số tiền quá lớn nên chưa cộng được. Kiểm tra món có số lượng hoặc giá vốn gõ nhầm, hoặc lọc bớt hàng.");
+
+    Task<Result<StockReportView>> ReadAsync(ReportPeriod period, StockReportFilter filter, string view, string sort, bool descending, int page, int pageSize, CancellationToken ct);
+    Task<Result<CatalogPage<StockDiscrepancy>>> DiscrepanciesAsync(ReportPeriod period, StockReportFilter filter, int page, int pageSize, CancellationToken ct);
     Task<Result<StockReportFile>> ExportAsync(ReportPeriod period, StockReportFilter filter, CancellationToken ct);
 }
 
@@ -49,7 +54,7 @@ public sealed record StockReportWorkbook(ReportPeriod Period, DateTimeOffset Gen
             : Result.Failure<StockReportFile>(content.Error);
     }
 
-    private const string PriceNote = "Giá bán là giá niêm yết hiện tại, web không lưu giá bán cũ. Giá vốn bình quân là giá vốn cuối kỳ.";
+    private const string PriceNote = "Giá bán là giá niêm yết hiện tại, chưa trừ khuyến mãi; web không lưu giá bán cũ. Giá vốn bình quân là giá vốn cuối kỳ.";
 
     private List<XlsxRow> Heading(string title) =>
         [Title($"{title} — {Period.Label}"), Text($"Bộ lọc: {FilterText}. Giờ Việt Nam. Xuất lúc {XlsxRows.VietnamTime(GeneratedAt)}.")];
@@ -80,7 +85,7 @@ public sealed record StockReportWorkbook(ReportPeriod Period, DateTimeOffset Gen
             Figure("(−) Giá vốn hàng vỡ, hỏng", x => x.DamagedVnd, "Tiền vốn mất vì vỡ, hỏng."),
             Figure("(+) Giá trị lệch thừa", x => x.SurplusVnd, "Tính theo giá vốn bình quân lúc ghi."),
             Figure("(−) Giá trị lệch thiếu", x => x.ShortageVnd, "Tính theo giá vốn bình quân lúc ghi."),
-            Figure("(+) Sửa giá vốn và làm tròn", x => x.RevaluationVnd, "Tồn kho đổi giá trị vì có lần sửa giá vốn trong kỳ, cộng phần lẻ khi chia bình quân."),
+            Figure("(+) Sửa giá, bổ sung giá vốn, làm tròn", x => x.RevaluationVnd, "Hàng không đổi nhưng giá trị đổi: có lần sửa giá vốn, hàng trước đó chưa có giá vốn nay đã có, và phần lẻ khi chia bình quân."),
             Figure("(=) Giá trị tồn cuối kỳ", x => x.ClosingValueVnd, "Tiền vốn đang nằm trong kho.", true),
             Blank,
             Data("Tiền nhập bằng tệ (CNY)", now.ReceivedCny, then.ReceivedCny, now.ReceivedCny - then.ReceivedCny, "Tổng giá tệ của các dòng nhập bằng tệ."),
@@ -92,7 +97,7 @@ public sealed record StockReportWorkbook(ReportPeriod Period, DateTimeOffset Gen
         if (Report.Mismatches.Count > 0)
         {
             rows.AddRange([Blank, Title("CẢNH BÁO: sổ kho và tồn hệ thống không khớp"), Header("Mã sản phẩm", "Tên", "Tồn hệ thống", "Cộng sổ kho", "Lệch ở")]);
-            rows.AddRange(Report.Mismatches.Select(x => Data(x.Sku, FullName(x.ProductName, x.VariantName), x.OnHand, x.LedgerQuantity, x.Kind == "cost" ? "Giá vốn" : "Số lượng")));
+            rows.AddRange(Report.Mismatches.Select(x => Data(x.Sku, FullName(x.ProductName, x.VariantName), x.OnHand, x.LedgerQuantity, x.Kind switch { "cost" => "Giá vốn", "order" => "Thứ tự ghi sổ", _ => "Số lượng" })));
         }
         return new("Tổng quan", [44, 24, 24, 20, 80], rows);
 

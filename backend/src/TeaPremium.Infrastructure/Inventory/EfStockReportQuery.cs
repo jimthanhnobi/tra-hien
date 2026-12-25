@@ -18,38 +18,38 @@ public sealed class EfStockReportQuery(AppDbContext db, IClock clock) : IStockRe
 {
     private const int MaxMismatches = 50;
 
-    public async Task<StockReportView> ReadAsync(ReportPeriod period, StockReportFilter filter, string view, string sort, bool descending, int page, int pageSize, CancellationToken ct)
+    public Task<Result<StockReportView>> ReadAsync(ReportPeriod period, StockReportFilter filter, string view, string sort, bool descending, int page, int pageSize, CancellationToken ct) => AddUpAsync(async () =>
     {
         await using var tx = await FinanceQueryPredicates.BeginReadOnlySnapshotAsync(db, ct);
         var now = clock.UtcNow;
         var report = await BuildAsync(period, filter, now, ct);
         await tx.CommitAsync(ct);
         var items = report.Items(view, sort, descending);
-        return new(period.Kind, period.From, period.To, period.Previous().From, period.ToUtc > now.UtcDateTime, now.UtcDateTime, report.Current, report.Previous,
+        return Result.Success(new StockReportView(period.Kind, period.From, period.To, period.Previous().From, period.ToUtc > now.UtcDateTime, now.UtcDateTime, report.Current, report.Previous,
             report.Steps, view, new(items.Skip((page - 1) * pageSize).Take(pageSize).ToArray(), page, pageSize, items.Count),
-            report.Mismatches.Count, report.Mismatches.Take(MaxMismatches).ToArray());
-    }
+            report.Mismatches.Count, report.Mismatches.Take(MaxMismatches).ToArray()));
+    });
 
-    public async Task<CatalogPage<StockDiscrepancy>> DiscrepanciesAsync(ReportPeriod period, StockReportFilter filter, int page, int pageSize, CancellationToken ct)
+    public Task<Result<CatalogPage<StockDiscrepancy>>> DiscrepanciesAsync(ReportPeriod period, StockReportFilter filter, int page, int pageSize, CancellationToken ct) => AddUpAsync(async () =>
     {
         await using var tx = await FinanceQueryPredicates.BeginReadOnlySnapshotAsync(db, ct);
-        var rows = Discrepancies(await VariantsAsync(filter, ct), period);
+        var goods = await VariantsAsync(filter, ct);
+        if (filter.Show != "all") goods = Only(goods, await BuildAsync(period, filter, clock.UtcNow, ct));
+        var rows = Discrepancies(goods, period);
         var total = await rows.LongCountAsync(ct);
         var items = await rows.Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct);
         await tx.CommitAsync(ct);
-        return new(items, page, pageSize, total);
-    }
+        return Result.Success(new CatalogPage<StockDiscrepancy>(items.Select(Valued).ToArray(), page, pageSize, total));
+    });
 
-    public async Task<Result<StockReportFile>> ExportAsync(ReportPeriod period, StockReportFilter filter, CancellationToken ct)
+    public Task<Result<StockReportFile>> ExportAsync(ReportPeriod period, StockReportFilter filter, CancellationToken ct) => AddUpAsync(async () =>
     {
         await using var tx = await FinanceQueryPredicates.BeginReadOnlySnapshotAsync(db, ct);
         var now = clock.UtcNow;
         var report = await BuildAsync(period, filter, now, ct);
         var variants = await VariantsAsync(filter, ct);
-        // The row that shows one state of stock narrows these two lists to the same goods.
-        var shown = filter.Show == "all" ? null : report.Items(StockReportOptions.ByProduct, "name", false).Select(x => x.Id!.Value).ToArray();
-        if (shown is not null) variants = variants.Where(x => shown.Contains(x.Variant.Id));
-        var discrepancies = (await Discrepancies(variants, period).ToArrayAsync(ct)).Reverse().ToArray();
+        if (filter.Show != "all") variants = Only(variants, report);
+        var discrepancies = (await Discrepancies(variants, period).ToArrayAsync(ct)).Reverse().Select(Valued).ToArray();
         var (from, to) = (period.FromUtc, period.ToUtc);
         var receipts = await (from movement in db.Set<StockMovement>().AsNoTracking()
                               join row in variants on movement.VariantId equals row.Variant.Id
@@ -63,7 +63,23 @@ public sealed class EfStockReportQuery(AppDbContext db, IClock clock) : IStockRe
         var text = await FilterTextAsync(filter, ct);
         await tx.CommitAsync(ct);
         return new StockReportWorkbook(period, now, text, report, discrepancies, receipts).Write();
+    });
+
+    private static async Task<Result<T>> AddUpAsync<T>(Func<Task<Result<T>>> read)
+    {
+        try { return await read(); }
+        catch (OverflowException) { return Result.Failure<T>(IStockReportQuery.TooLarge); }
     }
+
+    // One state of stock ("Chỉ xem") narrows every list to the goods the report shows.
+    private static IQueryable<Goods> Only(IQueryable<Goods> goods, StockReport report)
+    {
+        var shown = report.Items(StockReportOptions.ByProduct, "name", false).Select(x => x.Id!.Value).ToArray();
+        return goods.Where(x => shown.Contains(x.Variant.Id));
+    }
+
+    // Multiplied here, not in SQL, so a figure too large ends as a message.
+    private static StockDiscrepancy Valued(StockDiscrepancy row) => row with { ValueVnd = checked(row.Delta * (row.UnitCostVnd ?? 0)) };
 
     private sealed class Goods
     {
@@ -78,7 +94,14 @@ public sealed class EfStockReportQuery(AppDbContext db, IClock clock) : IStockRe
                    select new Goods { Variant = variant, Product = product };
         if (filter.TypeId is { } type) rows = rows.Where(x => x.Product.ProductTypeId == type);
         if (filter.Uncategorized) rows = rows.Where(x => x.Product.PrimaryCategoryId == null);
-        else if (filter.CategoryId is { } category) rows = rows.Where(x => x.Product.PrimaryCategoryId == category);
+        else if (filter is { CategoryId: { } exact, CategoryOnly: true }) rows = rows.Where(x => x.Product.PrimaryCategoryId == exact);
+        else if (filter.CategoryId is { } category)
+        {
+            // Same rule as the product list: three levels at most (BR-CAT-09).
+            var categories = db.Set<Category>();
+            rows = rows.Where(x => categories.Any(c => c.Id == x.Product.PrimaryCategoryId && (c.Id == category || c.ParentId == category
+                || categories.Any(parent => parent.Id == c.ParentId && parent.ParentId == category))));
+        }
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var normalized = await db.Database.SqlQuery<string>($"SELECT public.f_unaccent({filter.Q}) AS \"Value\"").SingleAsync(ct);
@@ -173,7 +196,7 @@ public sealed class EfStockReportQuery(AppDbContext db, IClock clock) : IStockRe
                select new StockDiscrepancy(movement.Id, movement.OccurredAt, movement.MovementType, row.Variant.Id, row.Variant.Sku, row.Product.Name, row.Variant.Name,
                    stocktake == null ? null : stocktake.Id, stocktake == null ? null : stocktake.Code,
                    line == null ? movement.OnHandAfter - movement.Quantity : line.SystemQtyAtCount, line == null ? movement.OnHandAfter : line.CountedQty,
-                   movement.Quantity, movement.UnitCostVnd, movement.Quantity * (movement.UnitCostVnd ?? 0L), movement.Reason ?? (stocktake == null ? null : stocktake.Note),
+                   movement.Quantity, movement.UnitCostVnd, 0L, movement.Reason ?? (stocktake == null ? null : stocktake.Note),
                    staff == null ? null : staff.DisplayName);
     }
 
@@ -196,7 +219,7 @@ public sealed class EfStockReportQuery(AppDbContext db, IClock clock) : IStockRe
         if (!string.IsNullOrWhiteSpace(filter.Q)) parts.Add($"tìm \"{filter.Q.Trim()}\"");
         if (filter.TypeId is { } type) parts.Add("loại " + await db.Set<ProductType>().Where(x => x.Id == type).Select(x => x.Name).SingleOrDefaultAsync(ct));
         if (filter.Uncategorized) parts.Add("chưa có danh mục");
-        else if (filter.CategoryId is { } category) parts.Add("danh mục " + (await CategoryNamesAsync(ct)).GetValueOrDefault(category));
+        else if (filter.CategoryId is { } category) parts.Add("danh mục " + (await CategoryNamesAsync(ct)).GetValueOrDefault(category) + (filter.CategoryOnly ? " (không gồm danh mục con)" : " (gồm danh mục con)"));
         parts.Add(filter.Show switch
         {
             "in_stock" => "còn hàng cuối kỳ",

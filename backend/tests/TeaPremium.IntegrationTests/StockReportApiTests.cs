@@ -119,6 +119,68 @@ public sealed partial class InventoryApiTests
     }
 
     [Fact]
+    public async Task CategoryFilterIncludesTheCategoriesBelowAndShowNarrowsEveryListAlike()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var (child, grandchild) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await h.App.ExecuteAsync($"""
+INSERT INTO catalog.categories(id,slug,name,status,parent_id) VALUES ('{child}','con','Con','hidden','{h.Category}');
+INSERT INTO catalog.categories(id,slug,name,status,parent_id) VALUES ('{grandchild}','chau','Cháu','hidden','{child}');
+""");
+        var ids = new Dictionary<string, Guid>();
+        foreach (var (name, category) in new[] { ("Cha", (Guid?)h.Category), ("Con", child), ("Cháu", grandchild), ("Ngoài", null) })
+        {
+            var product = await h.Create("Ấm " + name);
+            ids[name] = Assert.Single(product.Variants).Id;
+            if (category is { } id) await h.App.ExecuteAsync($"UPDATE catalog.products SET primary_category_id='{id}' WHERE id='{product.Id}'");
+            await Receive(h, ids[name], 2, 100_000);
+        }
+        // One piece lost from "Con"; "Cháu" is lost entirely.
+        foreach (var (name, delta) in new[] { ("Con", -1), ("Cháu", -2) })
+            using (var lost = await PostAdjustment(h, new { variantId = ids[name], quantityDelta = delta, type = "adjustment", reason = "Mất " + name }, Guid.CreateVersion7()))
+                Assert.Equal(HttpStatusCode.OK, lost.StatusCode);
+
+        Assert.Equal(["Ấm Cha", "Ấm Cháu", "Ấm Con"], await Names($"categoryId={h.Category}"));
+        Assert.Equal(["Ấm Cháu", "Ấm Con"], await Names($"categoryId={child}"));
+        Assert.Equal(["Ấm Cha"], await Names($"categoryId={h.Category}&categoryOnly=true"));
+        // Grouping still counts each product once, under its own main category.
+        var groups = (await h.App.Client.GetFromJsonAsync<StockReportView>($"{Report}?view=category&sort=name&descending=false&categoryId={h.Category}"))!;
+        Assert.Equal([("Trà cụ", 2L), ("Trà cụ › Con", 1L), ("Trà cụ › Con › Cháu", 0L)], groups.Items.Items.Select(x => (x.Name, x.Figures.ClosingQuantity)));
+        Assert.Equal(groups.Current.ClosingQuantity, groups.Items.Items.Sum(x => x.Figures.ClosingQuantity));
+
+        foreach (var (show, reasons) in new[] { ("all", new[] { "Mất Cháu", "Mất Con" }), ("in_stock", ["Mất Con"]), ("out_of_stock", ["Mất Cháu"]) })
+        {
+            var page = (await h.App.Client.GetFromJsonAsync<CatalogPage<StockDiscrepancy>>($"{Report}/discrepancies?show={show}"))!;
+            Assert.Equal(reasons, page.Items.Select(x => x.Reason!).Order(StringComparer.Ordinal).OrderBy(x => x.Length == 8 ? 0 : 1));
+            var file = Sheets(await h.App.Client.GetByteArrayAsync($"{Report}/export?show={show}"));
+            foreach (var reason in new[] { "Mất Cháu", "Mất Con" })
+                Assert.Equal(reasons.Contains(reason), file["Tồn lệch"].Contains(reason, StringComparison.Ordinal));
+            Assert.Equal(show != "in_stock", file["Theo sản phẩm"].Contains("Ấm Cháu", StringComparison.Ordinal));
+        }
+
+        async Task<string[]> Names(string query) =>
+            (await h.App.Client.GetFromJsonAsync<StockReportView>($"{Report}?sort=name&descending=false&{query}"))!.Items.Items.Select(x => x.Name).ToArray();
+    }
+
+    [Fact]
+    public async Task FiguresTooLargeToAddUpGiveAMessageNotAServerError()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var variant = Assert.Single((await h.Create()).Variants).Id;
+        await h.App.ExecuteAsync($"""
+INSERT INTO inventory.stock_movements(id,variant_id,movement_type,quantity,unit_cost_vnd,on_hand_after,reason,actor_type,occurred_at)
+VALUES (gen_random_uuid(),'{variant}','receipt',2000000000,99999999900,2000000000,NULL,'system',now()-interval '1 minute'),
+ (gen_random_uuid(),'{variant}','adjustment',-2000000000,99999999900,0,'Gõ nhầm số lượng','system',now());
+INSERT INTO inventory.stock_levels(variant_id,on_hand,avg_cost_vnd) VALUES ('{variant}',0,99999999900);
+""");
+        foreach (var path in new[] { "", "/discrepancies", "/export" })
+        {
+            using var response = await h.App.Client.GetAsync(Report + path + "?period=year");
+            await Problem(response, HttpStatusCode.UnprocessableEntity, "report_total_too_large");
+        }
+    }
+
+    [Fact]
     public async Task StockReportNeedsBothRightsAndRefusesBadQuestions()
     {
         await using var h = await ProductHarness.Create(fixture);

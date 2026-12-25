@@ -18,6 +18,8 @@ public static class CnyCosts
     public const decimal MinRate = 1_000m;
     public const decimal MaxRate = 10_000m;
     public const decimal MaxUnitCost = 9_999_999.99m;
+    /// <summary>The dearest yuan price at the highest rate; đồng prices stop at the same figure, so every report can add them up.</summary>
+    public const long MaxUnitCostVnd = 99_999_999_900;
 
     public static bool IsCurrency(string? value) => value is Vnd or Cny;
 

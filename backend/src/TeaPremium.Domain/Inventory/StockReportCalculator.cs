@@ -10,7 +10,8 @@ public sealed record StockReportVariant(Guid VariantId, Guid ProductId, string S
 /// <summary>
 /// BR-INV-16. For quantities and for money alike: opening + received + returned + surplus − sold − damaged − shortage
 /// (+ revaluation, money only) = closing. Received includes opening balances loaded in the period, sold includes
-/// replacement parcels. Revaluation is what a cost correction (BR-INV-14) and rounding the average moved.
+/// replacement parcels. Revaluation is what moved without goods moving: a cost correction (BR-INV-14), goods that had no
+/// cost until a later purchase gave them one, and rounding the average.
 /// </summary>
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record StockFigures(long OpeningQuantity, long OpeningValueVnd, long ReceivedQuantity, long ReceivedVnd, decimal ReceivedCny,
@@ -31,7 +32,10 @@ public sealed record StockReportItem(Guid? Id, string Name, string? VariantName,
     int VariantCount, StockFigures Figures, long? AvgCostVnd, long? PriceVnd, long? MarginVnd, decimal? MarginPercent, long ExpectedProfitVnd,
     DateTime? LastPurchaseAt, long? LastPurchaseVnd, decimal? LastPurchaseCny, decimal? LastPurchaseRate);
 
-/// <summary>Stock on hand and the ledger disagree (<c>quantity</c>), or only the average cost does (<c>cost</c>).</summary>
+/// <summary>
+/// Stock on hand is not the sum of the ledger (<c>quantity</c>); the sum is right but the rows cannot be put in order
+/// (<c>order</c>); or only the average cost differs (<c>cost</c>).
+/// </summary>
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record StockReportMismatch(Guid VariantId, string Sku, string ProductName, string? VariantName, string Kind, int OnHand, long LedgerQuantity);
 
@@ -77,7 +81,9 @@ public sealed class StockReport
             var now_ = replay?.Now;
             if (ledgerQuantity != variant.OnHand || now_ is null || now_.Value.AvgCostVnd != variant.AvgCostVnd)
                 mismatches.Add(new(variant.VariantId, variant.Sku, variant.ProductName, variant.VariantName,
-                    ledgerQuantity != variant.OnHand || now_ is null ? "quantity" : "cost", variant.OnHand, ledgerQuantity));
+                    ledgerQuantity != variant.OnHand ? "quantity" : now_ is null ? "order" : "cost", variant.OnHand, ledgerQuantity));
+            // Goods the ledger had not met by the end of the period are no part of it; sold-out goods are.
+            if (!variant.Ledger.Any(x => x.OccurredAt < to)) continue;
             // A ledger that cannot be put in order still adds up by time; its past averages are unknown, so today's is used.
             replay ??= new(cutoffs.Select(x => new StockPoint((int)variant.Ledger.Where(e => e.OccurredAt < x).Sum(e => (long)e.Quantity), variant.AvgCostVnd)).ToArray(),
                 default, variant.Ledger.Select(x => new BookedMovement(x, x.UnitCostVnd)).ToArray());
@@ -86,7 +92,7 @@ public sealed class StockReport
             if (!Shown(show, tally)) continue;
             current.Add(tally);
             previous.Add(Tally.Of(replay, replay.Points[at[previousFrom]], replay.Points[at[from]], previousFrom, from));
-            if (tally.HasAnything) lines.Add(new(variant, tally, replay.Points[at[to]].AvgCostVnd, LastPurchase(variant, to)));
+            lines.Add(new(variant, tally, replay.Points[at[to]].AvgCostVnd, LastPurchase(variant, to)));
 
             for (var i = 0; i < steps.Count; i++)
             {
@@ -209,7 +215,6 @@ public sealed class StockReport
         private decimal cny;
 
         public long this[F field] => sums[(int)field];
-        public bool HasAnything => sums.Any(x => x != 0);
 
         public static Tally Of(StockReplay replay, StockPoint opening, StockPoint closing, DateTime from, DateTime to)
         {

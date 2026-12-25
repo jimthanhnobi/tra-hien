@@ -57,6 +57,8 @@ public sealed class CostCorrections(ICostCorrectionStore store, IInventoryStockS
 
     public Task<Result<CostCorrectionPreview>> PreviewAsync(Guid movementId, long unitCostVnd, CancellationToken ct)
     {
+        if (unitCostVnd > CnyCosts.MaxUnitCostVnd)
+            return Task.FromResult(Result.Failure<CostCorrectionPreview>(InventoryDocuments.CostTooHigh("unitCostVnd")));
         if (movementId == Guid.Empty || unitCostVnd < 0)
             return Task.FromResult(Result.Failure<CostCorrectionPreview>(InventoryDocuments.Invalid("unitCostVnd")));
         return uow.ExecuteAsync(async token =>
@@ -73,6 +75,8 @@ public sealed class CostCorrections(ICostCorrectionStore store, IInventoryStockS
         string? reason, Guid actor, CancellationToken ct)
     {
         var unitCostVnd = cost.UnitCostVnd;
+        if (unitCostVnd > CnyCosts.MaxUnitCostVnd)
+            return Task.FromResult(Result.Failure<CostCorrected>(InventoryDocuments.CostTooHigh("unitCostVnd")));
         reason = reason?.Trim();
         if (movementId == Guid.Empty || expectedUnitCostVnd < 0 || unitCostVnd < 0)
             return Task.FromResult(Result.Failure<CostCorrected>(InventoryDocuments.Invalid("unitCostVnd")));

@@ -55,6 +55,7 @@ internal static class OpeningValidation
                     errors.Add(new("unit_cost_vnd", "invalid_cost", "Giá vốn phải là số nguyên VND không âm trong phạm vi cho phép."));
                 else if (yuan is not null && typed != cost)
                     errors.Add(new("unit_cost_vnd", "cost_mismatch", "Giá vốn khác giá tệ nhân tỷ giá. Hãy để trống cột giá vốn hoặc sửa lại."));
+                else if (typed > CnyCosts.MaxUnitCostVnd) errors.Add(new("unit_cost_vnd", "cost_too_high", InventoryDocuments.CostTooHighText));
                 else cost = typed;
             }
             return new OpeningLine(row, quantity, cost, errors.ToArray(), yuan);
