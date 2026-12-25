@@ -1,0 +1,580 @@
+# Đặc tả gia cố bảo mật Trà Hiên V2
+
+- **Ngày:** 25/12/2026 · **Trạng thái:** `PROPOSED`, chưa code
+- **Code đã đọc:** `main` tại `74b3e8d` và PR #113 tại `eddd463`. Mọi đường dẫn và tên hàm dưới đây lấy theo PR #113.
+- **Phạm vi:** kho, đơn hàng, tài khoản, web bán hàng, trang quản trị, máy chủ, GitHub.
+- **Người đọc:** người code và test phần này.
+
+## 1. Kết luận
+
+Không tìm thấy lỗi mất dữ liệu, chiếm quyền quản trị, sửa giá từ phía khách hay ghi tiền hai lần (không có mức P0, P1). Các việc dưới đây là gia cố, mức P2 và P3.
+
+Kết quả đến từ việc đọc code, chưa chạy thử tấn công. Mục nào ghi **"cần chạy thử"** thì phải tái hiện trước khi sửa; không tái hiện được thì ghi lại và dừng.
+
+## 2. Trước khi bắt đầu
+
+1. **Chờ PR #113 merge vào `main`**, rồi mới tạo nhánh từ `main`. Nhiều file và test nhắc ở đây chỉ có trong PR đó.
+2. Mỗi gói ở mục 4 là **một nhánh và một PR**. Làm theo thứ tự gói; gói 5 và 7 độc lập; gói 6 độc lập trừ mục 6.5 và 6.6, cần lệnh ở mục 1.4.
+3. Đọc `AGENTS.md` và `docs/WORKFLOW.md`. Tất cả các gói thuộc **Tier A**, nên cần người soát độc lập trước khi publish.
+4. Việc có dấu **❓** phải chờ Owner trả lời ở mục 3. Chưa có câu trả lời thì làm các mục khác trước.
+5. Đổi quy tắc trong `docs/spec/` chỉ khi Owner đã đồng ý câu tương ứng. Sửa đúng dòng quy tắc được nêu.
+6. Đổi API thì chạy `./scripts/verify-linux.ps1 -Mode api -WriteBack` để sinh lại `packages/api-client`, rồi cập nhật test trong `backend/tests/TeaPremium.IntegrationTests/OpenApi/`.
+7. Thêm migration thì tạo file mới có `Down`, cập nhật `docs/spec/schema.sql`, `docs/spec/03-database.md` và `ExpectedMigrationHistory.cs`. Không sửa migration cũ.
+
+**Cách viết test chung:** mỗi mục phải có ít nhất một test đỏ trên code cũ và xanh sau khi sửa. Test tích hợp chạy trên PostgreSQL thật như các test đang có. Không chạy thử trên web thật.
+
+## 3. Câu hỏi cần Owner trả lời
+
+| Câu | Nội dung | Đề xuất |
+|---|---|---|
+| Q1 | Nhập sai mật khẩu 5 lần thì khóa **đăng nhập mới** 15 phút, còn phiên đang làm việc giữ nguyên? (`BR-IAM-01`) | Có |
+| Q2 | Khách đổi email tài khoản phải nhập mật khẩu hiện tại? Tài khoản chỉ dùng Google thì đặt mật khẩu trước. | Có |
+| Q3 | Đơn COD trên web: giới hạn số món độc bản mỗi đơn và báo nhân viên khi đơn chờ quá lâu, hay tự hủy? (`BR-CRT-09`, `BR-ORD-05`) | Tối đa 3 món độc bản mỗi đơn, báo trong tin tổng hợp sáng khi chờ quá 24 giờ, chưa tự hủy |
+| Q4 | Khi xóa dữ liệu khách, xóa thêm những trường nào? Bảng ở mục 3.5 (`BR-CRM-11`) | Theo cột "Đề xuất" của bảng; phần chứng từ hỏi thêm tư vấn thuế và pháp lý (`G24`) |
+| Q5 | Khách vãng lai đặt bằng SĐT đã có hồ sơ: còn được điền email trống và bật nhận tin cho hồ sơ đó không? (`BR-CRT-07`, `BR-CRM-09`) Khách đã đăng nhập, chưa có đơn nào, có được ghi người giới thiệu không? (`BR-MKT-05`) | Vãng lai: không, chỉ khi hồ sơ mới tạo. Đã đăng nhập đúng tài khoản: có |
+| Q6 | Ảnh của đánh giá bị từ chối giữ bao lâu? | Xóa sau 30 ngày; duyệt lại sau đó thì không còn ảnh |
+| Q7 | Ảnh khách gửi trong đánh giá không đi qua bộ tối ưu ảnh? (ngoại lệ của `BR-SEO-84`) | Có, chỉ riêng ảnh đánh giá |
+| Q8 | Web bán hàng dùng CSP có nonce như `06-infrastructure.md` mục 4 yêu cầu? Hồ sơ P3-18 từng chọn không dùng. | Có, sau khi đo tốc độ không giảm |
+| Q9 | Chuyển log container từ `json-file` sang `journald` để không mất khi deploy? (`06-infrastructure.md` mục 3) | Có |
+| Q10 | Khi nào bật `DataRetention__DeletionEnabled=true` để dọn dữ liệu cũ? | Sau khi tư vấn pháp lý chốt thời hạn (`G24`) |
+| Q11 | Khi SĐT của khách thật đã bị người khác đăng ký tài khoản, nhân viên gỡ tài khoản đó rồi khách thật đăng ký lại bằng cách nào? | Đặt tài khoản cũ thành `disabled`, bỏ `login_phone`, tách khỏi hồ sơ, để khách thật đăng ký lại như bình thường. Tài khoản đã có đơn thì không gỡ tự động, chuyển Owner xem |
+| Q12 | Sửa chữ của `BR-IAM-04`: tài khoản chưa xác minh thấy "địa chỉ **do chính tài khoản đó tạo**", thay cho "địa chỉ tạo sau thời điểm tạo tài khoản"? | Có |
+| Q13 | Tin tổng hợp sáng báo số lần nhân viên giảm kho bằng tay? | Có |
+| Q14 | Màn Cảnh báo kho hiện cả lệch số đang giữ? | Có |
+| Q15 | Đồng ý thêm vào spec các quy định mới: giới hạn số lần gọi ở mục 3.2 và 5.3d (`02-architecture.md` mục 6), mã chống ghi trùng bắt buộc ở mục 7.1 (`05-api.md`), tin Telegram và thư báo mới ở mục 1.3 và 2.1 (`BR-PLT-03`)? | Có |
+
+## 4. Các gói việc
+
+| Gói | Nội dung | Phần code | Migration |
+|---|---|---|---|
+| 1 | Tài khoản nhân viên và cảnh báo | Backend | Không |
+| 2 | Tài khoản khách | Backend, web, admin | Có |
+| 3 | Đặt hàng, thanh toán, xóa dữ liệu | Backend, admin | Có thể |
+| 4 | Ảnh tải lên | Backend, web | Không |
+| 5 | Web bán hàng | Web, một phần backend | Không |
+| 6 | Máy chủ, GitHub, sao lưu | `infra/`, `.github/`, tài liệu | Không |
+| 7 | Kho | Backend, admin | Không |
+
+---
+
+## Gói 1. Tài khoản nhân viên và cảnh báo
+
+### 1.1 Khóa đăng nhập không làm rớt phiên đang làm việc · P2 · ❓Q1
+
+**Vì sao.** Ai biết email của nhân viên cũng có thể nhập sai 5 lần, làm người đó văng khỏi phiên và bị khóa 15 phút, rồi lặp lại. Giới hạn 10 lần/phút/IP không chặn được việc này.
+
+**File:** `backend/src/TeaPremium.Infrastructure/Iam/StaffIdentity.cs`
+
+**Làm:**
+- `FailedAsync` nhận thêm tham số cho biết lần sai đến từ đâu.
+  - Từ `LoginAsync`: đặt `LockoutEnd`, xóa bộ đếm, **không** gọi `UpdateSecurityStampAsync`.
+  - Từ `ChangePasswordAsync` và các thao tác trong phiên: giữ như hiện nay, tức khóa và đổi stamp.
+- Tách `Usable` thành hai điều kiện:
+  - Đăng nhập mới: `IsActive` và không bị khóa.
+  - Phiên đang có: `IsActive` và `LockoutEnd != DateTimeOffset.MaxValue`. Giá trị `MaxValue` là khi owner chủ động khóa nhân viên, phải luôn chặn.
+- Dùng điều kiện phiên cho `SessionAsync`, `CanManageAsync`, `ChangePasswordAsync`, `SetupTotpAsync` và bước xác nhận TOTP. Chỉ `LoginAsync` dùng điều kiện đăng nhập.
+- Dùng **hai bộ đếm riêng** cho đăng nhập sai và nhập sai trong phiên. Hiện cả hai chung `FailedInstants`, nên người ngoài nhập sai 4 lần rồi nhân viên gõ nhầm 1 lần là vẫn bị văng.
+- `PatchAsync` vẫn đổi stamp ngay khi owner khóa, đổi vai trò, đặt lại mật khẩu. Chỉ sửa câu đếm owner còn lại: khóa tạm 15 phút vẫn tính là owner; chỉ loại `IsActive = false` và `LockoutEnd = MaxValue`. Không sửa thì khi A đang bị khóa tạm, A không khóa được owner B (`last_active_owner`).
+
+**Test** (`StaffIamTests.cs`, sửa test `T04T05BR_IAM_01FiveFailuresLockExactly15MinutesAndRevokeSessions`):
+- 5 lần đăng nhập sai: phiên đang mở vẫn gọi được API; đăng nhập đúng mật khẩu bị từ chối trong 15 phút và được lại đúng khi hết hạn.
+- Nhập sai mật khẩu hiện tại 5 lần ở màn đổi mật khẩu: phiên bị thu hồi.
+- Owner khóa nhân viên: phiên của người đó bị từ chối ngay.
+- Owner đang bị khóa đăng nhập nhưng còn phiên: vẫn khóa được nhân viên khác và khóa được owner thứ hai.
+- 4 lần đăng nhập sai cộng 1 lần sai trong phiên: phiên vẫn còn.
+- Owner duy nhất vẫn không tự khóa hay bỏ vai trò của mình được.
+
+### 1.2 Đăng nhập nhân viên tốn thời gian như nhau ở mọi nhánh · P3
+
+**Vì sao.** Tài khoản đang khóa hoặc ngừng hoạt động được trả lời ngay mà không băm mật khẩu, còn email không tồn tại thì có băm. Chênh thời gian cho biết email nào có thật.
+
+**File:** cùng file, `LoginAsync`. Nhánh `user is null || !Usable(user)` cũng gọi `VerifyHashedPassword` với `DummyPasswordHash` như nhánh không tìm thấy email.
+
+**Test:** dùng `IPasswordHasher` giả có đếm. Bốn trường hợp (email lạ, bị khóa, ngừng hoạt động, sai mật khẩu) đều băm đúng một lần và trả cùng một nội dung lỗi.
+
+### 1.3 Ghi nhật ký và cảnh báo sự kiện bảo mật · P2 · tin Telegram ❓Q15
+
+**Vì sao.** Hiện khi có người dò mật khẩu, log chỉ có mã trạng thái và mã tra cứu, không có địa chỉ hay loại sự kiện. Không ai được báo khi có owner mới hay tài khoản bị khóa.
+
+**Ghi log có cấu trúc** (dùng `LoggerMessage.Define` như `CorrelationIdMiddleware`), mỗi dòng gồm tên sự kiện, `correlation_id`, địa chỉ theo `ClientAddressKey.From`:
+
+| Sự kiện | Khi nào | Thêm trường |
+|---|---|---|
+| `StaffLoginRejected` | Đăng nhập nhân viên thất bại | không ghi email |
+| `StaffLockedOut` | Đủ 5 lần sai | `staff_id` |
+| `RateLimited` | Bộ giới hạn trả 429 (`OnRejected` trong `AdminSecurity.cs`) | tên policy, không ghi query |
+| `AdminPermissionDenied` | API quản trị trả 403 | `staff_id`, tên quyền |
+
+Không ghi email, SĐT, mật khẩu, token, địa chỉ trang đầy đủ hay nội dung request.
+
+**Gửi Telegram** qua outbox, theo đúng mẫu `TechnicalAlertNotifier` (`backend/src/TeaPremium.Infrastructure/Notifications/NotificationDeliveryHandler.cs`):
+- Tài khoản nhân viên bị khóa do nhập sai: tối đa một tin mỗi tài khoản mỗi giờ.
+- Có người được cấp vai trò `owner`.
+- Owner đặt lại mật khẩu cho nhân viên.
+
+Tin chỉ ghi tên hiển thị của nhân viên, loại sự kiện, giờ Việt Nam. Telegram chưa cấu hình thì bỏ qua, không làm hỏng thao tác chính.
+
+**Test:** 5 lần sai tạo 1 dòng `StaffLockedOut` và 1 tin; sai thêm trong giờ đó không tạo tin thứ hai; cấp quyền owner tạo tin trong cùng transaction, thao tác bị hủy thì không có tin; log của các test này không chứa email hay mật khẩu đã dùng.
+
+### 1.4 Lệnh thu hồi mọi phiên đăng nhập · P2
+
+Cần khi lộ bí mật hoặc sau khi khôi phục dữ liệu. Thêm lệnh dòng lệnh `revoke-all-sessions` trong `Program.cs`, cạnh `rotate-data-protection-key`:
+- Đổi `SecurityStamp` của mọi tài khoản nhân viên (và `ConcurrencyStamp`) cùng mọi tài khoản khách, trong một transaction.
+- In số tài khoản đã đổi, không in email hay SĐT. Ghi một dòng audit với actor `system`.
+- Chỉ chạy ở Production khi có tham số `--yes`; thiếu thì in hướng dẫn và thoát mã 1.
+- **Không** đụng tới bộ khóa Data Protection, vì nó còn bảo vệ mã TOTP của nhân viên.
+
+**Test:** cookie cũ của nhân viên và khách nhận 401; đăng nhập lại với TOTP cũ vẫn được; thiếu `--yes` thì không đổi gì.
+
+### 1.5 Chốt danh sách API không cần đăng nhập · P3
+
+Hiện mọi API quản trị đều có kiểm quyền. Thêm test để API thêm sau này không bị bỏ sót: liệt kê mọi endpoint từ `EndpointDataSource`, so với danh sách cố định trong test.
+- Đường dẫn `/api/v1/admin/*` phải có policy, trừ `auth/csrf` và `auth/login`.
+- Endpoint `AllowAnonymous` khác phải nằm trong danh sách; thêm mới mà quên thì test đỏ và in đường dẫn.
+
+Đặt cạnh `StoreSecurityTests.cs`.
+
+---
+
+## Gói 2. Tài khoản khách
+
+### 2.1 Đổi email phải xác nhận mật khẩu · P2 · ❓Q2 · thư báo ❓Q15
+
+**Vì sao.** Người đang cầm phiên của khách (máy dùng chung, máy cho mượn) đổi được email, xác minh email của họ, dùng "quên mật khẩu" rồi giữ luôn tài khoản. Việc này đi vòng qua bước hỏi mật khẩu ở màn đổi mật khẩu.
+
+**File:** `PatchAccountProfileHandler` (`backend/src/TeaPremium.Application/Crm/CustomerAccountHandlers.cs`), `PATCH /api/v1/account/profile` (`backend/src/TeaPremium.Api/Account/AccountEndpoints.cs`), màn tài khoản `apps/store/src/components/account-dashboard-client.tsx`.
+
+**Hành vi:**
+
+| Trường hợp | Kết quả |
+|---|---|
+| Chỉ đổi họ tên | Không hỏi mật khẩu |
+| Gửi email trùng email hiện tại (sau chuẩn hóa) | Coi như không đổi, không hỏi mật khẩu |
+| Đổi hoặc xóa email, thiếu `currentPassword` | 400 `validation_failed`, lỗi trường `currentPassword` = `required` |
+| Sai mật khẩu | 400 `validation_failed`, lỗi trường `currentPassword` = `invalid_current_password`, email không đổi |
+| Tài khoản chưa có mật khẩu (chỉ Google) | `password_not_set`, dùng lại đúng thông báo của màn đổi mật khẩu |
+| Đúng mật khẩu | Đổi email, `EmailVerifiedAt = null` như hiện nay |
+
+- Kiểm mật khẩu **trước** khi kiểm email trùng.
+- Gắn giới hạn `AccountPasswordChangeRateLimitPolicy` (5 lần/15 phút/tài khoản), dùng chung bộ đếm với màn đổi mật khẩu. Tên hiển thị và email đang chung một API, nên tách `POST /api/v1/account/profile/change-email` là cách gọn nhất để giới hạn không ảnh hưởng việc đổi tên; khi đó `PATCH profile` từ chối trường `email`.
+- Email cũ đã xác minh thì gửi thư báo tới **địa chỉ cũ**: "Email tài khoản vừa được đổi. Nếu không phải bạn, hãy liên hệ shop." Không ghi email mới trong thư. Thêm mẫu thư mới cạnh `AccountPasswordReset`.
+- Form: chỉ hiện ô "Mật khẩu hiện tại" khi email khác ban đầu. Lỗi giữ nguyên nội dung đã nhập.
+
+**Test:** đủ 6 dòng trong bảng; lần thứ 6 trong 15 phút trả 429; thư báo tới địa chỉ cũ đúng một lần; phiên hiện tại vẫn dùng được; test trình duyệt cho form ở cỡ điện thoại.
+
+### 2.2 Email chưa xác minh không chặn chủ thật · P3
+
+**Vì sao.** Người lạ đăng ký bằng email của người khác thì chủ email đăng nhập Google sẽ bị báo `account_email_not_verified`, đăng ký thì bị báo email đã dùng.
+
+**File:** nhánh "Case 2" trong handler Google callback (`CustomerAccountHandlers.cs`).
+
+**Làm:** khi Google xác nhận email (`identity.EmailVerified`) mà tài khoản đang giữ email đó **chưa** xác minh:
+1. Lấy khóa dòng tài khoản đó (`LockByEmailAsync` đã làm), bỏ `Email`, ghi audit.
+2. Tiếp tục luồng như thể chưa có tài khoản nào dùng email này.
+3. **Không** liên kết Google vào tài khoản cũ.
+
+Hai bên đều đã xác minh thì giữ luồng liên kết tự động hiện nay. Google báo email chưa xác minh thì giữ lỗi hiện nay.
+
+**Test:** tài khoản cũ mất email và không có dòng `customer_logins` mới; mật khẩu và đơn của nó không đổi; người dùng Google vào được luồng tạo tài khoản; hai yêu cầu song song chỉ bỏ email một lần.
+
+### 2.3 Giãn cách thư tài khoản theo từng người nhận · P3
+
+Hiện chỉ giới hạn theo địa chỉ mạng. Thêm khoảng cách tối thiểu **2 phút** cho mỗi tài khoản và mỗi loại thư (đặt lại mật khẩu, xác minh email), kiểm trước `AccountEmailOutbox.Enqueue`.
+- Dựa trên outbox hoặc `notification_logs` đang có, không thêm bảng.
+- Trong khoảng này vẫn trả **202 với cùng nội dung**, để không lộ email có tồn tại hay không.
+
+**Test:** gọi hai lần liền nhau được hai lần 202 và một thư; sau 2 phút (đồng hồ giả) gửi được thư mới; email không tồn tại trả lời giống hệt.
+
+### 2.4 Địa chỉ khách phải biết tài khoản nào tạo ra · P2 · ❓Q12
+
+**Vì sao.** Đăng ký không cần OTP. Người lạ đăng ký bằng SĐT của khách chưa có tài khoản; sau đó nhân viên thêm địa chỉ vào hồ sơ khách. `IsAddressVisibleToAccount` chỉ so thời gian tạo, nên người lạ thấy tên, SĐT, số nhà mới đó, còn sửa và xóa được. Ngoài ra, đặt địa chỉ mặc định của tài khoản chưa xác minh làm mất dấu mặc định của địa chỉ cũ mà họ không được thấy.
+
+**Dữ liệu:** migration thêm `crm.customer_addresses.created_by_account_id uuid NULL REFERENCES crm.customer_accounts(id) ON DELETE SET NULL`. Dòng cũ để `NULL`, tức không rõ người tạo và coi như của shop. `Down` bỏ cột.
+
+**Làm:**
+- Ghi cột này khi **tài khoản** tạo địa chỉ: `CreateAccountAddressAsync` (`EfCustomerAccountStore.cs`) và `SaveCheckoutAddressAsync` (`EfStoreCheckoutCustomerPort.cs`). Địa chỉ nhân viên thêm (`EfCustomerStore.CreateAddressAsync`) để `NULL`.
+- Đổi `CustomerAccountRules.IsAddressVisibleToAccount`: đã mở khóa thì thấy hết; chưa mở khóa thì chỉ thấy khi `created_by_account_id` là chính mình. Hồ sơ do chính lần đăng ký đó tạo cũng theo luật này, vì nhân viên vẫn có thể thêm địa chỉ vào đó.
+- Áp dụng ở cả bốn chỗ: liệt kê, xem một, sửa, xóa. Kiểm lại lựa chọn địa chỉ ở trang thanh toán.
+- Khi chưa mở khóa, `ClearDefaultAddressAsync` chỉ bỏ mặc định của địa chỉ do chính tài khoản tạo. Index `ux_customer_default_address` cho một mặc định mỗi khách: nếu mặc định đang thuộc địa chỉ bị ẩn thì lưu địa chỉ mới với `is_default = false` và trả đúng giá trị đó, không báo lỗi lộ có địa chỉ ẩn.
+- Tài khoản chưa xác minh đã tạo địa chỉ trước migration sẽ tạm không thấy địa chỉ đó. Chấp nhận, hoặc điền lại cho hồ sơ không có dòng audit nào do nhân viên thêm địa chỉ.
+
+**Test** (`CustomerAccountTests.cs`, `CustomerTagsAddressesAndSecurityTests.cs`): đăng ký, nhân viên thêm địa chỉ, tài khoản thấy danh sách rỗng, `PATCH` và `DELETE` trả 404; sau khi xác minh thì thấy; dấu mặc định cũ còn nguyên; địa chỉ tự tạo vẫn dùng bình thường; migration Up/Down/Up.
+
+### 2.5 Xác minh SĐT không mở nhầm tài khoản người lạ · P2 · ❓Q11
+
+**Vì sao.** Người lạ đăng ký bằng SĐT khách thật. Khách thật gọi shop, nhân viên thấy đúng số nên bấm "Xác minh". Tài khoản của **người lạ** được mở khóa và xem được đơn, địa chỉ, voucher cũ. Khách thật thì không đăng ký được vì số đã dùng.
+
+**Làm, phần 1 (không cần chờ Q11):**
+- Hộp thoại xác minh trong `apps/admin/src/components/customers/customer-detail-screen.tsx`: hiện ngày tạo tài khoản và email dạng che bớt. Thêm ô bắt buộc: "Khách xác nhận chính họ đã tạo tài khoản web này".
+- API nhận thêm `customerConfirmedAccount: true`; thiếu hoặc `false` thì trả lỗi kiểm tra dữ liệu. Ghi giá trị này vào audit `RecordPhoneVerified`.
+- Sửa ghi chú mẫu cho khớp.
+
+**Làm, phần 2 (sau Q11 và sau mục 2.4):** thêm hành động "Không phải tài khoản của khách", cùng quyền với xác minh, bắt buộc lý do. Trong một transaction, khóa theo đúng thứ tự của `VerifyAccountPhoneByStaffAsync` rồi: đặt `status = disabled`, bỏ `login_phone`, email, mật khẩu, xóa `customer_logins`, đổi stamp, ghi audit. Vì `customer_accounts.customer_id` là `UNIQUE NOT NULL`, phải chuyển tài khoản cũ sang một hồ sơ mới để khách thật đăng ký lại được. Hồ sơ mới đặt `contact_status = 'erased'`, `erased_at` là lúc làm, `full_name = '[Đã xóa]'`, vì ràng buộc `ck_customer_contact` không cho hồ sơ đang hoạt động mà thiếu cả SĐT lẫn tên Zalo. Đã từng mở khóa thì hỏi lại trước khi làm.
+
+Đơn mà tài khoản đó đã đặt đang nằm **trong hồ sơ khách thật**, vì đơn của người đăng nhập luôn gắn với hồ sơ của tài khoản (`BR-CRT-07`). Để nguyên thì khách thật sẽ thấy địa chỉ của người lạ. Cách đề xuất: tài khoản đã có đơn (`orders.customer_account_id`) thì hệ thống từ chối gỡ và báo nhân viên chuyển Owner xử lý từng trường hợp. Phải kiểm "đã có đơn" **sau khi** đã khóa dòng khách, để đơn đặt cùng lúc không lọt qua.
+
+Địa chỉ người lạ đã lưu cũng nằm trong hồ sơ khách thật:
+- Trong cùng transaction, xóa các địa chỉ có `created_by_account_id` là tài khoản bị gỡ (cột thêm ở mục 2.4). Địa chỉ do shop thêm giữ nguyên.
+- Địa chỉ có trước migration mang `NULL`, không rõ ai tạo. Hộp thoại liệt kê các địa chỉ tạo sau ngày tạo tài khoản để nhân viên xem và xử lý.
+- Hồ sơ do chính lần đăng ký đó tạo ra, hoặc tài khoản từng được mở khóa: họ tên và đồng ý nhận tin cũng có thể là của người lạ. Hộp thoại nhắc nhân viên hỏi lại khách và sửa.
+
+**Test:** thiếu xác nhận thì không mở khóa; tài khoản đã có đơn thì bị từ chối, không đổi gì; đặt đơn và gỡ cùng lúc thì chỉ một việc thành công; sau khi gỡ, đăng ký lại và xác minh, khách thật không thấy địa chỉ của người lạ, còn địa chỉ do shop thêm vẫn đủ; sau khi gỡ, cookie và mật khẩu cũ trả 401, SĐT đăng ký lại được và tài khoản mới chưa thấy lịch sử; hai nhân viên bấm cùng lúc chỉ một người thành công; test giao diện theo `docs/design-system/ADMIN_UI_FOUNDATION.md`.
+
+---
+
+## Gói 3. Đặt hàng, thanh toán và xóa dữ liệu khách
+
+### 3.1 Đơn COD không giữ hàng vô thời hạn · P2 · ❓Q3
+
+**Vì sao.** Giới hạn hiện nay chỉ tính theo SĐT khách tự gõ, không xác minh. Đổi số là đếm lại từ đầu; còn lại 10 đơn/phút/IP. Một đơn chứa tới 50 dòng, nên một đơn COD ảo khóa được rất nhiều món độc bản cho tới khi nhân viên hủy tay.
+
+**File:** `backend/src/TeaPremium.Application/Orders/StoreCheckoutUseCases.cs`, `backend/src/TeaPremium.Application/Orders/OrderExpiryUseCases.cs`, tin tổng hợp sáng.
+
+**Làm theo đề xuất:**
+- Đơn web COD có quá **3 dòng hàng độc bản** (`IsUniquePiece`) bị từ chối với mã `too_many_unique_items`, thông báo: "Mỗi đơn thanh toán khi nhận hàng tối đa 3 món độc bản. Vui lòng bớt món hoặc chọn chuyển khoản." Kiểm sau khi đã khóa biến thể, trước khi giữ hàng. Quote trả cùng cảnh báo để khách biết sớm.
+- Số 3 là cài đặt `orders.cod_max_unique_items` có giá trị mặc định, theo cách các cài đặt đơn hàng khác đang làm.
+- Tin tổng hợp sáng thêm dòng: số đơn COD web `pending` quá 24 giờ và số món độc bản đang bị giữ. Danh sách đơn trong Admin lọc được nhóm này.
+
+**Nếu Owner chọn tự hủy:** mở rộng `ExpireUnpaidOrder` cho đơn web COD `pending` quá số giờ cài đặt, lý do `cod_unconfirmed_expired`. Dùng lại đường nhả hàng, voucher, giới thiệu đang có. Đơn đã xác nhận không bao giờ bị đụng tới.
+
+**Test:** 3 món thì đặt được, 4 món thì bị từ chối và không giữ hàng, không tạo khách; đơn chuyển khoản không bị ảnh hưởng; tin tổng hợp đếm đúng ở mốc 24 giờ. Nếu tự hủy: `reserved` về đúng số cũ, voucher dùng lại được, xác nhận đơn cùng lúc với job thì chỉ một bên thắng.
+
+### 3.2 Đếm số lần đặt hàng bị từ chối theo địa chỉ mạng · P3 · ❓Q15
+
+**Vì sao.** Mã lỗi khi đặt hàng có thể cho biết một SĐT có phải khách cũ hay không. Lần đặt bị từ chối không tạo đơn nên giới hạn theo SĐT không đếm. Quote đã cố ý không nhận SĐT để tránh việc này (`G10`).
+
+**Làm:** đếm các lần `POST store/checkout/orders` trả lỗi liên quan tới khách hoặc mã (`referral_not_eligible`, `referral_self_not_allowed`, `voucher_not_for_customer`, `voucher_customer_limit`) theo `ClientAddressKey`. Quá **10 lần/giờ** thì trong 1 giờ trả 429 `rate_limited` cho các lần đặt **có gửi mã giới thiệu hoặc mã giảm giá** từ địa chỉ đó. Đơn không có mã vẫn đặt được, vì nhiều khách có thể dùng chung một địa chỉ mạng. Dùng lại cách đếm lần sai của `StoreOrderLookupEndpoints.cs`. Giữ nguyên mã lỗi theo `BR-MKT-05`.
+
+**Test:** lần thứ 11 có mã, với SĐT khác nhau, nhận 429; cùng lúc đó đơn không có mã từ địa chỉ ấy vẫn thành công; hai địa chỉ không chung bộ đếm; đặt hàng thành công không bị đếm; lỗi `price_changed` thông thường không bị đếm.
+
+### 3.3 Khách vãng lai không đổi hồ sơ có sẵn · P3 · một phần ❓Q5
+
+**Vì sao.** Chỉ cần biết SĐT của một khách, người đặt hàng vãng lai điền được email vào hồ sơ trống, gán người giới thiệu cho khách cũ, bật nhận tin cho người chưa từng trả lời và ghi đè nguồn, bằng chứng của đồng ý đã có.
+
+**File:** `backend/src/TeaPremium.Infrastructure/Crm/EfStoreCheckoutCustomerPort.cs`
+
+**Làm ngay, đúng spec hiện có:**
+- `EnsureCustomerForWebCheckoutAsync`: chỉ gán `ReferredByCustomerId` khi hồ sơ vừa được tạo trong lần đặt này. Đọc lại đủ `BR-MKT-05` trước khi sửa; nếu quy tắc cho phép trường hợp khác thì ghi vào báo cáo và hỏi. Áp dụng cho đơn **vãng lai**. Khách đăng nhập giữ như hiện nay cho tới khi Q5 được trả lời, vì khách vừa đăng ký rồi mới đặt đơn đầu cũng có thể được giới thiệu.
+- `GrantCheckoutMarketingConsentAsync`: đồng ý đang là `granted` thì thoát, không ghi đè nguồn, bằng chứng, thời điểm.
+
+**Làm sau khi Q5 được duyệt:** chỉ gọi `FillMissingEmailIfProvidedAsync` và tạo đồng ý mới khi hồ sơ vừa tạo hoặc `IsProfileOwnerAsync` đúng. Sửa `BR-CRT-07` và `BR-CRM-09`. Email đơn hàng vẫn gửi tới email ghi trên đơn như cũ.
+
+**Test:** đơn vãng lai bằng SĐT có sẵn không đổi người giới thiệu, đồng ý, email của hồ sơ; khách mới vẫn được ghi đủ; khách đăng nhập đúng tài khoản đã mở khóa vẫn cập nhật được.
+
+### 3.4 Mã giao dịch ngân hàng được chuẩn hóa · P3
+
+`"FT123"` và `"ft 123"` hiện được coi là hai giao dịch khác nhau, nên nhân viên có thể ghi trùng một khoản tiền.
+
+**File:** `backend/src/TeaPremium.Application/Payments/PaymentUseCases.cs`, `backend/src/TeaPremium.Infrastructure/Payments/EfPaymentStores.cs`
+
+**Làm:**
+- Thêm một hàm chuẩn hóa duy nhất: bỏ mọi khoảng trắng, đổi chữ hoa. Dùng cho ghi thanh toán và hoàn tiền, trước khi kiểm trùng và trước khi lưu.
+- Trước khi sửa dữ liệu cũ, chạy câu lệnh **chỉ đọc** liệt kê các mã sẽ trùng sau chuẩn hóa. Có dòng nào thì dừng và đưa Owner xem. Không tự gộp hay hủy khoản thu.
+- Dữ liệu cũ sạch thì thêm migration chuẩn hóa các dòng còn hiệu lực. `Down` không khôi phục được chữ gốc, ghi rõ điều này trong file.
+- Form ghi nhận chuyển khoản trong Admin nhắc khi bỏ trống mã giao dịch, không chặn.
+- Hoàn tiền trùng mã: cảnh báo, không chặn, vì spec chưa cấm.
+
+**Test:** ghi lần hai khác chữ hoa hoặc khoảng trắng trả đúng lỗi trùng đang có; khoản cũ đã hủy thì ghi lại được; hai yêu cầu song song chỉ một thành công.
+
+### 3.5 Xóa dữ liệu khách đủ mọi chỗ · P2 · ❓Q4
+
+**File:** `backend/src/TeaPremium.Infrastructure/Orders/EfOrderCustomerPrivacyPort.cs` (`AnonymizeCustomerOrdersAsync`), ảnh theo mẫu `DeleteReviewPhotosAsync` trong `backend/src/TeaPremium.Infrastructure/Catalog/EfReviewCustomerPrivacyPort.cs`.
+
+Hiện đã xóa: tên, SĐT, email, dòng địa chỉ, ghi chú của khách trên đơn. Các trường sau cần Owner quyết:
+
+| Bảng | Trường | Đề xuất |
+|---|---|---|
+| `sales.orders` | `internal_note`, `discount_note` | Xóa (`NULL`) |
+| `sales.orders`, lịch sử trạng thái | `status_reason`, `reason` | Giữ mã do hệ thống đặt (`payment_expired`…); chữ tự nhập thay bằng `[Đã xóa]` |
+| `sales.order_lines` | `price_override_reason` | Thay bằng `[Đã xóa]` (ràng buộc cần ít nhất 3 ký tự) |
+| Vận đơn và sự kiện vận đơn | ghi chú | Xóa |
+| Đổi trả | `description`, `decision_note` | Thay bằng `[Đã xóa]` hoặc `NULL` tùy cột |
+| Đổi trả | ảnh và video bằng chứng | Xóa dòng và xếp hàng xóa tệp |
+| Thanh toán, hoàn tiền | `note`, `void_reason`, `reason` | Thay bằng `[Đã xóa]` |
+| Thanh toán, hoàn tiền | `bank_reference`, số tiền, ngày | **Giữ**, là chứng từ; hỏi tư vấn (`G24`) |
+
+**Làm:**
+- Cập nhật trong cùng transaction và cùng thứ tự khóa của lệnh xóa hiện có. Không đổi số tiền, trạng thái, tồn kho.
+- Kiểm `CHECK` và `NOT NULL` của từng cột trong `docs/spec/schema.sql` trước khi chọn `NULL` hay chữ thay thế.
+- Tệp bằng chứng: xóa dòng liên kết và `media.assets`, đưa khóa tệp vào `DeleteMediaFiles` với đúng `purpose = evidence` (bucket riêng tư). Kiểm handler có hỗ trợ purpose này; chưa có thì bổ sung. Tìm phiên tải theo `asset_id` và bỏ liên kết trước khi xóa, vì `media.upload_sessions.asset_id` trỏ tới `media.assets`. Không tìm theo `created_by` như mẫu ảnh đánh giá: ở ảnh bằng chứng cột đó là nhân viên.
+- Audit chỉ ghi số dòng đã xử lý, không chép nội dung cũ.
+- Khách đã xóa trước đây: thêm cách chạy lại an toàn cho hồ sơ `erased` để dọn phần còn sót.
+- Sửa `BR-CRM-11` theo đúng danh sách Owner duyệt.
+
+**Test** (`CustomerEraseAndExportTests.cs`): điền một chuỗi đánh dấu vào mọi trường chữ tự do liên quan tới khách, xóa, rồi quét các bảng để chắc chuỗi không còn, trừ các cột được duyệt giữ. Tổng tiền và báo cáo lãi lỗ trước và sau bằng nhau. Tệp bằng chứng có lệnh xóa. Chạy lại lần hai không lỗi.
+
+### 3.6 Đếm ảnh đánh giá có khóa · P3 · cần chạy thử
+
+Trong `backend/src/TeaPremium.Infrastructure/Catalog/EfProductReviewStore.cs`, bước xin tải ảnh và bước hoàn tất đếm số ảnh mà chưa khóa dòng đơn hàng; bước gửi đánh giá thì có khóa.
+
+**Làm:** lấy cùng khóa `FOR UPDATE` trên `sales.order_lines` trước khi đếm. Giữ thứ tự khóa dòng đơn trước, phiên tải sau, như ghi chú trong `ExpireUploadSessions.cs`.
+
+**Test:** 6 yêu cầu hoàn tất song song cho cùng dòng đơn, cuối cùng còn tối đa 3 ảnh và không bị khóa chéo.
+
+---
+
+## Gói 4. Ảnh tải lên
+
+### 4.1 Xóa siêu dữ liệu ảnh do nhân viên tải · P3
+
+Ảnh chụp bằng điện thoại có thể mang vị trí GPS. Ảnh đánh giá của khách đã được xử lý; ảnh sản phẩm, bài viết, logo thì chưa.
+
+**File:** `backend/src/TeaPremium.Infrastructure/Media/EfMediaWorkflow.cs`, bước hoàn tất tải lên.
+
+**Làm:** với mọi `purpose` trừ `evidence`, gọi `ImageMetadataSanitizer.Sanitize` trước `validator.ValidateAsync`, theo đúng cách `EfProductReviewStore.cs` đang làm. Hàm trả `null` thì từ chối `upload_content_invalid`. Lưu `ByteSize` và mã SHA-256 của **bản đã xử lý**. Ảnh bằng chứng giữ nguyên từng byte.
+
+**Test:** ảnh JPEG có GPS tải lên với `catalog`: tệp lưu không còn GPS, vẫn đúng chiều xoay và màu; gọi lại lần hai ra cùng kết quả; ảnh `evidence` giữ nguyên byte; PNG và WebP vẫn tải được.
+
+### 4.2 Xử lý lại ảnh đã tải trước đây · P2
+
+Ảnh đánh giá tải lên trước PR #113 chưa được xóa siêu dữ liệu và được đặt lưu đệm một năm. Chưa biết trên máy chủ có ảnh nào thuộc nhóm này không.
+
+**Làm:** thêm lệnh `sanitize-existing-media` trong `Program.cs`, mặc định **chỉ đếm**, có `--apply` mới ghi.
+1. Duyệt `media.assets` theo lô, mục `review` trước, rồi tới các mục công khai khác.
+2. Tải tệp, xử lý, nếu khác thì ghi dưới **khóa tệp mới**, đổi `storage_key`, kích thước, mã SHA-256 trong transaction, rồi xếp hàng xóa tệp cũ. Khóa mới giúp bản lưu đệm cũ không còn được trang nào dẫn tới.
+3. Ảnh dùng trong nội dung bài viết theo đường dẫn: tìm và đổi đường dẫn, hoặc bỏ qua và in danh sách để xử lý tay.
+4. In số đã xem, đã sửa, bỏ qua, lỗi. Chạy lại được khi bị ngắt giữa chừng.
+5. Hướng dẫn xóa bộ nhớ đệm Cloudflare cho các đường dẫn cũ, đặt trong `docs/operations/production-deploy.md`.
+
+**Test:** chế độ đếm không đổi gì; `--apply` đổi đúng ảnh có siêu dữ liệu, chạy lần hai đếm 0; lỗi giữa lô không làm mất ảnh nào.
+
+### 4.3 Ảnh đánh giá không để lại bản sao ở bộ tối ưu ảnh · P2 · ❓Q7 · cần chạy thử
+
+**Vì sao.** Xóa dữ liệu khách xóa tệp gốc trên R2, nhưng bản thu nhỏ nằm trong `.next/cache/images` của web. Khi bản đó hết hạn, Next trả bản cũ rồi mới tải lại; tải lại gặp 404 thì giữ bản cũ. Ai có đường dẫn `/_next/image` vẫn mở được cho tới khi thay container.
+
+**File:** `apps/store/src/components/product-reviews-section.tsx`
+
+**Làm:** thêm `unoptimized: true` vào `getImageProps` của ảnh đánh giá. Giữ `width`, `height`, `sizes`, tải lười. Ghi trong quy trình xóa dữ liệu rằng CDN có thể còn giữ ảnh tới 24 giờ. Ghi ngoại lệ vào `BR-SEO-84`.
+
+**Test:** `<img>` của ảnh đánh giá không có `/_next/image`; ảnh sản phẩm vẫn qua bộ tối ưu. Đo lại dung lượng trang sản phẩm có 10 đánh giá kèm ảnh 5 MB; nếu quá nặng thì tạo sẵn ảnh nhỏ 320 px lúc tải lên và dùng ảnh đó, rồi xóa nó cùng ảnh gốc.
+
+### 4.4 Xóa ảnh của đánh giá bị từ chối · P3 · ❓Q6
+
+**Làm:** job đêm tìm đánh giá `rejected` quá 30 ngày kể từ `moderated_at`, xóa `review_media`, `media.assets` và xếp hàng xóa tệp bằng `DeleteMediaFiles`. Khóa theo thứ tự của `EfReviewCustomerPrivacyPort.cs`: `order_lines`, `product_reviews`, rồi `upload_sessions`. Sau khi khóa phải kiểm lại `status` và `moderated_at`, để đánh giá vừa được duyệt lại không bị mất ảnh. Màn duyệt trong Admin ghi rõ ảnh sẽ bị xóa sau 30 ngày.
+
+**Test:** ngày 29 còn ảnh, ngày 31 đã xóa; đánh giá được duyệt lại trước hạn giữ ảnh; duyệt lại đúng lúc job chạy thì hoặc giữ đủ ảnh, hoặc job đã xóa xong trước; hai lượt job không gửi trùng lệnh xóa.
+
+---
+
+## Gói 5. Web bán hàng
+
+### 5.1 Không nạp Google Analytics ở trang có mã trong địa chỉ · P2
+
+**Vì sao.** `gtag("config")` gửi địa chỉ đầy đủ của trang. Khách đã đồng ý đo lường mở link đặt lại mật khẩu, xác minh email hay link đánh giá thì mã trong link được gửi sang Google khi mã còn dùng được.
+
+**File:** `apps/store/src/components/analytics-consent-provider.tsx`
+
+**Làm:**
+- Hàm `isAnalyticsBlockedPath(pathname)` trả đúng cho `/danh-gia/*`, `/tai-khoan/dat-lai-mat-khau`, `/tai-khoan/xac-minh-email`. Đúng thì không gọi `ensureGa4` và không chèn thẻ script.
+- Trường hợp GA đã nạp ở trang khác rồi khách chuyển trang không tải lại: đặt `window["ga-disable-<id>"] = true` khi vào các trang này, bật lại khi rời đi.
+- Truyền `page_location` tự dựng cho mọi trang: chỉ gồm tên miền, đường dẫn và các tham số `utm_*`, `gclid`. Bỏ mọi tham số khác.
+- Truyền cả `page_referrer` theo cùng quy tắc. Trang trước là một trong ba nhóm trang trên thì gửi địa chỉ trang chủ của shop. Cần vì mã đánh giá nằm ngay trong đường dẫn, và `Referrer-Policy` hiện tại giữ nguyên địa chỉ khi mở link trong cùng tên miền.
+- Trang đặt lại mật khẩu và xác minh email: đọc `token` xong thì bỏ nó khỏi thanh địa chỉ bằng `history.replaceState`. Tải lại trang thì hiện hướng dẫn mở lại link trong thư.
+
+**Test** (`store-analytics-consent.spec.ts`): đã đồng ý, mở từng trang trong ba trang trên: không có yêu cầu nào tới Google, `dataLayer` không chứa mã; chuyển từ trang chủ sang cũng vậy; trang sản phẩm vẫn gửi như cũ; `utm_source` còn, tham số lạ thì mất; từ trang đánh giá mở một link của shop ở tab mới thì không yêu cầu nào tới Google chứa mã.
+
+### 5.2 CSP của web bán hàng dùng nonce · P2 · ❓Q8 · cần chạy thử
+
+**File:** `apps/store/src/proxy.ts`, `apps/store/src/lib/seo/csp.ts`, `apps/store/next.config.ts`
+
+**Làm:** theo mẫu `apps/admin/src/proxy.ts` và `apps/admin/src/lib/csp.ts`.
+1. **Thử trước:** đo tốc độ và số lần gọi API với nonce, so với hiện nay. Trang gốc đang `force-dynamic`, nên dự kiến không mất bộ nhớ đệm trang. Kết quả ngược lại thì dừng và báo Owner.
+2. `script-src` gồm `'self'`, nonce, `'strict-dynamic'`; bỏ `'unsafe-inline'`. Giữ các nguồn GA và giữ nguyên những dòng CSP khác.
+3. `proxy.ts` của web có nhiều nhánh trả về (chuyển hướng, 404, 503): nhánh nào trả HTML cũng phải có CSP.
+4. Bỏ header CSP tĩnh trong `next.config.ts` để không có hai chính sách.
+5. Script GA tạo từ code phải chạy được; JSON-LD không phải script thực thi, kiểm vẫn hiện đủ.
+
+**Test:** mỗi yêu cầu có nonce khác nhau, không có `unsafe-inline` trong `script-src`; toàn bộ test trình duyệt của web có 0 lỗi CSP; trang 404 và 503 có CSP; GA nạp sau khi đồng ý; Lighthouse vẫn đạt ngưỡng hiện có.
+
+### 5.3 Chịu tải ở các trang và API công khai · P2 · cần chạy thử
+
+**Vì sao.** Người ngoài không cần đăng nhập cũng có thể làm đầy ổ đĩa, bộ nhớ hoặc database của máy chủ, vốn chỉ có một VPS dùng chung.
+
+**a) Bộ nhớ đệm dữ liệu của web** (`apps/store/src/lib/server-api.ts`)
+- Mỗi giá trị mới của `gia-tu`, `gia-den`, `q`, `trang` là một địa chỉ API mới, và Next ghi từng câu trả lời 200 vào `.next/cache/fetch-cache`, chưa thấy giới hạn dung lượng.
+- `getStoreProducts`: có bộ lọc (`hasActiveCatalogFilters`) hoặc trang lớn hơn 5 thì truyền `noStore: true` sẵn có. Áp dụng cho danh mục, bộ sưu tập, chất liệu, chủ đề, nghệ nhân.
+- Đánh giá, danh sách bài viết, tác giả: trang lớn hơn 5 cũng không lưu.
+- Không đặt `isrFlushToDisk: false`, vì sẽ tắt luôn bộ đệm ảnh.
+- Thử: 500 giá ngẫu nhiên, số tệp trong `fetch-cache` không tăng theo; trang 1 không lọc vẫn được lưu và vẫn làm mới theo tag.
+
+**b) Ảnh chia sẻ `/og`** (`apps/store/src/app/og/route.tsx`, `buildOgImageUrl` trong `lib/seo/metadata.ts`)
+- Ai cũng tạo được ảnh mang tên shop với chữ và giá tùy ý; mỗi chữ mới là một lần dựng ảnh, và ký tự lạ có thể khiến thư viện tải phông từ ngoài rồi giữ trong bộ nhớ.
+- Ký tham số bằng HMAC-SHA256, khóa suy ra từ `REVALIDATE_SECRET` với nhãn riêng `og-image-v1`. Thiếu hoặc sai chữ ký thì trả ảnh mặc định, mã 200, có lưu đệm. So chữ ký bằng `timingSafeEqual`.
+- Đóng gói sẵn phông tiếng Việt và truyền vào `ImageResponse`; bỏ biểu tượng cảm xúc và ký tự ngoài bộ phông trước khi dựng.
+- Test: chữ ký đúng ra đúng ảnh; đổi tiêu đề ra ảnh mặc định; không có kết nối ra ngoài khi dựng ảnh; thiếu khóa thì luôn ra ảnh mặc định.
+
+**c) Bộ tối ưu ảnh** (`apps/store/src/lib/seo/image-config.ts`)
+- Thêm `search: ""` vào mẫu nguồn ảnh, để cùng một ảnh với `?x=1`, `?x=2` không bị xử lý lại nhiều lần. Đặt `images.maximumDiskCacheSize` khoảng 1 GB sau khi kiểm tùy chọn này có trong Next 16.5.3.
+- Test: ảnh có query lạ trả 400, ảnh thường trả 200. Sửa test so khớp trong `vitals-and-images.test.tsx`.
+
+**d) Giới hạn số lần gọi API công khai · ❓Q15** (`backend/src/TeaPremium.Api/Store/StoreSecurity.cs`)
+
+| Policy mới | Áp dụng | Mức đề xuất |
+|---|---|---|
+| `store-cart-write` | `PUT` và `DELETE /store/cart` | 60/phút mỗi địa chỉ |
+| `store-public-read` | `GET` danh sách sản phẩm, landing, sitemap-data, feed | 300/phút mỗi địa chỉ |
+
+- Khóa đếm là `ClientAddressKey`. Web gọi API từ máy chủ sẽ mang **địa chỉ của container web**, nên phải tách ra, nếu không shop tự chặn mình: gửi `X-Store-Internal-Secret` trong `serverStoreFetch` và miễn giới hạn khi mã đúng. Dùng lại cách so mã của `ResolveLinkClickPartitionKey`. Caddy đã xóa header này từ bên ngoài.
+- Thiếu `STORE_INTERNAL_SECRET` ở máy chủ: ghi cảnh báo, dùng mức cao cho địa chỉ nội bộ, không làm sập trang.
+- `PUT` giỏ hàng khi không có cookie tạo dòng mới mỗi lần; giới hạn trên áp dụng trước khi ghi database.
+- `GET store/landing-pages`: `ContentReader.cs` chạy một truy vấn đếm cho từng trang. Gộp thành một truy vấn hoặc hạ `pageSize` tối đa xuống 24.
+- Test: lần gọi thứ N+1 trả 429 và không thêm dòng giỏ; hai địa chỉ không chung bộ đếm; 400 lượt đọc từ máy chủ web không bị chặn; mã nội bộ sai vẫn bị đếm; số truy vấn của landing không tăng theo số trang.
+
+---
+
+## Gói 6. Máy chủ, GitHub và sao lưu
+
+### 6.1 Chỉ deploy image do đúng quy trình tạo ra · P2
+
+**Vì sao.** Bước deploy tìm image theo tag commit rồi chỉ kiểm nhãn `revision`, mà nhãn do người build tự ghi. Ai có quyền ghi vào repo có thể chạy workflow ở nhánh của mình và ghi đè tag của một commit thật trên `main`. Người ngoài repo không làm được việc này.
+
+**File:** `.github/workflows/release-images.yml`, `.github/workflows/deploy.yml`
+
+**Làm:**
+- Sau `docker push`, lấy digest và tạo chứng nhận nguồn gốc bằng `actions/attest-build-provenance`, ghim theo SHA như các action khác. Job build thêm quyền `id-token: write` và `attestations: write`, chỉ job đó.
+- Bước "Verify release images": với từng digest chạy `gh attestation verify`, yêu cầu workflow ký là `release-images.yml` và nhánh nguồn `refs/heads/main`. Thêm quyền `attestations: read`.
+- Không so commit trong chứng nhận với commit cần deploy, vì `workflow_run` ghi commit mới nhất của `main`. Vẫn giữ bước so nhãn `revision`.
+- Image cũ không có chứng nhận: quay lại bản cũ phải còn dùng được. Ghi rõ cách xử lý trong `production-deploy.md`.
+
+**Nghiệm thu:** image bình thường qua; image đẩy cùng tag từ workflow hoặc nhánh khác bị từ chối (thử với một gói thử riêng, không thử trên gói thật).
+
+### 6.2 Cổng deploy kiểm luôn quy định nhánh · P3
+
+- `deploy.yml`, bước "Require the approval gate": kiểm thêm environment `production` chỉ cho nhánh `main`. Không đọc được quy định thì dừng.
+- Thêm `.github/CODEOWNERS` cho `.github/`, `infra/`, thư mục migration và `docs/spec/`, chủ là Owner của repo.
+- **Owner tự kiểm trên GitHub:** `main` bắt buộc có người duyệt; environment `production` có người duyệt và giới hạn nhánh; `DEPLOY_SSH_KEY` là secret của environment; ai đang có quyền ghi; quyền Actions của từng gói image.
+
+### 6.3 Siết container và cổng vào · P3 · cần chạy thử
+
+**File:** `infra/compose.prod.yml`, `infra/caddy/Caddyfile`, `infra/release/check-golive-repo.sh`
+
+| Phần | Việc |
+|---|---|
+| `postgres` | `cap_drop: [ALL]`, thêm lại đúng quyền mà lệnh khởi động cần, `no-new-privileges`. Thử với volume trống và volume có sẵn |
+| `postgres` | Thêm `-c log_error_verbosity=terse` để log lỗi không in giá trị dữ liệu |
+| `api`, `store`, `admin` | `read_only: true`, `tmpfs` cho `/tmp`, thư mục cache của Next ghi được, `pids_limit` |
+| `caddy` | `mem_limit` |
+| Kết nối database | Đặt `Maximum Pool Size` khoảng 40 cho API vì PostgreSQL chỉ cho 60 kết nối. Tính cả kết nối của các job nền |
+| Kích thước request | `request_body max_size` ở Caddy: khoảng 1 MB cho web, 6 MB cho admin (file import tối đa 5 MB). Ảnh tải thẳng lên R2 nên không bị ảnh hưởng |
+| `check-golive-repo.sh` | Kiểm **từng** service có đủ mục bảo vệ, thay vì tìm một lần trong cả file. Kiểm Caddy có `X-Forwarded-For {client_ip}` ở cả API và web |
+
+**Nghiệm thu:** `infra/release/local-drill.ps1` qua, gồm tải một ảnh và tạo database mới; gửi 2 MB tới API của web nhận 413; import 5 MB trong Admin vẫn được; 80 truy vấn đồng thời mà tài khoản backup vẫn đăng nhập được; tạo lỗi trùng SĐT trong container thử, log không có số đó.
+
+### 6.4 Bản sao lưu ngoài máy chủ không xóa được từ máy chủ · P2
+
+**Vì sao.** Khóa object storage nằm trên VPS. Nếu khóa có quyền xóa, người chiếm được VPS xóa được cả bản sao lưu trên máy lẫn bản ở ngoài. Chưa biết quyền thật của khóa đang dùng.
+
+- `docs/operations/production-deploy.md` mục sao lưu: khóa trên VPS chỉ có quyền ghi và đọc, **không có quyền xóa hay ghi đè**; bật giữ phiên bản hoặc khóa đối tượng nếu nhà cung cấp có; dọn bản cũ bằng quy định vòng đời của bucket.
+- Thêm vào `docs/operations/p3-12-golive-checklist.md`: dùng khóa của VPS xóa một tệp thử, kết quả phải bị từ chối.
+- `infra/release/deploy.sh` và `backup.sh`: giữ tệp mã kiểm `.sha256` tại máy sau khi bản sao lưu 14 ngày bị dọn, và so với tệp này khi tải bản cũ về để khôi phục. Không có mã tại máy thì dừng và yêu cầu người chạy nhập mã đã ghi ở nơi khác.
+- Ghi mã kiểm của bản sao lưu hằng tháng cùng chỗ Owner giữ bản đó.
+
+**Test** (`test-deploy.sh`): thay cả bản sao lưu lẫn mã kiểm ở kho ngoài thì lệnh khôi phục từ chối; bản đúng vẫn khôi phục được.
+
+### 6.5 Khôi phục dữ liệu không làm sống lại quyền cũ · P2
+
+Khôi phục bản cũ cũng đưa vai trò, mật khẩu và trạng thái khóa của nhân viên về lúc sao lưu. Bổ sung `production-deploy.md`, phần khôi phục:
+- **Bước 2:** liệt kê thêm thay đổi của `iam.staff_users` trong `platform.audit_logs` sau giờ sao lưu. Nhật ký che `lockout_end` thành `[redacted]`, nên phải chụp thêm `id`, `is_active`, `lockout_end` và vai trò trực tiếp từ database **trước khi** khôi phục. Database hỏng không đọc được thì Owner xác nhận từng tài khoản.
+- **Bước 5, trước khi mở web:** làm lại các thay đổi đó, nhất là tài khoản đã khóa hoặc bỏ vai trò, rồi chạy `revoke-all-sessions` (mục 1.4).
+- Lệnh khôi phục hiện tự mở web khi xong. Thêm tùy chọn giữ web đóng để kịp làm bước 5.
+
+**Nghiệm thu:** diễn tập trên máy thử: sao lưu, khóa một nhân viên, khôi phục, làm theo hướng dẫn; mật khẩu và cookie cũ của người đó đều bị từ chối.
+
+### 6.6 Hướng dẫn xử lý khi lộ bí mật · P2
+
+`06-infrastructure.md` mục 8 yêu cầu xoay bí mật mỗi 6 tháng, nhưng chưa có hướng dẫn. Viết `docs/runbooks/xu-ly-su-co-bao-mat.md`:
+1. **15 phút đầu:** ai làm gì, đóng web ra sao, giữ log lại thế nào trước khi khởi động lại.
+2. **Bảng bí mật**, mỗi dòng gồm: nằm ở file nào, thứ tự đổi, có làm gián đoạn không, cách kiểm. Gồm ba tài khoản database, `STORE_INTERNAL_SECRET`, `REVALIDATE_SECRET`, SMTP, R2, kho sao lưu, Telegram, Google, khóa SSH deploy, khóa `age`, chứng chỉ Data Protection. Chỉ ghi tên biến, không ghi giá trị.
+3. **Thu hồi phiên** bằng lệnh ở mục 1.4. Ghi rõ xoay chứng chỉ Data Protection **không** làm hết phiên cũ, và không được xóa bộ khóa vì mất mã TOTP.
+4. **Nhân viên nghỉ việc hoặc mất máy.**
+5. **Lộ dữ liệu khách:** lưu bằng chứng, danh sách khách bị ảnh hưởng, và mốc hỏi tư vấn pháp lý. Không tự kết luận nghĩa vụ pháp lý.
+
+**Nghiệm thu:** diễn tập đổi mật khẩu `tp_app` trên máy thử theo đúng từng bước.
+
+### 6.7 Theo dõi và bảo trì · P2, P3
+
+- **Log không mất khi deploy** (P2, ❓Q9): đổi sang `journald` có giới hạn dung lượng. Kiểm log cũ còn đọc được sau `reapply`. Không bật access log của Caddy, vì địa chỉ link đánh giá có mã.
+- **SSH** (P3): `check_host` trong `remote-release.sh` in cảnh báo khi thiếu `/etc/teapremium/ssh-locked`.
+- **Thư viện npm** (P3): thêm `pnpm audit --prod --audit-level high` vào đường phát hành. Owner bật Dependabot security updates trong cài đặt GitHub.
+- **Dọn dữ liệu cũ** (❓Q10): ghi `DataRetention__DeletionEnabled` vào file mẫu cấu hình và hướng dẫn, mặc định tắt. Trước khi bật, chạy chế độ đếm và đưa Owner xem số dòng.
+
+---
+
+## Gói 7. Kho
+
+Đã soát tồn kho, sổ kho, phiếu nhập, điều chỉnh, kiểm kê, nhập tồn đầu kỳ và sửa giá vốn. Không thấy lỗ hổng. Ba việc dưới đây là gia cố thêm.
+
+### 7.1 Điều chỉnh kho bắt buộc có mã chống ghi trùng · P3 · ❓Q15
+
+`POST /api/v1/admin/inventory/adjustments` đang nhận `Idempotency-Key` tùy chọn (`KeyOptional: true`). Trang quản trị luôn gửi mã, nhưng công cụ khác gọi API mà quên thì gửi lại có thể trừ kho hai lần.
+
+**File:** `backend/src/TeaPremium.Api/Inventory/InventoryDocumentEndpoints.cs`
+
+**Làm:** bỏ `KeyOptional`, đặt `Required = true` trong mô tả OpenAPI như phiếu nhập và sửa giá vốn. Tìm mọi chỗ gọi API này trong `apps/admin` và `tests/` để chắc đều gửi mã. Thêm `[idem]` vào dòng API này trong `docs/spec/05-api.md`.
+
+**Test** (`InventoryApiTests.cs`): thiếu mã bị từ chối và không ghi sổ kho; cùng mã gửi hai lần chỉ trừ một lần; cùng mã khác nội dung bị từ chối.
+
+### 7.2 Chủ shop thấy các lần giảm kho bằng tay · P3 · ❓Q13
+
+Nhân viên có `inventory.write` được giảm tồn và báo vỡ hỏng, đúng `BR-INV-08`. Mỗi lần có lý do và tên người làm trong sổ kho, nhưng chủ shop phải tự mở từng mặt hàng mới biết.
+
+**File:** tin tổng hợp sáng, phần dựng nội dung ở `backend/src/TeaPremium.Application/Notifications/NotificationTemplates.cs`.
+
+**Làm:** thêm một dòng vào tin tổng hợp: hôm qua có bao nhiêu lần điều chỉnh giảm và vỡ hỏng, tổng số chiếc, trong đó bao nhiêu món độc bản. Liệt kê tối đa 5 SKU nhiều nhất. Tính ngày theo giờ Việt Nam. Không ghi giá vốn vào tin. Không có lần nào thì bỏ dòng này.
+
+**Test:** đúng số ở ranh giới 0 giờ Việt Nam; kiểm kê và xuất hàng theo đơn không bị đếm; tin không có giá vốn; quá 5 SKU thì ghi "và N mã khác".
+
+### 7.3 Màn Cảnh báo kho hiện lệch số đang giữ · P3 · ❓Q14
+
+Job đêm `ReconcileInventory` đã kiểm cả tồn và số đang giữ, tin Telegram cũng ghi cả hai. Màn Cảnh báo kho mới hiện lệch tồn.
+
+**File:** `backend/src/TeaPremium.Infrastructure/Inventory/EfInventoryQueries.cs` (`AlertsAsync`), màn cảnh báo trong `apps/admin/src/components/inventory/`.
+
+**Làm:** thêm vào kết quả các mặt hàng có tổng giữ hàng đang hoạt động khác `reserved`, trả cả hai số. Màn hình ghi rõ loại lệch: "Lệch tồn" hoặc "Lệch số đang giữ". Chỉ báo, không tự sửa số.
+
+**Test:** tạo lệch số giữ trong database thử thì hiện đúng một dòng; hết lệch thì mất; người thiếu `inventory.write` vẫn không xem được; kết quả không có trường giá vốn.
+
+### 7.4 Bảng kiểm quyền kho
+
+Thêm một test bảng chạy qua **mọi** API kho với ba vai trò và một người chưa đăng nhập, so với bảng dưới. Mục đích là giữ nguyên những gì đang đúng.
+
+| API | Cần quyền |
+|---|---|
+| Xem tồn | `inventory.read`; thiếu `inventory.write` chỉ thấy còn hay hết |
+| Sổ kho, cảnh báo | `inventory.read` và `inventory.write` |
+| Phiếu nhập, kiểm kê | `inventory.write` |
+| Điều chỉnh giảm, vỡ hỏng | `inventory.write` |
+| Điều chỉnh tăng, duyệt kiểm kê | thêm `inventory.approve` |
+| Nhập tồn đầu kỳ | `inventory.approve` |
+| Sửa giá vốn | `inventory.approve` và `costs.read` |
+| Mọi trường giá vốn trong câu trả lời | chỉ có khi có `costs.read` |
+
+---
+
+## 5. Những phần đang tốt, không được làm yếu đi
+
+- Mọi API quản trị có kiểm quyền; giá vốn bị ẩn khi thiếu `costs.read`; owner ở Production phải có TOTP; luôn còn ít nhất một owner.
+- Giá, giảm giá và tổng tiền tính ở máy chủ, có khóa dòng và so tổng tiền khách thấy.
+- Chống ghi trùng gắn với người gọi và nội dung yêu cầu; thanh toán, hoàn tiền, đối soát đều khóa đơn trước.
+- HTML từ Admin qua danh sách thẻ cho phép; chữ của khách luôn hiện dạng văn bản; JSON-LD, email và phiếu giao hàng đều mã hóa ký tự.
+- Bucket công khai và riêng tư tách nhau; ảnh được giải mã kiểm tra trước khi lưu; bằng chứng đổi trả chỉ mở bằng link 10 phút.
+- Kho: khóa tồn trước khi đọc, ghi sổ và đổi tồn trong cùng transaction; nhập tồn đầu kỳ chỉ ghi khi đã chạy thử đúng tệp, đúng người, trong 30 phút; đọc file CSV và Excel có giới hạn dung lượng, từ chối macro.
+- Chỉ Caddy mở cổng; database ở mạng nội bộ; ba tài khoản database quyền khác nhau; bảng nhật ký và sổ kho chỉ thêm.
+- Sao lưu được mã hóa trước khi ghi đĩa, khóa giải mã không nằm trên máy chủ.
+- Action trong CI ghim theo SHA; SSH deploy chỉ chạy được một lệnh cố định.
+
+## 6. Thế nào là xong một gói
+
+1. Mỗi mục có test đỏ trước, xanh sau, đúng danh sách ở mục đó.
+2. `./scripts/verify-linux.ps1 -Mode full -Manifest <manifest>` ra `RESULT=PASS`. Gói 1, 2, 3, 5, 7 chạy thêm `-Mode e2e`.
+3. Có migration thì đã thử Up, Down, Up trên dữ liệu có sẵn.
+4. Người soát độc lập cho `PASS` trên đúng manifest đó.
+5. Mô tả PR ghi: mục đã làm, câu trả lời của Owner, phần chưa kiểm được (`NOT_RUN`). Không mô tả cách khai thác.
+
+## 7. Phạm vi đã soát
+
+- **Đã đọc:** đăng nhập, phân quyền, tài khoản khách, kho, đặt hàng, thanh toán, đánh giá, ảnh, web, admin, hạ tầng, CI, sao lưu.
+- **`NOT_RUN`:** chưa chạy thử tấn công, chưa đo tải.
+- **Chưa kiểm được:** cài đặt GitHub, Cloudflare, R2, kho sao lưu và máy chủ thật.
+- **Chưa đọc kỹ:** phần lớn màn hình Admin, phần ghi dữ liệu của import sản phẩm và khách, truy vấn báo cáo lãi lỗ, script hỗ trợ trong `scripts/`.
+- **Đã sửa sẵn trong PR #113, không làm lại:** chuyển hướng sau đăng nhập, địa chỉ khách sau Caddy, CSP của Admin, giới hạn đổi mật khẩu và báo giá, gom IPv6 theo `/64`, voucher thưởng gửi tới email đã xác minh, tự giới thiệu sau khi gộp hồ sơ, nhật ký 404 bị đầy.
