@@ -8761,6 +8761,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/inventory/{variantId}/purchase-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Purchase price history of one variant, newest first: receipts and opening balances with quantity, yuan price, rate and đồng cost (BR-INV-15). */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                };
+                header?: never;
+                path: {
+                    variantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogPageOfPurchaseHistoryItem"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/inventory/adjustments": {
         parameters: {
             query?: never;
@@ -9201,6 +9278,241 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Stock report of one period: totals compared with the period before, chart steps, and lines by product, product type or main category. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
+        get: {
+            parameters: {
+                query?: {
+                    categoryId?: string;
+                    date?: string;
+                    descending?: boolean;
+                    from?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    period?: "day" | "week" | "month" | "quarter" | "year" | "custom";
+                    q?: string;
+                    show?: "all" | "in_stock" | "out_of_stock" | "discrepancy" | "missing_cost";
+                    sort?: "name" | "closing" | "value" | "received" | "sold" | "discrepancy" | "margin";
+                    to?: string;
+                    typeId?: string;
+                    uncategorized?: boolean;
+                    view?: "product" | "type" | "category";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StockReportView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/report/discrepancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Stocktakes and hand adjustments that changed stock in the period, newest first. The show filter does not apply. Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
+        get: {
+            parameters: {
+                query?: {
+                    categoryId?: string;
+                    date?: string;
+                    from?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    period?: "day" | "week" | "month" | "quarter" | "year" | "custom";
+                    q?: string;
+                    show?: "all" | "in_stock" | "out_of_stock" | "discrepancy" | "missing_cost";
+                    to?: string;
+                    typeId?: string;
+                    uncategorized?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogPageOfStockDiscrepancy"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/report/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The stock report as an Excel file with the same period and filters: overview, by product, type and category, discrepancies, and receipts with yuan price and rate. At most 50,000 rows and 32 MiB (422 export_limit_exceeded). Requires inventory.read and costs.read. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. */
+        get: {
+            parameters: {
+                query?: {
+                    categoryId?: string;
+                    date?: string;
+                    from?: string;
+                    period?: "day" | "week" | "month" | "quarter" | "year" | "custom";
+                    q?: string;
+                    show?: "all" | "in_stock" | "out_of_stock" | "discrepancy" | "missing_cost";
+                    to?: string;
+                    typeId?: string;
+                    uncategorized?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15411,6 +15723,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/receipts/latest-exchange-rate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Rate of the newest yuan receipt that was not cancelled, as a suggestion for a new one (BR-INV-15). Fields are null when there is none. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LatestExchangeRate"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/redirects": {
         parameters: {
             query?: never;
@@ -15892,6 +16276,84 @@ export interface paths {
                 };
                 /** @description Forbidden */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/finance-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every finance report of one period in a single Excel (.xlsx) file (BR-FIN-09), read in one read-only RepeatableRead snapshot by the same queries as the screens. Period: day, week (from Monday), month, quarter or year containing date, or custom with from and to included; Vietnam calendar. Requires finance.read and costs.read (fail-closed). No customer data; expense descriptions are included as typed. At most 50,000 rows and 32 MiB (422 export_limit_exceeded). */
+        get: {
+            parameters: {
+                query?: {
+                    date?: string;
+                    from?: string;
+                    includeBackfilled?: boolean;
+                    period?: "day" | "week" | "month" | "quarter" | "year" | "custom";
+                    to?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -23689,8 +24151,35 @@ export interface components {
             /** Format: int64 */
             totalItems: number | string;
         };
+        CatalogPageOfPurchaseHistoryItem: {
+            items: components["schemas"]["PurchaseHistoryItem"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int64 */
+            totalItems: number | string;
+        };
         CatalogPageOfReceiptSummary: {
             items: components["schemas"]["ReceiptSummary"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int64 */
+            totalItems: number | string;
+        };
+        CatalogPageOfStockDiscrepancy: {
+            items: components["schemas"]["StockDiscrepancy"][];
+            /** Format: int32 */
+            page: number | string;
+            /** Format: int32 */
+            pageSize: number | string;
+            /** Format: int64 */
+            totalItems: number | string;
+        };
+        CatalogPageOfStockReportItem: {
+            items: components["schemas"]["StockReportItem"][];
             /** Format: int32 */
             page: number | string;
             /** Format: int32 */
@@ -24103,19 +24592,27 @@ export interface components {
             quantity: number;
         };
         CostCorrectionPreviewRequest: {
+            /** Format: double */
+            exchangeRate?: null | number;
             /** Format: uuid */
             movementId: string;
+            /** Format: double */
+            unitCostCny?: null | number;
             /** Format: int64 */
-            unitCostVnd: number;
+            unitCostVnd?: null | number;
         };
         CostCorrectionRequest: {
+            /** Format: double */
+            exchangeRate?: null | number;
             /** Format: int64 */
             expectedUnitCostVnd: number;
             /** Format: uuid */
             movementId: string;
             reason: string;
+            /** Format: double */
+            unitCostCny?: null | number;
             /** Format: int64 */
-            unitCostVnd: number;
+            unitCostVnd?: null | number;
         };
         CostCorrectionView: {
             /** Format: uuid */
@@ -24131,6 +24628,10 @@ export interface components {
             /** Format: uuid */
             movementId: string;
             movementType: string;
+            /** Format: double */
+            newExchangeRate?: null | number | string;
+            /** Format: double */
+            newUnitCostCny?: null | number | string;
             /** Format: int64 */
             newUnitCostVnd: number;
             /** Format: date-time */
@@ -24311,12 +24812,18 @@ export interface components {
         CreateReceiptLineRequest: {
             /** Format: int32 */
             quantity: number;
+            /** Format: double */
+            unitCostCny?: null | number;
             /** Format: int64 */
-            unitCostVnd: number;
+            unitCostVnd?: null | number;
             /** Format: uuid */
             variantId: string;
         };
         CreateReceiptRequest: {
+            /** @enum {string} */
+            currency?: "VND" | "CNY";
+            /** Format: double */
+            exchangeRate?: null | number;
             lines?: components["schemas"]["CreateReceiptLineRequest"][];
             note?: null | string;
             /** Format: date-time */
@@ -25037,12 +25544,18 @@ export interface components {
         EditReceiptLineRequest: {
             /** Format: int32 */
             quantity: number;
+            /** Format: double */
+            unitCostCny?: null | number;
             /** Format: int64 */
             unitCostVnd?: null | number;
             /** Format: uuid */
             variantId: string;
         };
         EditReceiptRequest: {
+            /** @enum {string} */
+            currency?: "VND" | "CNY";
+            /** Format: double */
+            exchangeRate?: null | number;
             lines?: components["schemas"]["EditReceiptLineRequest"][];
             note?: null | string;
             /** Format: date-time */
@@ -25239,6 +25752,7 @@ export interface components {
             available?: null | number | string;
             /** Format: int64 */
             avgCostVnd?: null | number | string;
+            lastPurchase?: null | components["schemas"]["PurchasePrice"];
             lowStock?: null | boolean;
             /** Format: int32 */
             onHand?: null | number | string;
@@ -25386,6 +25900,13 @@ export interface components {
             message: string;
             /** Format: int32 */
             minimumCount: number | string;
+        };
+        LatestExchangeRate: {
+            /** Format: date-time */
+            createdAt: null | string;
+            /** Format: double */
+            exchangeRate: null | number | string;
+            receiptCode: null | string;
         };
         LoginRequest: {
             email: string;
@@ -26382,6 +26903,41 @@ export interface components {
             openingHours: null | string;
             zaloUrl: null | string;
         };
+        PurchaseHistoryItem: {
+            /** Format: double */
+            correctedExchangeRate: null | number | string;
+            /** Format: double */
+            correctedUnitCostCny: null | number | string;
+            /** Format: int64 */
+            correctedUnitCostVnd: null | number | string;
+            /** Format: double */
+            exchangeRate: null | number | string;
+            /** Format: uuid */
+            movementId: string;
+            movementType: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: int32 */
+            quantity: number;
+            receiptCode: null | string;
+            /** Format: uuid */
+            receiptId: null | string;
+            supplierName: null | string;
+            /** Format: double */
+            unitCostCny: null | number | string;
+            /** Format: int64 */
+            unitCostVnd: null | number | string;
+        };
+        PurchasePrice: {
+            /** Format: double */
+            exchangeRate: null | number | string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: double */
+            unitCostCny: null | number | string;
+            /** Format: int64 */
+            unitCostVnd: number;
+        };
         PutCampaignProductsRequest: {
             productIds: null | string[];
             rowVersion?: null | string;
@@ -26414,6 +26970,8 @@ export interface components {
             /** Format: int32 */
             quantity: number | string;
             sku?: null | string;
+            /** Format: double */
+            unitCostCny?: null | number | string;
             /** Format: int64 */
             unitCostVnd?: null | number | string;
             /** Format: uuid */
@@ -26432,6 +26990,10 @@ export interface components {
             createdAt: string;
             /** Format: uuid */
             createdBy: string;
+            /** @default VND */
+            currency: string;
+            /** Format: double */
+            exchangeRate?: null | number | string;
             /** Format: uuid */
             id: string;
             note: null | string;
@@ -26867,6 +27429,157 @@ export interface components {
             roles: string[];
             rowVersion: string;
             totpEnabled: boolean;
+        };
+        StockDiscrepancy: {
+            actorName: null | string;
+            /** Format: int32 */
+            countedQuantity: number;
+            /** Format: int32 */
+            delta: number;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: date-time */
+            occurredAt: string;
+            productName: string;
+            reason: null | string;
+            sku: string;
+            stocktakeCode: null | string;
+            /** Format: uuid */
+            stocktakeId: null | string;
+            /** Format: int32 */
+            systemQuantity: number;
+            /** Format: int64 */
+            unitCostVnd: null | number | string;
+            /** Format: int64 */
+            valueVnd: number;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+        };
+        StockFigures: {
+            /** Format: int64 */
+            closingQuantity: number;
+            /** Format: int64 */
+            closingValueVnd: number;
+            /** Format: int64 */
+            damagedQuantity: number;
+            /** Format: int64 */
+            damagedVnd: number;
+            /** Format: int64 */
+            missingCostCount: number;
+            /** Format: int64 */
+            openingImportQuantity: number;
+            /** Format: int64 */
+            openingImportVnd: number;
+            /** Format: int64 */
+            openingQuantity: number;
+            /** Format: int64 */
+            openingValueVnd: number;
+            /** Format: double */
+            receivedCny: number;
+            /** Format: int64 */
+            receivedQuantity: number;
+            /** Format: int64 */
+            receivedVnd: number;
+            /** Format: int64 */
+            replacementQuantity: number;
+            /** Format: int64 */
+            returnedQuantity: number;
+            /** Format: int64 */
+            returnedVnd: number;
+            /** Format: int64 */
+            revaluationVnd: number;
+            /** Format: int64 */
+            shortageQuantity: number;
+            /** Format: int64 */
+            shortageVnd: number;
+            /** Format: int64 */
+            soldCostVnd: number;
+            /** Format: int64 */
+            soldQuantity: number;
+            /** Format: int64 */
+            surplusQuantity: number;
+            /** Format: int64 */
+            surplusVnd: number;
+        };
+        StockReportItem: {
+            /** Format: int64 */
+            avgCostVnd: null | number | string;
+            categoryName: null | string;
+            /** Format: int64 */
+            expectedProfitVnd: number;
+            figures: components["schemas"]["StockFigures"];
+            /** Format: uuid */
+            id: null | string;
+            /** Format: date-time */
+            lastPurchaseAt: null | string;
+            /** Format: double */
+            lastPurchaseCny: null | number | string;
+            /** Format: double */
+            lastPurchaseRate: null | number | string;
+            /** Format: int64 */
+            lastPurchaseVnd: null | number | string;
+            /** Format: double */
+            marginPercent: null | number | string;
+            /** Format: int64 */
+            marginVnd: null | number | string;
+            name: string;
+            /** Format: int64 */
+            priceVnd: null | number | string;
+            /** Format: uuid */
+            productId: null | string;
+            sku: null | string;
+            typeName: null | string;
+            /** Format: int32 */
+            variantCount: number;
+            variantName: null | string;
+        };
+        StockReportMismatch: {
+            kind: string;
+            /** Format: int64 */
+            ledgerQuantity: number;
+            /** Format: int32 */
+            onHand: number;
+            productName: string;
+            sku: string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+        };
+        StockReportStep: {
+            /** Format: int64 */
+            closingQuantity: null | number | string;
+            /** Format: int64 */
+            closingValueVnd: null | number | string;
+            /** Format: date */
+            from: string;
+            /** Format: int64 */
+            receivedQuantity: number;
+            /** Format: int64 */
+            soldQuantity: number;
+            /** Format: date */
+            to: string;
+        };
+        StockReportView: {
+            current: components["schemas"]["StockFigures"];
+            /** Format: date */
+            from: string;
+            /** Format: date-time */
+            generatedAt: string;
+            isOpen: boolean;
+            items: components["schemas"]["CatalogPageOfStockReportItem"];
+            mismatches: components["schemas"]["StockReportMismatch"][];
+            /** Format: int32 */
+            mismatchTotal: number;
+            period: string;
+            previous: components["schemas"]["StockFigures"];
+            /** Format: date */
+            previousFrom: string;
+            steps: components["schemas"]["StockReportStep"][];
+            /** Format: date */
+            to: string;
+            view: string;
         };
         StocktakeLineView: {
             /** Format: date-time */

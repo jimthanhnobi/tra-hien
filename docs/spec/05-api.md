@@ -190,14 +190,17 @@ Upload/complete tuân 02 §5.10/schema: ảnh ≤15 MiB, evidence mp4/quicktime 
 | GET | `admin/inventory?q=&status=low\|out\|in&type=` (DTO theo quyền bên dưới) | `inventory.read` |
 | GET | `admin/inventory/alerts?limit=` (tồn thấp, lệch đối soát sổ kho, số `InventoryAlert` dead; không trả giá vốn) | `inventory.read` + `inventory.write` |
 | GET | `admin/inventory/{variantId}/movements?type=&from=&to=` | `inventory.read` + `inventory.write`; giá vốn cần `costs.read` |
-| POST | `admin/inventory/opening-import?dryRun=` (file `sku, quantity, unit_cost_vnd`) | `inventory.approve` |
-| GET/POST/PATCH | `admin/receipts[/{id}]`; POST `.../{id}/post` **[idem]**; POST `.../{id}/cancel` (chỉ draft) | `inventory.write` |
+| POST | `admin/inventory/opening-import?dryRun=` (file `sku, quantity, unit_cost_vnd`, tùy chọn `unit_cost_cny, exchange_rate`) | `inventory.approve` |
+| GET | `admin/inventory/{variantId}/purchase-prices` (lịch sử giá nhập, BR-INV-15, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read` |
+| GET | `admin/inventory/report?period=day\|week\|month\|quarter\|year\|custom&date=&from=&to=&view=product\|type\|category&q=&typeId=&categoryId=&uncategorized=&show=&sort=&descending=`; `.../report/discrepancies`; `.../report/export` (xlsx, BR-INV-16, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read`, `no-store` |
+| GET/POST/PATCH | `admin/receipts[/{id}]`; POST `.../{id}/post` **[idem]**; POST `.../{id}/cancel` (chỉ draft). Phiếu nhận `currency=VND\|CNY`, `exchangeRate`; dòng nhận `unitCostVnd` (phiếu VND) hoặc `unitCostCny` (phiếu tệ), BR-INV-15 | `inventory.write` |
+| GET | `admin/receipts/latest-exchange-rate` (tỷ giá gợi ý, *Owner-approved 2026-12-25*) | `inventory.write` + `costs.read` |
 | POST | `admin/inventory/adjustments` `{variantId, quantityDelta, type: adjustment\|damage, reason}` | `inventory.write` (tăng: `inventory.approve`) |
-| POST | `admin/inventory/cost-corrections/preview` `{movementId, unitCostVnd}` (không ghi gì); POST `admin/inventory/cost-corrections` **[idem]** `{movementId, expectedUnitCostVnd, unitCostVnd, reason}` (BR-INV-14, *Owner-approved 2026-12-24*) | `inventory.approve` + `costs.read` |
+| POST | `admin/inventory/cost-corrections/preview` `{movementId, unitCostVnd}` (không ghi gì); POST `admin/inventory/cost-corrections` **[idem]** `{movementId, expectedUnitCostVnd, unitCostVnd, reason}` (BR-INV-14, *Owner-approved 2026-12-24*); thay `unitCostVnd` bằng `unitCostCny` + `exchangeRate` khi gõ giá tệ (BR-INV-15) | `inventory.approve` + `costs.read` |
 | GET | `admin/inventory/{variantId}/cost-corrections` (mới nhất trước) | `inventory.approve` + `costs.read` |
 | GET/POST | `admin/stocktakes[/{id}]`; PUT `.../{id}/lines/{variantId}` `{countedQty}`; POST `.../{id}/submit`, `.../{id}/approve`, `.../{id}/cancel` | `inventory.write`; approve: `inventory.approve` |
 
-Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy availability in_stock/out_of_stock, không low/onHand/reserved/available/giá vốn/movements. Filter/response lồng nhau/export không được tiết lộ mức low hoặc số lượng gián tiếp. Inventory.write được số lượng/movements, giá vốn vẫn cần costs.read. Kiểm JSON/403 theo permission, không chỉ ẩn UI/không hardcode role.
+Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy availability in_stock/out_of_stock, không low/onHand/reserved/available/giá vốn/movements. Filter/response lồng nhau/export không được tiết lộ mức low hoặc số lượng gián tiếp. Inventory.write được số lượng/movements, giá vốn vẫn cần costs.read. Người có inventory.read + costs.read xem được báo cáo kho và lịch sử giá nhập, gồm số lượng (BR-INV-16). Kiểm JSON/403 theo permission, không chỉ ẩn UI/không hardcode role.
 
 ### 4.4 Đơn hàng, thanh toán, giao hàng, đổi trả
 | Method | Path | Quyền |
@@ -306,6 +309,7 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | GET | `admin/reports/products?from=&to=&groupBy=product\|type\|material\|artisan&sortBy=revenue\|quantity\|profit&includeBackfilled=&page=&pageSize=` (kỳ nửa mở `[from, to)` giờ VN; Largest Remainder tie-break `order_lines.id ASC`; `NULL` material/artisan → `"Chưa phân loại"`; kèm `completeness` `BR-FIN-03`) | `finance.read` + `costs.read` |
 | GET | `admin/reports/slow-stock?days=90&page=&pageSize=` (`days` ∈ `1..3650`; lọc `on_hand > 0` và `COALESCE(last_sale_at, last_inbound_at, variant.created_at) <= cutoff(days)`; giữ cả variant `inactive`; trả `inventoryValueVnd` + `missingAvgCostCount`) | `finance.read` + `costs.read` |
 | GET | `admin/reports/customers?from=&to=&includeBackfilled=` (kỳ nửa mở `[from, to)` giờ VN; phân hoạch loại trừ `new + returning == activeCustomers` theo `BR-RET-04` + `had_legacy_purchase`; tỷ lệ mua lại & AOV; 0 PII, 0 giá vốn) | `finance.read` |
+| GET | `admin/reports/finance-export?period=day\|week\|month\|quarter\|year\|custom&date=&from=&to=&includeBackfilled=` (xlsx toàn bộ báo cáo tài chính của kỳ, BR-FIN-09, *Owner-approved 2026-12-25*; khoảng tự chọn gồm cả ngày `to`) | `finance.read` + `costs.read`, `no-store` |
 | GET | `admin/reports/revenue-export?year=&month=&includeBackfilled=` (xlsx; `year` bắt buộc `2000..2100`, `month` tùy chọn `1..12` — bỏ trống để xuất cả năm; kèm cột `Ngày thu tiền` `Q6`, sheet `"Hoàn tiền phát sinh trong kỳ cho đơn kỳ trước"` đối soát 100% `P&L.NR`, ghi chú `BR-FIN-08`, chống Formula Injection, giới hạn `50.000` dòng / `32 MiB`, 0 PII, 0 `audit_logs`) | `finance.read` |
 | GET | `admin/dashboard` (FR-FIN-08; field tiền chỉ trả khi `finance.read`) | đăng nhập |
 | GET | `admin/system/outbox?status=dead` · POST `.../{id}/retry` | owner |

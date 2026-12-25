@@ -84,6 +84,8 @@ Quyền chi tiết ở `02-architecture.md §7`. Một người có thể có nh
 - **FR-INV-06** Lịch sử biến động theo variant (sổ kho), lọc theo loại/ngày.
 - **FR-INV-07** Cảnh báo tồn thấp theo ngưỡng của từng variant.
 - **FR-INV-08** Giữ hàng tự động khi có đơn, nhả hàng khi hủy/hết hạn (BR-INV).
+- **FR-INV-09** Nhập giá bằng tệ: phiếu nhập chọn tệ hoặc VND, phiếu tệ có một tỷ giá tự gõ; giá vốn = giá tệ × tỷ giá; lưu cả giá tệ, tỷ giá và giá VND; xem lịch sử giá nhập của từng sản phẩm (BR-INV-15, *Owner-approved 2026-12-25*).
+- **FR-INV-10** Báo cáo kho theo ngày, tuần, tháng, quý, năm và khoảng tự chọn; xem theo sản phẩm, loại, danh mục; tồn lệch, giá vốn, giá bán; xuất Excel (BR-INV-16, *Owner-approved 2026-12-25*).
 
 ### 4.4 PRC — Giá và khuyến mãi
 
@@ -184,6 +186,7 @@ Quyền chi tiết ở `02-architecture.md §7`. Một người có thể có nh
 - **FR-FIN-06** Báo cáo khách: khách mới, khách quay lại, tỷ lệ mua lại, giá trị đơn trung bình.
 - **FR-FIN-07** Báo cáo doanh thu năm/tháng xuất Excel phục vụ kê khai thuế hộ kinh doanh.
 - **FR-FIN-08** Dashboard tổng quan: đơn chờ xử lý, chờ thanh toán, chờ đối soát, tồn thấp, hẹn chăm sóc hôm nay, doanh thu tháng.
+- **FR-FIN-09** Mọi báo cáo tài chính xem theo ngày, tuần, tháng, quý, năm và khoảng tự chọn; xuất toàn bộ báo cáo của kỳ đang xem ra một file Excel (BR-FIN-09, *Owner-approved 2026-12-25*).
 
 ### 4.14 PLT — Nền tảng
 
