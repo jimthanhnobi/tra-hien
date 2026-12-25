@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Controller, useForm, type UseFormReturn } from "react-hook-form";
+import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Globe, Loader2 } from "lucide-react";
@@ -72,6 +72,9 @@ const FULL_WIDTH_FIELDS = new Set([
   "googleProductCategory"
 ]);
 
+/** Archiving one of these after it was public sends its old links to the list page. */
+const ARCHIVE_LIST: Partial<Record<string, string>> = { materials: "chất liệu", artisans: "nghệ nhân" };
+
 export function CatalogForm({
   fields,
   initial,
@@ -111,6 +114,12 @@ export function CatalogForm({
 }) {
   const schema = useMemo(() => formSchema(fields, kind, row), [fields, kind, row]);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: initial });
+  const status = useWatch({ control: form.control, name: "status" });
+  const list = ARCHIVE_LIST[kind];
+  const archiveHint =
+    list && row?.firstPublishedAt && status === "archived"
+      ? `Trang này không còn mở được, khách bấm link cũ sẽ được đưa về trang danh sách ${list}. Xuất bản lại thì trang mở lại, nhưng các link cũ hơn của trang vẫn về trang danh sách.`
+      : undefined;
   const mutation = useMutation({ mutationFn: onSave });
   const [error, setError] = useState<unknown>();
   const [conflict, setConflict] = useState(false);
@@ -155,8 +164,9 @@ export function CatalogForm({
     const rawMessage = errors[f.name]?.message;
     const fieldError = typeof rawMessage === "string" ? rawMessage : undefined;
     const id = `catalog-${f.name}`;
+    const hint = (f.name === "status" && archiveHint) || f.hint;
     const describedBy =
-      [f.hint && `${id}-hint`, fieldError && `${id}-error`].filter(Boolean).join(" ") || undefined;
+      [hint && `${id}-hint`, fieldError && `${id}-error`].filter(Boolean).join(" ") || undefined;
 
     if (f.type === "checkbox") {
       return (
@@ -200,7 +210,7 @@ export function CatalogForm({
         id={id}
         label={f.label}
         required={f.required}
-        hint={f.hint}
+        hint={hint}
         error={fieldError}
         className={spanFull ? "sm:col-span-2" : undefined}
       >

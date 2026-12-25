@@ -330,6 +330,21 @@ test("P1-11 unchanged rich content and JSON are omitted; public-only media picke
   expect(body.portraitMediaId).toBe(mediaId); expect(body).not.toHaveProperty("bioHtml"); expect(body).not.toHaveProperty("bioJson");
 });
 
+for (const [resource, name, list] of [["artisans", "Chu Bân", "nghệ nhân"], ["materials", "Tử nê", "chất liệu"]] as const) {
+  test(`archiving a published entry of ${resource} says where its old links go`, async ({ page }) => {
+    const published = taxonomy(name, { status: "published", firstPublishedAt: "2026-12-01T00:00:00Z", ...(resource === "materials" ? { kind: "clay" } : {}) });
+    await backend(page, { records: { [resource]: [published] } });
+    await page.goto(`/catalog/${resource}`);
+    await page.getByRole("button", { name: `Chỉnh sửa ${name}` }).click();
+    const modal = getModal(page, name), told = modal.getByText(`về trang danh sách ${list}`);
+    await expect(modal.getByRole("combobox", { name: /Trạng thái/ })).toBeVisible();
+    await expect(told).toHaveCount(0);
+    await selectCustomOption(modal, /Trạng thái/, "archived");
+    await expect(told).toBeVisible();
+    await expect(told).toContainText("các link cũ hơn của trang vẫn về trang danh sách");
+  });
+}
+
 test("BR-CAT-06 unused material needs one confirmation", async ({ page }) => {
   const api = await backend(page); await page.goto("/catalog/materials");
   await page.getByRole("button", { name: /^Xóa .*Tử nê/ }).first().click();
