@@ -16,13 +16,29 @@ const STORE_PORT = Number(process.env.LHCI_STORE_PORT ?? "3102");
 const MOCK_BASE = `http://127.0.0.1:${MOCK_PORT}`;
 const STORE_BASE = `http://127.0.0.1:${STORE_PORT}`;
 const REVALIDATE_SECRET = "test-revalidate-secret-lhci";
-const JS_GZIP_BUDGET_BYTES = 150 * 1024; // BR-SEO-86: <= 150 KB gzip first-load JS per page
+const JS_GZIP_BUDGET_BYTES = 150 * 1024; // BR-SEO-86: <= 150 KB gzip first-load JS per public page
+const TRANSACTION_JS_GZIP_BUDGET_BYTES = 170 * 1024; // BR-SEO-86: cart, checkout, order and account pages
 
 const TARGET_PATHS = [
   "/",
   "/danh-muc/am-tu-sa",
   "/san-pham/am-van-lo-chu-ne",
   "/kien-thuc/cach-khai-am-tu-sa"
+];
+
+// Noindex pages, so Lighthouse does not score them; only their first-load JS is measured (GAP-JS-BUDGET-01).
+const CONFIRMED_ORDER = "TH261205-7001";
+const TRANSACTION_PATHS = [
+  "/gio-hang",
+  "/thanh-toan",
+  `/dat-hang-thanh-cong/${CONFIRMED_ORDER}`,
+  "/tra-cuu-don",
+  "/tai-khoan/dang-nhap",
+  "/tai-khoan/quen-mat-khau",
+  "/tai-khoan/dat-lai-mat-khau",
+  "/tai-khoan/hoan-tat-ho-so",
+  "/tai-khoan/xac-minh-email",
+  "/tai-khoan"
 ];
 
 // BR-SEO-85 / AC-P3-08 require 0.85 on every page. GAP-DEPLOY-04: the Owner accepted 0.75 for the
@@ -230,6 +246,79 @@ function verifyJsBudgetAndZeroExternalFonts(lhciDir) {
   }
 }
 
+/** Same rule as for the scored pages: every script of the first load, gzipped from the build, each file once. */
+async function verifyTransactionJsBudget(chromePath) {
+  const { chromium } = require("@playwright/test");
+  const distDir = path.join(storeRoot, process.env.STORE_TEST_DIST_DIR ?? ".next");
+  const browser = await chromium.launch({ executablePath: chromePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+  const failures = [];
+  try {
+    const context = await browser.newContext({ baseURL: STORE_BASE, viewport: { width: 412, height: 823 } });
+    // A cart with one line, a signed-in customer and an order waiting for a transfer: the pages at their heaviest.
+    const { token } = await (await context.request.get("/api/v1/store/auth/csrf")).json();
+    const headers = { "X-CSRF-TOKEN": token };
+    const put = await context.request.put("/api/v1/store/cart/items/11111111-1111-4111-8111-111111111101", { headers, data: { quantity: 1 } });
+    if (!put.ok()) throw new Error(`Cart setup returned HTTP ${put.status()}`);
+    await context.addInitScript((code) => {
+      window.sessionStorage.setItem(
+        `tp_order_confirm:${code}`,
+        JSON.stringify({
+          orderCode: code,
+          status: "pending",
+          totalVnd: 3500000,
+          paymentMethod: "bank_transfer",
+          createdAtIso: "2026-12-05T15:00:00Z",
+          items: [],
+          paymentInstructions: {
+            bankName: "Vietcombank",
+            accountNumber: "0123456789",
+            accountName: "TRA HIEN",
+            amountVnd: 3500000,
+            transferContent: code,
+            vietQrPayload: `00020101021238570010A000000727${code}6304ABCD`,
+            dueAt: "2026-12-06T15:00:00Z"
+          },
+          purchaseEventSent: true
+        })
+      );
+    }, CONFIRMED_ORDER);
+
+    for (const targetPath of TRANSACTION_PATHS) {
+      if (targetPath === "/tai-khoan") {
+        const login = await context.request.post("/api/v1/account/auth/login", { headers, data: { phone: "0912345679", password: "Secret1234" } });
+        if (!login.ok()) throw new Error(`Login setup returned HTTP ${login.status()}`);
+      }
+      const page = await context.newPage();
+      const scripts = new Set();
+      page.on("request", (request) => {
+        const { origin, pathname } = new URL(request.url());
+        if (request.resourceType() === "script" && origin === STORE_BASE && pathname.startsWith("/_next/static/")) scripts.add(pathname);
+      });
+      const response = await page.goto(targetPath, { waitUntil: "networkidle" });
+      const reached = new URL(page.url()).pathname;
+      if (!response?.ok() || reached !== targetPath) {
+        failures.push(`${targetPath} answered HTTP ${response?.status()} at ${reached}`);
+      }
+      const bytes = [...scripts].reduce(
+        (sum, pathname) => sum + zlib.gzipSync(fs.readFileSync(path.join(distDir, pathname.slice("/_next/".length)))).length,
+        0
+      );
+      const kb = (bytes / 1024).toFixed(1);
+      console.log(`[lhci] ${targetPath} -> first-load JS=${kb} KB gzip (${scripts.size} chunks, limit 170.0 KB)`);
+      if (scripts.size === 0) failures.push(`No scripts were seen on ${targetPath}`);
+      if (bytes > TRANSACTION_JS_GZIP_BUDGET_BYTES) {
+        failures.push(`BR-SEO-86 JS gzip budget exceeded on ${targetPath}: ${kb} KB > 170.0 KB (${bytes} bytes)`);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  if (failures.length > 0) {
+    throw new Error(`Transaction page JS budget checks failed:\n- ${failures.join("\n- ")}`);
+  }
+}
+
 async function main() {
   const distDir = path.join(storeRoot, process.env.STORE_TEST_DIST_DIR ?? ".next");
   const buildIdPath = path.join(distDir, "BUILD_ID");
@@ -346,6 +435,7 @@ async function main() {
     });
 
     verifyJsBudgetAndZeroExternalFonts(lhciDir);
+    await verifyTransactionJsBudget(chromePath);
     console.log(
       `[lhci] LIGHTHOUSE CHECKS PASSED (AC-P3-08, BR-SEO-85..87). Product page performance limit is temporarily ${MIN_PERFORMANCE_PRODUCT} instead of ${MIN_PERFORMANCE} (GAP-DEPLOY-04).`
     );
