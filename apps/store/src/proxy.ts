@@ -8,6 +8,7 @@ import {
 } from "@/lib/seo/config";
 import { buildStoreContentSecurityPolicy, parseMediaUploadOrigin } from "@/lib/seo/csp";
 import { STORE_REQUEST_PATH_HEADER } from "@/lib/seo/not-found";
+import { isProductQrPath, PRODUCT_QR_ROBOTS, resolveProductQr } from "@/lib/product-qr";
 import { getCachedRedirect, getRedirectCacheGeneration, setCachedRedirect } from "@/lib/seo/redirect-cache";
 import { resolveApiInternalBaseUrl } from "@/lib/server-api";
 import {
@@ -141,6 +142,28 @@ async function outageAnswer(request: NextRequest, url: URL): Promise<Response | 
 }
 
 /**
+ * BR-CAT-16: a printed label goes to the current product page. Never cached or permanent, because the page
+ * behind a label may move. Anything customers may not see falls through to app/q/[code], which answers 404.
+ */
+async function openProductQr(request: NextRequest, url: URL): Promise<Response> {
+  const result = await resolveProductQr(url.pathname);
+  let response: Response;
+  if (result.kind === "found") {
+    const destination = new URL(result.path, url.origin);
+    copyTrackingParams(url.searchParams, destination.searchParams);
+    response = NextResponse.redirect(destination, 302);
+  } else if (result.kind === "unavailable") {
+    response = outageResponse(request.method === "HEAD" ? null : UNAVAILABLE_HTML, HTML);
+  } else {
+    // No request path: a mistyped label is not a broken link for the 404 report.
+    response = nextWithCleanedHeaders(request);
+  }
+  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("X-Robots-Tag", PRODUCT_QR_ROBOTS);
+  return response;
+}
+
+/**
  * Next 16 proxy (replaces middleware.ts with zero deprecation warnings):
  * 1. BR-SEO-01 / AC-P3-10: 308 permanent URL normalization (lowercase + strip trailing slash + collapse //) in 1 hop.
  * 2. BR-SEO-03: 301 permanent redirect lookup via GET /api/v1/store/redirects?path= with bounded LRU + 30s TTL cache
@@ -160,6 +183,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
 
   const rawUrl = new URL(request.url);
   const rawPathname = rawUrl.pathname;
+  if (isProductQrPath(rawPathname)) return openProductQr(request, rawUrl);
   if (shouldSkipProxyNormalization(rawPathname)) {
     return nextWithCleanedHeaders(request);
   }
