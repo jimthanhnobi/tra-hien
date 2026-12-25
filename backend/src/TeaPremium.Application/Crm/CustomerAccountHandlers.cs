@@ -4,6 +4,7 @@ using System.Text.Json;
 using TeaPremium.Application.AdministrativeData;
 using TeaPremium.Application.Cart;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Results;
@@ -18,6 +19,7 @@ public sealed class RegisterCustomerAccountHandler(
     ICustomerAccountPasswordHasher passwordHasher,
     ICustomerAccountTokenService tokenService,
     ICartMergeService cartMerge,
+    IMarketingAttributionPort marketingAttribution,
     IOutboxWriter outbox,
     IClock clock) : ICommandHandler<RegisterCustomerAccount, AccountAuthOutcome>
 {
@@ -40,12 +42,15 @@ public sealed class RegisterCustomerAccountHandler(
         var passwordHash = passwordHasher.HashPassword(Guid.Empty, command.Password);
         var nowUtc = clock.UtcNow.UtcDateTime;
 
+        var visit = await VisitAttribution.ResolveAsync(marketingAttribution, command.Attribution ?? new(), clock.UtcNow, ct);
+
         var registerResult = await store.RegisterWithPasswordAsync(
             phoneE164,
             fullName,
             passwordHash,
             normalizedEmail,
             securityStamp,
+            visit.AcquisitionSource(),
             nowUtc,
             ct);
 
@@ -511,6 +516,7 @@ public sealed class HandleGoogleOAuthCallbackHandler(
 public sealed class CompleteGoogleProfileHandler(
     ICustomerAccountStore store,
     ICartMergeService cartMerge,
+    IMarketingAttributionPort marketingAttribution,
     IClock clock) : ICommandHandler<CompleteGoogleProfile, AccountAuthOutcome>
 {
     public async Task<Result<AccountAuthOutcome>> Handle(CompleteGoogleProfile command, CancellationToken cancellationToken)
@@ -531,6 +537,8 @@ public sealed class CompleteGoogleProfileHandler(
         var securityStamp = CustomerAccountRules.GenerateSecurityStamp();
         var nowUtc = clock.UtcNow.UtcDateTime;
 
+        var visit = await VisitAttribution.ResolveAsync(marketingAttribution, command.Attribution ?? new(), clock.UtcNow, ct);
+
         var createResult = await store.CompleteGoogleRegistrationAsync(
             command.Pending.Subject,
             command.Pending.Email,
@@ -538,6 +546,7 @@ public sealed class CompleteGoogleProfileHandler(
             phoneE164,
             fullName,
             securityStamp,
+            visit.AcquisitionSource(),
             nowUtc,
             ct);
 

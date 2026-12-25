@@ -816,6 +816,66 @@ VALUES ('{Guid.CreateVersion7()}','QUARIENG9','referral_reward','fixed',100000,0
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/account/consents")).StatusCode);
     }
 
+    // GAP-MKT-SOURCE-01 (Owner 25/12/2026): BR-MKT-09 also decides the source of a customer created by registration.
+    [Fact]
+    public async Task RegistrationTakesTheCustomerSourceFromTheVisitAndNeverChangesAnExistingCustomer()
+    {
+        var google = new FakeGoogleOAuthProvider();
+        var time = new MutableTimeProvider(CurrentSecondUtc());
+        await using var app = await CreateHarnessAsync(time, google: google);
+        var (existingId, _, _, _) = await SeedProductVariantAndCustomerAsync(app, isUniquePiece: false, onHand: 1, priceVnd: 400_000L, suffix: "src1");
+        await app.ExecuteAsync($"""
+            UPDATE crm.customers SET phone_e164='+84906660001', acquisition_source='offline' WHERE id='{existingId}';
+            INSERT INTO marketing.tracking_links(id,code,target_path,channel,created_by)
+            VALUES ('{Guid.CreateVersion7()}','ZaloReg1','/','zalo_personal','{app.OwnerId}');
+            """);
+        string Attr(string code) => JsonSerializer.Serialize(new { link_code = code, clicked_at = time.UtcNow.AddDays(-1).ToString("O") });
+        var facebook = JsonSerializer.Serialize(new { utm_source = "facebook" });
+
+        Assert.Equal("zalo_personal", await RegisteredSourceAsync("0906660002", ("tp_attr", Attr("ZaloReg1")), ("tp_utm", facebook)));
+        Assert.Equal("facebook", await RegisteredSourceAsync("0906660003", ("tp_attr", Attr("KhongCo1")), ("tp_utm", facebook)));
+        Assert.Equal("direct", await RegisteredSourceAsync("0906660004"));
+        Assert.Equal("offline", await RegisteredSourceAsync("0906660001", ("tp_attr", Attr("ZaloReg1"))));
+
+        using (var client = CreateVisitor(("tp_attr", Attr("ZaloReg1"))))
+        {
+            using var start = await client.GetAsync("/api/v1/account/auth/google/start?returnUrl=%2Ftai-khoan");
+            google.ExchangeHandler = (_, _, _) => Result.Success(new GoogleOAuthIdentity("google-sub-source", "nguon@example.invalid", true, "Khách Google"));
+            using var callback = await client.GetAsync($"/api/v1/account/auth/google/callback?code=c&state={Uri.EscapeDataString(google.LastState!)}");
+            using var completed = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/complete-profile", await GetAccountCsrfAsync(client),
+                new { phone = "0906660005", fullName = "Khách Google" }, clientIp: "10.0.5.99");
+            Assert.Equal(HttpStatusCode.Created, completed.StatusCode);
+            Assert.Equal("zalo_personal", await SourceAsync("0906660005"));
+        }
+
+        await app.ExecuteAsync("INSERT INTO platform.settings(key,value) VALUES ('marketing.attribution_requires_cookie_consent','true'::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value");
+        Assert.Equal("direct", await RegisteredSourceAsync("0906660006", ("tp_attr", Attr("ZaloReg1")), ("tp_utm", facebook)));
+        Assert.Equal("zalo_personal", await RegisteredSourceAsync("0906660007", ("tp_attr", Attr("ZaloReg1")), ("tp_consent", """{"v":1,"analytics":true}""")));
+
+        HttpClient CreateVisitor(params (string Name, string Value)[] cookies)
+        {
+            var visitor = CreateCustomerClient(app);
+            if (cookies.Length > 0)
+            {
+                visitor.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookies.Select(x => $"{x.Name}={Uri.EscapeDataString(x.Value)}")));
+            }
+
+            return visitor;
+        }
+
+        async Task<string> RegisteredSourceAsync(string phone, params (string Name, string Value)[] cookies)
+        {
+            using var client = CreateVisitor(cookies);
+            using var registered = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/register", await GetAccountCsrfAsync(client),
+                new { phone, fullName = "Khách Mới", password = "SecretPassword123!" }, clientIp: "10.0.5." + phone[^1]);
+            Assert.True(registered.StatusCode == HttpStatusCode.Created, await registered.Content.ReadAsStringAsync());
+            return await SourceAsync(phone);
+        }
+
+        Task<string> SourceAsync(string phone) =>
+            ScalarAsync<string>(app, $"SELECT acquisition_source FROM crm.customers WHERE phone_e164 = '+84{phone[1..]}'");
+    }
+
     [Fact]
     public async Task AccountThatCreatedItsOwnProfileUsesItRightAwayButVouchersStillNeedVerification()
     {

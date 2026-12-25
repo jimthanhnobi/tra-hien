@@ -658,19 +658,14 @@ public sealed class PlaceWebOrderHttpHandler(
         }
 
         // 11. BR-MKT-09 / GAP-P5-03 / GAP-P5-04 Attribution (tp_attr + tp_utm + cookie consent gate) & BR-CRT-07 customer resolution/creation.
-        var requiresCookieConsent = await marketingAttribution.IsAttributionCookieConsentRequiredAsync(ct);
-        var attributionAllowed = !requiresCookieConsent || AttributionCookieData.IsCookieConsentGranted(command.RawConsentCookie);
-
-        var utmData = attributionAllowed ? CheckoutUtmData.ParseCookie(command.RawUtmCookie) : CheckoutUtmData.Empty;
-        ResolvedTrackingLinkAttribution? resolvedLink = null;
-        if (attributionAllowed && AttributionCookieData.ParseAttrCookie(command.RawAttrCookie, now) is { } attrData)
-        {
-            resolvedLink = await marketingAttribution.ResolveTrackingLinkAsync(attrData.LinkCode, ct);
-        }
-
-        var acquisitionSource = utmData.ResolveAcquisitionSource(
-            referralCode: calc.AppliedReferralCode,
-            trackingLinkChannel: resolvedLink?.Channel);
+        var visit = await VisitAttribution.ResolveAsync(
+            marketingAttribution,
+            new AttributionCookies(command.RawUtmCookie, command.RawAttrCookie, command.RawConsentCookie),
+            now,
+            ct);
+        var utmData = visit.Utm;
+        var resolvedLink = visit.Link;
+        var acquisitionSource = visit.AcquisitionSource(calc.AppliedReferralCode);
 
         var referredByCustomerId = calc.AppliedReferralCode is not null ? referralLookup?.ReferrerCustomerId : null;
         var ensuredCustomer = await customerPort.EnsureCustomerForWebCheckoutAsync(

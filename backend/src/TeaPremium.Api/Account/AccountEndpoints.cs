@@ -17,6 +17,8 @@ using TeaPremium.Application.Results;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Domain.Crm;
+using TeaPremium.Domain.Marketing;
+using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Api.Account;
 
@@ -145,7 +147,8 @@ public static class AccountEndpoints
                 body.FullName,
                 body.Password,
                 body.Email,
-                guestCartToken), ct);
+                guestCartToken,
+                ReadAttributionCookies(http)), ct);
 
             if (!result.IsSuccess) return result.Error.ToProblem(http);
 
@@ -503,7 +506,8 @@ public static class AccountEndpoints
                 pending,
                 body!.Phone,
                 body.FullName,
-                guestCartToken), ct);
+                guestCartToken,
+                ReadAttributionCookies(http)), ct);
 
             if (!result.IsSuccess) return result.Error.ToProblem(http);
 
@@ -784,6 +788,11 @@ public static class AccountEndpoints
             principal,
             new AuthenticationProperties { IsPersistent = true });
     }
+
+    private static AttributionCookies ReadAttributionCookies(HttpContext http) => new(
+        http.Request.Cookies[CheckoutUtmData.CookieName],
+        http.Request.Cookies[AttributionCookieData.AttrCookieName],
+        http.Request.Cookies[AttributionCookieData.ConsentCookieName]);
 
     private static string? ReadGuestCartCookie(HttpContext http) =>
         http.Request.Cookies.TryGetValue(CartToken.CookieName, out var token) && !string.IsNullOrEmpty(token)

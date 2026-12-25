@@ -1,4 +1,6 @@
 using TeaPremium.Application.Results;
+using TeaPremium.Domain.Marketing;
+using TeaPremium.Domain.Orders;
 
 namespace TeaPremium.Application.Marketing;
 
@@ -15,6 +17,34 @@ public interface IMarketingAttributionPort
     Task<bool> IsAttributionCookieConsentRequiredAsync(CancellationToken ct);
 
     Task<ResolvedTrackingLinkAttribution?> ResolveTrackingLinkAsync(string code, CancellationToken ct);
+}
+
+/// <summary>The raw attribution cookies of a request, untrusted until <see cref="VisitAttribution"/> resolves them.</summary>
+public sealed record AttributionCookies(string? Utm = null, string? Attr = null, string? Consent = null);
+
+/// <summary>BR-MKT-09: where this visit came from. One reading for web orders and for account registration.</summary>
+public sealed record VisitAttribution(CheckoutUtmData Utm, ResolvedTrackingLinkAttribution? Link)
+{
+    public static async Task<VisitAttribution> ResolveAsync(
+        IMarketingAttributionPort port,
+        AttributionCookies cookies,
+        DateTimeOffset nowUtc,
+        CancellationToken ct)
+    {
+        if (await port.IsAttributionCookieConsentRequiredAsync(ct)
+            && !AttributionCookieData.IsCookieConsentGranted(cookies.Consent))
+        {
+            return new VisitAttribution(CheckoutUtmData.Empty, null);
+        }
+
+        var link = AttributionCookieData.ParseAttrCookie(cookies.Attr, nowUtc) is { } attr
+            ? await port.ResolveTrackingLinkAsync(attr.LinkCode, ct)
+            : null;
+        return new VisitAttribution(CheckoutUtmData.ParseCookie(cookies.Utm), link);
+    }
+
+    public string AcquisitionSource(string? referralCode = null) =>
+        Utm.ResolveAcquisitionSource(referralCode, Link?.Channel);
 }
 
 public sealed record TrackingLinkView(
