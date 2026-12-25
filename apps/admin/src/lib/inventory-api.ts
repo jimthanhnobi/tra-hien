@@ -38,6 +38,9 @@ export type StocktakeView = Schemas["StocktakeView"];
 export type StocktakeLineView = Schemas["StocktakeLineView"];
 export type ProductTypeView = Schemas["ProductTypeView"];
 
+export type VariantLookupItem = Schemas["VariantLookupItem"];
+export type VariantLookupLine = Schemas["VariantLookupLine"];
+
 export type StockQuery = NonNullable<paths["/api/v1/admin/inventory"]["get"]["parameters"]["query"]>;
 export type StockSummaryQuery = NonNullable<paths["/api/v1/admin/inventory/summary"]["get"]["parameters"]["query"]>;
 export type MovementQuery = NonNullable<paths["/api/v1/admin/inventory/{variantId}/movements"]["get"]["parameters"]["query"]>;
@@ -72,6 +75,10 @@ export const variantLabelCache = {
 // Bounded read of the stock list when it is already narrowed to one product (product editor).
 export const MAX_VARIANT_HYDRATE_PAGES = 5;
 export const VARIANT_HYDRATE_PAGE_SIZE = 100;
+
+/** The most lines one lookup takes, and the longest line. */
+export const MAX_LOOKUP_LINES = 500;
+export const MAX_LOOKUP_LINE_LENGTH = 1000;
 
 export interface VariantLabel {
   variantId: string;
@@ -136,6 +143,14 @@ export class InventoryApi {
 
   async listStock(query: StockQuery, signal?: AbortSignal): Promise<StockPage> {
     return required((await this.admin.client.GET("/api/v1/admin/inventory", { params: { query }, signal })).data);
+  }
+
+  /**
+   * Finds the variant meant by each line: SKU, product name, or the address in a QR label. Answers keep the order of
+   * `lines`. Only `matched` is certain; for `choose` the staff member picks from `suggestions`.
+   */
+  async lookup(lines: readonly string[], signal?: AbortSignal): Promise<VariantLookupLine[]> {
+    return required((await this.admin.client.POST("/api/v1/admin/inventory/lookup", { body: { lines: [...lines] }, signal })).data).lines;
   }
 
   async stockSummary(query: StockSummaryQuery, signal?: AbortSignal): Promise<StockSummary> {

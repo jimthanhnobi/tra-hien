@@ -79,6 +79,11 @@
   P1-05/P1-07 phải test nhiều request cùng type/material và cùng product, va chạm mã tay, rollback có khoảng trống, hai sản phẩm trùng tên/đất/dung tích, tên không có chữ Latin, thêm variant thứ hai, sửa type/material/trục/prefix, SKU dài tối đa và cấm sửa sau giao dịch. P1-01 chỉ tạo sequence/UNIQUE/CHECK; chưa chứng minh generator đúng.
 - **BR-CAT-15** Variant `price_vnd IS NULL` không hiện ở storefront, không thêm giỏ, không đưa vào feed, không chọn được trong đơn Admin (trả `variant_not_sellable`).
   Khi publish, có ≥ 1 variant active và **mọi variant active** có giá 1…10 000 000 000 VND; thiếu giá trả `variant_price_missing` trong toàn bộ lỗi publish. Variant inactive được NULL kể cả khi product đã active, không chặn publish chỉ vì giá của inactive. Draft vẫn được lưu thiếu giá. **Chuyển inactive → active phải validate giá trước khi đổi trạng thái**; active của product đã publish không được sửa giá về NULL. Inactive hoặc giá NULL luôn không bán/không hiện storefront, không cart/order/feed/JSON-LD Offer; không đổi NULL thành 0 hoặc tạo KM dựa trên NULL. Kiểm cả thêm/sửa variant, kích hoạt, publish và import; khóa parent cùng transaction để publish/kích hoạt không race với việc ghi NULL. DB CHECK một cột không bảo vệ luật liên bảng. BR-CAT-11 và BR-PRC-01/02 dùng cùng tiêu chí bán được; test ở P1-05/06/07/14 và P2-05/06. Archive không làm variant thiếu giá thành bán được; không thêm điều kiện buộc inactive phải có giá khi archive.
+- **BR-CAT-16** **Tem QR sản phẩm** (*Owner-approved 2026-12-25*):
+  - Mỗi biến thể có một mã QR cố định, chứa địa chỉ công khai `https://<shop>/q/<mã>`; `<mã>` là 22 ký tự base64url của UUID biến thể. Đổi tên, SKU, slug không phải in lại tem. Địa chỉ do máy chủ dựng từ địa chỉ cửa hàng đã cấu hình.
+  - Khách quét: 302 tới trang sản phẩm hiện tại, chọn sẵn biến thể nếu còn bán; `no-store`, `noindex`. Sản phẩm từng công khai mà đã lưu trữ thì theo redirect của chính trang đó (BR-CAT-08). Mã sai, hàng nháp hoặc chưa từng công khai đều trả cùng một trang 404. API hỏng trả 503.
+  - Nhân viên quét trong Admin: đọc ra biến thể, không mở địa chỉ trong tem. Tem cũ (`/inventory/adjustments?productId=&variantId=`) vẫn đọc được.
+  - In tem: cỡ 50 × 30, 70 × 40, 100 × 60 mm; cuộn tem (mỗi trang một tem) hoặc A4 có đường cắt; số tem chung hoặc theo tồn kho (cần `inventory.write`); có hoặc không in giá niêm yết. Mỗi lần tối đa 500 sản phẩm, 2.000 tem *(`PROPOSED`, chưa hỏi Owner)*. Địa chỉ cửa hàng là địa chỉ thử thì cảnh báo.
 
 ## 3. INV — Kho
 
@@ -122,6 +127,11 @@
   - Xem theo sản phẩm, loại, danh mục. Danh mục là **danh mục chính**, mỗi sản phẩm tính một lần. Lọc theo một danh mục thì gồm cả danh mục con, cháu như danh sách sản phẩm quản trị *(`PROPOSED`, chưa hỏi Owner)*; bấm vào một dòng danh mục thì chỉ xem hàng nằm thẳng trong đó. Giá bán là giá niêm yết hiện tại, chưa trừ khuyến mãi, vì giá cũ không được lưu; màn hình và file ghi rõ. Lãi gộp dự kiến = giá bán − giá vốn bình quân cuối kỳ.
   - Hàng còn tồn mà chưa có giá vốn được đếm riêng, không tính tiền. Sổ kho và tồn lệch nhau (BR-INV-13) thì báo riêng theo loại: số lượng, thứ tự ghi sổ, giá vốn; không tự sửa. Số tiền quá lớn không cộng được thì trả `422 report_total_too_large`.
   - Màn hình và Excel dùng chung kỳ và bộ lọc, kể cả ô "Chỉ xem" cho phần Tồn lệch. Các sheet: Tổng quan, Theo sản phẩm, Theo loại, Theo danh mục, Tồn lệch, Phiếu nhập trong kỳ; tối đa 50.000 dòng và 32 MiB; chống công thức như BR-FIN-08; không có thông tin khách.
+- **BR-INV-17** **Đối chiếu danh sách mã, tên** (*Owner-approved 2026-12-25*; cần `inventory.read`, chỉ đọc):
+  - Tối đa 500 dòng mỗi lần. Mỗi dòng là địa chỉ trong tem QR, SKU, hoặc tên sản phẩm (có thể kèm tên biến thể); dòng chép từ bảng tính thì bỏ qua ô chỉ có số.
+  - Thứ tự khớp: tem QR → SKU đúng nguyên mã, không phân biệt hoa thường → tên đúng nguyên tên sau khi bỏ dấu, dấu câu và khoảng trắng thừa. Còn lại chỉ gợi ý, tối đa 5 món.
+  - Có từ hai cách hiểu trở lên (tên trùng, một sản phẩm nhiều biến thể, mã và tên không khớp nhau, mã lạ đi kèm tên đúng) thì không tự chọn, nhân viên chọn.
+  - Số tồn chỉ trả cho người có `inventory.write`; không bao giờ trả giá vốn.
 
 ## 4. PRC — Giá và khuyến mãi
 

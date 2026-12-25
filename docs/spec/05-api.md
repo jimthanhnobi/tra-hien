@@ -54,6 +54,8 @@
 | POST | `store/not-found` | Ghi log 404 (chỉ từ server store, header secret nội bộ) |
 | POST | `store/vitals` | Ghi Web Vitals (rate limit, không PII) |
 | GET | `/r/{code}` | (Route của app store, gọi `store/links/{code}/click`) BR-MKT-04 |
+| GET | `/q/{code}` | (Route của app store, gọi `store/qr/{code}`) BR-CAT-16, *Owner-approved 2026-12-25* |
+| GET | `store/qr/{code}` → `{slug, sku?}` hoặc 404 | Trang sản phẩm của tem QR (BR-CAT-16) |
 | POST | `store/links/{code}/click` | Body `{visitorId?, userAgent?, referrerHost?, hasCookieConsent?}` → `{targetPath, setAttribution, visitorId?, clickedAt?}`; chỉ gọi từ server store (`X-Store-Internal-Secret`, rate-limit 60/phút/IP) |
 
 **Catalog P1-14 (owner-approved).** Store API không công bố số tồn chính xác ở bất kỳ mức nào, gồm `onHand`, `reserved` và số lượng `available`. Không trả giá vốn, ngưỡng kho nội bộ hoặc lịch sử biến động. Thiếu dòng tồn đọc là 0. Chỉ trả `sold` khi có bằng chứng bán nghiệp vụ, nếu tồn khả dụng bằng 0 và chưa có bằng chứng thì trả `out_of_stock`. Product list/detail động trả `Cache-Control: no-store`.
@@ -136,6 +138,7 @@ Tạo thêm owner (không bắt buộc) dùng POST `admin/staff` với `roles=["
 | DELETE | `admin/categories\|materials\|artisans/{id}` `{rowVersion, replacementId?, confirmName?}` → 200 kèm số sản phẩm đã chuyển và đường dẫn redirect; `409 catalog_has_children\|catalog_has_products\|catalog_used_by_landing_page` (BR-CAT-06) | `catalog.write`; danh mục còn sản phẩm: `owner` |
 | GET | `admin/products?q=&status=&type=&category=&material=&artisan=&stock=low\|out\|in` | `catalog.read` |
 | GET | `admin/products/insights?ids=` (tối đa 100: giá sau giảm, tồn kho theo quyền kho, điểm SEO từ lần chấm gần nhất, tổng số theo mức) | `catalog.read` |
+| POST | `admin/products/labels` `{productIds?, variantIds?}` (tối đa 500 mã, chỉ đọc) → `{storeBaseUrl, testAddress, labels[], missingIds[]}` (BR-CAT-16, *Owner-approved 2026-12-25*) | `catalog.read`; `onHand` cần thêm `inventory.read` + `inventory.write` |
 | POST | `admin/products` `{productTypeId, name, ...}` → tạo draft + 1 variant mặc định | `catalog.write` |
 | GET/PATCH | `admin/products/{id}` (thông tin, thuộc tính, danh mục, SEO, quan hệ) | `catalog.read`/`write` |
 | POST | `admin/products/{id}/publish` → 200 kèm warnings[] (thin_description_noindex) hoặc 422 publish_requirements_not_met kèm **toàn bộ** lỗi BR-CAT-04; metadata không nới | `catalog.publish` |
@@ -190,6 +193,7 @@ Upload/complete tuân 02 §5.10/schema: ảnh ≤15 MiB, evidence mp4/quicktime 
 | GET | `admin/inventory?q=&status=low\|out\|in&type=` (DTO theo quyền bên dưới) | `inventory.read` |
 | GET | `admin/inventory/alerts?limit=` (tồn thấp, lệch đối soát sổ kho, số `InventoryAlert` dead; không trả giá vốn) | `inventory.read` + `inventory.write` |
 | GET | `admin/inventory/{variantId}/movements?type=&from=&to=` | `inventory.read` + `inventory.write`; giá vốn cần `costs.read` |
+| POST | `admin/inventory/lookup` `{lines[]}` (1–500 dòng, mỗi dòng ≤ 1000 ký tự, chỉ đọc) → `{lines[{index, status: matched\|choose\|not_found, matchedBy, match, suggestions[≤5], suggestionTotal}]}` (BR-INV-17, *Owner-approved 2026-12-25*) | `inventory.read`; số tồn cần `inventory.write` |
 | POST | `admin/inventory/opening-import?dryRun=` (file `sku, quantity, unit_cost_vnd`, tùy chọn `unit_cost_cny, exchange_rate`) | `inventory.approve` |
 | GET | `admin/inventory/{variantId}/purchase-prices` (lịch sử giá nhập, BR-INV-15, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read` |
 | GET | `admin/inventory/report?period=day\|week\|month\|quarter\|year\|custom&date=&from=&to=&view=product\|type\|category&q=&typeId=&categoryId=&categoryOnly=&uncategorized=&show=&sort=&descending=`; `.../report/discrepancies`; `.../report/export` (xlsx, BR-INV-16, *Owner-approved 2026-12-25*) | `inventory.read` + `costs.read`, `no-store` |

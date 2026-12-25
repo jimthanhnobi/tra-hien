@@ -9191,6 +9191,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/inventory/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Finds the variant meant by each pasted or scanned line (BR-INV-17); reads only. Answers keep the order of the lines. Stock numbers require inventory.write. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VariantLookupRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["VariantLookupResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/inventory/opening-import": {
         parameters: {
             query?: never;
@@ -15240,6 +15307,82 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What to print on the QR labels of up to 500 products or variants (BR-CAT-16); reads only. The server builds the address from the configured shop address. onHand requires inventory.read and inventory.write. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProductLabelRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProductLabelSheet"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -22117,6 +22260,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/store/qr/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Product page behind a printed label (BR-CAT-16). Unknown codes and products never published give the same 404. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoreQrTarget"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/store/redirects": {
         parameters: {
             query?: never;
@@ -26603,6 +26793,34 @@ export interface components {
             items: components["schemas"]["ProductInsight"][];
             seo: null | components["schemas"]["ProductSeoTotals"];
         };
+        ProductLabel: {
+            /** Format: int32 */
+            onHand?: null | number | string;
+            /** Format: int64 */
+            priceVnd: null | number | string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** @enum {string} */
+            productStatus: "draft" | "active" | "archived";
+            qrUrl: string;
+            sku: string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+            /** @enum {string} */
+            variantStatus: "active" | "inactive";
+        };
+        ProductLabelRequest: {
+            productIds?: null | string[];
+            variantIds?: null | string[];
+        };
+        ProductLabelSheet: {
+            labels: components["schemas"]["ProductLabel"][];
+            missingIds: string[];
+            storeBaseUrl: string;
+            testAddress: boolean;
+        };
         /** @description Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields. */
         ProductMediaCreate: {
             altText: string;
@@ -28154,6 +28372,10 @@ export interface components {
         StoreProvinceListView: {
             items: components["schemas"]["AdministrativeProvinceItem"][];
         };
+        StoreQrTarget: {
+            sku: null | string;
+            slug: string;
+        };
         StoreReference: {
             name: string;
             slug: string;
@@ -28447,6 +28669,46 @@ export interface components {
             status?: string;
             /** Format: int32 */
             weightG?: null | number | string;
+        };
+        VariantLookupItem: {
+            /** @enum {string} */
+            availability: "in_stock" | "out_of_stock";
+            /** Format: int32 */
+            available?: null | number | string;
+            isUniquePiece: boolean;
+            /** Format: int32 */
+            onHand?: null | number | string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** @enum {string} */
+            productStatus: "draft" | "active" | "archived";
+            /** Format: int32 */
+            reserved?: null | number | string;
+            sku: string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: null | string;
+            /** @enum {string} */
+            variantStatus: "active" | "inactive";
+        };
+        VariantLookupLine: {
+            /** Format: int32 */
+            index: number;
+            match: null | components["schemas"]["VariantLookupItem"];
+            /** @enum {null|string} */
+            matchedBy: "qr" | "sku" | "name" | null;
+            /** @enum {string} */
+            status: "matched" | "choose" | "not_found";
+            suggestions: components["schemas"]["VariantLookupItem"][];
+            /** Format: int32 */
+            suggestionTotal: number;
+        };
+        VariantLookupRequest: {
+            lines: string[];
+        };
+        VariantLookupResult: {
+            lines: components["schemas"]["VariantLookupLine"][];
         };
         /** @description Omitted fields are preserved on partial updates. rowVersion is opaque; null clears nullable fields. */
         VariantPatch: {

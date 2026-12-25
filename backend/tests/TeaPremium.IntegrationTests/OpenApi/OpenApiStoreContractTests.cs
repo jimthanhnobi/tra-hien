@@ -12,13 +12,14 @@ public sealed class OpenApiStoreContractTests
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
 
         var store = paths.EnumerateObject().Where(p => p.Name.StartsWith("/api/v1/store/", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(36, store.Length);
+        Assert.Equal(37, store.Length);
         var storeOps = store
             .SelectMany(path => path.Value.EnumerateObject().Select(op => $"{op.Name.ToUpperInvariant()} {path.Name}"))
             .OrderBy(x => x, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(37, storeOps.Length);
+        Assert.Equal(38, storeOps.Length);
         Assert.Contains("GET /api/v1/store/sitemap-data", storeOps);
+        Assert.Contains("GET /api/v1/store/qr/{code}", storeOps);
         Assert.Contains("GET /api/v1/store/feeds/google-merchant", storeOps);
         Assert.Contains("GET /api/v1/store/auth/csrf", storeOps);
         Assert.Contains("GET /api/v1/store/cart", storeOps);

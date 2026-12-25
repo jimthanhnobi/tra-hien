@@ -2,28 +2,54 @@
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Camera, ScanLine } from "lucide-react";
-import { maxInventoryQrLength, parseInventoryQr, type InventoryQrTarget } from "../../lib/inventory-qr";
+import { ApiError } from "../../lib/api";
+import { InventoryApi } from "../../lib/inventory-api";
+import type { InventoryQrTarget } from "../../lib/inventory-qr";
+import { maxScanLength, readScan, scanProblems } from "../../lib/product-qr";
+import { useAdmin } from "../providers";
 import { Alert, Button, FormField, Input, SectionCard, SectionCardBody } from "../ui/index";
 
 export function InventoryQrScanner({ onTarget, disabled }: {
   onTarget: (target: InventoryQrTarget) => void; disabled: boolean;
 }) {
+  const { api } = useAdmin();
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
+  const latest = useRef(0);
 
-  const read = useCallback((value: string) => {
+  const live = useRef({ disabled, onTarget });
+  useEffect(() => { live.current = { disabled, onTarget }; }, [disabled, onTarget]);
+  useEffect(() => () => { latest.current = -1; }, []);
+
+  function found(scan: number, target: InventoryQrTarget) {
+    // Only the last label counts, and nothing changes while a save is running.
+    if (scan !== latest.current || live.current.disabled) return;
+    setInput("");
+    live.current.onTarget(target);
+  }
+
+  async function read(value: string) {
     setCameraOpen(false);
     if (disabled) return;
-    const target = parseInventoryQr(value, window.location.origin);
-    if (!target) {
-      setError("Mã không hợp lệ. Hãy quét tem QR điều chỉnh kho của Admin này.");
+    const scan = ++latest.current;
+    const reading = readScan(value, window.location.origin);
+    if (reading.kind !== "qr") {
+      setError(reading.kind === "typing" ? scanProblems.typing : scanProblems.foreign);
       return;
     }
-    setInput("");
     setError("");
-    onTarget(target);
-  }, [disabled, onTarget]);
+    const { variantId, productId } = reading.target;
+    if (productId) return found(scan, { variantId, productId });
+    // A current label holds the variant only; the server knows its product.
+    try {
+      const [line] = await new InventoryApi(api).lookup([value.trim()]);
+      if (line?.match) found(scan, { variantId, productId: line.match.productId });
+      else if (scan === latest.current) setError("Không tìm thấy sản phẩm của tem này.");
+    } catch (failure) {
+      if (scan === latest.current) setError(failure instanceof ApiError ? failure.message : "Không thể kết nối. Hãy quét lại.");
+    }
+  }
 
   const cameraFailed = useCallback((message: string) => {
     setError(message);
@@ -32,11 +58,11 @@ export function InventoryQrScanner({ onTarget, disabled }: {
 
   return <SectionCard>
     <SectionCardBody className="space-y-3">
-      <form className="space-y-2" onSubmit={event => { event.preventDefault(); read(input); }}>
+      <form className="space-y-2" onSubmit={event => { event.preventDefault(); void read(input); }}>
         <FormField id="inventory-qr-input" label="Quét tem QR hoặc dán đường dẫn"
           hint="Đặt con trỏ vào ô để dùng máy quét 2D. Nếu máy không gửi Enter, bấm Mở tem QR.">
           <Input id="inventory-qr-input" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={disabled}
-            maxLength={maxInventoryQrLength + 1} value={input} onChange={event => setInput(event.target.value)} />
+            maxLength={maxScanLength + 1} value={input} onChange={event => setInput(event.target.value)} />
         </FormField>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="outline" disabled={disabled || !input.trim()}>
@@ -50,7 +76,7 @@ export function InventoryQrScanner({ onTarget, disabled }: {
         </div>
       </form>
       {error && <Alert tone="bad" role="alert">{error}</Alert>}
-      {cameraOpen && !disabled && <CameraScanner onCode={read} onError={cameraFailed} />}
+      {cameraOpen && !disabled && <CameraScanner onCode={value => void read(value)} onError={cameraFailed} />}
     </SectionCardBody>
   </SectionCard>;
 }

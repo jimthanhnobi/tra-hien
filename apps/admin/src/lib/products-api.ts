@@ -14,6 +14,8 @@ export type ProductImportSummary = Schemas["ProductImportSummary"];
 export type ProductImportGroupResult = Schemas["ProductImportGroupResult"];
 export type ProductImportRow = Schemas["ProductImportRow"];
 export type ProductImportError = Schemas["ProductImportError"];
+export type ProductLabel = Schemas["ProductLabel"];
+export type ProductLabelSheet = Schemas["ProductLabelSheet"];
 export type ProductQuery = NonNullable<paths["/api/v1/admin/products"]["get"]["parameters"]["query"]>;
 
 function required<T>(data: T | undefined): T {
@@ -41,6 +43,9 @@ function variantPriceRange(variants?: readonly Variant[]) {
 
 export const productsKey = ["products-admin"] as const;
 export const editorKey = (id: string) => [...productsKey, "detail", id] as const;
+/** The most ids one label request takes. */
+export const MAX_LABEL_IDS = 500;
+export const labelsKey = (productIds: readonly string[], variantIds: readonly string[]) => [...productsKey, "labels", productIds, variantIds] as const;
 export const productRoute = "/catalog/products";
 export const productIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export class ProductUploadError extends Error {}
@@ -62,6 +67,14 @@ export type UploadTarget = Pick<Schemas["UploadIntentRequest"], "productId" | "f
 
 export class ProductsApi {
   constructor(private readonly admin: AdminApi) {}
+
+  /** What to print on the QR labels: every active variant of `productIds`, and exactly the variants of `variantIds`. Up to 500 ids together. */
+  async labels(ids: { productIds?: readonly string[]; variantIds?: readonly string[] }, signal?: AbortSignal): Promise<ProductLabelSheet> {
+    return required((await this.admin.client.POST("/api/v1/admin/products/labels", {
+      body: { productIds: [...ids.productIds ?? []], variantIds: [...ids.variantIds ?? []] },
+      signal
+    })).data);
+  }
 
   async list(query: ProductQuery, signal?: AbortSignal) {
     const result = required((await this.admin.client.GET("/api/v1/admin/products", { params: { query }, signal })).data);

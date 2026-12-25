@@ -286,3 +286,14 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-INV-REPORT-LOSS-01` | `MISSING_CONTRACT` | Sổ kho có loại vỡ/hỏng nhưng không có loại "mất". | A (đang dùng): hàng mất được ghi bằng điều chỉnh giảm nên nằm trong "Lệch thiếu". B: thêm loại biến động "mất". | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-INV-16` |
 | `GAP-FIN-EXPORT-01` | `MISSING_CONTRACT` | Nội dung chi phí (`BR-FIN-09`) là chữ tự gõ, có thể chứa thông tin cá nhân. | A (đang dùng): đưa vào file đúng như đã gõ, không ghi log; đừng ghi tên hay số điện thoại khách ở đó. B: bỏ cột nội dung. | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-FIN-09` |
 | `GAP-FIN-SLOW-01` | `MISSING_CONTRACT` | Owner chưa nói mốc ngày của sheet Hàng tồn lâu. | A (đang dùng): luôn 90 ngày dù màn hình đang chọn mốc khác. B: theo mốc đang chọn. | `PROPOSED` |
+
+## Tem QR sản phẩm và đối chiếu danh sách (`25/12/2026`)
+
+> Owner yêu cầu trực tiếp ngày `25/12/2026`, spec đã bổ sung `FR-CAT-12`, `FR-INV-11`, `BR-CAT-16`, `BR-INV-17`. Các dòng dưới là chỗ Owner chưa nói, code đang theo phương án A.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-QR-PRICE-01` | `MISSING_CONTRACT` | Owner chưa nói tem in giá nào. | A (đang dùng): giá niêm yết, chưa trừ khuyến mãi, tắt được khi in. B: giá đang bán lúc in; hết khuyến mãi thì tem sai giá. | `PROPOSED` |
+| `GAP-QR-DOMAIN-01` | `DESIGN_RISK` | Tem mang tên miền cửa hàng. Đổi tên miền thì tem đã dán của khách chỉ chạy nếu tên miền cũ còn chuyển hướng. | A (đang dùng): Admin đọc tem theo mã biến thể, không so tên miền, mã không có trong shop thì báo không tìm thấy; khi đổi tên miền phải giữ chuyển hướng của tên miền cũ. B: chỉ nhận đúng tên miền đang dùng. | `PROPOSED` |
+| `GAP-QR-DRAFT-01` | `MISSING_CONTRACT` | Owner chưa nói có in tem cho hàng nháp không. | A (đang dùng): in được, có nhắc khách quét chưa xem được tới khi đăng bán. B: chỉ in cho hàng đang bán. | `PROPOSED` |
+| `GAP-QR-LIMIT-01` | `MISSING_CONTRACT` | Owner chưa nói một lần in bao nhiêu tem. | A (đang dùng): tối đa 500 sản phẩm và 2.000 tem mỗi lần, mỗi biến thể tối đa 100 tem khi dùng số chung. B: mức khác. | `PROPOSED` |
