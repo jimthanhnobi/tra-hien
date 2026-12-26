@@ -77,9 +77,9 @@ export function GoodsListDialog({ source, target, onClose }: { source: GoodsList
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const lines = source.kind === "codes" ? codes : parsePastedList(source.text);
+    const lines = source.kind === "codes" ? codes : parsePastedList(source.text, columns);
     if (lines.length) void Promise.resolve().then(() => load(lines));
-  }, [source, codes, load]);
+  }, [source, codes, load, columns]);
 
   const { reviews, goods } = useMemo(() => reviewGoods(rows ?? [], columns), [rows, columns]);
   const count = (state: string) => reviews.filter(review => review.state === state).length;
@@ -134,7 +134,7 @@ export function GoodsListDialog({ source, target, onClose }: { source: GoodsList
         </Button>
       </> : <>
         <Button key="close" onClick={close}>Đóng</Button>
-        <Button key="preview" variant="primary" disabled={loading || !text.trim()} onClick={() => void load(parsePastedList(text))}>Xem trước</Button>
+        <Button key="preview" variant="primary" disabled={loading || !text.trim()} onClick={() => void load(parsePastedList(text, columns))}>Xem trước</Button>
       </>}>
       <div className="space-y-3">
         {problem && <Alert tone="bad" role="alert" action={source.kind === "codes" && !rows && !loading ? <Button size="sm" onClick={() => void load(codes)}>Thử lại</Button> : undefined}>{problem}</Alert>}

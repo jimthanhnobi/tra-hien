@@ -106,6 +106,13 @@ public sealed class VariantLookupTests
         Assert.Equal(CupLarge, Matcher.Match(Row("CH-CU-1", "Tên cũ", CupLarge.VariantId)).Row);
         // The code means other goods than the address: the staff member chooses.
         Assert.Equal((null, 2), (Matcher.Match(Row("ATS-TAYTHI-LN-200", "Ấm", CupLarge.VariantId)).Row, Matcher.Match(Row("ATS-TAYTHI-LN-200", "Ấm", CupLarge.VariantId)).Total));
+        // Also when the name beside it is that of the address, or fits several goods.
+        foreach (var name in new[] { "Chén Sen", "Ấm Đường Vũ" })
+        {
+            var mixed = Matcher.Match(Row("ATS-TAYTHI-LN-200", name, CupLarge.VariantId));
+            Assert.Null(mixed.Row);
+            Assert.Equal(["ATS-TAYTHI-LN-200", "CH-SEN-80"], mixed.Suggestions.Select(x => x.Sku));
+        }
         // An address nobody knows does not hide the code.
         Assert.Equal(CupLarge, Matcher.Match(Row("CH-SEN-80", "Chén Sen", Guid.CreateVersion7())).Row);
     }

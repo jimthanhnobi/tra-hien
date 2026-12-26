@@ -15,17 +15,19 @@ export interface PastedLine {
   /** Several numbers and nothing to tell the quantity from a price or the stock: the staff member has to type it. */
   askQuantity?: true;
 }
-export type PriceUnit = ReceiptCurrency | "other";
+/** `unclear`: the column names no money while another one names that of the document. */
+export type PriceUnit = ReceiptCurrency | "other" | "unclear";
 
 const NUMBER = /^\d[\d\s.,]*$/;
 const UNIT = "đồng|đ|₫|vnđ|vnd|¥|￥|元|cny|rmb|tệ|\\$|usd";
 const MONEY = new RegExp(`^(?:(?:${UNIT})\\s*\\d[\\d\\s.,]*|\\d[\\d\\s.,]*(?:${UNIT}))$`, "iu");
 const UNIT_TEXT = new RegExp(`^(?:${UNIT})\\s*|\\s*(?:${UNIT})$`, "giu");
-/** Best heading first: a list may hold both "Số lượng tồn" and "Số lượng nhập". */
-const QUANTITY_HEADINGS = [/^(?:sl|so luong) nhap\b/, /^(?:sl|so luong|so dem|thuc dem)\b/, /^(?:dem|qty|quantity)$/];
+/** Best heading first: a list may hold both "Số lượng" and "Số lượng nhập", and a count sheet both of those and "Thực đếm". */
+const RECEIPT_HEADINGS = [/^(?:sl|so luong|so)? ?(?:thuc )?nhap\b/, /^(?:sl|so luong)\b/, /^(?:qty|quantity)$/];
+const COUNT_HEADINGS = [/^(?:sl |so luong )?thuc dem\b/, /^(?:sl |so luong |so )?dem\b/, /^(?:sl |so luong )?thuc te\b/, /^(?:sl|so luong)\b(?!.*\bnhap\b)/, /^(?:qty|quantity)$/];
 const PRICE_HEADINGS = [/^gia (?:nhap|von)\b/, /^unit_cost_(?:vnd|cny)$/, /^don gia (?:nhap|von)\b/, /^gia te\b/, /^don gia\b/, /^gia(?: *\(.*\))?$/];
 /** What the shop sells for or has left is neither what it buys for nor how many came in. */
-const OTHER_HEADING = /\b(?:ban|niem yet|ton|giu|khuyen mai)\b/;
+const OTHER_HEADING = /\b(?:ban|niem yet|ton|giu|khuyen mai|he thong|so sach|theo so)\b/;
 const ADDRESS = /:\/\//;
 const GOODS_HEADING = /^(?:stt|sku|ma|ma hang|ma san pham|ma sp|ten|ten hang|ten san pham|ten sp|san pham|bien the)$/;
 
@@ -33,13 +35,9 @@ function plain(text: string): string {
   return text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 }
 
-const headingAt = (headings: readonly string[], wanted: readonly RegExp[]) => {
-  for (const pattern of wanted) {
-    const at = headings.findIndex(cell => pattern.test(cell) && !OTHER_HEADING.test(cell));
-    if (at >= 0) return at;
-  }
-  return -1;
-};
+/** Every heading that fits, best first. */
+const headingsAt = (headings: readonly string[], wanted: readonly RegExp[]) =>
+  [...new Set(wanted.flatMap(pattern => headings.flatMap((cell, at) => pattern.test(cell) && !OTHER_HEADING.test(cell) ? [at] : [])))];
 
 /** Which money a heading or a price names, if any. */
 function priceUnit(text: string): PriceUnit | undefined {
@@ -59,18 +57,27 @@ export function priceText(text: string, currency: ReceiptCurrency): string {
   return currency === "VND" ? value.replace(/[.,]0{1,2}$/, "") : value;
 }
 
+/** The column that names the money of the document, else one that names none, else one in the wrong money, to be shown as such. */
+function priceColumn(heading: readonly string[], currency: ReceiptCurrency): { at: number; unit: PriceUnit | undefined } {
+  const found = headingsAt(heading, PRICE_HEADINGS).map(at => ({ at, unit: priceUnit(heading[at]) }));
+  const best = found.find(({ unit }) => unit === currency) ?? found.find(({ unit }) => !unit) ?? found[0];
+  if (!best) return { at: -1, unit: undefined };
+  const namedElsewhere = heading.some((cell, at) => at !== best.at && /^(?:gia|don gia|thanh tien|tong tien|tien|unit_cost)/.test(cell) && !OTHER_HEADING.test(cell) && priceUnit(cell) === currency);
+  return best.unit || !namedElsewhere ? best : { at: best.at, unit: "unclear" };
+}
+
 /**
  * With a heading row the columns are known by name. Without one, the first bare number after the goods is the quantity
  * and the number after it is the price. A figure marked as money before any quantity is a selling price, so it is left out.
- * Rows of the shop's own Excel list hold a selling price, the stock and a QR address: no quantity is read from those.
+ * Rows of the shop's own Excel list hold a selling price, the stock and a QR address: no quantity is read from those, nor
+ * from a number of six digits or more, which is money.
  */
-export function parsePastedList(text: string): PastedLine[] {
+export function parsePastedList(text: string, columns: GoodsColumns = {}): PastedLine[] {
   const rows = text.split(/\r\n|\r|\n/).filter(line => line.trim()).map(line => line.split("\t").map(cell => cell.trim().replace(/^"(.*)"$/, "$1").trim()));
   const heading = rows[0]?.map(plain) ?? [];
   const named = heading.some(cell => GOODS_HEADING.test(cell)) && heading.every(cell => !/^\d/.test(cell));
-  const quantityAt = named ? headingAt(heading, QUANTITY_HEADINGS) : -1;
-  const priceAt = named ? headingAt(heading, PRICE_HEADINGS) : -1;
-  const headingUnit = priceAt >= 0 ? priceUnit(rows[0][priceAt]) : undefined;
+  const quantityAt = named ? headingsAt(heading, columns.quantity?.min === 0 ? COUNT_HEADINGS : RECEIPT_HEADINGS)[0] ?? -1 : -1;
+  const { at: priceAt, unit: headingUnit } = named ? priceColumn(heading, columns.price?.currency ?? "VND") : { at: -1, unit: undefined };
   const withPrice = <T extends PastedLine>(line: T, price: string): T => {
     const unit = price ? priceUnit(price) ?? headingUnit : undefined;
     return { ...line, price, ...(unit ? { priceUnit: unit } : {}) };
@@ -84,6 +91,7 @@ export function parsePastedList(text: string): PastedLine[] {
     if (figures > 2 || (figures > 0 && cells.some(cell => ADDRESS.test(cell)))) return { ...line, askQuantity: true };
     for (const cell of cells.slice(goods + 1)) {
       if (!line.quantity) {
+        if (NUMBER.test(cell) && cell.replace(/\D/g, "").length >= 6) return { ...line, askQuantity: true };
         if (NUMBER.test(cell)) line.quantity = cell;
       } else if (isFigure(cell)) return withPrice(line, cell);
     }
@@ -140,13 +148,14 @@ export function reviewQuantity(text: string, min: 0 | 1): number | string {
   return /^\d+$/.test(text.trim()) && value >= min && value <= INT32_MAX ? value : min ? "Phải là số nguyên từ 1." : "Phải là số nguyên từ 0.";
 }
 
-const UNIT_NAMES: Readonly<Record<PriceUnit, string>> = { CNY: "tệ", VND: "đồng", other: "loại tiền khác" };
+const UNIT_NAMES: Readonly<Record<PriceUnit, string>> = { CNY: "tệ", VND: "đồng", other: "loại tiền khác", unclear: "" };
 
 /** Yuan taken for đồng, or the other way round, would be wrong some three thousand times over. */
 export const unitMismatch = (unit: PriceUnit | undefined, currency: ReceiptCurrency) => unit !== undefined && unit !== currency;
 
 function reviewPrice(text: string, currency: ReceiptCurrency, unit: PriceUnit | undefined): string | undefined {
   if (!text.trim()) return undefined;
+  if (unit === "unclear") return "Không rõ cột giá này tính bằng tệ hay đồng, vì cột khác mới ghi loại tiền. Nhập lại giá.";
   if (unitMismatch(unit, currency)) return `Giá này ghi bằng ${UNIT_NAMES[unit!]}, phiếu đang tính bằng ${UNIT_NAMES[currency]}. Sửa lại giá, hoặc đổi loại tiền của phiếu rồi dán lại.`;
   try { if (currency === "CNY") parseCny(text); else parseCostVnd(text); return undefined; } catch (error) {
     return error instanceof Error ? error.message : "Giá không hợp lệ.";

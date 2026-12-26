@@ -17,7 +17,7 @@ export const countLine = (view: StocktakeView, variantId: string) =>
   view.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase());
 
 /** The write answers with a finer time than later reads, so times are compared by the millisecond. */
-function sameCount(a: CountLine | undefined, b: CountLine | undefined): boolean {
+export function sameCount(a: CountLine | undefined, b: CountLine | undefined): boolean {
   if (!a || !b) return a === b;
   return (
     Date.parse(a.countedAt) === Date.parse(b.countedAt) &&
@@ -37,7 +37,7 @@ const isOwnLost = (line: CountLine | undefined, lost: LostCount | undefined, use
  * `latest` is a newer copy of the session, when other goods were saved after the staff member looked at `seen`.
  * When the answer is lost the session is read again: a count that did arrive is saved, not a conflict.
  */
-export async function saveCount({ api, seen, latest = seen, variantId, countedQty, lost, userId, scans = false }: {
+export async function saveCount({ api, seen, latest = seen, variantId, countedQty, lost, userId, scans = false, onOwnLost }: {
   api: Pick<InventoryApi, "countStocktakeLine" | "getStocktake">;
   seen: StocktakeView;
   latest?: StocktakeView;
@@ -46,12 +46,15 @@ export async function saveCount({ api, seen, latest = seen, variantId, countedQt
   lost: LostCounts;
   userId: string;
   scans?: boolean;
+  /** Told the number when a count without an answer is taken for our own: the server cannot tell two devices of one account apart. */
+  onOwnLost?: (countedQty: number) => void;
 }): Promise<StocktakeView> {
   const key = variantId.toLowerCase();
   let current = latest;
   for (let attempt = 0; ; attempt += 1) {
     const line = countLine(current, variantId);
     if (isOwnLost(line, lost.get(key), userId)) {
+      onOwnLost?.(Number(line!.countedQty));
       if (Number(line!.countedQty) === countedQty) {
         lost.delete(key);
         return current;
@@ -68,6 +71,7 @@ export async function saveCount({ api, seen, latest = seen, variantId, countedQt
         const now = await api.getStocktake(seen.document.id).catch(() => undefined);
         const arrived = now && countLine(now, variantId);
         if (now && Number(arrived?.countedQty) === countedQty && isOwnLost(arrived, lost.get(key), userId)) {
+          onOwnLost?.(countedQty);
           lost.delete(key);
           return now;
         }

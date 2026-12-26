@@ -46,7 +46,7 @@ import {
 } from "../../lib/inventory-forms";
 import { countQueue, countTyped, emptyCount } from "../../lib/count-queue";
 import { splitScanAfterNumber } from "../../lib/goods-list";
-import { saveCount, settleLostCounts, type LostCounts } from "../../lib/stocktake-count";
+import { countLine, sameCount, saveCount, settleLostCounts, type LostCounts } from "../../lib/stocktake-count";
 import { useProductNavigationGuard } from "../products/product-navigation";
 import { useAdmin } from "../providers";
 import {
@@ -171,8 +171,14 @@ function StocktakeDetailBody({
   const [count, changeCount] = useReducer(countQueue, emptyCount);
   const { variantId: selectedVariantId, text: countedQty, waiting } = count;
   const [oneByOne, setOneByOne] = useState(false);
-  /** Pieces scanned one by one: `unsaved` still has to reach the server, `before` was counted when the scanning began. */
-  const [tally, setTally] = useState<Readonly<Record<string, { unsaved: number; before: number | null; unique: boolean }>>>({});
+  /**
+   * Pieces scanned one by one: `unsaved` still has to reach the server, `before` was counted when the scanning began.
+   * `seen` is the count they are added to. It moves on only with our own save or when the staff member loads the new version:
+   * saving other goods brings a newer session along, which may hold somebody else's count of these.
+   */
+  const [tally, setTally] = useState<Readonly<Record<string, { unsaved: number; before: number | null; unique: boolean; seen: StocktakeView["lines"][number] | undefined }>>>({});
+  /** Counts whose answer was lost and that were taken for our own. */
+  const [ownLost, setOwnLost] = useState<Readonly<Record<string, number>>>({});
   const [tallyStopped, setTallyStopped] = useState(false);
   /** Counts that got no answer: they may have been saved all the same. */
   const lost = useRef<LostCounts>(new Map());
@@ -243,6 +249,8 @@ function StocktakeDetailBody({
     view.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase())?.countedQty;
   const savedText = (variantId: string, view = doc) => String(savedCount(variantId, view) ?? "");
 
+  const noteOwnLost = (variantId: string, total: number) => setOwnLost((prev) => ({ ...prev, [variantId.toLowerCase()]: total }));
+
   /** Shows a newer copy of the session, and settles the counts whose answer was lost: those it holds are not sent again. */
   function adopt(view: StocktakeView) {
     setDoc(view);
@@ -250,9 +258,10 @@ function StocktakeDetailBody({
     const settled = settleLostCounts(lost.current, view, userId);
     if (settled.recorded.length) {
       setTally((prev) => Object.fromEntries(Object.entries(prev).map(([id, piece]) => {
-        const added = settled.recorded.find(({ key }) => key === id.toLowerCase())?.added ?? 0;
-        return [id, { ...piece, unsaved: Math.max(0, piece.unsaved - Math.max(0, added)) }];
+        const found = settled.recorded.find(({ key }) => key === id.toLowerCase());
+        return [id, found ? { ...piece, unsaved: Math.max(0, piece.unsaved - Math.max(0, found.added)), seen: countLine(view, id) } : piece];
       })));
+      for (const { key, added } of settled.recorded) if (added) noteOwnLost(key, Number(savedCount(key, view)));
     }
     return settled;
   }
@@ -291,9 +300,9 @@ function StocktakeDetailBody({
         let room = lineLimit.remaining - Object.keys(prev).filter((id) => prev[id].unsaved > 0 && !isCounted(id)).length;
         for (const item of items) {
           const id = item.variantId;
-          const known = next[id] ?? { unsaved: 0, before: savedCount(id) === undefined ? null : Number(savedCount(id)), unique: item.isUniquePiece };
+          const known = next[id] ?? { unsaved: 0, before: savedCount(id) === undefined ? null : Number(savedCount(id)), unique: item.isUniquePiece, seen: countLine(doc, id) };
           if (item.isUniquePiece && Number(savedCount(id) ?? 0) + known.unsaved >= 1) next[id] = known;
-          else if (isCounted(id) || known.unsaved > 0 || room-- > 0) next[id] = { ...known, unsaved: known.unsaved + 1 };
+          else if (isCounted(id) || known.unsaved > 0 || room-- > 0) next[id] = { ...known, unsaved: known.unsaved + 1, seen: known.unsaved > 0 ? known.seen : countLine(doc, id) };
         }
         return next;
       });
@@ -346,9 +355,10 @@ function StocktakeDetailBody({
         if (settled.overtaken.includes(variantId.toLowerCase())) throw new ApiError(409, { code: "concurrency_conflict" });
         if (settled.recorded.length || seen.document.status !== "counting") return;
       }
-      const updated = await saveCount({ api, seen, variantId, countedQty: Number(savedCount(variantId, seen) ?? 0) + pieces, lost: lost.current, userId, scans: true });
+      if (!sameCount(countLine(seen, variantId), tally[variantId].seen)) throw new ApiError(409, { code: "concurrency_conflict" });
+      const updated = await saveCount({ api, seen, variantId, countedQty: Number(savedCount(variantId, seen) ?? 0) + pieces, lost: lost.current, userId, scans: true, onOwnLost: (total) => noteOwnLost(variantId, total) });
       adopt(updated);
-      setTally((prev) => ({ ...prev, [variantId]: { ...prev[variantId], unsaved: Math.max(0, prev[variantId].unsaved - pieces) } }));
+      setTally((prev) => ({ ...prev, [variantId]: { ...prev[variantId], unsaved: Math.max(0, prev[variantId].unsaved - pieces), seen: countLine(updated, variantId) } }));
       changeCount({ type: "counted", variantId, counted: (id) => savedText(id, updated) });
     } catch (error) {
       setTallyStopped(true);
@@ -459,6 +469,8 @@ function StocktakeDetailBody({
     busy.current = true;
     setPendingAction("count");
     try {
+      // Saving other goods may have brought in somebody else's count of these since the box was opened.
+      if (count.opened !== savedText(selectedVariantId) && Number(savedCount(selectedVariantId)) !== parsedQty) throw new ApiError(409, { code: "concurrency_conflict" });
       const updated = await saveCount({ api, seen: doc, variantId: selectedVariantId, countedQty: parsedQty, lost: lost.current, userId });
       adopt(updated);
       forgetScans([selectedVariantId]);
@@ -555,6 +567,7 @@ function StocktakeDetailBody({
     try {
       const view = await api.getStocktake(doc.document.id);
       adopt(view);
+      setTally((prev) => Object.fromEntries(Object.entries(prev).map(([id, piece]) => [id, { ...piece, seen: countLine(view, id) }])));
       // What was scanned stays: only the number typed against the old copy goes.
       changeCount({ type: "reload", counted: (variantId) => savedText(variantId, view) });
       setStaleConflict(false);
@@ -803,6 +816,12 @@ function StocktakeDetailBody({
                       setTally((prev) => Object.fromEntries(Object.entries(prev).filter(([, piece]) => piece.unsaved > 0)));
                     }}
                   />
+                  {Object.keys(ownLost).length > 0 && (
+                    <Alert tone="warn" role="status" action={<Button size="sm" onClick={() => setOwnLost({})}>Đã hiểu</Button>}>
+                      Mất mạng lúc lưu nhưng máy chủ đã ghi {Object.entries(ownLost).map(([id, total]) => `${labels[id]?.sku ?? shortVariantId(id)} là ${formatInt(total)}`).join(", ")}, nên không cộng lại.
+                      Nếu có máy khác dùng chung tài khoản này cũng đang đếm món đó thì hãy đếm lại.
+                    </Alert>
+                  )}
                   {tallyStopped && unsavedIds.length > 0 && (
                     <Alert
                       tone="bad"

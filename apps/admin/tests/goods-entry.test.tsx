@@ -144,7 +144,7 @@ test("goods added to a receipt keep a price that is there and never pass 500 lin
   assert.deepEqual([more.length, more[0].quantity], [500, "2"]);
 });
 
-const review = (text: string, currency: "VND" | "CNY") => parsePastedList(text).map(line => reviewGoods([{ ...row(item(1), "1", unitMismatch(line.priceUnit, currency) ? line.price : priceText(line.price, currency)), ...(line.priceUnit ? { priceUnit: line.priceUnit } : {}) }],
+const review = (text: string, currency: "VND" | "CNY") => parsePastedList(text, { price: { label: "Giá", currency } }).map(line => reviewGoods([{ ...row(item(1), "1", unitMismatch(line.priceUnit, currency) ? line.price : priceText(line.price, currency)), ...(line.priceUnit ? { priceUnit: line.priceUnit } : {}) }],
   { quantity: { label: "Số lượng", min: 1 }, price: { label: "Giá", currency } }).reviews[0].state);
 
 test("a price in the other money is an error, whichever way the money is named", () => {
@@ -250,4 +250,30 @@ test("a count whose answer was lost is found again, and only another person's co
   assert.deepEqual(settleLostCounts(new Map([[id(1), { before: undefined, quantities: [6], scans: false }]]), view("v9", [line(6)]), me), { recorded: [{ key: id(1), added: 0 }], overtaken: [] });
   assert.deepEqual(settleLostCounts(lost, server.view, me), { recorded: [], overtaken: [id(1)] });
   assert.equal(lost.size, 0);
+});
+
+test("the quantity column depends on the document", () => {
+  const quantity = (text: string, min: 0 | 1) => parsePastedList(text, { quantity: { label: "", min } })[0].quantity;
+  const sheet = "Mã\tSố lượng hệ thống\tSố lượng\tSố lượng nhập\tThực đếm\nATS-1\t87\t40\t5\t85";
+  assert.deepEqual([quantity(sheet, 1), quantity(sheet, 0)], ["5", "85"]);
+  assert.deepEqual([quantity("Mã\tSố lượng\tSố đếm\nATS-1\t40\t39", 0), quantity("Mã\tSố lượng\tSố đếm\nATS-1\t40\t39", 1)], ["39", "40"]);
+  assert.deepEqual(["Số lượng tồn", "SL sổ sách", "Số lượng hệ thống", "Số lượng nhập"].map(heading => quantity(`Mã\t${heading}\nATS-1\t9`, 0)), ["", "", "", ""]);
+  assert.equal(quantity("Mã\tSL\nATS-1\t9", 0), "9");
+});
+
+test("the price column is the one in the money of the document", () => {
+  const price = (text: string, currency: "VND" | "CNY") => { const line = parsePastedList(text, { price: { label: "", currency } })[0]; return [line.price, line.priceUnit]; };
+  const both = "Mã\tGiá nhập\tĐơn giá (tệ)\nATS-1\t450000\t128";
+  assert.deepEqual([price(both, "CNY"), price(both, "VND")], [["128", "CNY"], ["450000", undefined]]);
+  const dong = "Mã\tGiá nhập\tĐơn giá (đ)\nATS-1\t128\t450000";
+  assert.deepEqual([price(dong, "VND"), price(dong, "CNY")], [["450000", "VND"], ["128", undefined]]);
+  // Only the total names its money, so the bare column is not taken for it.
+  const total = "Mã\tSL\tĐơn giá\tThành tiền (tệ)\nATS-1\t2\t450000\t256";
+  assert.deepEqual([price(total, "CNY"), review(total, "CNY")], [["450000", "unclear"], ["invalid"]]);
+  assert.deepEqual(price("Mã\tGiá bán (đ)\tGiá nhập\nATS-1\t900000\t450000", "VND"), ["450000", undefined]);
+});
+
+test("a number of six digits after the name is money, not a quantity", () => {
+  for (const text of ["ATS-1\t1250000", "ATS-1\tẤm\t1.250.000\t3", "ATS-1\t450000"]) assert.deepEqual(parsePastedList(text), [{ text, quantity: "", price: "", askQuantity: true }]);
+  assert.equal(parsePastedList("ATS-1\t10.000\t450000")[0].quantity, "10.000");
 });

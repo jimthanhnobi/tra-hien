@@ -2437,6 +2437,35 @@ test("cộng 1: máy chủ đã ghi rồi mới rớt mạng thì không đếm 
   await expect.poll(counted).toEqual([[varA, 2]]);
   await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeEnabled();
   expect(writes(fx).map(call => call.body?.countedQty)).toEqual([1, 2]);
+  // Another device of the same account cannot be told apart, so what was assumed is said.
+  await expect(page.getByRole("status").filter({ hasText: "máy chủ đã ghi AM-TD-0001 là 1" })).toContainText("dùng chung tài khoản");
+});
+
+test("cộng 1: đồng nghiệp đếm món B lúc mất mạng thì lưu món A xong vẫn dừng lại hỏi món B", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  await page.getByLabel("Mỗi lần quét cộng 1").check();
+  await page.getByRole("combobox", { name: goodsBox }).focus();
+  const count = (id: string) => fx.stocktakes[stocktakeId].lines.find(line => line.variantId === id)?.countedQty;
+  // Looking codes up still works while the counts cannot be saved.
+  await page.route("**/stocktakes/*/lines/*", route => route.abort());
+  await scanInto(page, labelOf(varA));
+  const unsaved = page.getByRole("alert").filter({ hasText: "Chưa lưu được" });
+  await expect(unsaved).toBeVisible();
+  await scanInto(page, labelOf(varB));
+  await expect(unsaved).toContainText("CH-MT-0002 +1");
+  fx.mutateStocktakeRemote(stocktakeId, { rowVersion: "st-remote-7" }, { variantId: varB, countedQty: 7, systemQtyAtCount: 2, countedAt: "2026-11-24T09:00:00Z", countedBy: uid(977) });
+  await page.unroute("**/stocktakes/*/lines/*");
+  const retry = unsaved.getByRole("button", { name: "Lưu lại" });
+  if (await retry.isVisible()) await retry.click();
+  await expect(page.getByText("Phiên kiểm kê đã thay đổi ở phiên làm việc khác")).toBeVisible();
+  expect([count(varA), count(varB)]).toEqual([1, 7]);
+  await expect(unsaved).toContainText("CH-MT-0002 +1");
+  await page.getByRole("button", { name: "Bỏ thay đổi và tải phiên bản mới" }).click();
+  await expect(retry).toBeVisible();
+  expect(count(varB)).toBe(7);
+  await retry.click();
+  await expect.poll(() => count(varB)).toBe(8);
 });
 
 test("cộng 1: bỏ phần chưa lưu rồi quét tiếp thì lần quét mới vẫn được cộng", async ({ page }) => {

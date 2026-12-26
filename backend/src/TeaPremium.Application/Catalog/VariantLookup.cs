@@ -110,6 +110,9 @@ public sealed partial class VariantMatcher
             && (product is null || product == row.ProductId) ? row : null).OfType<VariantLookupRow>().Distinct().ToArray();
         var beside = ReadUnmarked(string.Join('\t', cells[false]));
         if (labels.Length == 0) return beside;
+        // A code written out in full is as certain as the address: when they name different goods the name cannot settle it.
+        var coded = cells[false].Select(x => Sku(x.Trim('"').Trim())).OfType<VariantLookupRow>().Where(x => !labels.Contains(x)).ToArray();
+        if (coded.Length > 0) return Choose(labels.Concat(coded));
         if (labels.Length == 1 && (beside.Row is null || beside.Row == labels[0])) return new("qr", labels[0], [], 0);
         return Choose(beside.Row is null ? labels : labels.Append(beside.Row));
     }
