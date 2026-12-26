@@ -846,7 +846,7 @@ function StocktakeDetailBody({
                         </span>
                       </span>
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2.5">
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 max-sm:basis-full">
                           {selectedVariantId ? (
                             <VariantIdentity
                               variantId={selectedVariantId}

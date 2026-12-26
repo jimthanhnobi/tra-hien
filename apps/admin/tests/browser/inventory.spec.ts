@@ -2366,6 +2366,8 @@ test("các màn có khối quét vừa màn hình 390 và 1366, vùng bấm đ�
 
     await page.goto(`/inventory/stocktakes/${stocktakeId}`);
     for (const id of [varB, varA]) { await box.fill(labelOf(id)); await box.press("Enter"); await expect(page.locator("form").getByText(id === varA ? "AM-TD-0001" : "CH-MT-0002", { exact: true })).toBeVisible(); }
+    // The code of the goods being counted is not squeezed out by the buttons beside it.
+    expect(await page.locator("form").getByText("AM-TD-0001", { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await check("kiem-ke");
     await page.goto("/inventory/adjustments");
     await box.fill(labelOf(varA));

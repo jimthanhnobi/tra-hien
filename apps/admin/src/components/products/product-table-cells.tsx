@@ -40,7 +40,7 @@ export function SalePriceCell({ row, insight }: { row: ProductListRow; insight?:
   return (
     // Notes stand left of the price, so every price in the column ends at the same edge and line.
     // On a laptop they go under it: the width they took pushed the row buttons off the screen.
-    <span className="inline-flex items-center justify-end gap-x-1.5 gap-y-0.5 whitespace-nowrap tabular-nums max-[1439px]:flex-col-reverse max-[1439px]:items-end" title={title}>
+    <span className="inline-flex items-center justify-end gap-x-1.5 gap-y-0.5 whitespace-nowrap tabular-nums md:max-[1439px]:flex-col-reverse md:max-[1439px]:items-end" title={title}>
       {percent > 0 && <Badge tone="bad" className="px-1.5 py-0 text-[11px]">−{percent}%</Badge>}
       {percent === 0 && price.nextSaleStartsAt && (
         <span className="rounded-[var(--radius-sm)] bg-[var(--info-bg)] px-1.5 py-0.5 text-center text-[10.5px] font-medium leading-[13px] text-[var(--info-fg)]">
