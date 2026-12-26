@@ -1,5 +1,5 @@
 # Version updates are off: a limit of 0 opens no pull requests for them (Owner, 2026-12-26). The limit does not apply to
-# security updates, which are switched on in the repository settings. Libraries are updated together every 3 to 6 months.
+# security updates, which depend on Dependabot alerts being enabled in the repository settings.
 # To turn weekly updates back on, raise the limits; small updates of one ecosystem then share one pull request.
 # PostgreSQL and Caddy on the server are pinned there: docs/operations/production-deploy.md, section 6.
 # Dependabot does not read YAML anchors, so every entry is written in full.

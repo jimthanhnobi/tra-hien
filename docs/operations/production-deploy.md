@@ -220,7 +220,7 @@ Các lệnh chạy trên VPS bằng tài khoản `tpadmin`.
 
 ### Cập nhật PostgreSQL và Caddy
 
-VPS ghim đúng một bản của hai image này trong `/etc/teapremium/.env.compose` từ ngày cài, và deploy không tự đổi. Dependabot cũng không thấy hai bản này. Từ 26/12/2026 Dependabot không còn tự mở PR báo bản mới, và cảnh báo bảo mật của GitHub không phủ các image nền trong `infra/Dockerfile*` (Node, .NET), nên xem luôn các image đó trong cùng lần kiểm tra. Nên cập nhật mỗi tháng một lần, và ngay khi có bản vá bảo mật.
+VPS ghim đúng một bản của hai image này trong `/etc/teapremium/.env.compose` từ ngày cài, và deploy không tự đổi. Dependabot cũng không thấy hai bản này. Từ 26/12/2026 Dependabot không còn tự mở PR báo bản mới, và cảnh báo bảo mật của GitHub không phủ các image nền trong `infra/Dockerfile*` (Node, .NET, PostgreSQL của bản sao lưu), nên xem luôn các image đó trong cùng lần kiểm tra. Nên cập nhật mỗi tháng một lần, và ngay khi có bản vá bảo mật.
 
 1. Tải bản mới, xem mã đầy đủ và ghi lại hai dòng cũ để quay về khi cần:
 
