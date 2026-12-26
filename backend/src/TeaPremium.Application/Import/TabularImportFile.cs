@@ -19,7 +19,9 @@ public sealed record ImportTableSchema(
     int MaxRows,
     ImportSheetMode SheetMode,
     string? SheetName,
-    string? RowLimitMessage = null);
+    string? RowLimitMessage = null,
+    /// <summary>Columns of decimal numbers. An XLSX number cell there is read the way Excel shows it, see <c>ShownNumber</c>.</summary>
+    string[]? DecimalColumns = null);
 
 public sealed record TabularImportLine(int Row, IReadOnlyDictionary<string, string> Cells)
 {
@@ -59,7 +61,7 @@ public static partial class TabularImportFile
             return extension switch
             {
                 ".csv" => Bind(Csv(input), schema),
-                ".xlsx" => Bind(Excel(input, schema.SheetMode, schema.SheetName), schema),
+                ".xlsx" => Bind(Excel(input, schema.SheetMode, schema.SheetName, schema.DecimalColumns ?? []), schema),
                 _ => throw Unsupported()
             };
         }
@@ -159,7 +161,7 @@ public static partial class TabularImportFile
         }
     }
 
-    private static IEnumerable<(int Row, string[] Cells)> Excel(Stream input, ImportSheetMode sheetMode, string? sheetName)
+    private static IEnumerable<(int Row, string[] Cells)> Excel(Stream input, ImportSheetMode sheetMode, string? sheetName, string[] decimalColumns)
     {
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
         var parts = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
@@ -251,6 +253,7 @@ public static partial class TabularImportFile
             if (hasData) throw MalformedSheet(sheetMode, sheetName);
             hasData = true;
             var lastRow = 0;
+            var decimals = new HashSet<int>();
             foreach (var row in Elements(element, element.Depth))
             {
                 if (row.Depth != 2 || !Is(row, "row")) continue;
@@ -258,7 +261,10 @@ public static partial class TabularImportFile
                     rowNumber <= lastRow || rowNumber > 1_048_576)
                     throw Invalid(lastRow + 1, "file", "invalid_row", "Số hàng XLSX không hợp lệ.");
                 lastRow = rowNumber;
-                yield return (rowNumber, ReadRow(row, rowNumber, shared));
+                var cells = ReadRow(row, rowNumber, shared, decimals);
+                if (rowNumber == 1)
+                    decimals.UnionWith(Enumerable.Range(1, cells.Length).Where(x => decimalColumns.Contains(cells[x - 1].Trim(), StringComparer.Ordinal)));
+                yield return (rowNumber, cells);
             }
         }
         if (!hasData) throw MalformedSheet(sheetMode, sheetName);
@@ -312,7 +318,7 @@ public static partial class TabularImportFile
         return target.StartsWith('/') ? target[1..] : "xl/" + target;
     }
 
-    private static string[] ReadRow(XmlReader row, int rowNumber, List<string> shared)
+    private static string[] ReadRow(XmlReader row, int rowNumber, List<string> shared, HashSet<int> decimals)
     {
         var cells = new List<string>();
         var cellDepth = row.Depth + 1;
@@ -327,12 +333,12 @@ public static partial class TabularImportFile
             if (column > MaxColumns) throw Limit(rowNumber, address, "Tệp có hơn 100 cột.");
             if (column <= cells.Count) throw Invalid(rowNumber, address, "invalid_cell_order", "Thứ tự ô XLSX không hợp lệ.");
             while (cells.Count < column - 1) cells.Add("");
-            cells.Add(ReadCell(cell, rowNumber, address, shared));
+            cells.Add(ReadCell(cell, rowNumber, address, shared, decimals.Contains(column)));
         }
         return cells.ToArray();
     }
 
-    private static string ReadCell(XmlReader cell, int row, string address, List<string> shared)
+    private static string ReadCell(XmlReader cell, int row, string address, List<string> shared, bool isDecimal)
     {
         var type = cell.GetAttribute("t");
         var value = "";
@@ -350,10 +356,17 @@ public static partial class TabularImportFile
             "inlineStr" => inline,
             "s" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < shared.Count => shared[index],
             "b" when value is "0" or "1" => value == "1" ? "true" : "false",
+            null or "n" when isDecimal => ShownNumber(value),
             null or "n" or "str" => value,
             _ => throw Invalid(row, address, "unsupported_cell", "Kiểu ô XLSX không được hỗ trợ.")
         };
     }
+
+    // Excel stores a typed 128.55 as 128.55000000000001 (17 digits) but shows and accepts at most 15.
+    private static string ShownNumber(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? number.ToString("G15", CultureInfo.InvariantCulture)
+            : value;
 
     private static string ReadRichText(XmlReader container)
     {

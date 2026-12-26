@@ -152,6 +152,46 @@ public sealed partial class InventoryApiTests
     }
 
     [Fact]
+    public async Task OpeningWorkbookReadsNumberCellsTheWayExcelShowsThem()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var first = Assert.Single((await h.Create()).Variants);
+        var second = Assert.Single((await h.Create("Second")).Variants);
+
+        // Excel writes what was typed as 1.005 or 3650.505 with 17 digits too; three decimals stay refused.
+        foreach (var (cny, rate, column) in new[]
+        {
+            (Number("1.0049999999999999"), Number("3650"), "unit_cost_cny"), (Number("100"), Number("3650.5050000000001"), "exchange_rate"),
+            (Text("128.55000000000001"), Number("3650"), "unit_cost_cny"), (Text("1.005"), Number("3650"), "unit_cost_cny")
+        })
+        {
+            var refused = Assert.Single((await Preview(h.App.Client, Book((first.Sku, cny, rate)), "stock.xlsx")).Rows);
+            Assert.Equal(column, Assert.Single(refused.Errors).Column);
+        }
+        var csv = Encoding.UTF8.GetBytes($"sku,quantity,unit_cost_vnd,unit_cost_cny,exchange_rate\n{first.Sku},1,,128.55000000000001,3650");
+        Assert.Equal("unit_cost_cny", Assert.Single(Assert.Single((await Preview(h.App.Client, csv)).Rows).Errors).Column);
+
+        var file = Book((first.Sku, Number("128.55000000000001"), Number("3650.5500000000002")), (second.Sku, Number("1.1499999999999999"), Text("3650.5")));
+        Assert.True((await Apply(h.App.Client, file, await Preview(h.App.Client, file, "stock.xlsx"), "stock.xlsx")).Committed);
+        await using var db = h.App.OwnerContext();
+        var rows = await db.Set<StockMovement>().ToDictionaryAsync(x => x.VariantId);
+        Assert.Equal((469_278L, 128.55m, 3650.55m), (rows[first.Id].UnitCostVnd, rows[first.Id].UnitCostCny, rows[first.Id].ExchangeRate));
+        Assert.Equal((4_198L, 1.15m, 3650.5m), (rows[second.Id].UnitCostVnd, rows[second.Id].UnitCostCny, rows[second.Id].ExchangeRate));
+
+        static string Number(string value) => $"><v>{value}</v></c>";
+        static string Text(string value) => $" t=\"inlineStr\"><is><t>{value}</t></is></c>";
+        static byte[] Book(params (string Sku, string Cny, string Rate)[] lines)
+        {
+            string[] columns = ["sku", "quantity", "unit_cost_vnd", "unit_cost_cny", "exchange_rate"];
+            var header = string.Concat(columns.Select((x, i) => $"<c r=\"{(char)('A' + i)}1\"{Text(x)}"));
+            var body = string.Concat(lines.Select((x, i) =>
+                $"<row r=\"{i + 2}\"><c r=\"A{i + 2}\"{Text(x.Sku)}<c r=\"B{i + 2}\"{Number("1")}<c r=\"D{i + 2}\"{x.Cny}<c r=\"E{i + 2}\"{x.Rate}</row>"));
+            return ProductImportTests.Workbook([], worksheetXml:
+                $"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">{header}</row>{body}</sheetData></worksheet>");
+        }
+    }
+
+    [Fact]
     public async Task PurchaseHistoryAndStockListShowTheYuanPriceIncludingItsCorrection()
     {
         await using var h = await ProductHarness.Create(fixture);
