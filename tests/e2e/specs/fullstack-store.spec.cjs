@@ -4,6 +4,7 @@ const {
   runtime,
   execPsql,
   waitForEmail,
+  actAsNewVisitor,
   loginAdminOverHttps,
   openAdminOrderByCode,
   adminOrderHeader,
@@ -54,6 +55,7 @@ test.describe.serial("Storefront on the real system: cart, checkout, order looku
   async function visitor(browser) {
     const context = await browser.newContext();
     contexts.push(context);
+    await actAsNewVisitor(context);
     return context.newPage();
   }
 

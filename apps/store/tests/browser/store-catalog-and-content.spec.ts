@@ -74,6 +74,33 @@ test.describe("Storefront catalog, PDP, content, and internal endpoints", () => 
     expect(res?.status()).toBe(404);
   });
 
+  test("waiting effects stand still for visitors who asked for less motion", async ({ page }) => {
+    const animations = () =>
+      page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        const mark = document.createElement("div");
+        mark.dataset.navLoading = "grid";
+        mark.className = "store-nav-bar";
+        mark.append(document.createElement("span"));
+        main.before(mark);
+        const skeleton = document.createElement("div");
+        skeleton.className = "store-skeleton";
+        main.append(skeleton);
+        document.documentElement.dataset.imageWait = "on";
+        const image = main.querySelector("img")!;
+        image.removeAttribute("data-loaded");
+        const grid = main.querySelector('[data-testid="catalog-product-grid"]')!;
+        const names = [skeleton, mark.firstElementChild!, grid, image].map((el) => getComputedStyle(el).animationName);
+        mark.remove();
+        skeleton.remove();
+        return names;
+      });
+    await page.goto("/cua-hang");
+    expect(await animations()).toEqual(["store-wait-pulse", "store-nav-slide", "store-wait-pulse", "store-image-wait"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await animations()).toEqual(["none", "none", "none", "none"]);
+  });
+
   test("shop page supports category/collection facets and numeric attr range with type disambiguation", async ({
     page
   }) => {

@@ -354,6 +354,22 @@ test("BR-CAT-06 unused material needs one confirmation", async ({ page }) => {
   await expect(page.getByText("Tử nê", { exact: true })).toHaveCount(0);
 });
 
+for (const role of ["owner", "content"]) {
+  test(`BR-CAT-06 a refused deletion of an unused material can be tried again in place (${role})`, async ({ page }) => {
+    const api = await backend(page, { roles: [role] }); await page.goto("/catalog/materials");
+    await page.getByRole("button", { name: /^Xóa .*Tử nê/ }).first().click();
+    const dialog = page.getByRole("dialog", { name: /Tử nê/ }), confirm = dialog.getByRole("button", { name: "Xóa hẳn", exact: true });
+    api.reject(409, "concurrency_conflict", "DELETE");
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog).toContainText("Không có sản phẩm nào dùng chất liệu này");
+    await expect(page.getByText(/Chỉ chủ shop|còn 0 sản phẩm/i)).toHaveCount(0);
+    await confirm.click();
+    await expect(page.getByText("Tử nê", { exact: true })).toHaveCount(0);
+    expect(api.calls.filter(x => x.method === "DELETE").map(x => x.body)).toEqual([{ rowVersion: version }, { rowVersion: version }]);
+  });
+}
+
 test("BR-CAT-06 category with products: owner chooses a replacement, types the name and confirms", async ({ page }) => {
   const api = await backend(page, { usage: { "Ấm nhỏ": 3 }, articles: 2 }); await page.goto("/catalog/categories");
   await page.getByText("Ấm nhỏ", { exact: true }).first().click();

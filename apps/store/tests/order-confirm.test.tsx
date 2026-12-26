@@ -255,7 +255,16 @@ test("catalog filters group capacities into ranges, use Vietnamese names and hid
   assert.deepEqual(filterType?.visible.map((option) => option.label), ["7 lỗ", "Khác"]);
 
   const href = buildCatalogHref("/cua-hang", capacity?.visible[2]?.nextState ?? {});
-  assert.equal(href, "/cua-hang?attr.capacity_ml=200-249.99");
+  // The API looks at every product type that has this attribute, not only the ones in view, so the type goes along.
+  assert.equal(href, "/cua-hang?loai=teapot&attr.capacity_ml=200-249.99");
+  assert.equal(
+    buildCatalogHref("/cua-hang", filterType?.visible[0]?.nextState ?? {}),
+    "/cua-hang?loai=teapot&attr.filter_type=7_lo"
+  );
+  assert.equal(
+    buildCatalogHref("/cua-hang", material?.visible[0]?.nextState ?? {}),
+    "/cua-hang?chat-lieu=dat-8"
+  );
 
   // Khi đã chọn một khoảng, API chỉ còn trả vài mức nhưng khoảng đang chọn vẫn phải hiện để bỏ được.
   const selectedState = parseCatalogSearchParams({ "attr.capacity_ml": "200-249.99" });

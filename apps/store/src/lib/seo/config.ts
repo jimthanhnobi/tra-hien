@@ -140,6 +140,21 @@ export function copyTrackingParams(from: URLSearchParams, to: URLSearchParams): 
   }
 }
 
+/** Same rule for a page that sends the visitor on: without it the order loses its source (BR-MKT-09). */
+export function withTrackingParams(
+  href: string,
+  raw: Record<string, string | string[] | undefined>
+): string {
+  const from = new URLSearchParams();
+  for (const [name, value] of Object.entries(raw)) {
+    for (const item of [value ?? []].flat()) from.append(name, item);
+  }
+  const kept = new URLSearchParams();
+  copyTrackingParams(from, kept);
+  if (kept.size === 0) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}${kept}`;
+}
+
 export function isSafeInternalRedirectPath(targetPath: string | null | undefined): targetPath is string {
   if (!targetPath || !targetPath.startsWith("/") || targetPath.startsWith("//")) {
     return false;
