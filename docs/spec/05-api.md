@@ -22,7 +22,7 @@
 |---|---|
 | 400 | `validation_failed` |
 | 401 | `unauthenticated` |
-| 403 | `forbidden`, `totp_required` |
+| 403 | `forbidden`, `totp_required`, `phone_verification_required` |
 | 404 | `not_found` |
 | 409 | `concurrency_conflict`, `idempotency_key_reused`, `idempotency_reconciliation_required`, `invalid_status_transition`, `out_of_stock`, `price_changed`, `customer_phone_exists`, `account_exists`, `unique_piece_violation`, `cart_has_unavailable_items`, `author_staff_already_linked` |
 | 422 | `publish_requirements_not_met`, `voucher_*`, `referral_*`, `discount_requires_owner`, `price_below_allowed`, `too_many_pending_orders`, `return_window_expired` |
@@ -97,13 +97,13 @@ Giữ `search_text` chuẩn và AND token literal đã bỏ dấu theo BR-CAT-10
 | POST | `account/auth/reset-password` | `{token, newPassword}` — dùng một lần dưới khóa `FOR UPDATE`, xoay `security_stamp` (BR-IAM-06) |
 | POST | `account/auth/change-password` | `{currentPassword, newPassword}` — kiểm mật khẩu hiện tại, xoay `security_stamp` (BR-IAM-06) và cấp lại phiên hiện tại |
 | POST | `account/auth/verify-email` | `{token}` — xác minh email bằng token TTL 24 giờ |
-| GET/PATCH | `account/profile` | Tên, email (đổi email → xác minh lại); không đổi SĐT ở giai đoạn 2 |
+| GET/PATCH | `account/profile` | Tên, email (đổi email → xác minh lại); không đổi SĐT ở giai đoạn 2. Tài khoản chưa xác minh SĐT mà liên kết hồ sơ có từ trước: `fullName`/`customerCode` là `null`, `profileLocked = true`, `PATCH fullName` trả `403 phone_verification_required`, `PATCH email` chỉ đổi email tài khoản (BR-IAM-04, *Owner-approved 2026-12-26*) |
 | POST | `account/profile/send-email-verification` | Gửi email xác minh (TTL 24 giờ) cho email hiện tại chưa xác minh |
 | GET/POST/PATCH/DELETE | `account/addresses[/{id}]` | Sổ địa chỉ (BR-IAM-04: cô lập `created_at >= account.created_at` khi chưa mở khóa lịch sử; tối đa 20 địa chỉ) |
 | GET | `account/orders`, `account/orders/{code}` | Lịch sử đơn hàng (BR-IAM-04: chỉ đơn `customer_account_id` khi `history_unlocked_at IS NULL`, toàn bộ đơn `customer_id` khi đã mở khóa) |
 | POST | `account/orders/{code}/cancel` | Hủy đơn khi `pending` và `confirmedPaidVnd == 0` |
-| GET | `account/referral` | Mã giới thiệu, thống kê năm (`rewardedThisYear`/`yearlyRewardCap`), danh sách voucher đang có gắn/dùng được và lịch sử giới thiệu **0 PII** của khách hàng (P5-05, `Cache-Control: no-store`) |
-| GET/PUT | `account/consents` | Ma trận 4 kênh (`zalo_personal`, `email`, `sms`, `zalo_oa`) × 2 mục đích (`marketing_new_products`, `marketing_promotions`) — `GET` trả `{doNotContact, items:[{channel, purpose, granted, status, source, capturedAt, grantedAt, revokedAt}]}` (không lộ `evidence`/`capturedBy`); `PUT` `{items:[{channel, purpose, granted}]}` tự đặt `source='account'`, `evidence='account_settings'` (che trong audit), giữ nguyên nguồn cũ cho cặp không đổi, và tự ghi `crm.data_requests(request_type='withdraw_consent', status='completed', channel='account')` cùng transaction khi có cặp chuyển `granted → revoked` (*Owner-approved Option A: GAP-P5-05*, P5-06) |
+| GET | `account/referral` | Mã giới thiệu, thống kê năm (`rewardedThisYear`/`yearlyRewardCap`), danh sách voucher đang có gắn/dùng được và lịch sử giới thiệu **0 PII** của khách hàng (P5-05, `Cache-Control: no-store`). Tài khoản chưa mở khóa lịch sử → `403 phone_verification_required` (BR-IAM-04, *Owner-approved 2026-12-26*) |
+| GET/PUT | `account/consents` | Ma trận 4 kênh (`zalo_personal`, `email`, `sms`, `zalo_oa`) × 2 mục đích (`marketing_new_products`, `marketing_promotions`) — `GET` trả `{doNotContact, items:[{channel, purpose, granted, status, source, capturedAt, grantedAt, revokedAt}]}` (không lộ `evidence`/`capturedBy`); `PUT` `{items:[{channel, purpose, granted}]}` tự đặt `source='account'`, `evidence='account_settings'` (che trong audit), giữ nguyên nguồn cũ cho cặp không đổi, và tự ghi `crm.data_requests(request_type='withdraw_consent', status='completed', channel='account')` cùng transaction khi có cặp chuyển `granted → revoked` (*Owner-approved Option A: GAP-P5-05*, P5-06). Tài khoản chưa xác minh SĐT mà liên kết hồ sơ có từ trước: cả `GET` và `PUT` trả `403 phone_verification_required` (BR-IAM-04, *Owner-approved 2026-12-26*) |
 
 > **Ghi chú §3 P3-05 (owner-approved):** Toàn bộ `/api/v1/account/*` luôn trả `Cache-Control: no-store` và chỉ xác thực bằng `CustomerCookie` (`__Host-tp_customer`, `HttpOnly`, `Secure`, `SameSite=Lax`, sliding 30 ngày, `OnValidatePrincipal` kiểm live `active` + `security_stamp` + hồ sơ khách chưa `erased`/`merged`); `AdminCookie` không xác thực được `/api/v1/account/*` và `CustomerCookie` không xác thực được `/api/v1/admin/*`. Email bảo mật (`account_password_reset`, `account_email_verification`) chỉ lưu ciphertext token trong outbox và không bị chặn bởi cổng `CustomerEmailEnabledFromUtc`. `POST admin/customers/{id}/verify-account-phone` (`customers.write`, CSRF, `{note: 3..500}`, idempotent) đặt đồng thời `phone_verified_at` và `history_unlocked_at` và che `note` trong audit log.
 
@@ -319,6 +319,7 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | GET | `admin/reports/revenue-export?year=&month=&includeBackfilled=` (xlsx; `year` bắt buộc `2000..2100`, `month` tùy chọn `1..12` — bỏ trống để xuất cả năm; kèm cột `Ngày thu tiền` `Q6`, sheet `"Hoàn tiền phát sinh trong kỳ cho đơn kỳ trước"` đối soát 100% `P&L.NR`, ghi chú `BR-FIN-08`, chống Formula Injection, giới hạn `50.000` dòng / `32 MiB`, 0 PII, 0 `audit_logs`) | `finance.read` |
 | GET | `admin/dashboard` (FR-FIN-08; field tiền chỉ trả khi `finance.read`) | đăng nhập |
 | GET | `admin/system/outbox?status=dead` · POST `.../{id}/retry` | owner |
+| GET | `admin/system/notifications?channel=email\|telegram&status=queued\|sent\|failed&page=&pageSize=` (nhật ký thông báo đã gửi: mẫu, chứng từ liên quan, trạng thái, lỗi, thời điểm; không trả người nhận, không trả nội dung; *Owner-approved 2026-12-26*) | owner |
 
 > **Ghi chú §4.8 P4-01 (Owner-approved Option A — `GAP-P4-05/06/07/08`):** Enum ứng dụng `expenses.channel` khóa đúng 9 mã `web`, `zalo_personal`, `zalo_oa`, `facebook`, `google_ads`, `sms`, `email`, `offline`, `other` (cho phép `null` khi `category != 'marketing'`, bắt buộc khi `category == 'marketing'`). Ghi/sửa/xóa/copy chi phí (kể cả `category = 'marketing'`) dùng quyền `finance.write` (giữ `marketing.spend` cho Phase 5). Lọc `?from=&to=` dùng quy ước nửa mở `[fromDate, toDate)` (`incurred_on >= fromDate && incurred_on < toDate`) đồng bộ 1:1 với `[fromUtc, toUtc)` theo lịch Việt Nam (`Asia/Ho_Chi_Minh`).
 >

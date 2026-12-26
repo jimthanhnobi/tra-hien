@@ -305,3 +305,12 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-INV-SCAN-BULKADJ-01` | `MISSING_CONTRACT` | Owner muốn làm nhanh nhiều món; điều chỉnh bắt buộc có lý do (`BR-INV-08`). | A (đang dùng): dán nhiều món vào danh sách chờ, ghi từng món với lý do riêng. B: một lý do chung cho cả danh sách, cần API ghi hàng loạt trong một giao dịch. | `PROPOSED` |
 | `GAP-QR-EXPORT-IMAGE-01` | `MISSING_CONTRACT` | Owner muốn file xuất có mã QR để in. Phần ghi xlsx hiện có chỉ ghi chữ và số; máy chủ không có thư viện vẽ QR. | A (đang dùng): Excel có địa chỉ QR, còn hình QR nằm ở danh sách A4 để in hoặc lưu PDF. B: thêm phần vẽ QR và chèn ảnh vào Excel trên máy chủ. | `PROPOSED` |
 | `GAP-QR-EXPORT-STATUS-01` | `MISSING_CONTRACT` | Owner chưa nói Excel có gồm hàng chưa bán, ngừng bán không. | A (đang dùng): xuất đúng những gì đã tích, có cột trạng thái, gồm cả biến thể ngừng bán. B: chỉ hàng đang bán. | `PROPOSED` |
+
+## Sửa đơn, mã giới thiệu và tài khoản chưa xác minh (`26/12/2026`)
+
+> Owner đã quyết định ngày `26/12/2026`: giữ các chặn của tài khoản chưa xác minh SĐT (`BR-IAM-04`, `BR-MKT-07`), giữ màn "Thông báo đã gửi", từ chối thưởng khi sửa đơn xuống dưới mức tối thiểu (`BR-MKT-05/07`), giữ giá đã chốt khi tăng số lượng (`BR-ORD-08`). Các dòng dưới chưa hỏi Owner.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CONSENT-WITHDRAW-01` | `EXTERNAL_VERIFICATION` | Tài khoản chưa xác minh SĐT, liên kết hồ sơ có từ trước, không tự rút được đồng ý nhận tin ở `account/consents`. Khách vẫn phải có đường rút dễ như lúc đồng ý hay không là câu hỏi pháp lý. | A (đang dùng): khách liên hệ shop; nhân viên ghi `revoked` hoặc `do_not_contact` (`BR-CRM-09`), hoặc xác minh số rồi khách tự rút. B: cho rút mà không cần xác minh, chỉ được tắt, không cho xem đang bật gì. Cần người có chuyên môn pháp lý xem trước khi chạy chiến dịch. | `PROPOSED` |
+| `GAP-INV-ADJUST-IDEM-01` | `MISSING_CONTRACT` | `05-api.md` §4.3 không ghi `Idempotency-Key` cho `POST admin/inventory/adjustments`. Code nhận header này nhưng không bắt buộc; `BR-INV-17` chỉ nhắc khi điều chỉnh nhiều món. | A (đang dùng): tùy chọn; có khóa thì gửi lại không ghi hai lần, không có khóa thì không được bảo vệ. B: bắt buộc như các endpoint **[idem]**, phải sửa mọi nơi đang gọi. | `PROPOSED` |
