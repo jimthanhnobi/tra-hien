@@ -144,7 +144,14 @@ function adminOrderHeader(adminPage, orderCode) {
     .first();
 }
 
+/** Gives a browser context its own address, as a separate customer has (see lib/https-proxy.mjs). */
+async function actAsNewVisitor(context) {
+  const ip = `10.${crypto.randomInt(256)}.${crypto.randomInt(256)}.${crypto.randomInt(1, 255)}`;
+  await context.setExtraHTTPHeaders({ "x-e2e-visitor-ip": ip });
+}
+
 async function placeStoreOrder(page, { productSlug, contactName, contactPhone, contactEmail, addressLine, paymentMethod }) {
+  await actAsNewVisitor(page.context());
   await page.goto(`${runtime.shopOrigin}/san-pham/${productSlug}`, { waitUntil: "networkidle" });
   await expect(page.getByTestId("pdp-availability")).toContainText("Còn hàng");
   await page.getByTestId("pdp-add-to-cart").click();
@@ -207,6 +214,7 @@ module.exports = {
   loginSalesOverHttps,
   openAdminOrderByCode,
   adminOrderHeader,
+  actAsNewVisitor,
   placeStoreOrder,
   chooseOption,
   confirmAndShip,

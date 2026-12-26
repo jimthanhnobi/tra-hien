@@ -90,7 +90,7 @@ function toggledState(
   key: string,
   value: string,
   selected: boolean,
-  typeCode: string | null
+  facetType: string | null
 ): CatalogFilterState {
   const next: CatalogFilterState = { ...state, page: 1, attrs: { ...state.attrs } };
   const target = selected ? undefined : value;
@@ -105,8 +105,9 @@ function toggledState(
       delete next.attrs[code];
     } else {
       next.attrs[code] = value;
-      // Cùng mã thuộc tính ở nhiều loại sản phẩm (dung tích ấm / chén) thì phải kèm loại.
-      if (typeCode) next.type = typeCode;
+      // API xét mọi loại có cùng mã thuộc tính, kể cả loại không có trong kết quả đang xem, và từ chối khi chúng
+      // khác phạm vi hoặc đơn vị (05-api.md §Store). Vì vậy luôn kèm loại, dù ở đây chỉ thấy một loại.
+      if (facetType) next.type = facetType;
     }
   }
   return next;
@@ -122,6 +123,8 @@ function buildOptions(
   const code = key.startsWith("attr.") ? key.slice(5) : null;
   const current = stateValue(state, key);
   const typeMatches = !typeCode || state.type === typeCode;
+  // Mọi facet trong nhóm cùng một loại: nhóm có từ hai loại đã được tách trước khi vào đây.
+  const facetType = typeCode ?? facets[0]?.type ?? null;
 
   if (code === "capacity_ml") {
     const buckets = CAPACITY_BUCKETS.map((bucket) => ({
@@ -146,7 +149,7 @@ function buildOptions(
             // Sản phẩm nhiều phiên bản có thể được đếm ở vài mức, không để vượt tổng kết quả.
             count: totalItems > 0 ? Math.min(count, totalItems) : count,
             selected,
-            nextState: toggledState(state, key, bucket.value, selected, typeCode)
+            nextState: toggledState(state, key, bucket.value, selected, facetType)
           }
         ];
       });
@@ -163,7 +166,7 @@ function buildOptions(
       label: isNumeric ? `${Number(facet.value)}${unit ?? ""}` : capitalizeFirst(facet.label),
       count: toNumber(facet.productCount),
       selected,
-      nextState: toggledState(state, key, value, selected, typeCode),
+      nextState: toggledState(state, key, value, selected, facetType),
       sortNumber: Number(facet.value)
     };
   });

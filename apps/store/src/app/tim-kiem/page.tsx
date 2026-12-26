@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { assertUpstreamAvailable, getPublicSettings, getStoreProducts } from "@/lib/server-api";
+import { withTrackingParams } from "@/lib/seo/config";
 import { buildNoIndexMetadata } from "@/lib/seo/metadata";
 import {
   buildBackendProductQuery,
@@ -28,7 +29,7 @@ export default async function SearchPage({
   const raw = await searchParams;
   const filterState = parseCatalogSearchParams(raw);
   // Không có từ khóa thì đây là xem hàng, không phải tìm kiếm.
-  if (!filterState.q) redirect(buildCatalogHref("/cua-hang", filterState));
+  if (!filterState.q) redirect(withTrackingParams(buildCatalogHref("/cua-hang", filterState), raw));
 
   const productsRes = await getStoreProducts(buildBackendProductQuery(filterState), {
     noStore: true

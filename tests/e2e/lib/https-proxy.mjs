@@ -1,9 +1,14 @@
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 
 const SHOP_PUBLIC_API_RE = /^\/api\/v1\/(store|account)(\/|$)/i;
 const ADMIN_API_RE = /^\/api\/v1\/admin(\/|$)/i;
 const ADMIN_GEO_API_RE = /^\/api\/v1\/store\/provinces(\/|$)/i;
+
+// Every browser here connects from 127.0.0.1. A spec names the visitor in this header, and the proxy turns it into
+// X-Forwarded-For the way Caddy does with the real address, so each visitor has their own rate limits.
+const VISITOR_IP_HEADER = "x-e2e-visitor-ip";
 
 function forwardRequest(req, res, targetPort, publicHost) {
   const headers = {};
@@ -17,6 +22,7 @@ function forwardRequest(req, res, targetPort, publicHost) {
       lower === "x-forwarded-proto" ||
       lower === "x-forwarded-host" ||
       lower === "x-store-internal-secret" ||
+      lower === VISITOR_IP_HEADER ||
       lower === "host"
     ) {
       continue;
@@ -33,7 +39,8 @@ function forwardRequest(req, res, targetPort, publicHost) {
   headers.host = publicHost;
   headers["x-forwarded-proto"] = "https";
   headers["x-forwarded-host"] = publicHost;
-  headers["x-forwarded-for"] = "127.0.0.1";
+  const visitorIp = req.headers[VISITOR_IP_HEADER];
+  headers["x-forwarded-for"] = net.isIPv4(visitorIp ?? "") ? visitorIp : "127.0.0.1";
 
   const upstreamReq = http.request(
     {
@@ -44,6 +51,10 @@ function forwardRequest(req, res, targetPort, publicHost) {
       headers
     },
     (upstreamRes) => {
+      // The API log has no paths, so a refused request would otherwise be hard to name.
+      if (upstreamRes.statusCode === 429) {
+        console.log(`[e2e-proxy] 429 ${req.method} ${(req.url || "/").split("?")[0]} visitor=${headers["x-forwarded-for"]}`);
+      }
       const outHeaders = {};
       for (const [k, v] of Object.entries(upstreamRes.headers)) {
         if (v !== undefined) {

@@ -58,6 +58,14 @@ export function useProductSections(ready: boolean) {
     }
   }, []);
 
+  // The page loads after the address changed, so the browser itself cannot jump to `#section-seo`.
+  useEffect(() => {
+    const wanted = window.location.hash.slice(1);
+    if (!ready || !SECTION_IDS.includes(wanted as SectionId)) return;
+    const frame = requestAnimationFrame(() => scrollToSection(wanted));
+    return () => cancelAnimationFrame(frame);
+  }, [ready, scrollToSection]);
+
   const inspectTab = useCallback(
     (tab: ProductTab, target?: string) => scrollToSection(TAB_TO_SECTION[tab], target),
     [scrollToSection]

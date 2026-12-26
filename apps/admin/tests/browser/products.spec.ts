@@ -436,6 +436,83 @@ test("P1-12 draft create handles duplicate slug without GET new or duplicate wri
   expect(api.calls.some(call => call.path === "products/new")).toBe(false);
 });
 
+test("create sends the photos in the chosen order with the chosen cover, and says when one is missing", async ({ page }) => {
+  const api = await fixture(page);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const assets: Record<string, string> = { "a.png": uid(80), "b.png": otherPhoto, "c.png": photo };
+  const uploads: { fileName: string; productId: string }[] = [];
+  let secondReady!: () => void;
+  const second = new Promise<void>(resolve => { secondReady = resolve; });
+  await page.route("**/api/v1/admin/media/upload-intents", request => {
+    const body = request.request().postDataJSON() as { fileName: string; productId: string };
+    uploads.push({ fileName: body.fileName, productId: body.productId });
+    return request.fulfill({ json: { uploadId: assets[body.fileName], putUrl: `https://fixture.r2.cloudflarestorage.com/${body.fileName}`,
+      headers: { "content-type": "image/png" }, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+  });
+  await page.route("https://fixture.r2.cloudflarestorage.com/a.png", request =>
+    request.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" } }));
+  await page.route("**/api/v1/admin/media/upload-intents/*/complete", async request => {
+    const id = new URL(request.request().url()).pathname.split("/").at(-2);
+    // The photo that comes first finishes last: the order must follow the page, not the network.
+    if (id === photo) await second;
+    await request.fulfill({ json: { ...asset, id } });
+    if (id === otherPhoto) secondReady();
+  });
+
+  await page.goto(`${route}/new`);
+  await selectCustomOption(page, "Loại sản phẩm", typeId, { exact: true });
+  await page.getByRole("textbox", { name: "Tên sản phẩm", exact: true }).fill("Ấm mới");
+  await page.getByLabel("Chọn ảnh sản phẩm từ máy").setInputFiles(
+    ["a.png", "b.png", "c.png"].map(name => ({ name, mimeType: "image/png", buffer: png })));
+  const rows = page.locator("#section-media ol > li");
+  await expect(rows).toHaveCount(3);
+  await button(page, "Đưa ảnh 3 lên").click();
+  await rows.nth(2).getByRole("button", { name: "Đặt bìa", exact: true }).click();
+  await expect(rows.nth(2).getByText("Ảnh bìa", { exact: true })).toBeVisible();
+  await button(page, "Tạo sản phẩm").first().click();
+
+  await expect(page.getByText("Đã tạo sản phẩm, còn thiếu ảnh")).toBeVisible();
+  await expect(page.getByText(/^1 ảnh chưa lưu được/)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${productId}$`));
+  expect(uploads.map(upload => upload.fileName)).toEqual(["a.png", "c.png", "b.png"]);
+  expect(new Set(uploads.map(upload => upload.productId))).toEqual(new Set([productId]));
+  expect(api.writes().map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+    { method: "POST", path: "products", body: { name: "Ấm mới", productTypeId: typeId } },
+    { method: "POST", path: `${productPath}/media`, body: { rowVersion: "product-1", assetId: photo, altText: "Ấm mới – ảnh 2", variantId: null } },
+    { method: "POST", path: `${productPath}/media`, body: { rowVersion: "product-2", assetId: otherPhoto, altText: "Ấm mới – ảnh 3", variantId: null } },
+    { method: "POST", path: `${productPath}/media/${altMediaId}/cover`, body: { rowVersion: "product-3" } }
+  ]);
+});
+
+test("leaving the create page asks first when only the one-of-a-kind switch or the parcel size was filled in", async ({ page }) => {
+  await fixture(page);
+  await page.goto(`${route}/new`);
+  const leave = page.getByRole("dialog", { name: "Rời trang và bỏ thay đổi chưa lưu?" });
+  const back = page.getByRole("link", { name: "Danh sách sản phẩm" }).first();
+  const unique = page.getByRole("switch", { name: "Hàng độc bản" });
+  await unique.click();
+  await back.click();
+  await leave.getByRole("button", { name: "Ở lại" }).click();
+  await expect(leave).toHaveCount(0);
+  await unique.click();
+  await button(page, "Nhập kích thước gói").click();
+  await page.getByRole("group", { name: "Kích thước gói (cm)" }).getByRole("textbox").first().fill("12");
+  await back.click();
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", { name: "Rời trang" }).click();
+  await expect(page).toHaveURL(new RegExp(`${route}$`));
+});
+
+test("a link to the SEO section opens the product at that section", async ({ page }) => {
+  await fixture(page);
+  await page.goto(`${editPage}#section-seo`);
+  await expect(page.locator("#section-seo")).toBeInViewport();
+  await page.goto(route);
+  await page.goto(editPage);
+  await expect(page.locator("#section-seo")).toBeVisible();
+  await expect(page.locator("#section-seo")).not.toBeInViewport();
+});
+
 test("a badly written slug is explained before anything is sent, on create and on edit", async ({ page }) => {
   const api = await fixture(page);
   const slugInput = page.getByRole("textbox", { name: "Slug", exact: true });
