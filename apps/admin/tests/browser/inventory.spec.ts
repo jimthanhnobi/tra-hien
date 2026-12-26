@@ -2437,6 +2437,25 @@ test("cộng 1: máy chủ đã ghi rồi mới rớt mạng thì không đếm 
   expect(writes(fx).map(call => call.body?.countedQty)).toEqual([1, 2]);
 });
 
+test("cộng 1: bỏ phần chưa lưu rồi quét tiếp thì lần quét mới vẫn được cộng", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  await page.getByLabel("Mỗi lần quét cộng 1").check();
+  await page.getByRole("combobox", { name: goodsBox }).focus();
+  fx.network.lostAnswers = 1;
+  await scanInto(page, labelOf(varA));
+  const unsaved = page.getByRole("alert").filter({ hasText: "Chưa lưu được" });
+  await expect(unsaved).toBeVisible();
+  fx.network.offline = false;
+  await unsaved.getByRole("button", { name: "Bỏ", exact: true }).click();
+  await page.getByRole("combobox", { name: goodsBox }).focus();
+  // The first piece had reached the server, so this one makes two.
+  await scanInto(page, labelOf(varA));
+  await expect.poll(() => fx.stocktakes[stocktakeId].lines.map(line => line.countedQty)).toEqual([2]);
+  await expect(page.getByText("+1 → 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeEnabled();
+});
+
 test("cộng 1: người khác đếm cùng món thì tải bản mới vẫn giữ phần chưa lưu và món đang chờ", async ({ page }) => {
   const fx = await setupFixture(page);
   await page.goto(`/inventory/stocktakes/${stocktakeId}`);

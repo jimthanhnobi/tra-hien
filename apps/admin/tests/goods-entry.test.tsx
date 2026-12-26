@@ -245,7 +245,9 @@ test("a count whose answer was lost is found again, and only another person's co
   await assert.rejects(send(server, 1, lost), TypeError);
   server.view = view("v9", [line(1, other)]);
   await assert.rejects(send(server, 1, lost), (error: ApiError) => error.status === 409);
-  assert.deepEqual(settleLostCounts(new Map([[id(1), { before: line(2), quantities: [3, 5] }]]), view("v9", [line(5)]), me), { recorded: [{ key: id(1), added: 3 }], overtaken: [] });
+  assert.deepEqual(settleLostCounts(new Map([[id(1), { before: line(2), quantities: [3, 5], scans: true }]]), view("v9", [line(5)]), me), { recorded: [{ key: id(1), added: 3 }], overtaken: [] });
+  // A typed number that arrived after all takes nothing off the scans made since.
+  assert.deepEqual(settleLostCounts(new Map([[id(1), { before: undefined, quantities: [6], scans: false }]]), view("v9", [line(6)]), me), { recorded: [{ key: id(1), added: 0 }], overtaken: [] });
   assert.deepEqual(settleLostCounts(lost, server.view, me), { recorded: [], overtaken: [id(1)] });
   assert.equal(lost.size, 0);
 });

@@ -1885,6 +1885,7 @@ test("on a phone each product and the whole page can be ticked, and the action b
   await page.getByText("Chọn cả trang này").click();
   await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 10 sản phẩm");
   await expect(picked(page)).toBeInViewport({ ratio: 1 });
+  if (process.env.QR_SHOTS) await page.screenshot({ path: `${process.env.QR_SHOTS}/qr-xong-san-pham-390.png` });
   const target = (await page.locator("label").filter({ has: tick(page, "Sản phẩm 3") }).boundingBox())!;
   expect(target.height).toBeGreaterThanOrEqual(44);
   await page.getByRole("button", { name: "Xuất file" }).click();

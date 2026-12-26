@@ -259,6 +259,11 @@ function StocktakeDetailBody({
 
   /** The number typed or pasted for a piece replaces what was scanned one by one. */
   function forgetScans(variantIds: readonly string[]) {
+    for (const id of variantIds) {
+      // The count may still turn up in the session, but there are no scans left to take it off.
+      const unanswered = lost.current.get(id.toLowerCase());
+      if (unanswered) unanswered.scans = false;
+    }
     setTally((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !variantIds.includes(id))));
   }
 
@@ -341,7 +346,7 @@ function StocktakeDetailBody({
         if (settled.overtaken.includes(variantId.toLowerCase())) throw new ApiError(409, { code: "concurrency_conflict" });
         if (settled.recorded.length || seen.document.status !== "counting") return;
       }
-      const updated = await saveCount({ api, seen, variantId, countedQty: Number(savedCount(variantId, seen) ?? 0) + pieces, lost: lost.current, userId });
+      const updated = await saveCount({ api, seen, variantId, countedQty: Number(savedCount(variantId, seen) ?? 0) + pieces, lost: lost.current, userId, scans: true });
       adopt(updated);
       setTally((prev) => ({ ...prev, [variantId]: { ...prev[variantId], unsaved: Math.max(0, prev[variantId].unsaved - pieces) } }));
       changeCount({ type: "counted", variantId, counted: (id) => savedText(id, updated) });
