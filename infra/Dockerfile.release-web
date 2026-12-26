@@ -1,4 +1,4 @@
-FROM node:22.22.2-bookworm-slim AS build
+FROM node:22.24.0-bookworm-slim AS build
 WORKDIR /src
 ENV NEXT_TELEMETRY_DISABLED=1 TP_STANDALONE=1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -46,7 +46,7 @@ const ok = imgs && imgs.dangerouslyAllowSVG === false && imgs.dangerouslyAllowLo
 if (!ok) { console.error("Unexpected baked nextConfig.images in /out/apps/store/server.js:", JSON.stringify(imgs)); process.exit(1); } \
 '; fi
 
-FROM node:22.22.2-bookworm-slim
+FROM node:22.24.0-bookworm-slim
 ARG APP
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app

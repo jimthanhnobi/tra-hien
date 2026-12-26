@@ -5,7 +5,7 @@
 # runtime libraries for Playwright browser tests (baked once so runs never apt-get), pwsh and git
 # from the SDK image.
 # Build and run it only through scripts/verify-linux.ps1. Never COPY repository files or secrets here.
-FROM node:22.22.2-bookworm-slim AS node
+FROM node:22.24.0-bookworm-slim AS node
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.405
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
