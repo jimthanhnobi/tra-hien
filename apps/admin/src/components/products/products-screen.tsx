@@ -816,10 +816,12 @@ function ProductList({
         accessorKey: "name",
         header: "Sản phẩm",
         enableHiding: false,
+        // Takes the width the other columns leave; the zero maximum lets a long name end in "…" instead of widening it.
+        meta: { headerClassName: "w-full", cellClassName: "w-full min-w-[228px] max-w-0" },
         cell: ({ row: { original: row } }) => {
           const validId = Boolean(row.id && productIdPattern.test(row.id));
           return (
-            <div className="flex w-[228px] items-center gap-2.5 min-[1600px]:w-[270px]">
+            <div className="flex items-center gap-2.5">
               {imageSize > 0 && (
                 <ProductThumbnail
                   url={row.cover?.url}
@@ -838,14 +840,14 @@ function ProductList({
                       <Link
                         href={`${productRoute}/${row.id}`}
                         title={row.name}
-                        className="line-clamp-2 whitespace-normal text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)]"
+                        className="block truncate text-[13.5px] font-semibold leading-5 text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)]"
                       >
                         {row.name}
                       </Link>
                     ) : (
                       <span
                         title={row.name}
-                        className="line-clamp-2 whitespace-normal text-[13.5px] font-semibold leading-5 text-[var(--fg)]"
+                        className="block truncate text-[13.5px] font-semibold leading-5 text-[var(--fg)]"
                       >
                         {row.name}
                       </span>
@@ -887,7 +889,7 @@ function ProductList({
           return (
             <span
               title={label !== "—" ? label : undefined}
-              className="line-clamp-2 w-max max-w-[84px] min-[1600px]:max-w-[150px] text-[13px] text-[var(--muted)]"
+              className="block w-max max-w-[96px] truncate text-[13px] text-[var(--muted)] min-[1600px]:max-w-[150px]"
             >
               {label}
             </span>
@@ -897,8 +899,6 @@ function ProductList({
       {
         id: "materialArtisan",
         header: () => <>Chất liệu -<br className="min-[1600px]:hidden" /> Nghệ nhân</>,
-        // Takes the width the other columns leave, so those stay next to each other on a wide screen.
-        meta: { headerClassName: "w-full", cellClassName: "w-full" },
         cell: ({ row: { original: row } }) => {
           const label = formatMaterialArtisan(row, materialNames, artisanNames);
           return (

@@ -1870,6 +1870,12 @@ test("the QR and menu buttons of every product row are in sight and can be press
         expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(frame.x + frame.width);
       }
     }
+    // A long name stays on one line with its full text on hover, and the spare width goes to it, not to a gap before the buttons.
+    const name = table.getByRole("link", { name: "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml" }).first();
+    await expect(name).toHaveAttribute("title", "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml");
+    expect((await name.boundingBox())!.height, `name at ${width}`).toBeLessThanOrEqual(22);
+    const artisan = table.getByRole("columnheader", { name: /Chất liệu/ });
+    expect((await artisan.boundingBox())!.width, `clay and artisan column at ${width}`).toBeLessThanOrEqual(width >= 1600 ? 244 : 130);
     // An ordinary laptop shows the whole table without scrolling it.
     if (width >= 1366) expect(await table.evaluate(box => box.scrollWidth - box.clientWidth), `table at ${width}`).toBeLessThanOrEqual(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `page at ${width}`).toBe(true);
