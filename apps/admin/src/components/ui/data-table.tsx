@@ -573,7 +573,9 @@ export function DataTable<T>({
           )}
 
           {toolbarFilters && (
-            <div className={cn("flex flex-wrap items-center gap-2", toolbarSplit && "order-1 w-full min-[1360px]:order-none min-[1360px]:w-auto")}>
+            // Only a split toolbar has a box around its filters. In the others each filter wraps on its own beside the search:
+            // one box would be as wide as its widest filter and push the page sideways on a phone.
+            <div className={toolbarSplit ? "order-1 flex w-full min-w-0 flex-wrap items-center gap-2 min-[1360px]:order-none min-[1360px]:w-auto" : "contents"}>
               {toolbarFilters}
             </div>
           )}
