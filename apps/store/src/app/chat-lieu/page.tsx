@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { StoreImage } from "@/components/store-image";
-import { getPublicSettings, getStoreMaterials } from "@/lib/server-api";
+import { assertUpstreamAvailable, getPublicSettings, getStoreMaterials } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { appendBrandIfFits, buildStoreMetadata } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
@@ -27,6 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function MaterialsListPage() {
   const res = await getStoreMaterials();
+  assertUpstreamAvailable(res, "danh sách chất liệu");
   const materials = res.data ?? [];
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(resolveSiteUrl(), [
     { name: "Trang chủ", path: "/" },

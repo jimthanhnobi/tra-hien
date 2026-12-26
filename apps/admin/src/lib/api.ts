@@ -10,6 +10,15 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
+// DomainException.PublicMessage: the server hides the reason of these refusals; only the code tells them apart.
+const GENERAL_RULE_MESSAGE = "Không thể thực hiện thao tác do quy tắc nghiệp vụ.";
+
+/** The server's own Vietnamese reason for a refusal; null when it only answers with its general sentence or a code. */
+function serverReason(problem: Problem): string | null {
+  const detail = problem.detail?.trim();
+  return detail && detail !== GENERAL_RULE_MESSAGE && /[à-ỹđ]/i.test(detail) ? detail : null;
+}
+
 export class ApiError extends Error {
   readonly fields: Record<string, string[]> = {};
   readonly data: Record<string, unknown> = {};
@@ -60,6 +69,8 @@ export class ApiError extends Error {
       unsupported_media_type: "Định dạng tệp không được hỗ trợ. Chỉ chấp nhận tệp CSV hoặc XLSX hợp lệ (không chứa macro hoặc công thức).",
       stock_quantity_overflow: "Số lượng tồn kho vượt quá giới hạn cho phép.",
       invalid_stock_movement: "Biến động kho không hợp lệ. Vui lòng kiểm tra lại dữ liệu.",
+      stock_ledger_mismatch: "Sổ kho và tồn kho của biến thể đang lệch nhau nên chưa sửa được giá vốn. Hãy đối soát kho trước.",
+      cost_not_correctable: "Chỉ sửa được giá vốn của dòng nhập kho hoặc tồn đầu kỳ.",
       sku_identity_changed: "SKU không còn khớp với biến thể lúc chạy thử. Vui lòng chạy thử lại.",
       customer_phone_exists: "Số điện thoại đã tồn tại ở hồ sơ khách hàng khác.",
       customer_erased: "Hồ sơ khách hàng đã được xóa dữ liệu, không thể chỉnh sửa.",
@@ -104,8 +115,8 @@ export class ApiError extends Error {
       : messages[code] ?? (status === 403 ? messages.forbidden
         : status === 401 ? messages.unauthenticated
           : status === 404 ? "Không tìm thấy dữ liệu. Dữ liệu có thể đã được thay đổi hoặc gỡ bỏ."
-            : status === 409 ? "Thao tác có xung đột. Hãy kiểm tra thông tin trước khi thử lưu lại."
-              : status === 422 ? "Chưa thể thực hiện thao tác. Vui lòng kiểm tra các điều kiện bên dưới."
+            : status === 409 ? serverReason(problem) ?? "Thao tác có xung đột. Hãy kiểm tra thông tin trước khi thử lưu lại."
+              : status === 422 ? serverReason(problem) ?? "Chưa thể thực hiện thao tác. Vui lòng kiểm tra lại thông tin rồi thử lại."
                 : problem.detail ?? problem.title ?? "Không thể kết nối. Vui lòng thử lại."));
     this.code = code;
     this.data = record(body.data);

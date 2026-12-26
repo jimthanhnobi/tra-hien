@@ -311,7 +311,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                 displayText={
                   <Link
                     href={`/customers/${item.id}`}
-                    className="font-semibold text-[var(--fg)] transition-colors hover:text-[var(--primary)] hover:underline"
+                    className="font-semibold text-[var(--fg)] transition-colors hover:text-[var(--primary-hover)] hover:underline"
                   >
                     {item.fullName}
                   </Link>
@@ -770,7 +770,7 @@ export function CustomerListPanel({ perms }: { perms: CustomerPermissions }) {
                       displayText={
                         <Link
                           href={`/customers/${item.id}`}
-                          className="text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary)]"
+                          className="text-[14px] font-semibold text-[var(--fg)] hover:text-[var(--primary-hover)]"
                         >
                           {item.fullName}
                         </Link>

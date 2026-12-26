@@ -17,16 +17,28 @@ public sealed class EfAdminOrderAuditQueries(AppDbContext db) : IAdminOrderAudit
         var count = await audit.LongCountAsync(ct);
         var rows = await audit.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new { x.Id, x.OccurredAt, x.ActorType, x.ActorId, x.Action, x.Changes })
+            .Select(x => new
+            {
+                x.Id,
+                x.OccurredAt,
+                x.ActorType,
+                x.ActorId,
+                x.Action,
+                x.Changes,
+                StaffName = x.ActorType == "staff"
+                    ? db.Users.Where(u => u.Id == x.ActorId).Select(u => u.DisplayName).FirstOrDefault()
+                    : null
+            })
             .ToArrayAsync(ct);
 
         return new(rows.Select(x => new AdminOrderAuditEntry(
             x.Id, new DateTimeOffset(x.OccurredAt, TimeSpan.Zero), x.ActorType,
-            x.ActorType == "staff" ? x.ActorId : null, x.Action, ReadChanges(x.Changes))).ToArray(),
+            x.ActorType == "staff" ? x.ActorId : null, x.Action, ReadChanges(x.Changes),
+            "sales.orders", query.OrderId, null, x.StaffName)).ToArray(),
             query.Page, query.PageSize, count);
     }
 
-    private static List<AdminOrderAuditChange> ReadChanges(string json)
+    internal static List<AdminOrderAuditChange> ReadChanges(string json)
     {
         try
         {

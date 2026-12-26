@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreArticle,
   getStoreArticles,
@@ -58,6 +59,7 @@ export default async function ArticlesListPage({
     getStoreArticles({ page, pageSize }),
     getStoreNavigation()
   ]);
+  assertUpstreamAvailable(res, "danh sách bài viết");
   const list = res.data;
   const items = list?.items ?? [];
   const totalItems = toNumber(list?.totalItems);

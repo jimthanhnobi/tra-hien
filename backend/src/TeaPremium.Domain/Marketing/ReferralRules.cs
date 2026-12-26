@@ -38,6 +38,7 @@ public static partial class ReferralRules
     public const string RejectReasonOrderDeliveryFailed = "order_delivery_failed";
     public const string RejectReasonCommercialRefund = "commercial_refund";
     public const string RejectReasonReferrerErased = "referrer_erased";
+    public const string RejectReasonSelfReferral = "referral_self_not_allowed";
     public const string CapReachedReason = "yearly_reward_cap_reached";
 
     public const string SystemActorDisplayName = "Hệ thống";

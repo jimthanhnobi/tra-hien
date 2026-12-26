@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { address, customerId, evidenceId, evidencePng, name, nextId, orderId, owner, payment, paymentIds, phone, readOnly,
   returnData, returnId, root, setup, shipment, shipmentId, time, uuid, variantId } from "./orders-fixture";
@@ -147,6 +148,88 @@ test("new customer preserves draft on a definite rejection and uses a new key on
   expect(second.body.customerId).toBeUndefined();
 });
 
+test("editing an order shows agreed prices and resends an approved special price unchanged", async ({ page }) => {
+  const line = { id: uuid(301), variantId, productId: uuid(4), sku: "TRA-01", productName: "Trà sen", variantName: "100 g", quantity: 1,
+    listPriceVnd: 150000, unitPriceVnd: 120000, priceSource: "sale" as const, priceOverrideReason: null, lineTotalVnd: 120000, returnedQuantity: 0 };
+  const special = { ...line, id: uuid(302), variantId: uuid(303), sku: "TRA-02", productName: "Trà nhài", unitPriceVnd: 90000,
+    priceSource: "override" as const, priceOverrideReason: "Chủ shop duyệt", lineTotalVnd: 90000 };
+  const fixture = await setup(page, { order: { lines: [line, special] }, editConflicts: [] });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "Sửa đơn", exact: true }).click();
+  await expect(page.getByText(/Giá đã chốt trong đơn: 120\.000/)).toBeVisible();
+  await expect(page.getByText(/Giá đã chốt trong đơn: 90\.000/)).toBeVisible();
+  await expect(page.getByText("Giá niêm yết:")).toHaveCount(0);
+
+  await page.getByLabel("Số lượng · TRA-01").fill("2");
+  await page.getByRole("button", { name: "Lưu thay đổi đơn" }).click();
+  await expect.poll(() => fixture.attempts(root + "/orders/" + orderId, "PATCH").length).toBe(1);
+  expect(fixture.attempts(root + "/orders/" + orderId, "PATCH")[0].body.lines).toEqual([
+    { variantId, quantity: 2 },
+    { variantId: special.variantId, quantity: 1, unitPriceVnd: 90000, priceOverrideReason: "Chủ shop duyệt" }
+  ]);
+});
+
+for (const width of [390, 1280]) {
+  test(`staff see why a product cannot be put on an order at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const variant = { id: uuid(401), name: "50 g", sku: "TRA-02", status: "active", priceVnd: 90000 };
+    const fixture = await setup(page, {
+      extraProducts: [
+        { id: uuid(410), name: "Trà nháp", status: "draft", variants: [variant] },
+        { id: uuid(411), name: "Trà cũ", status: "archived", variants: [{ ...variant, id: uuid(402), sku: "TRA-03" }] },
+        { id: uuid(412), name: "Trà lẻ", status: "active", variants: [
+          { ...variant, id: uuid(403), sku: "TRA-04", status: "inactive" },
+          { ...variant, id: uuid(404), sku: "TRA-05", priceVnd: null }
+        ] }
+      ],
+      createRefusals: [
+        { status: 409, problem: { code: "out_of_stock", errors: { [variantId]: [JSON.stringify({ variantId, sku: "TRA-01", available: 2 })] } } },
+        { status: 409, problem: { code: "out_of_stock", errors: { [variantId]: [JSON.stringify({ variantId, sku: "TRA-01", available: 0 })] } } },
+        { status: 422, problem: { code: "variant_not_sellable", data: { items: [{ variantId, sku: "TRA-01", reason: "product_not_active" }] } } }
+      ]
+    });
+    await page.goto("/orders/new");
+    await page.getByRole("searchbox", { name: "Tìm khách theo số điện thoại hoặc tên" }).fill(phone);
+    await page.getByRole("button", { name: name + " · " + phone }).click();
+
+    const search = page.getByRole("searchbox", { name: "Tìm sản phẩm theo tên hoặc SKU" });
+    await search.fill("Trà");
+    for (const [sku, reason] of [["TRA-02", "Chưa mở bán"], ["TRA-03", "Đã ngừng bán"], ["TRA-04", "Biến thể đang tắt"], ["TRA-05", "Chưa có giá bán"]]) {
+      const choice = page.getByRole("button", { name: new RegExp(sku) });
+      await expect(choice).toBeDisabled();
+      await expect(choice).toContainText(reason);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await search.fill("");
+    await fillOrder(page);
+
+    const create = page.getByRole("button", { name: "Tạo đơn", exact: true });
+    await create.click();
+    await expect(page.getByText("TRA-01: chỉ còn bán thêm được 2.")).toBeVisible();
+    await expect(page.locator("#main-content")).not.toContainText("{");
+    const axe = await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+    await create.press("Enter");
+    await expect(page.getByText("TRA-01: đã hết hàng.")).toBeVisible();
+    await create.press("Enter");
+    await expect(page.getByText("TRA-01: sản phẩm chưa mở bán hoặc đã ngừng bán.")).toBeVisible();
+    await create.press("Enter");
+    await expect(page).toHaveURL("/orders/" + nextId);
+    expect(fixture.attempts(root + "/orders", "POST")).toHaveLength(4);
+  });
+}
+
+test("emptying the discount while editing removes it", async ({ page }) => {
+  const fixture = await setup(page, { order: { discountVnd: 20000, discountNote: "Khách quen", totalVnd: 130000 }, editConflicts: [] });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "Sửa đơn", exact: true }).click();
+  await expect(page.getByLabel("Giảm giá (₫)")).toHaveValue("20000");
+  await page.getByLabel("Giảm giá (₫)").fill("");
+  await page.getByRole("button", { name: "Lưu thay đổi đơn" }).click();
+  await expect.poll(() => fixture.attempts(root + "/orders/" + orderId, "PATCH").length).toBe(1);
+  expect(fixture.attempts(root + "/orders/" + orderId, "PATCH")[0].body).toEqual({ rowVersion: "v1", discountVnd: 0 });
+});
+
 test("rowVersion conflict keeps the draft, then confirms, cancels, and reorders", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto("/orders/" + orderId);
@@ -256,10 +339,45 @@ test("shipment lifecycle and packing slip follow price visibility and COD", asyn
   expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST").map(call => call.body.status)).toEqual(["failed", "returned"]);
 });
 
+test("mất hàng khi giao: bắt buộc lý do, tìm lại được thì nhập kho", async ({ page }) => {
+  const fixture = await setup(page, { order: { status: "delivery_failed", failedAt: time, shipments: [{ ...shipment, status: "failed", failedAt: time }] } });
+  await page.goto("/orders/" + orderId);
+  const progress = page.getByRole("button", { name: "Cập nhật trạng thái vận đơn" });
+  await progress.click();
+  const modal = getModal(page, "Cập nhật trạng thái vận đơn");
+  await expect(modal.getByRole("button", { name: "Xác nhận hàng đã về kho" })).toBeVisible();
+  await selectCustomOption(modal, "Trạng thái vận đơn mới", { value: "lost" });
+  await expect(modal.getByText(/Hàng không nhập lại kho/)).toBeVisible();
+  await expect(modal.getByLabel("Phí hoàn hàng (₫)")).toHaveCount(0);
+  await modal.getByRole("button", { name: "Ghi nhận mất hàng" }).click();
+  expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST")).toHaveLength(0);
+  await modal.getByLabel("Lý do mất hàng").fill("Hãng báo thất lạc");
+  await modal.getByRole("button", { name: "Ghi nhận mất hàng" }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.locator("#order-shipments").getByText("Mất hàng", { exact: true }).first()).toBeVisible();
+
+  await progress.click();
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", { name: "Xác nhận hàng đã về kho" }).click();
+  await expect(modal).toBeHidden();
+  await expect(progress).toHaveCount(0);
+  expect(fixture.attempts(root + "/shipments/" + shipmentId + "/events", "POST").map(call => [call.body.status, call.body.note]))
+    .toEqual([["lost", "Hãng báo thất lạc"], ["returned", undefined]]);
+});
+
+test("kiện thay thế bị mất thì gửi lại được hoặc chuyển sang hoàn tiền", async ({ page }) => {
+  await setup(page, { returnDetail: { ...returnData({ resolution: "replacement" }), shipments: [{ id: shipmentId, status: "lost" }] },
+    order: { status: "delivered", deliveredAt: time } });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: /^DT-001 ·/ }).click();
+  await expect(page.getByRole("button", { name: "Gửi hàng thay thế", exact: true })).toBeVisible();
+});
+
 test("return evidence, approval, receiving and positive owner refund use approved contracts", async ({ page }) => {
+  const checkPolicy = watchContentSecurityPolicy(page);
   const fixture = await setup(page, { permissions: owner, roles: ["owner"],
     order: { status: "delivered", deliveredAt: time, netPaidVnd: 150000, paidVnd: 150000 } });
-  await page.route("https://assets.example.invalid/**", route => route.fulfill({
+  await page.route("https://fixture.r2.cloudflarestorage.com/**", route => route.fulfill({
     headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "PUT, GET", "access-control-allow-headers": "content-type" },
     contentType: "image/png", body: evidencePng
   }));
@@ -292,6 +410,7 @@ test("return evidence, approval, receiving and positive owner refund use approve
   expect(fixture.attempts(root + "/returns", "POST")[0]).toMatchObject({ csrf: "test-csrf", body: { evidenceAssetIds: [evidenceId] } });
   expect(fixture.attempts(root + "/returns/" + returnId + "/approve", "POST")[0].body).toMatchObject({ rowVersion: "r1", resolution: "refund" });
   expect(fixture.attempts(root + "/orders/" + orderId + "/refunds", "POST")[0]).toMatchObject({ body: { kind: "return", returnRequestId: returnId, amountVnd: 50000 } });
+  checkPolicy();
 });
 
 test("zero-value return closes without a positive refund", async ({ page }) => {

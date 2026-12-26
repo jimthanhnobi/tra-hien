@@ -93,7 +93,7 @@ public sealed class RecordShipmentEventValidator : AbstractValidator<RecordShipm
         RuleFor(x => x.ActorStaffId).NotEmpty();
         RuleFor(x => x.Status)
             .Must(ShipmentStatus.IsEventRecordable)
-            .WithMessage("Trạng thái sự kiện phải là picked_up, in_transit, delivered, failed hoặc returned.");
+            .WithMessage("Trạng thái sự kiện phải là picked_up, in_transit, delivered, failed, returned hoặc lost.");
         RuleFor(x => x.OccurredAt).NotEqual(default(DateTimeOffset));
         RuleFor(x => x.Note)
             .Must(v => v is null
@@ -335,6 +335,18 @@ public sealed class ShipmentHandlers(
                         ct);
                     if (!failed.IsSuccess)
                         return Result.Failure<ShipmentDetailView>(failed.Error);
+                    break;
+                }
+
+            case ShipmentStatus.Lost:
+                {
+                    if (order.Status != OrderStatus.DeliveryFailed)
+                        return Result.Failure<ShipmentDetailView>(new("invalid_status_transition", "Chỉ đơn giao thất bại mới được ghi nhận mất hàng.", ErrorType.Conflict));
+
+                    // BR-SHP-06: the goods left stock when the shipment was created, so a loss moves no stock.
+                    var saved = await shipments.SaveUpdatedAsync(shipment, ct);
+                    if (!saved.IsSuccess)
+                        return Result.Failure<ShipmentDetailView>(MapConflictError(saved.ConflictCode!));
                     break;
                 }
 

@@ -11,7 +11,7 @@ export const paymentStatuses = {
 };
 export const shipmentStatuses = {
   created: "Đã tạo vận đơn", picked_up: "Đã lấy hàng", in_transit: "Đang vận chuyển",
-  delivered: "Đã giao", failed: "Giao thất bại", returned: "Đã nhận hàng hoàn", cancelled: "Đã hủy vận đơn"
+  delivered: "Đã giao", failed: "Giao thất bại", returned: "Đã nhận hàng hoàn", lost: "Mất hàng", cancelled: "Đã hủy vận đơn"
 };
 export const salesChannels = {
   web: "Website", zalo_personal: "Zalo cá nhân", zalo_oa: "Zalo OA",
@@ -82,6 +82,73 @@ export function uncertainWrite(error: unknown) {
     || error.code === "idempotency_key_reused" || error.code === "idempotency_in_progress";
 }
 
+const notSellableReasons: Readonly<Record<string, string>> = {
+  product_not_active: "sản phẩm chưa mở bán hoặc đã ngừng bán",
+  variant_not_active: "biến thể đang tắt",
+  price_not_sellable: "chưa có giá bán hợp lệ",
+  not_found: "không còn trong danh mục"
+};
+const orderFieldCodes: Readonly<Record<string, string>> = {
+  discount_note_required: "Nhập lý do giảm giá.",
+  invalid_phone: "Số điện thoại người nhận chưa hợp lệ.",
+  ward_required: "Chọn hoặc nhập phường/xã.",
+  invalid_address_location: "Tỉnh/Thành phố hoặc Phường/Xã không hợp lệ hoặc đã ngừng hoạt động."
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function stockDetail(raw: string) {
+  try {
+    const item = asRecord(JSON.parse(raw));
+    const available = Number(item.available);
+    if (typeof item.sku !== "string" || !Number.isSafeInteger(available)) return null;
+    return available > 0 ? `${item.sku}: chỉ còn bán thêm được ${available}.` : `${item.sku}: đã hết hàng.`;
+  } catch {
+    return null;
+  }
+}
+
+/** Details of a refused order in words staff can act on; never the raw server values. */
+export function orderErrorDetails(error: ApiError): { message: string; details: string[] } | null {
+  const values = Object.values(error.fields).flat();
+  if (error.code === "out_of_stock") {
+    return {
+      message: "Không đủ hàng để giữ cho đơn này. Giảm số lượng hoặc bỏ sản phẩm rồi lưu lại.",
+      details: values.map(stockDetail).filter(detail => detail !== null)
+    };
+  }
+  if (error.code === "variant_not_sellable") {
+    const items = Array.isArray(error.data.items) ? error.data.items.map(asRecord) : [];
+    return {
+      message: "Đơn có sản phẩm chưa bán được. Bỏ sản phẩm đó hoặc mở bán rồi lưu lại.",
+      details: items.map(item => {
+        const reason = notSellableReasons[String(item.reason)] ?? "không bán được";
+        return `${typeof item.sku === "string" ? item.sku : "Một sản phẩm"}: ${reason}.`;
+      })
+    };
+  }
+  if (values.some(value => orderFieldCodes[value])) {
+    return { message: error.message, details: values.map(value => orderFieldCodes[value] ?? value) };
+  }
+  return null;
+}
+
+/** Why a variant cannot be put on an order (BR-CAT-15); null when it can. */
+export function notSellableReason(
+  productStatus: string | null | undefined,
+  variantStatus: string | null | undefined,
+  priceVnd: number | string | null | undefined
+): string | null {
+  if (productStatus === "archived") return "Đã ngừng bán";
+  if (productStatus !== "active") return "Chưa mở bán";
+  if (variantStatus !== "active") return "Biến thể đang tắt";
+  const price = Number(priceVnd ?? 0);
+  if (!Number.isSafeInteger(price) || price < 1 || price > 10_000_000_000) return "Chưa có giá bán";
+  return null;
+}
+
 export const orderErrors: Readonly<Record<string, string>> = {
   order_recovery_storage_unavailable: "Trình duyệt chưa thể lưu hoặc điều phối thao tác giữa các tab. Kiểm tra lưu trữ trước khi gửi.",
   order_actor_changed: "Tài khoản đã thay đổi. Hãy đối chiếu yêu cầu của tài khoản đã gửi ban đầu.",
@@ -93,7 +160,18 @@ export const orderErrors: Readonly<Record<string, string>> = {
   return_quantity_exceeded: "Số lượng đổi trả vượt số hàng còn có thể trả.",
   replacement_shipment_pending: "Lần gửi trước chưa kết thúc hoặc chưa nhập hoàn đủ.",
   discount_requires_owner: "Mức giảm này cần chủ shop duyệt.",
-  cod_call_required: "Cần xác nhận đã gọi khách và ghi chú cuộc gọi.",
+  cod_confirmation_required: "Đơn thu hộ (COD) cần tích “Đã gọi xác nhận với khách” và nhập ghi chú cuộc gọi.",
+  cancel_reason_required: "Nhập lý do hủy đơn.",
+  failure_reason_required: "Nhập lý do giao thất bại.",
+  loss_reason_required: "Nhập lý do mất hàng.",
+  invalid_delivered_at: "Thời điểm giao hàng không hợp lệ: không được ở tương lai hoặc trước bước giao trước đó.",
+  invalid_event_time: "Thời điểm đã chọn không hợp lệ: không được ở tương lai hoặc trước bước giao trước đó.",
+  settled_at_in_future: "Thời điểm đối soát không được ở tương lai.",
+  settled_at_before_delivery: "Thời điểm đối soát không được trước lúc giao hàng.",
+  backfilled_order_immutable: "Đơn lịch sử không ghi thêm khoản thu hoặc hoàn tiền.",
+  negative_net_payment: "Tổng tiền hoàn không được vượt tổng tiền đã thu.",
+  return_request_has_no_lines: "Phiếu đổi trả cần ít nhất một dòng hàng.",
+  return_quantity_exceeds_order: "Số lượng hoàn vượt số lượng khách đã mua.",
   fee_exceeds_gross_cod: "Phí đối soát vượt tiền COD đã chọn.",
   carrier_mismatch: "Chỉ đối soát các khoản thuộc cùng một hãng vận chuyển.",
   payment_has_refunds: "Không thể hủy khoản thu vì đơn đã hoàn tiền.",

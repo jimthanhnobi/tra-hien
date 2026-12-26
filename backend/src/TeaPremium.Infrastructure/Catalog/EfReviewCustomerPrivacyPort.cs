@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TeaPremium.Application.Catalog;
+using TeaPremium.Application.Media;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Domain.Catalog;
 using TeaPremium.Infrastructure.Persistence;
@@ -58,12 +59,18 @@ public sealed class EfReviewCustomerPrivacyPort(
         }
 
         var ids = customerIds.Distinct().ToArray();
+        // Same lock as review submission, taken first: a review being sent right now is either seen below or waits and is stored under the anonymised name.
+        var lineIds = await db.Database.SqlQuery<Guid>($"""
+            SELECT l.id AS "Value" FROM sales.order_lines l JOIN sales.orders o ON o.id = l.order_id
+            WHERE o.customer_id = ANY({ids}) ORDER BY l.id FOR UPDATE OF l
+            """).ToArrayAsync(ct);
         var reviews = await db.Set<ProductReview>()
             .FromSqlInterpolated($"SELECT * FROM catalog.product_reviews WHERE customer_id = ANY({ids}) ORDER BY id ASC FOR UPDATE")
             .ToArrayAsync(ct);
 
         if (reviews.Length == 0)
         {
+            await DeleteReviewPhotosAsync(lineIds, ct); // Photos may have been uploaded without ever sending the review.
             return new ReviewCustomerEraseResult(0, 0, 0);
         }
 
@@ -84,6 +91,7 @@ public sealed class EfReviewCustomerPrivacyPort(
         }
 
         await db.SaveChangesAsync(ct);
+        await DeleteReviewPhotosAsync(lineIds, ct);
 
         // Emit StorefrontInvalidate(["product:{slug}"]) in the same transaction for all affected products.
         var affectedProductIds = reviews.Select(r => r.ProductId).Distinct().ToArray();
@@ -106,5 +114,38 @@ public sealed class EfReviewCustomerPrivacyPort(
             AnonymizedReviewsCount: reviews.Length,
             RemovedMediaCount: mediaRows.Length,
             InvalidatedProductsCount: slugs.Length);
+    }
+
+    // Unlinking a photo leaves it public at its URL, so the asset rows go now and the files right after commit.
+    private async Task DeleteReviewPhotosAsync(Guid[] lineIds, CancellationToken ct)
+    {
+        if (lineIds.Length == 0) return;
+
+        // Uploads in progress wait here or fail afterwards. 'failed' also makes UploadCleanup remove the private original.
+        var sessions = await db.Set<UploadSession>().FromSqlInterpolated($"""
+            SELECT * FROM media.upload_sessions
+            WHERE purpose = {ProductReviewRules.MediaPurpose} AND created_by = ANY({lineIds}) ORDER BY id FOR UPDATE
+            """).ToArrayAsync(ct);
+        foreach (var session in sessions)
+        {
+            session.OriginalName = "erased";
+            session.AssetId = null;
+            if (session.Status is "pending" or "completed")
+            {
+                session.Status = "failed";
+                session.CompletedAt = null;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var assets = await db.Set<MediaAsset>()
+            .Where(x => x.Purpose == ProductReviewRules.MediaPurpose && x.CreatedBy != null && lineIds.Contains(x.CreatedBy.Value))
+            .ToArrayAsync(ct);
+        if (assets.Length == 0) return;
+        db.RemoveRange(assets);
+        await db.SaveChangesAsync(ct);
+        foreach (var keys in assets.Select(x => x.StorageKey).Chunk(200))
+            outbox.Enqueue(DeleteMediaFiles.Message, JsonSerializer.Serialize(new DeleteMediaFiles(ProductReviewRules.MediaPurpose, keys)));
     }
 }

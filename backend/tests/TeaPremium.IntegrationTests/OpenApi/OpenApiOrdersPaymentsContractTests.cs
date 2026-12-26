@@ -189,7 +189,7 @@ public sealed class OpenApiOrdersPaymentsContractTests
             Assert.False(schemas.GetProperty(name).GetProperty("additionalProperties").GetBoolean());
         OpenApiContractFixture.AssertOpenApiEnum(
             schemas.GetProperty("RecordShipmentEventRequest").GetProperty("properties").GetProperty("status"),
-            "picked_up", "in_transit", "delivered", "failed", "returned");
+            "picked_up", "in_transit", "delivered", "failed", "returned", "lost");
         OpenApiContractFixture.AssertOpenApiEnum(
             schemas.GetProperty("ShipmentDetailView").GetProperty("properties").GetProperty("purpose"),
             "order", "replacement");
@@ -198,7 +198,7 @@ public sealed class OpenApiOrdersPaymentsContractTests
             "manual", "ghn", "ghtk");
         OpenApiContractFixture.AssertOpenApiEnum(
             schemas.GetProperty("ShipmentDetailView").GetProperty("properties").GetProperty("status"),
-            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "cancelled");
+            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "lost", "cancelled");
         OpenApiContractFixture.AssertOpenApiEnum(
             schemas.GetProperty("ShipmentEventView").GetProperty("properties").GetProperty("source"),
             "manual", "webhook");

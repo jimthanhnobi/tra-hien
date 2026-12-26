@@ -226,11 +226,12 @@ public sealed class ReturnHandlers(
 
     private async Task<bool> CanSendAgainAsync(ReturnSnapshot row, Order order, IReadOnlyList<ReturnShipmentSummary> existing, CancellationToken ct)
     {
-        if (existing.Any(x => x.Status != ShipmentStatus.Returned)) return false;
+        if (existing.Any(x => x.Status is not (ShipmentStatus.Returned or ShipmentStatus.Lost))) return false;
         if (existing.Count == 0) return true;
 
         var lines = GetStockLines(row, order);
-        foreach (var shipment in existing)
+        // BR-SHP-06: a lost parcel has nothing to put back into stock.
+        foreach (var shipment in existing.Where(x => x.Status == ShipmentStatus.Returned))
         {
             if (!await inventory.IsReplacementReversedAsync(row.Summary.Id, shipment.Id, lines, ct))
                 return false;

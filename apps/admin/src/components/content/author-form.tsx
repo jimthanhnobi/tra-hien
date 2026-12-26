@@ -27,6 +27,7 @@ import {
   EditorialSession,
   EditorialWarning,
   useEditorialReload,
+  useUnsavedChanges,
   versionConflict
 } from "./editorial-session";
 
@@ -252,6 +253,7 @@ function AuthorForm({
 
   const reload = useEditorialReload(loadLatest, dirty);
   const busy = save.isPending || publish.isPending || reload.pending;
+  const unsaved = useUnsavedChanges(dirty, busy, onClose);
   const stale = newer || versionConflict(save.error) || versionConflict(publish.error);
   const statusMeta = resolveContentStatusBadge(row?.status ?? "draft");
 
@@ -259,7 +261,7 @@ function AuthorForm({
     <Modal
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open && !busy) unsaved.close();
       }}
       size="xl"
       title={row?.name ?? "Tạo tác giả mới"}
@@ -283,7 +285,7 @@ function AuthorForm({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="md" disabled={busy} onClick={onClose}>
+            <Button variant="outline" size="md" disabled={busy} onClick={unsaved.close}>
               Đóng
             </Button>
             {row && row.status === "draft" && canPublish && (
@@ -322,6 +324,7 @@ function AuthorForm({
       }
     >
       <div className="min-w-0 space-y-5">
+        {unsaved.dialog}
         {stale && <EditorialWarning reload={reload} busy={busy} />}
         {(save.error || publish.error) && (
           <FormErrorBanner error={save.error ?? publish.error} />

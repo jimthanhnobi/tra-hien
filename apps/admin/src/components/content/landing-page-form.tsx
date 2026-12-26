@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { CatalogApi } from "../../lib/catalog-api";
+import { formatInt, parseOptionalCostVnd } from "../../lib/inventory-forms";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -46,6 +47,7 @@ import {
   EditorialSession,
   EditorialWarning,
   useEditorialReload,
+  useUnsavedChanges,
   versionConflict
 } from "./editorial-session";
 
@@ -57,6 +59,21 @@ type CatalogOption = { id: string; name: string };
 
 const emptyDocument: JSONContent = { type: "doc", content: [{ type: "paragraph" }] };
 const emptyFilter: Filter = { inStockOnly: false };
+
+type PriceTexts = { priceMin: string; priceMax: string };
+
+/** Accepts "500000" and "500.000"; anything else is an error, never a smaller amount. */
+function readPrice(text: string): { value: number | null; error?: string } {
+  try {
+    return { value: parseOptionalCostVnd(text) ?? null };
+  } catch {
+    return { value: null, error: "Nhập số tiền nguyên, ví dụ 500000 hoặc 500.000." };
+  }
+}
+
+function priceText(value: Filter["priceMin"]): string {
+  return value === null || value === undefined || value === "" ? "" : formatInt(value);
+}
 
 function countWords(doc: JSONContent | undefined): number {
   if (!doc) return 0;
@@ -225,6 +242,16 @@ function LandingPageForm({
   const [bodyDoc, setBodyDoc] = useState<JSONContent | undefined>(undefined);
   const [cover, setCover] = useState(item?.coverMediaId ?? "");
   const [filter, setFilter] = useState<Filter>(item?.filter ?? emptyFilter);
+  const [prices, setPrices] = useState<PriceTexts>({
+    priceMin: priceText(item?.filter?.priceMin),
+    priceMax: priceText(item?.filter?.priceMax)
+  });
+  const [priceErrors, setPriceErrors] = useState<Partial<PriceTexts>>({});
+  const checkPrices = () => {
+    const errors = { priceMin: readPrice(prices.priceMin).error, priceMax: readPrice(prices.priceMax).error };
+    setPriceErrors(errors);
+    return errors;
+  };
   const [redirectTo, setRedirectTo] = useState("");
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [changed, markChanged] = useState(false);
@@ -250,14 +277,8 @@ function LandingPageForm({
     materialIds: filter.materialIds?.length ? filter.materialIds : null,
     artisanIds: filter.artisanIds?.length ? filter.artisanIds : null,
     attributes: filter.attributes?.length ? filter.attributes : null,
-    priceMin:
-      filter.priceMin !== undefined && filter.priceMin !== null && filter.priceMin !== ""
-        ? Number(filter.priceMin)
-        : null,
-    priceMax:
-      filter.priceMax !== undefined && filter.priceMax !== null && filter.priceMax !== ""
-        ? Number(filter.priceMax)
-        : null,
+    priceMin: readPrice(prices.priceMin).value,
+    priceMax: readPrice(prices.priceMax).value,
     inStockOnly: Boolean(filter.inStockOnly)
   });
 
@@ -355,6 +376,7 @@ function LandingPageForm({
 
   const reload = useEditorialReload(loadLatest, changed);
   const busy = save.isPending || publish.isPending || archive.isPending || reload.pending;
+  const unsaved = useUnsavedChanges(changed, busy, onClose);
   const stale =
     newer ||
     versionConflict(save.error) ||
@@ -369,6 +391,7 @@ function LandingPageForm({
 
   return (
     <div className="min-w-0 space-y-5">
+      {unsaved.dialog}
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
@@ -378,7 +401,7 @@ function LandingPageForm({
               size="icon"
               aria-label="Quay lại danh sách"
               title="Quay lại danh sách"
-              onClick={onClose}
+              onClick={unsaved.close}
             >
               <ArrowLeft size={16} aria-hidden="true" />
             </Button>
@@ -399,7 +422,7 @@ function LandingPageForm({
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {onClose && (
-            <Button variant="outline" size="md" onClick={onClose}>
+            <Button variant="outline" size="md" onClick={unsaved.close}>
               Đóng
             </Button>
           )}
@@ -447,7 +470,14 @@ function LandingPageForm({
           className="min-w-0 space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!locked && !busy && !stale) save.mutate();
+            if (locked || busy || stale) return;
+            const errors = checkPrices();
+            const wrong = errors.priceMin ? "priceMin" : errors.priceMax ? "priceMax" : null;
+            if (wrong) {
+              event.currentTarget.querySelector<HTMLElement>(`[name="${wrong}"]`)?.focus();
+              return;
+            }
+            save.mutate();
           }}
         >
           {/* Section 1: Thông tin chung */}
@@ -606,6 +636,14 @@ function LandingPageForm({
           {/* Section 3: Bộ lọc sản phẩm (AND) */}
           <FilterBuilder
             filter={filter}
+            prices={prices}
+            priceErrors={priceErrors}
+            onPriceBlur={checkPrices}
+            onPriceChange={(next) => {
+              setPrices((current) => ({ ...current, ...next }));
+              setPriceErrors({});
+              markChanged(true);
+            }}
             options={options}
             canReadCatalog={canReadCatalog}
             disabled={locked || busy}
@@ -904,12 +942,20 @@ function LandingPageForm({
 
 function FilterBuilder({
   filter,
+  prices,
+  priceErrors,
+  onPriceBlur,
+  onPriceChange,
   options,
   canReadCatalog,
   disabled,
   onChange
 }: {
   filter: Filter;
+  prices: PriceTexts;
+  priceErrors: Partial<PriceTexts>;
+  onPriceBlur: () => void;
+  onPriceChange: (next: Partial<PriceTexts>) => void;
   options?: {
     categories: CatalogOption[];
     productTypes: CatalogOption[];
@@ -992,29 +1038,41 @@ function FilterBuilder({
         </div>
 
         <div className="grid min-w-0 grid-cols-1 gap-4 border-t border-[var(--border-soft)] pt-4 sm:grid-cols-2">
-          <FormField id={`${fieldPrefix}-priceMin`} label="Giá tối thiểu (VND)">
+          <FormField
+            id={`${fieldPrefix}-priceMin`}
+            label="Giá tối thiểu (VND)"
+            error={priceErrors.priceMin}
+          >
             <Input
               id={`${fieldPrefix}-priceMin`}
-              type="number"
-              min={0}
+              name="priceMin"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
               disabled={disabled}
-              value={filter.priceMin ?? ""}
-              onChange={(event) =>
-                onChange({ priceMin: event.target.value ? Number(event.target.value) : null })
-              }
+              invalid={Boolean(priceErrors.priceMin)}
+              onBlur={onPriceBlur}
+              value={prices.priceMin}
+              onChange={(event) => onPriceChange({ priceMin: event.target.value })}
             />
           </FormField>
 
-          <FormField id={`${fieldPrefix}-priceMax`} label="Giá tối đa (VND)">
+          <FormField
+            id={`${fieldPrefix}-priceMax`}
+            label="Giá tối đa (VND)"
+            error={priceErrors.priceMax}
+          >
             <Input
               id={`${fieldPrefix}-priceMax`}
-              type="number"
-              min={0}
+              name="priceMax"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
               disabled={disabled}
-              value={filter.priceMax ?? ""}
-              onChange={(event) =>
-                onChange({ priceMax: event.target.value ? Number(event.target.value) : null })
-              }
+              invalid={Boolean(priceErrors.priceMax)}
+              onBlur={onPriceBlur}
+              value={prices.priceMax}
+              onChange={(event) => onPriceChange({ priceMax: event.target.value })}
             />
           </FormField>
         </div>

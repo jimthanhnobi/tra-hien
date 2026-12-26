@@ -1361,6 +1361,38 @@ test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plu
   ).toContainText("Sưu tầm cao cấp");
 });
 
+test("a failed background refresh keeps the profile edits being typed", async ({ page }) => {
+  await page.clock.install();
+  await setupCrmFixture(page);
+  await page.goto(`/customers/${custA}`);
+  const fullName = page.getByLabel("Họ tên khách hàng");
+  await fullName.fill("Tên đang sửa dở");
+
+  let status = 503;
+  await page.route(`**/api/v1/admin/customers/${custA}`, route => route.fulfill({ status, json: { status } }));
+  await page.clock.runFor(16_000);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page.getByText("Chưa cập nhật được hồ sơ")).toBeVisible();
+  await expect(page.getByText("Không thể tải hồ sơ khách hàng")).toHaveCount(0);
+  await expect(fullName).toHaveValue("Tên đang sửa dở");
+
+  // Refused data stays hidden even when the next attempt only fails to connect.
+  status = 403;
+  await page.getByRole("button", { name: "Tải lại hồ sơ" }).click();
+  await expect(page.getByText("Không thể tải hồ sơ khách hàng")).toBeVisible();
+  status = 503;
+  const failed = page.waitForResponse(r => r.url().endsWith(custA) && r.status() === 503);
+  await page.getByRole("button", { name: "Thử tải lại" }).click();
+  await (await failed).finished();
+  await page.clock.runFor(1_000);
+  await expect(page.getByText("Không thể tải hồ sơ khách hàng")).toBeVisible();
+  await expect(fullName).toHaveCount(0);
+  await expect(page.getByText("Nguyễn Minh Quân")).toHaveCount(0);
+});
+
 test("P2-14-B07 customers.read-only user fires ZERO 403/write/tags/addresses/geo requests across all routes & tabs", async ({ page }) => {
   const fx = await setupCrmFixture(page, { permissions: readOnlyPerms, roles: ["owner"] });
 

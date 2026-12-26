@@ -185,7 +185,7 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
             Assert.False(entry.Resolved);
         }
 
-        // 3. Verify 10,000 unresolved row cap: fill to 10,000 unresolved rows, new path skipped, existing path still increments!
+        // 3. Verify 10,000 unresolved row cap: a new path replaces the least useful one, existing paths still increment!
         await app.ExecuteAsync("""
             INSERT INTO content.not_found_logs(path, hits, bot_hits, first_seen_at, last_seen_at, resolved)
             SELECT '/cap-row-' || g, 1, 0, now(), now(), false
@@ -193,12 +193,14 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
             """);
         Assert.Equal(10_000L, await ScalarAsync(app.RuntimeConnection, "SELECT count(*) FROM content.not_found_logs WHERE NOT resolved"));
 
-        // New path beyond 10,000 cap -> 204 but NOT inserted
+        // A path only bots asked for goes first, so the shop still sees every address people look for.
+        await app.ExecuteAsync("UPDATE content.not_found_logs SET hits = 5, bot_hits = 5 WHERE path = '/cap-row-77';");
         using (var overCapReq = CreateNotFoundRequest("""{"path":"/san-pham/over-cap-new","isBot":false}""", TestInternalSecret))
         using (var res = await anonClient.SendAsync(overCapReq))
             Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
         Assert.Equal(10_000L, await ScalarAsync(app.RuntimeConnection, "SELECT count(*) FROM content.not_found_logs WHERE NOT resolved"));
-        Assert.Equal(0L, await ScalarAsync(app.RuntimeConnection, "SELECT count(*) FROM content.not_found_logs WHERE path = '/san-pham/over-cap-new'"));
+        Assert.Equal(1L, await ScalarAsync(app.RuntimeConnection, "SELECT count(*) FROM content.not_found_logs WHERE path = '/san-pham/over-cap-new'"));
+        Assert.Equal(0L, await ScalarAsync(app.RuntimeConnection, "SELECT count(*) FROM content.not_found_logs WHERE path = '/cap-row-77'"));
 
         // Existing path still increments even when at cap
         using (var existingReq = CreateNotFoundRequest("""{"path":"/san-pham/am-khong-ton-tai","isBot":false}""", TestInternalSecret))
@@ -372,7 +374,8 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
         // AC-P3-15 core assertions
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.DuplicateTitle && i.EntityId == prodAId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.DuplicateTitle && i.EntityId == prodBId);
-        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.MissingCoverAlt && i.EntityId == catVisibleId);
+        Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.MissingCoverAlt && i.EntityId == catVisibleId
+            && i.Detail!.Contains("chưa có ô nhập ALT", StringComparison.Ordinal));
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.RedirectChain && i.Path == "/cu-buoc-1");
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.RedirectLoop && i.Path == "/vong-1");
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.SitemapStatusConflict && i.EntityId == prodBId);

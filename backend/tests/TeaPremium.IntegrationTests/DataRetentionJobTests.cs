@@ -218,6 +218,21 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         }
         sql.AppendLine(CultureInfo.InvariantCulture, $"('{freshClickId}','{clickLinkId}','{Guid.NewGuid()}','2026-11-15T00:00:00Z',false);");
 
+        // Finished messages older than the 90 day window go. Unfinished ones, dead ones nobody handled yet,
+        // recent ones and the memory of ActivateScheduledPrices stay.
+        sql.AppendLine("INSERT INTO platform.outbox_messages(id,type,payload,occurred_at,available_at,attempts,status,processed_at) VALUES");
+        for (var i = 0; i < 503; i++)
+        {
+            sql.AppendLine(CultureInfo.InvariantCulture, $"('{Guid.CreateVersion7()}','OrderPlaced','{{}}','2026-08-01T00:00:00Z','2026-08-01T00:00:00Z',1,'processed','2026-08-01T00:01:00Z'),");
+        }
+        sql.AppendLine(CultureInfo.InvariantCulture, $"""
+            ('{Guid.CreateVersion7()}','NotificationDelivery','{"{}"}','2026-08-01T00:00:00Z','2026-08-01T00:00:00Z',10,'dead',NULL),
+            ('{Guid.CreateVersion7()}','KeepDead','{"{}"}','2026-08-01T00:00:00Z','2026-08-01T00:00:00Z',10,'dead',NULL),
+            ('{Guid.CreateVersion7()}','KeepPending','{"{}"}','2026-08-01T00:00:00Z','2026-08-01T00:00:00Z',0,'pending',NULL),
+            ('{Guid.CreateVersion7()}','KeepRecent','{"{}"}','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z',1,'processed','2026-11-01T00:01:00Z'),
+            ('{Guid.CreateVersion7()}','{ActivateScheduledPricesJob.CheckpointMessageType}','{"{}"}','2026-08-01T00:00:00Z','2026-08-01T00:00:00Z',0,'processed','2026-08-01T00:00:00Z');
+            """);
+
         await app.ExecuteAsync(sql.ToString());
 
         var logger = new CapturingLogger();
@@ -234,6 +249,8 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(512, job.LastCommittedSummary.EligibleWebVitalsSamples);
         Assert.Equal(508, job.LastCommittedSummary.EligibleLinkClicks);
         Assert.Equal(0, job.LastCommittedSummary.DeletedLinkClicks);
+        Assert.Equal(504, job.LastCommittedSummary.EligibleOutboxMessages);
+        Assert.Equal(0, job.LastCommittedSummary.DeletedOutboxMessages);
 
         // Step 2: Enable DeletionEnabled on the SAME VN date -> runs full batched delete (> 500 per table)!
         options.CurrentValue = new DataRetentionOptions { DeletionEnabled = true };
@@ -251,6 +268,7 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
         Assert.Equal(505, summary.DeletedExpiredUploadSessions);
         Assert.Equal(512, summary.DeletedWebVitalsSamples);
         Assert.Equal(508, summary.DeletedLinkClicks);
+        Assert.Equal(504, summary.DeletedOutboxMessages);
         Assert.Contains("mode=delete", logger.Text, StringComparison.Ordinal);
 
         await using (var scope = app.Factory.Services.CreateAsyncScope())
@@ -273,6 +291,9 @@ public sealed class DataRetentionJobTests(PlatformDatabaseFixture fixture) : ICl
 
             var remainingClick = await db.Set<LinkClick>().SingleAsync();
             Assert.Equal(freshClickId, remainingClick.Id);
+
+            var keptTypes = await db.OutboxMessages.Where(x => !x.Type.StartsWith("DataRetention")).Select(x => x.Type).ToArrayAsync();
+            Assert.Equal([ActivateScheduledPricesJob.CheckpointMessageType, "KeepDead", "KeepPending", "KeepRecent"], keptTypes.Order(StringComparer.Ordinal));
 
             Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == DataRetentionJob.DeletionCompletionMessageType && x.Status == "processed"));
         }

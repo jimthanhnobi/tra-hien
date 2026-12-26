@@ -1,23 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Package } from "lucide-react";
 import { destination, hasNavigationPermission, navigation } from "../lib/navigation";
 import { inventoryQrAtLocation, inventoryQrAuthHref, inventoryQrHref, type InventoryQrTarget } from "../lib/inventory-qr";
 import { ApiError, type Auth } from "../lib/api";
 import { useSession } from "./providers";
 import { LoginForm, PasswordForm, TotpForm } from "./auth-forms";
-import {
-  Badge,
-  Button,
-  FormErrorBanner,
-  PageHeader,
-  SectionCard,
-  SectionCardBody,
-  buttonClassName
-} from "./ui/index";
+import { Button, FormErrorBanner } from "./ui/index";
 import { AdminShell } from "./shell/admin-shell";
 import { SessionPending } from "./shell/route-loading-skeleton";
 import { StatusPage } from "./shell/status-page";
@@ -32,6 +22,7 @@ import { OrdersScreen, type OrdersPage } from "./orders/orders-screen";
 import { SeoScreen } from "./seo/seo-screen";
 import { FinanceScreen } from "./finance/finance-screen";
 import { MarketingScreen } from "./marketing/marketing-screen";
+import { SettingsScreen } from "./settings/settings-screen";
 import { StaffScreen } from "./staff/staff-screen";
 
 export { StatusPage } from "./shell/status-page";
@@ -100,7 +91,7 @@ function AdminScreenContent({
   if (path === "/seo") return <SeoScreen permissions={auth.user.permissions} />;
   if (path === "/finance") return <FinanceScreen user={auth.user} />;
   if (path === "/staff") return <StaffScreen user={auth.user} />;
-  if (item) return <ModulePlaceholder title={item.label} />;
+  if (path === "/settings") return <SettingsScreen user={auth.user} />;
   return <StatusPage status={404} embedded />;
 }
 
@@ -172,43 +163,6 @@ function StandaloneAdminScreen(props: AdminScreenProps) {
           <AdminScreenContent {...props} auth={session.data} />
         </AdminShell>
       )}
-    </div>
-  );
-}
-
-function ModulePlaceholder({ title }: { title: string }) {
-  return (
-    <div className="min-w-0 space-y-5">
-      <PageHeader
-        title={title}
-        description="Khu vực làm việc sẽ được hoàn thiện trong giai đoạn tiếp theo."
-        badge={<Badge tone="neu">Đang xây dựng</Badge>}
-      />
-      <SectionCard>
-        <SectionCardBody className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-          <span
-            aria-hidden="true"
-            className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)]"
-          >
-            <Package size={24} strokeWidth={1.6} />
-          </span>
-          <h2 className="text-lg font-semibold text-[var(--fg)]">
-            Chức năng chưa được triển khai
-          </h2>
-          <p className="max-w-md text-sm leading-relaxed text-[var(--muted)]">
-            Khu vực này sẽ được bổ sung trong giai đoạn tiếp theo. Hiện chưa có thao tác xem hay
-            chỉnh sửa dữ liệu nghiệp vụ.
-          </p>
-          <div className="pt-1">
-            <Link
-              className={buttonClassName({ variant: "outline", size: "md" })}
-              href="/"
-            >
-              Về tổng quan
-            </Link>
-          </div>
-        </SectionCardBody>
-      </SectionCard>
     </div>
   );
 }

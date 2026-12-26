@@ -200,6 +200,18 @@ public static class CustomerAccountRules
         return new DateTime(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMicrosecond), DateTimeKind.Utc);
     }
 
+    /// <summary>
+    /// BR-IAM-04: phone ownership is unproven until staff/OTP unlocks the account, so an account linked to a
+    /// customer profile that already existed must not read or change that profile. A profile created by the
+    /// registration itself shares the account's exact creation instant and stays usable.
+    /// </summary>
+    public static bool OwnsCustomerProfile(
+        DateTime customerCreatedAtUtc,
+        DateTime accountCreatedAtUtc,
+        DateTime? historyUnlockedAtUtc) =>
+        historyUnlockedAtUtc is not null
+        || TruncateToMicrosecondsUtc(customerCreatedAtUtc) == TruncateToMicrosecondsUtc(accountCreatedAtUtc);
+
     public static bool IsAddressVisibleToAccount(
         DateTime addressCreatedAtUtc,
         DateTime accountCreatedAtUtc,

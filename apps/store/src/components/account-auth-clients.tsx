@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { StoreApiError, storeApi } from "@/lib/browser-api";
+import { isSafeInternalRedirectPath } from "@/lib/seo/config";
 import { useStoreCart } from "@/components/store-cart-context";
 
 export function AccountLoginRegisterClient({
   returnUrl = "/tai-khoan",
-  initialMode = "login"
+  initialMode = "login",
+  googleEnabled = false
 }: {
   returnUrl?: string;
   initialMode?: "login" | "register";
+  googleEnabled?: boolean;
 }) {
   const router = useRouter();
   const { refreshCartCount } = useStoreCart();
@@ -23,7 +26,7 @@ export function AccountLoginRegisterClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const safeReturnUrl = returnUrl.startsWith("/") && !returnUrl.startsWith("//") ? returnUrl : "/tai-khoan";
+  const safeReturnUrl = isSafeInternalRedirectPath(returnUrl) ? returnUrl : "/tai-khoan";
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -169,12 +172,14 @@ export function AccountLoginRegisterClient({
       </form>
 
       <div className="space-y-3 border-t border-[#EAEAEA] pt-4">
-        <a
-          href={`/api/v1/account/auth/google/start?returnUrl=${encodeURIComponent(safeReturnUrl)}`}
-          className="block w-full rounded-[2px] border border-[#3B1F11] bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
-        >
-          Tiếp tục với Google
-        </a>
+        {googleEnabled ? (
+          <a
+            href={`/api/v1/account/auth/google/start?returnUrl=${encodeURIComponent(safeReturnUrl)}`}
+            className="block w-full rounded-[2px] border border-[#3B1F11] bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+          >
+            Tiếp tục với Google
+          </a>
+        ) : null}
         <div className="text-center text-xs">
           <Link href="/tai-khoan/quen-mat-khau" className="font-medium text-[#8A4B16] transition-colors hover:text-[#3B1F11]">
             Quên mật khẩu?

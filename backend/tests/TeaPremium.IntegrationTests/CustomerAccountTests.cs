@@ -766,6 +766,74 @@ public sealed partial class CustomerAccountTests(PlatformDatabaseFixture fixture
     }
 
     [Fact]
+    public async Task BrIam04UnverifiedAccountCannotReadOrChangeAnExistingCustomerProfile()
+    {
+        var time = new MutableTimeProvider(CurrentSecondUtc());
+        await using var app = await CreateHarnessAsync(time);
+        await app.LoginAsync();
+        var (customerId, _, _, _) = await SeedProductVariantAndCustomerAsync(app, isUniquePiece: false, onHand: 1, priceVnd: 400_000L, suffix: "own1");
+        await app.ExecuteAsync($"UPDATE crm.customers SET phone_e164 = '+84906667799', full_name = 'Chủ Số Thật', email = NULL WHERE id = '{customerId}';");
+        await app.ExecuteAsync($"""
+INSERT INTO pricing.vouchers(id,code,kind,discount_type,discount_value,min_order_vnd,starts_at,ends_at,usage_limit,per_customer_limit,used_count,status,bound_customer_id)
+VALUES ('{Guid.CreateVersion7()}','QUARIENG9','referral_reward','fixed',100000,0,now() - interval '1 day',now() + interval '10 days',1,1,0,'active','{customerId}');
+""");
+        var code = await ScalarAsync<string>(app, $"SELECT code FROM crm.customers WHERE id = '{customerId}'");
+        time.UtcNow = time.UtcNow.AddMinutes(1);
+
+        using var client = CreateCustomerClient(app);
+        using var registered = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/register", await GetAccountCsrfAsync(client),
+            new { phone = "0906667799", fullName = "Người Lạ", password = "SecretPassword123!", email = "nguoi.la@example.invalid" }, clientIp: "10.0.4.9");
+        var raw = await registered.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        Assert.DoesNotContain("Chủ Số Thật", JsonSerializer.Deserialize<JsonElement>(raw).ToString(), StringComparison.Ordinal);
+        var account = JsonSerializer.Deserialize<AccountAuthResponse>(raw, WebJson)!.Account;
+        Assert.True(account.ProfileLocked);
+        Assert.Null(account.FullName);
+        Assert.Null(account.CustomerCode);
+
+        var csrf = await GetAccountCsrfAsync(client, account.AccountId);
+        await AssertProblemAsync(await SendJsonAsync(client, HttpMethod.Patch, "/api/v1/account/profile", csrf, new { fullName = "Đổi Tên" }),
+            HttpStatusCode.Forbidden, "phone_verification_required");
+        await AssertProblemAsync(await client.GetAsync("/api/v1/account/consents"), HttpStatusCode.Forbidden, "phone_verification_required");
+        await AssertProblemAsync(await client.GetAsync("/api/v1/account/referral"), HttpStatusCode.Forbidden, "phone_verification_required");
+
+        // The holder may still manage their own login email, without it reaching the customer record.
+        using (var email = await SendJsonAsync(client, HttpMethod.Patch, "/api/v1/account/profile", csrf, new { email = "nguoi.la.2@example.invalid" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, email.StatusCode);
+            var view = (await email.Content.ReadFromJsonAsync<AccountProfileView>(WebJson))!;
+            Assert.Equal("nguoi.la.2@example.invalid", view.Email);
+            Assert.True(view.ProfileLocked);
+        }
+        Assert.Equal(1L, await ScalarAsync<long>(app, $"SELECT count(*) FROM crm.customers WHERE id = '{customerId}' AND email IS NULL AND full_name = 'Chủ Số Thật'"));
+
+        using (var verified = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/customers/{customerId}/verify-account-phone", new { note = "Đã gọi xác minh" }))
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        var unlocked = (await client.GetFromJsonAsync<AccountProfileView>("/api/v1/account/profile", WebJson))!;
+        Assert.False(unlocked.ProfileLocked);
+        Assert.Equal(("Chủ Số Thật", code), (unlocked.FullName, unlocked.CustomerCode));
+        Assert.Contains("QUARIENG9", await client.GetStringAsync("/api/v1/account/referral"), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/account/consents")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AccountThatCreatedItsOwnProfileUsesItRightAwayButVouchersStillNeedVerification()
+    {
+        await using var app = await CreateHarnessAsync(new MutableTimeProvider(CurrentSecondUtc()));
+        using var client = CreateCustomerClient(app);
+        using var registered = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/register", await GetAccountCsrfAsync(client),
+            new { phone = "0906667700", fullName = "Khách Mới", password = "SecretPassword123!" }, clientIp: "10.0.4.10");
+        var account = (await registered.Content.ReadFromJsonAsync<AccountAuthResponse>(WebJson))!.Account;
+        Assert.False(account.ProfileLocked);
+        Assert.Equal("Khách Mới", account.FullName);
+
+        using (var renamed = await SendJsonAsync(client, HttpMethod.Patch, "/api/v1/account/profile", await GetAccountCsrfAsync(client, account.AccountId), new { fullName = "Khách Đổi Tên" }))
+            Assert.Equal("Khách Đổi Tên", (await renamed.Content.ReadFromJsonAsync<AccountProfileView>(WebJson))!.FullName);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/account/consents")).StatusCode);
+        await AssertProblemAsync(await client.GetAsync("/api/v1/account/referral"), HttpStatusCode.Forbidden, "phone_verification_required");
+    }
+
+    [Fact]
     public async Task BrIam04IsolationAddressCap20AdminVerifyAccountPhoneAuditRedactionAndOrderCancel()
     {
         var baseNow = CurrentSecondUtc();
@@ -1266,6 +1334,55 @@ VALUES
         {
             foreach (var r in resetResponses) r.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task PasswordChangeIsLimitedPerAccountWhateverTheAddress()
+    {
+        await using var app = await CreateHarnessAsync(new MutableTimeProvider(CurrentSecondUtc()));
+        using var client = CreateCustomerClient(app);
+        using (var registered = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/register", await GetAccountCsrfAsync(client),
+            new { phone = "0903777001", fullName = "Khách Đổi Mật Khẩu", password = "OldPassword123!", email = (string?)null }, clientIp: "10.0.9.1"))
+            Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var csrf = await GetAccountCsrfAsync(client);
+
+        for (var i = 0; i < 5; i++)
+        {
+            using var wrong = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/change-password", csrf,
+                new { currentPassword = "WrongCurrent1!", newPassword = "ChangedPassword1!" }, clientIp: $"10.0.9.{i + 10}");
+            await AssertProblemAsync(wrong, HttpStatusCode.BadRequest, "validation_failed");
+        }
+
+        using (var limited = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/account/auth/change-password", csrf,
+            new { currentPassword = "OldPassword123!", newPassword = "ChangedPassword1!" }, clientIp: "10.0.9.20"))
+        {
+            await AssertProblemAsync(limited, HttpStatusCode.TooManyRequests, "rate_limited");
+            Assert.True(limited.Headers.CacheControl?.NoStore);
+        }
+
+        // The limit is on changing the password, not on the session.
+        using var profile = await client.GetAsync("/api/v1/account/profile");
+        Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
+    }
+
+    [Fact]
+    public async Task CheckoutQuoteIsLimitedPerAddress()
+    {
+        await using var app = await CreateHarnessAsync(new MutableTimeProvider(CurrentSecondUtc()));
+        using var client = CreateCustomerClient(app);
+        var csrf = await GetAccountCsrfAsync(client);
+        var body = new { provinceCode = "79", discountCode = "KHONGCO" };
+
+        for (var i = 0; i < 60; i++)
+        {
+            using var res = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/store/checkout/quote", csrf, body, clientIp: "10.0.10.1");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, res.StatusCode);
+        }
+
+        using (var limited = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/store/checkout/quote", csrf, body, clientIp: "10.0.10.1"))
+            await AssertProblemAsync(limited, HttpStatusCode.TooManyRequests, "rate_limited");
+        using var other = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/store/checkout/quote", csrf, body, clientIp: "10.0.10.2");
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, other.StatusCode);
     }
 
     // ---- Helpers ----

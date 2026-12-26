@@ -54,6 +54,10 @@ export interface CustomerPermissions {
   canCorrectOwnerIdentity: boolean;
   // P5-05 (BR-MKT-06): manual issuance of customer referral code requires `marketing.write`.
   canWriteMarketing: boolean;
+  // BR-CRM-05, BR-CRM-11, BR-CRM-13: each has a permission of its own.
+  canMerge: boolean;
+  canErase: boolean;
+  canExport: boolean;
 }
 
 export function customerPermissions(
@@ -72,7 +76,10 @@ export function customerPermissions(
     canManageAddresses: canRead && canWrite,
     canCorrectPhone: canRead && canWrite,
     canCorrectOwnerIdentity: canRead && canWrite && isOwner,
-    canWriteMarketing: permissions.includes("marketing.write")
+    canWriteMarketing: permissions.includes("marketing.write"),
+    canMerge: canRead && permissions.includes("customers.merge"),
+    canErase: canRead && permissions.includes("customers.erase"),
+    canExport: canRead && permissions.includes("customers.export")
   };
 }
 
@@ -288,6 +295,41 @@ export const consentSourceLabels: Record<string, string> = {
   account: "Tài khoản web",
   zalo_oa: "Zalo OA"
 };
+
+export const consentChannels = ["zalo_personal", "zalo_oa", "sms", "email", "phone"] as const;
+export const consentPurposes = ["marketing_new_products", "marketing_promotions", "customer_care"] as const;
+
+export const dataRequestChannelLabels: Record<string, string> = {
+  zalo_personal: "Zalo cá nhân",
+  zalo_oa: "Zalo OA",
+  phone: "Điện thoại",
+  facebook: "Facebook",
+  in_person: "Gặp trực tiếp",
+  email: "Email",
+  web: "Website",
+  account: "Tài khoản web",
+  other: "Khác"
+};
+
+const eraseBlockerLabels: Record<string, string> = {
+  active_orders: "Còn đơn hàng chưa xong",
+  open_return_requests: "Còn yêu cầu trả hàng đang mở",
+  awaiting_cod_settlement: "Còn tiền thu hộ (COD) chưa đối soát"
+};
+
+/** Why the server refused to erase, as sentences; empty for any other error. */
+export function eraseBlockers(error: unknown): string[] {
+  if (!(error instanceof ApiError) || error.code !== "customer_erase_blocked") return [];
+  const reasons = Array.isArray(error.data.blockingReasons) ? error.data.blockingReasons : [];
+  return reasons.filter((x): x is string => typeof x === "string").map((x) => eraseBlockerLabels[x] ?? "Còn việc chưa xong");
+}
+
+/** Same rule as the server: trimmed length, in UTF-16 units, between min and max. */
+export function validateReasonText(raw: string, min: number, max: number): string | null {
+  const length = raw.trim().length;
+  if (length < min) return `Vui lòng nhập ít nhất ${min} ký tự.`;
+  return length > max ? `Tối đa ${max} ký tự.` : null;
+}
 
 export const orderStatusLabels: Record<string, string> = {
   pending: "Chờ xác nhận",

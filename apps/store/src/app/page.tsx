@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { API_BASE_PATH } from "@teapremium/api-client";
 import {
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreArticle,
   getStoreArticles,
@@ -8,7 +9,8 @@ import {
   getStoreCollection,
   getStoreMaterials,
   getStoreNavigation,
-  getStoreProducts
+  getStoreProducts,
+  resolveApiInternalBaseUrl
 } from "@/lib/server-api";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { buildStoreMetadata } from "@/lib/seo/metadata";
@@ -52,9 +54,13 @@ export default async function HomePage() {
       getStoreArticles({ page: 1, pageSize: 3 })
     ]);
 
+  // Without an API address (build and tests) the page still renders its static shell.
+  if (resolveApiInternalBaseUrl()) {
+    assertUpstreamAvailable(newestRes, "sản phẩm mới");
+  }
+
   const brandName = resolveBrandName(settings);
   const siteUrl = resolveSiteUrl();
-  const categories = navigation?.categories ?? [];
   const rawCollections = (navigation?.collections ?? []).slice(0, 4);
   const newestProducts = newestRes.data?.items ?? [];
   const materials = (materialsRes.data ?? []).slice(0, 4);
@@ -91,14 +97,7 @@ export default async function HomePage() {
       <JsonLdScript id="jsonld-organization" data={buildOrganizationJsonLd(siteUrl, settings)} />
       <JsonLdScript id="jsonld-website" data={buildWebSiteJsonLd(siteUrl, settings)} />
 
-      <HeroSection
-        brandName={brandName}
-        categories={categories}
-        collections={rawCollections}
-        featuredProduct={newestProducts[0] ?? null}
-        materials={materials}
-        settings={settings}
-      />
+      <HeroSection brandName={brandName} />
       <CollectionsAndNewestSection
         collections={collections}
         newestProducts={newestProducts}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getPublicSettings, getStoreProducts } from "@/lib/server-api";
+import { assertUpstreamAvailable, getPublicSettings, getStoreProducts } from "@/lib/server-api";
 import { buildNoIndexMetadata } from "@/lib/seo/metadata";
 import {
   buildBackendProductQuery,
@@ -28,6 +28,7 @@ export default async function SearchPage({
   const productsRes = await getStoreProducts(buildBackendProductQuery(filterState), {
     noStore: true
   });
+  assertUpstreamAvailable(productsRes, "kết quả tìm kiếm");
 
   return (
     <div className="space-y-6">
@@ -45,7 +46,7 @@ export default async function SearchPage({
           {filterState.q ? (
             <Link
               href="/tim-kiem"
-              className="text-xs font-semibold text-[var(--tea)] transition-colors hover:text-[var(--primary)]"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-[var(--tea)] transition-colors hover:text-[var(--primary)]"
             >
               Xóa từ khóa
             </Link>

@@ -494,6 +494,13 @@ public sealed class EfCustomerPrivacyStore(
             target.DeliveredOrdersCount = input.DeliveredStats.DeliveredOrdersCount;
             target.LifetimeValueVnd = input.DeliveredStats.LifetimeValueVnd;
             target.LastContactedAt = recomputedLastContactedAt;
+            // The stricter contact choice and the earlier purchase history belong to the person, not to the profile.
+            if (string.Equals(source.ContactStatus, "do_not_contact", StringComparison.Ordinal))
+            {
+                target.ContactStatus = source.ContactStatus;
+            }
+
+            target.HadLegacyPurchase |= source.HadLegacyPurchase;
             var targetSearchSource = CustomerRules.BuildSearchSource(target.FullName, target.ZaloName, target.Code, target.PhoneE164, target.Email);
             target.SearchText = await ComputeSearchTextAsync(targetSearchSource, ct);
             TouchCustomer(target, input.ExpectedTargetVersion, input.NowUtc);

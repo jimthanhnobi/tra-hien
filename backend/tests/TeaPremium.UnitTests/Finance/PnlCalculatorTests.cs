@@ -20,6 +20,8 @@ public sealed class PnlCalculatorTests
             ReplacementReturnedCostVnd: 350_000L,
             DamageMovementCostVnd: 180_000L,
             AdjustmentStocktakeNetCostVnd: 200_000L,
+            LostShipmentNetCostVnd: 0L,
+            CostCorrectionNetVnd: 0L,
             OperatingExpensesVnd: 160_000L,
             MarketingExpenseVnd: 500_000L,
             FixedAndOtherExpenseVnd: 1_120_000L);
@@ -59,6 +61,8 @@ public sealed class PnlCalculatorTests
             ReplacementReturnedCostVnd: 350_000L,
             DamageMovementCostVnd: 0L,
             AdjustmentStocktakeNetCostVnd: -100_000L,
+            LostShipmentNetCostVnd: 0L,
+            CostCorrectionNetVnd: 0L,
             OperatingExpensesVnd: 0L,
             MarketingExpenseVnd: 0L,
             FixedAndOtherExpenseVnd: 0L);
@@ -72,6 +76,49 @@ public sealed class PnlCalculatorTests
         Assert.Equal(630_000L, result.ContributionMargin1Vnd);   // CM1 = 200k - (-430k) = +630k
         Assert.Equal(630_000L, result.ContributionMargin2Vnd);
         Assert.Equal(630_000L, result.NetProfitVnd);
+    }
+
+    [Theory]
+    [InlineData(900_000L, 0L)]
+    [InlineData(-900_000L, 0L)]
+    [InlineData(0L, 70_000L)]
+    [InlineData(0L, -70_000L)]
+    [InlineData(900_000L, -70_000L)]
+    public void LostShipmentsAndCostCorrectionsEnterOperatingCostWithTheirSign(long lostShipmentNet, long costCorrectionNet)
+    {
+        var without = new PnlInputs(
+            GrossMerchandiseVnd: 2_000_000L,
+            ShippingFeeRevenueVnd: 0L,
+            RefundsVnd: 0L,
+            SoldCogsVnd: 800_000L,
+            ReturnRestockCogsVnd: 0L,
+            ShipmentShippingCostVnd: 30_000L,
+            ShipmentReturnCostVnd: 0L,
+            CodSettlementFeesVnd: 0L,
+            ReplacementOutCostVnd: 0L,
+            ReplacementReturnedCostVnd: 0L,
+            DamageMovementCostVnd: 0L,
+            AdjustmentStocktakeNetCostVnd: 0L,
+            LostShipmentNetCostVnd: 0L,
+            CostCorrectionNetVnd: 0L,
+            OperatingExpensesVnd: 0L,
+            MarketingExpenseVnd: 100_000L,
+            FixedAndOtherExpenseVnd: 200_000L);
+
+        var result = PnlCalculator.Calculate(without with
+        {
+            LostShipmentNetCostVnd = lostShipmentNet,
+            CostCorrectionNetVnd = costCorrectionNet
+        });
+
+        var added = lostShipmentNet + costCorrectionNet;
+        Assert.Equal(2_000_000L, result.NetRevenueVnd);
+        Assert.Equal(800_000L, result.CogsVnd);
+        Assert.Equal(1_200_000L, result.GrossProfitVnd);
+        Assert.Equal(30_000L + added, result.OperatingCostVnd);
+        Assert.Equal(1_170_000L - added, result.ContributionMargin1Vnd);
+        Assert.Equal(1_070_000L - added, result.ContributionMargin2Vnd);
+        Assert.Equal(870_000L - added, result.NetProfitVnd);
     }
 
     [Fact]
@@ -90,6 +137,8 @@ public sealed class PnlCalculatorTests
             ReplacementReturnedCostVnd: 0L,
             DamageMovementCostVnd: 0L,
             AdjustmentStocktakeNetCostVnd: 0L,
+            LostShipmentNetCostVnd: 0L,
+            CostCorrectionNetVnd: 0L,
             OperatingExpensesVnd: 0L,
             MarketingExpenseVnd: 0L,
             FixedAndOtherExpenseVnd: 0L);

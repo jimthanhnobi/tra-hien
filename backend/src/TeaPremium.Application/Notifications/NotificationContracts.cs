@@ -20,6 +20,7 @@ public static class NotificationTemplateNames
     public const string InventoryReconciliationShop = "inventory_reconciliation_shop";
     public const string OutboxDeadShop = "outbox_dead_shop";
     public const string SeoAuditWeeklyShop = "seo_audit_weekly_shop";
+    public const string JobFailureShop = "job_failure_shop";
 
     // Reserved customer template keys from BR-PLT-03 for P3-06 / P5-05.
     public const string OrderPlacedCustomer = "order_placed_customer";
@@ -56,6 +57,7 @@ public static class NotificationRefTypes
     public const string InventoryReconciliation = "inventory_reconciliation";
     public const string OutboxDead = "outbox_dead";
     public const string SeoAuditWeekly = "seo_audit_weekly";
+    public const string JobFailure = "job_failure";
 }
 
 public static class NotificationContracts
@@ -102,6 +104,9 @@ public static class NotificationContracts
 
     public static Guid SeoAuditWeeklyRefId(DateOnly vietnamMondayDate) =>
         DeterministicGuid($"TeaPremium.Notification:{NotificationTemplateNames.SeoAuditWeeklyShop}:{vietnamMondayDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
+
+    public static Guid JobFailureRefId(string jobName, DateOnly vietnamDate) =>
+        DeterministicGuid($"TeaPremium.Notification:{NotificationTemplateNames.JobFailureShop}:{jobName}:{vietnamDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
 
     public static Guid InventoryReconciliationRefId(Guid variantId, DateOnly vietnamDate) =>
         DeterministicGuid($"TeaPremium.Notification:{NotificationTemplateNames.InventoryReconciliationShop}:{variantId:D}:{vietnamDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
@@ -185,7 +190,18 @@ public sealed record CustomerAccountDelivery(Guid AccountId, string ProtectedTok
 public sealed record ReferralRewardDelivery(Guid ReferrerCustomerId, Guid VoucherId);
 
 // P5-07 / BR-SEO-90 / GAP-P5-11: outbox carries only non-PII IDs + ciphertext ProtectedToken; live contact_email and product snapshot are loaded at delivery time.
-public sealed record ReviewRequestDelivery(Guid OrderLineId, Guid OrderId, string ProtectedToken);
+// MoreItems holds the other products of the same order, so one order gets one email; it is absent for a single product.
+public sealed record ReviewRequestDelivery(
+    Guid OrderLineId,
+    Guid OrderId,
+    string ProtectedToken,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReviewRequestItem>? MoreItems = null)
+{
+    [JsonIgnore]
+    public IEnumerable<ReviewRequestItem> Items => [new(OrderLineId, ProtectedToken), .. MoreItems ?? []];
+}
+
+public sealed record ReviewRequestItem(Guid OrderLineId, string ProtectedToken);
 
 // Customer content is rendered at delivery time. The payload carries no plaintext recipient or tracking data.
 public sealed record NotificationDeliveryPayload(
@@ -295,11 +311,12 @@ public sealed record NotificationDeliveryPayload(
                 && delivery.CustomerAccount is null
                 && delivery.ReferralReward is null
                 && delivery.ReviewRequest is { } review
-                && review.OrderLineId != Guid.Empty
                 && review.OrderId != Guid.Empty
-                && !string.IsNullOrWhiteSpace(review.ProtectedToken)
-                && review.ProtectedToken.Length <= 4096
-                && !review.ProtectedToken.Any(char.IsControl)
+                && review.Items.All(item => item is not null
+                    && item.OrderLineId != Guid.Empty
+                    && !string.IsNullOrWhiteSpace(item.ProtectedToken)
+                    && item.ProtectedToken.Length <= 4096
+                    && !item.ProtectedToken.Any(char.IsControl))
                 && delivery.Subject is null && delivery.TextBody == "" && delivery.HtmlBody is null;
         }
 
@@ -349,6 +366,9 @@ public sealed record OutboxDeadAlertModel(
     string MessageType,
     int Attempts,
     string ErrorCode);
+
+// FailureKind holds exception type names and a PostgreSQL error code, never a message.
+public sealed record JobFailureAlertModel(string JobName, int Failures, string FailureKind);
 
 // BR-SEO-60 weekly Monday 08:00 VN Telegram summary: strictly zero PII, entity titles, or customer data.
 public sealed record SeoAuditWeeklySummaryModel(

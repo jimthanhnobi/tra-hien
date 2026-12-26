@@ -2,7 +2,7 @@ namespace TeaPremium.IntegrationTests.OpenApi;
 
 public sealed class OpenApiStoreContractTests
 {
-    private static readonly string[] PublicSettingsFields = ["marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
+    private static readonly string[] PublicSettingsFields = ["googleLoginEnabled", "marketing", "paymentMethodsEnabled", "returnsWindowDays", "seo", "shippingFlatFeeVnd", "shippingFreeThresholdVnd", "site"];
 
     [Fact]
     public async Task StorePublishesThirtyOperationsAndPublicSchemas()
@@ -96,7 +96,7 @@ public sealed class OpenApiStoreContractTests
         var lookupShipmentProps = schemas.GetProperty("StoreOrderLookupShipmentView").GetProperty("properties");
         OpenApiContractFixture.AssertOpenApiEnum(lookupShipmentProps.GetProperty("purpose"), "order", "replacement");
         OpenApiContractFixture.AssertOpenApiEnum(lookupShipmentProps.GetProperty("status"),
-            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "cancelled");
+            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "lost", "cancelled");
 
         var lookupLineProps = schemas.GetProperty("StoreOrderLookupLineView").GetProperty("properties");
         foreach (var forbidden in new[]

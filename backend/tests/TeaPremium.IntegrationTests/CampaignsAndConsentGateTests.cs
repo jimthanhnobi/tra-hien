@@ -963,6 +963,16 @@ WHERE id = '{cMerged.Id}';
         using (var blockedMerged = await PostNoBodyAsync(app.Client, $"{CampaignsRoot}/{campaign.Id}/recipients/{byCustomer[cMerged.Id].Id}/mark-sent"))
             await AssertProblemAsync(blockedMerged, HttpStatusCode.Conflict, "customer_not_contactable");
 
+        // The list no longer offers a way to message the four blocked customers, and still offers the fifth one.
+        var livePage = (await app.Client.GetFromJsonAsync<CampaignRecipientPage>($"{CampaignsRoot}/{campaign.Id}/recipients?pageSize=20", WebJson))!;
+        Assert.Equal(5, livePage.Items.Count);
+        Assert.All(page.Items, x => Assert.True(x.Contactable));
+        Assert.All(livePage.Items, x =>
+        {
+            Assert.Equal(x.CustomerId == cForClose.Id, x.Contactable);
+            Assert.Equal(x.Contactable, x.ZaloUrl is not null);
+        });
+
         // Verify ZERO interactions created and all 4 blocked recipients remain 'selected'.
         await using (var db = app.OwnerContext())
         {
@@ -972,6 +982,15 @@ WHERE id = '{cMerged.Id}';
                 .Select(r => r.Status)
                 .ToArrayAsync();
             Assert.All(statuses, s => Assert.Equal("selected", s));
+        }
+
+        // Skipping such a customer stays possible and does not hand the link back.
+        using (var skipWithdrawn = await app.MutateAsync(HttpMethod.Post, $"{CampaignsRoot}/{campaign.Id}/recipients/{byCustomer[cWithdrawnId].Id}/skip", new { reason = "Đã ngừng nhận tin" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, skipWithdrawn.StatusCode);
+            var skipped = (await skipWithdrawn.Content.ReadFromJsonAsync<CampaignRecipientItemView>(WebJson))!;
+            Assert.False(skipped.Contactable);
+            Assert.Null(skipped.ZaloUrl);
         }
 
         // Case E1: Completed campaign blocks mark-sent & skip with 409 campaign_closed.

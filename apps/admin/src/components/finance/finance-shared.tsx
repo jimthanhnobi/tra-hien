@@ -100,7 +100,7 @@ export function CompletenessBanner({ completeness }: { completeness: FinanceComp
               <strong className="font-semibold tabular-nums">
                 {formatCount(summary.unreturnedFailedShipmentsCount)}
               </strong>{" "}
-              vận đơn giao thất bại chưa xác nhận nhập hoàn về kho. Hàng vẫn đang ngoài kho cho tới khi xác nhận hoàn.
+              vận đơn giao thất bại chưa xác nhận nhập hoàn về kho. Hàng vẫn đang ngoài kho cho tới khi xác nhận hoàn. Báo cáo chưa tính giá vốn của số hàng này, nên nếu hàng bị mất hoặc hỏng thì lãi thực tế thấp hơn số đang hiện.
             </p>
           </Alert>
         </aside>

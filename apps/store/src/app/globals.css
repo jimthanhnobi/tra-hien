@@ -9,9 +9,6 @@
   --color-soft: var(--s-soft);
   --color-surface: var(--s-surface);
   --color-surface-warm: var(--s-surface-warm);
-  --color-footer: var(--s-footer);
-  --color-footer-deep: var(--s-footer-deep);
-  --color-footer-ink: var(--s-footer-ink);
 
   --color-ink: var(--s-ink);
   --color-body: var(--s-body);
@@ -28,12 +25,9 @@
   --color-tea-btn: var(--tea-btn);
   --color-tea-btn-hover: var(--tea-btn-hover);
   --color-tea-gold: var(--tea-gold);
-  --color-tea-apricot: var(--tea-apricot);
   --color-tea-soft: var(--tea-soft);
 
   --color-price: var(--price);
-  --color-pdp-trust-bg: var(--pdp-trust-bg);
-  --color-pdp-trust-heading: var(--pdp-trust-heading);
 }
 
 @layer base {
@@ -246,8 +240,7 @@
       visibility 160ms ease;
   }
 
-  .store-nav-trigger:not([data-hover-suppressed="true"]):hover > .store-nav-menu,
-  .store-nav-trigger[data-menu-open="true"] > .store-nav-menu,
+  .store-nav-trigger:hover > .store-nav-menu,
   .store-nav-trigger:has(:focus-visible) > .store-nav-menu {
     opacity: 1;
     visibility: visible;
@@ -420,7 +413,7 @@
   }
 }
 
-/* Imperial Metallic Gold Gallery Frame presets keyed by :root[data-img-hover="..."]
+/* Imperial metallic gold gallery frame (phoenix & lotus motif)
    Kept outside @layer components so gilded border & shadow hover states
    cleanly take precedence over Tailwind utility hover borders. */
 .store-hover-card {
@@ -453,35 +446,7 @@
   filter: contrast(1.03) brightness(1.03);
 }
 
-/* Subtle diagonal metallic gold-leaf sheen sweep */
-.store-card-shine::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-  background: linear-gradient(
-    115deg,
-    transparent 30%,
-    rgba(255, 240, 180, 0.24) 50%,
-    transparent 70%
-  );
-  transform: translateX(-125%);
-  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.group:hover .store-card-shine::after,
-.store-card-shine:hover::after {
-  transform: translateX(125%);
-}
-
-:root[data-card-shine="off"] .store-card-shine::after {
-  display: none !important;
-  opacity: 0 !important;
-  transform: none !important;
-}
-
-/* Second-angle hover image swap on ProductCard (:root[data-card-swap-img="on"|"off"]) */
+/* Second-angle hover image swap on ProductCard */
 .store-card-shine .store-card-hover-img,
 .store-card-hover-img {
   opacity: 0;
@@ -492,16 +457,8 @@
   z-index: 2;
 }
 
-:root[data-card-swap-img="off"] .store-card-hover-img {
-  opacity: 0 !important;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-:root[data-card-swap-img="on"] .group:hover .store-card-hover-img,
-:root[data-card-swap-img="on"] .store-card-shine:hover .store-card-hover-img,
-:root:not([data-card-swap-img]) .group:hover .store-card-hover-img,
-:root:not([data-card-swap-img]) .store-card-shine:hover .store-card-hover-img {
+.group:hover .store-card-hover-img,
+.store-card-shine:hover .store-card-hover-img {
   opacity: 1;
   transform: scale(1.06);
   filter: contrast(1.03) brightness(1.03);
@@ -543,67 +500,8 @@
   box-shadow: 0 0 0 1px rgba(36, 19, 11, 0.22);
 }
 
-.store-imperial-frame .th-motif {
-  display: none;
-}
-
 .store-imperial-crest {
-  display: none;
-}
-
-/* Preset 1: gold-dragon-cloud — Long Vân Ánh Kim (default fallback) */
-:root[data-img-hover="gold-dragon-cloud"] .store-imperial-frame .th-motif-dragon,
-:root:not([data-img-hover]) .store-imperial-frame .th-motif-dragon {
-  display: block;
-}
-
-/* Preset 2: gold-phoenix-lotus — Phượng Vũ Liên Hoa */
-:root[data-img-hover="gold-phoenix-lotus"] .store-imperial-frame .th-motif-phoenix {
-  display: block;
-}
-
-:root[data-img-hover="gold-phoenix-lotus"] .store-imperial-crest {
-  display: block;
   opacity: 0.9;
-}
-
-/* Preset 3: gold-meander — Hồi Văn Tử Sa */
-:root[data-img-hover="gold-meander"] .store-imperial-frame .th-motif-meander {
-  display: block;
-}
-
-/* Preset 4: gold-royal-crest — Long Phụng Đại Lễ */
-:root[data-img-hover="gold-royal-crest"] .store-imperial-frame .th-motif-dragon {
-  display: block;
-}
-
-:root[data-img-hover="gold-royal-crest"] .store-imperial-crest {
-  display: block;
-}
-
-:root[data-img-hover="gold-royal-crest"] .store-card-shine::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at center,
-    transparent 48%,
-    rgba(36, 19, 11, 0.34) 100%
-  );
-  opacity: 0;
-  transition: opacity 420ms ease;
-}
-
-:root[data-img-hover="gold-royal-crest"] .group:hover .store-card-shine::before,
-:root[data-img-hover="gold-royal-crest"] .store-card-shine:hover::before {
-  opacity: 1;
-}
-
-/* Preset 5: gold-lacquer-mat — Khung Kép Sơn Mài */
-:root[data-img-hover="gold-lacquer-mat"] .store-imperial-frame .th-motif-lacquer {
-  display: block;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -623,10 +521,8 @@
 
   .store-card-shine .store-card-hover-img,
   .store-card-hover-img,
-  :root[data-card-swap-img="on"] .group:hover .store-card-hover-img,
-  :root[data-card-swap-img="on"] .store-card-shine:hover .store-card-hover-img,
-  :root:not([data-card-swap-img]) .group:hover .store-card-hover-img,
-  :root:not([data-card-swap-img]) .store-card-shine:hover .store-card-hover-img {
+  .group:hover .store-card-hover-img,
+  .store-card-shine:hover .store-card-hover-img {
     transition: none;
     transform: none;
   }
@@ -637,103 +533,14 @@
     transition: none;
     transform: none;
   }
-
-  .store-card-shine::after {
-    display: none;
-    transition: none;
-    transform: none;
-  }
-
-  :root[data-img-hover="gold-royal-crest"] .store-card-shine::before {
-    transition: none;
-  }
-}
-
-/* Dual-variant transparent logo switching keyed by [data-ui-theme], [data-ui-theme-scope] & [data-hdr-top-bg] */
-.th-hdr-logo-dark,
-.th-ftr-logo-dark,
-.th-top-logo-dark {
-  display: none;
-}
-
-.th-hdr-logo-light,
-.th-ftr-logo-light,
-.th-top-logo-light {
-  display: block;
-}
-
-:root[data-hdr-top-bg="shan-deep"] .th-top-logo-light,
-:root[data-hdr-top-bg="zisha-deep"] .th-top-logo-light,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="zisha-deep"] .th-top-logo-light,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="shan-forest"] .th-top-logo-light,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="ash-charcoal"] .th-top-logo-light,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="smoked-oak"] .th-top-logo-light {
-  display: none;
-}
-
-:root[data-hdr-top-bg="shan-deep"] .th-top-logo-dark,
-:root[data-hdr-top-bg="zisha-deep"] .th-top-logo-dark,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="zisha-deep"] .th-top-logo-dark,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="shan-forest"] .th-top-logo-dark,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="ash-charcoal"] .th-top-logo-dark,
-:root[data-hdr-top-bg="match-nav"][data-ui-theme="smoked-oak"] .th-top-logo-dark {
-  display: block;
-}
-
-:root[data-ui-theme="zisha-deep"] .th-hdr-logo-light,
-:root[data-ui-theme="shan-forest"] .th-hdr-logo-light,
-:root[data-ui-theme="ash-charcoal"] .th-hdr-logo-light,
-:root[data-ui-theme="smoked-oak"] .th-hdr-logo-light {
-  display: none;
-}
-
-:root[data-ui-theme="zisha-deep"] .th-hdr-logo-dark,
-:root[data-ui-theme="shan-forest"] .th-hdr-logo-dark,
-:root[data-ui-theme="ash-charcoal"] .th-hdr-logo-dark,
-:root[data-ui-theme="smoked-oak"] .th-hdr-logo-dark {
-  display: block;
-}
-
-:root[data-ui-theme="zisha-deep"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-light,
-:root[data-ui-theme="shan-forest"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-light,
-:root[data-ui-theme="ash-charcoal"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-light,
-:root[data-ui-theme="smoked-oak"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-light {
-  display: none;
-}
-
-:root[data-ui-theme="zisha-deep"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-dark,
-:root[data-ui-theme="shan-forest"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-dark,
-:root[data-ui-theme="ash-charcoal"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-dark,
-:root[data-ui-theme="smoked-oak"]:not([data-ui-theme-scope="header-only"]) .th-ftr-logo-dark {
-  display: block;
 }
 
 /* ==========================================================================
-   Header Frame & Nav Item Hover Ornaments (:root[data-hdr-frame="..."])
+   Header Frame (phoenix lace)
    ========================================================================== */
-.th-hdr-ornament .th-hdr-line-top,
-.th-hdr-ornament .th-hdr-line-bottom,
-.th-hdr-ornament .th-hdr-box-outer,
-.th-hdr-ornament .th-hdr-box-inner,
-.th-hdr-ornament .th-hdr-corners,
-.th-hdr-ornament .th-hdr-motif,
-.th-hdr-ornament .th-hdr-frieze-bottom,
-.th-hdr-ornament .th-hdr-frieze-top,
-.th-hdr-ornament .th-hdr-frieze-left,
-.th-hdr-ornament .th-hdr-frieze-right,
-.th-hdr-ornament .th-hdr-crest,
-.th-hdr-ornament .th-hdr-seal-left,
-.th-hdr-ornament .th-hdr-seal-right {
-  display: none;
-}
 
 /* Shared gilded hairlines */
-:root[data-hdr-frame="gold-double"] .th-hdr-line-top,
-:root[data-hdr-frame="corner-dragon"] .th-hdr-line-top,
-:root[data-hdr-frame="royal-crest"] .th-hdr-line-top,
-:root[data-hdr-frame="phoenix-lace"] .th-hdr-line-top,
-:root[data-hdr-frame="bamboo-seal"] .th-hdr-line-top {
-  display: block;
+.th-hdr-line-top {
   height: 1.5px;
   background: linear-gradient(
     90deg,
@@ -745,12 +552,7 @@
   );
 }
 
-:root[data-hdr-frame="gold-double"] .th-hdr-line-bottom,
-:root[data-hdr-frame="corner-dragon"] .th-hdr-line-bottom,
-:root[data-hdr-frame="royal-crest"] .th-hdr-line-bottom,
-:root[data-hdr-frame="phoenix-lace"] .th-hdr-line-bottom,
-:root[data-hdr-frame="bamboo-seal"] .th-hdr-line-bottom {
-  display: block;
+.th-hdr-line-bottom {
   height: 4px;
   border-top: 1px solid rgba(252, 224, 132, 0.48);
   border-bottom: 1.5px solid transparent;
@@ -765,352 +567,18 @@
     1;
 }
 
-/* 3. corner-dragon */
-:root[data-hdr-frame="corner-dragon"] .th-hdr-corners {
-  display: block;
-  filter: drop-shadow(0 1px 1px rgba(20, 10, 4, 0.35));
-}
-
-:root[data-hdr-frame="corner-dragon"] .th-hdr-motif-dragon {
-  display: block;
-}
-
-/* 4. meander-frieze (5 placement options via [data-meander-pos]) */
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="full-bottom"] .th-hdr-frieze-bottom,
-:root[data-hdr-frame="meander-frieze"]:not([data-meander-pos]) .th-hdr-frieze-bottom {
-  display: block;
-}
-
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="full-wrap"] .th-hdr-frieze-bottom,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="full-wrap"] .th-hdr-frieze-top,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="full-wrap"] .th-hdr-frieze-left,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="full-wrap"] .th-hdr-frieze-right,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="full-wrap"] .th-hdr-corners {
-  display: block;
-}
-
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="corners-4"] .th-hdr-corners,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="top-left"] .th-hdr-corners,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="bottom-right"] .th-hdr-corners {
-  display: block;
-}
-
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="corners-4"] .th-hdr-line-bottom,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="top-left"] .th-hdr-line-bottom,
-:root[data-hdr-frame="meander-frieze"][data-meander-pos="bottom-right"] .th-hdr-line-bottom {
-  display: block;
-  height: 2px;
-  background: linear-gradient(90deg, rgba(182, 122, 28, 0.2), #D9A441 50%, rgba(182, 122, 28, 0.2));
-}
-
-:root[data-hdr-frame="meander-frieze"] .th-hdr-motif-meander {
-  display: block;
-}
-
-/* 5. royal-crest */
-:root[data-hdr-frame="royal-crest"] .th-hdr-crest {
-  display: block;
-}
-
-/* 6. phoenix-lace */
-:root[data-hdr-frame="phoenix-lace"] .th-hdr-corners {
-  display: block;
+.th-hdr-corners {
   filter: drop-shadow(0 1px 1px rgba(20, 10, 4, 0.3));
 }
 
-:root[data-hdr-frame="phoenix-lace"] .th-hdr-motif-phoenix {
-  display: block;
-}
-
-/* 7. lacquer-box: full 4-edge stepped metallic lacquer double border + corners */
-:root[data-hdr-frame="lacquer-box"] .th-hdr-box-outer {
-  display: block;
-  border: 1.5px solid transparent;
-  border-image: linear-gradient(
-      135deg,
-      #FFF3B0 0%,
-      #E6B94C 28%,
-      #A86D18 52%,
-      #FCE084 78%,
-      #B2761B 100%
-    )
-    1;
-}
-
-:root[data-hdr-frame="lacquer-box"] .th-hdr-box-inner {
-  display: block;
-  border: 1px solid rgba(252, 224, 132, 0.45);
-}
-
-:root[data-hdr-frame="lacquer-box"] .th-hdr-corners {
-  display: block;
-}
-
-:root[data-hdr-frame="lacquer-box"] .th-hdr-motif-lacquer {
-  display: block;
-}
-
-/* 8. bamboo-seal: delicate gilded rules + twin cinnabar red stamp seals */
-:root[data-hdr-frame="bamboo-seal"] .th-hdr-seal-left,
-:root[data-hdr-frame="bamboo-seal"] .th-hdr-seal-right {
-  display: block;
-}
-
-/* Single-corner placement filter (applies cleanly to meander-frieze & corner frames) */
-:root[data-meander-pos="top-left"] .th-hdr-c-tr,
-:root[data-meander-pos="top-left"] .th-hdr-c-bl,
-:root[data-meander-pos="top-left"] .th-hdr-c-br {
-  display: none;
-}
-
-:root[data-meander-pos="top-left"] .th-hdr-c-tl {
-  width: 28px;
-  height: 28px;
-}
-
-:root[data-meander-pos="bottom-right"] .th-hdr-c-tl,
-:root[data-meander-pos="bottom-right"] .th-hdr-c-tr,
-:root[data-meander-pos="bottom-right"] .th-hdr-c-bl {
-  display: none;
-}
-
-:root[data-meander-pos="bottom-right"] .th-hdr-c-br {
-  width: 28px;
-  height: 28px;
-}
-
-/* Header Nav Item interactive gilded hover effects */
-.store-hdr-nav-item {
-  position: relative;
-}
-
-.store-nav-trigger:not([data-hover-suppressed="true"]):hover .store-cat-chevron,
-.store-nav-trigger[data-menu-open="true"] .store-cat-chevron,
-.store-nav-trigger:has(:focus-visible) .store-cat-chevron,
-:root[data-cat-pin="true"] .store-nav-trigger[data-cat-primary="true"] .store-cat-chevron {
+.store-nav-trigger:hover .store-cat-chevron,
+.store-nav-trigger:has(:focus-visible) .store-cat-chevron {
   transform: rotate(180deg);
 }
 
-/* Preset 2 (gold-double): center-expanding metallic gold underline */
-:root[data-hdr-frame="gold-double"] .store-hdr-nav-item::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 4px;
-  height: 1.5px;
-  background: linear-gradient(90deg, transparent, #D9A441 20%, #FFF3B0 50%, #D9A441 80%, transparent);
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-hdr-frame="gold-double"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="gold-double"] .store-hdr-nav-item:focus-visible::after,
-:root[data-hdr-frame="gold-double"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="gold-double"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
-  transform: scaleX(1);
-}
-
-/* Preset 3 (corner-dragon): refined gilded corner brackets framing nav text */
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item {
-  padding-inline: 7px;
-}
-
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item::before,
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item::after {
-  content: "";
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 200ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item::before {
-  top: 6px;
-  left: 0;
-  border-top: 1.5px solid #E5B647;
-  border-left: 1.5px solid #E5B647;
-  transform: translate(3px, 3px);
-}
-
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item::after {
-  bottom: 6px;
-  right: 0;
-  border-bottom: 1.5px solid #E5B647;
-  border-right: 1.5px solid #E5B647;
-  transform: translate(-3px, -3px);
-}
-
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item:hover::before,
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item:focus-visible::before,
-:root[data-hdr-frame="corner-dragon"] .store-hdr-nav-item:focus-visible::after,
-:root[data-hdr-frame="corner-dragon"] .store-nav-trigger:hover > .store-hdr-nav-item::before,
-:root[data-hdr-frame="corner-dragon"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="corner-dragon"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::before,
-:root[data-hdr-frame="corner-dragon"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
-  opacity: 1;
-  transform: translate(0, 0);
-}
-
-/* Preset 4 (meander-frieze): double top-and-bottom gold rules */
-:root[data-hdr-frame="meander-frieze"] .store-hdr-nav-item::before,
-:root[data-hdr-frame="meander-frieze"] .store-hdr-nav-item::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, #B67A1C, #FCE186, #B67A1C);
-  transform: scaleX(0);
-  transition: transform 220ms ease;
-}
-
-:root[data-hdr-frame="meander-frieze"] .store-hdr-nav-item::before {
-  top: 7px;
-  transform-origin: left;
-}
-
-:root[data-hdr-frame="meander-frieze"] .store-hdr-nav-item::after {
-  bottom: 7px;
-  transform-origin: right;
-}
-
-:root[data-hdr-frame="meander-frieze"] .store-hdr-nav-item:hover::before,
-:root[data-hdr-frame="meander-frieze"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="meander-frieze"] .store-nav-trigger:hover > .store-hdr-nav-item::before,
-:root[data-hdr-frame="meander-frieze"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="meander-frieze"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::before,
-:root[data-hdr-frame="meander-frieze"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
-  transform: scaleX(1);
-}
-
-/* Preset 5 (royal-crest): centered diamond jewel + subtle golden glow underline */
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 5px;
-  height: 5px;
-  background: #FCE186;
-  border: 1px solid #A86D18;
-  transform: translateX(-50%) rotate(45deg) scale(0);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item::after {
-  content: "";
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  bottom: 5px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, #D9A441, transparent);
-  opacity: 0;
-  transition: opacity 220ms ease;
-}
-
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item:hover::before,
-:root[data-hdr-frame="royal-crest"] .store-nav-trigger:hover > .store-hdr-nav-item::before,
-:root[data-hdr-frame="royal-crest"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::before {
-  transform: translateX(-50%) rotate(45deg) scale(1);
-}
-
-:root[data-hdr-frame="royal-crest"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="royal-crest"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="royal-crest"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
-  opacity: 1;
-}
-
-/* Preset 6 (phoenix-lace): soft arched gold leaf underline + side shimmer */
-:root[data-hdr-frame="phoenix-lace"] .store-hdr-nav-item::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 5px;
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #FCE186 35%, #FFF6C4 50%, #E5B647 65%, transparent);
-  transform: scaleX(0);
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-hdr-frame="phoenix-lace"] .store-hdr-nav-item:hover::after,
-:root[data-hdr-frame="phoenix-lace"] .store-nav-trigger:hover > .store-hdr-nav-item::after,
-:root[data-hdr-frame="phoenix-lace"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::after {
-  transform: scaleX(1);
-}
-
-/* Preset 7 (lacquer-box): crisp stepped double pill outline around hovered nav item */
-:root[data-hdr-frame="lacquer-box"] .store-hdr-nav-item {
-  padding-inline: 8px;
-}
-
-:root[data-hdr-frame="lacquer-box"] .store-hdr-nav-item::before {
-  content: "";
-  position: absolute;
-  inset: 5px 0;
-  border: 1px solid rgba(233, 191, 82, 0.72);
-  opacity: 0;
-  transform: scale(0.95);
-  transition: opacity 200ms ease, transform 200ms ease;
-}
-
-:root[data-hdr-frame="lacquer-box"] .store-hdr-nav-item:hover::before,
-:root[data-hdr-frame="lacquer-box"] .store-nav-trigger:hover > .store-hdr-nav-item::before,
-:root[data-hdr-frame="lacquer-box"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::before {
-  opacity: 1;
-  transform: scale(1);
-}
-
-/* Preset 8 (bamboo-seal): cinnabar red artisan seal square beneath hovered nav item */
-:root[data-hdr-frame="bamboo-seal"] .store-hdr-nav-item::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 6px;
-  height: 6px;
-  background: #A6261E;
-  border: 1px solid #FCE186;
-  transform: translateX(-50%) scale(0);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-hdr-frame="bamboo-seal"] .store-hdr-nav-item:hover::before,
-:root[data-hdr-frame="bamboo-seal"] .store-nav-trigger:hover > .store-hdr-nav-item::before,
-:root[data-hdr-frame="bamboo-seal"][data-cat-pin="true"] .store-nav-trigger > .store-hdr-nav-item::before {
-  transform: translateX(-50%) scale(1);
-}
-
 /* ==========================================================================
-   Category Dropdown Frame & Row Hover Presets (:root[data-cat-hover="..."])
+   Category Dropdown Frame & Row Hover (imperial gold)
    ========================================================================== */
-
-/* Pin support for Studio live comparison (only pins primary Danh mục sản phẩm dropdown) */
-:root[data-cat-pin="true"] .store-nav-trigger[data-cat-primary="true"] > .store-nav-menu {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: translateY(0) scaleY(1);
-}
-
-.th-dd-ornament {
-  display: none;
-}
-
-.th-dd-ornament .th-dd-motif,
-.th-dd-ornament .th-dd-crest {
-  display: none;
-}
-
 .th-dd-border-outer {
   border: 1.5px solid transparent;
   border-image: linear-gradient(
@@ -1129,226 +597,43 @@
 }
 
 /* Shared framed dropdown container padding so 24px corners never touch text */
-:root[data-cat-hover="imperial-gold"] .store-nav-menu,
-:root[data-cat-hover="imperial-gold"] .store-tree-submenu,
-:root[data-cat-hover="lacquer-dark"] .store-nav-menu,
-:root[data-cat-hover="lacquer-dark"] .store-tree-submenu,
-:root[data-cat-hover="phoenix-scroll"] .store-nav-menu,
-:root[data-cat-hover="phoenix-scroll"] .store-tree-submenu,
-:root[data-cat-hover="meander-seal"] .store-nav-menu,
-:root[data-cat-hover="meander-seal"] .store-tree-submenu {
+.store-nav-menu,
+.store-tree-submenu {
   padding: 14px 10px 12px;
+  background-color: #FFFDF9;
   border-color: rgba(199, 146, 46, 0.55);
   box-shadow: 0 18px 40px -12px rgba(24, 14, 7, 0.28);
 }
 
-:root[data-cat-hover="imperial-gold"] .store-tree-submenu,
-:root[data-cat-hover="lacquer-dark"] .store-tree-submenu,
-:root[data-cat-hover="phoenix-scroll"] .store-tree-submenu,
-:root[data-cat-hover="meander-seal"] .store-tree-submenu {
+.store-tree-submenu {
   left: calc(100% + 22px);
   top: -14px;
 }
 
-:root[data-cat-hover="imperial-gold"] .th-dd-ornament,
-:root[data-cat-hover="lacquer-dark"] .th-dd-ornament,
-:root[data-cat-hover="phoenix-scroll"] .th-dd-ornament,
-:root[data-cat-hover="meander-seal"] .th-dd-ornament {
-  display: block;
-}
-
-/* 2. imperial-gold: Khung Kép Long Vân */
-:root[data-cat-hover="imperial-gold"] .store-nav-menu,
-:root[data-cat-hover="imperial-gold"] .store-tree-submenu {
-  background-color: #FFFDF9;
-}
-
-:root[data-cat-hover="imperial-gold"] .th-dd-motif-dragon {
-  display: block;
-}
-
-:root[data-cat-hover="imperial-gold"] .store-cat-row {
+.store-cat-row {
   position: relative;
   overflow: hidden;
   border-left: 2.5px solid transparent;
   transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, padding-left 180ms ease;
 }
 
-:root[data-cat-hover="imperial-gold"] .store-cat-row:hover,
-:root[data-cat-hover="imperial-gold"] .store-cat-row:focus-visible {
+.store-cat-row:hover,
+.store-cat-row:focus-visible {
   background: linear-gradient(90deg, rgba(245, 179, 50, 0.16) 0%, rgba(255, 253, 249, 0.5) 100%);
   border-left-color: #C7922E;
   color: #3B1F11;
   padding-left: 19px;
 }
 
-/* 3. lacquer-dark: Sơn Mài Trầm Khảm Vàng */
-:root[data-cat-hover="lacquer-dark"] .store-nav-menu,
-:root[data-cat-hover="lacquer-dark"] .store-tree-submenu {
-  background-color: var(--th-dd-lacquer-bg);
-  color: #FAF3E6;
-  border-color: rgba(252, 224, 132, 0.42);
-  box-shadow: 0 22px 48px -12px rgba(8, 4, 2, 0.52);
-}
-
-:root[data-cat-hover="lacquer-dark"] .th-dd-motif-lacquer {
-  display: block;
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-tree-node,
-:root[data-cat-hover="lacquer-dark"] .store-cat-col-item {
-  border-color: rgba(252, 224, 132, 0.14);
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-divider {
-  border-color: rgba(252, 224, 132, 0.24);
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-section-label {
-  color: #E5C17B;
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-row {
-  position: relative;
-  color: #F5ECE0;
-  border-top: 1px solid transparent;
-  border-bottom: 1px solid transparent;
-  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, padding-left 180ms ease;
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-row svg {
-  color: #D8B46C;
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-row:hover,
-:root[data-cat-hover="lacquer-dark"] .store-cat-row:focus-visible {
-  background: linear-gradient(90deg, rgba(252, 224, 132, 0.16) 0%, rgba(252, 224, 132, 0.04) 100%);
-  border-top-color: rgba(252, 224, 132, 0.45);
-  border-bottom-color: rgba(252, 224, 132, 0.45);
-  color: #FFF1B8;
-  padding-left: 20px;
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-cta-btn {
-  background: linear-gradient(90deg, #B67A1C 0%, #DFAD45 50%, #B67A1C 100%);
-  color: #1F1209;
-  font-weight: 700;
-}
-
-:root[data-cat-hover="lacquer-dark"] .store-cat-cta-btn:hover {
-  filter: brightness(1.07);
-}
-
-/* 4. phoenix-scroll: Cuộn Thư Phượng Vũ Liên Hoa */
-:root[data-cat-hover="phoenix-scroll"] .store-nav-menu,
-:root[data-cat-hover="phoenix-scroll"] .store-tree-submenu {
-  background-color: #FFFDF8;
-  padding: 18px 10px 16px;
-  transform-origin: top center;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .th-dd-motif-phoenix,
-:root[data-cat-hover="phoenix-scroll"] .th-dd-crest {
-  display: block;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row {
-  position: relative;
-  transition: background-color 180ms ease, color 180ms ease;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row::before,
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: 5px;
-  height: 12px;
-  opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity 180ms ease;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row::before {
-  left: 6px;
-  border-left: 1.5px solid #C7922E;
-  border-top: 1.5px solid #C7922E;
-  border-bottom: 1.5px solid #C7922E;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row::after {
-  right: 6px;
-  border-right: 1.5px solid #C7922E;
-  border-top: 1.5px solid #C7922E;
-  border-bottom: 1.5px solid #C7922E;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row:hover,
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row:focus-visible {
-  background-color: #FBF2DE;
-  color: #3B1F11;
-}
-
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row:hover::before,
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row:hover::after,
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row:focus-visible::before,
-:root[data-cat-hover="phoenix-scroll"] .store-cat-row:focus-visible::after {
-  opacity: 1;
-}
-
-/* 5. meander-seal: Triện Hồi Văn & Dấu Ấn Đỏ */
-:root[data-cat-hover="meander-seal"] .store-nav-menu,
-:root[data-cat-hover="meander-seal"] .store-tree-submenu {
-  background-color: #FCF9F2;
-}
-
-:root[data-cat-hover="meander-seal"] .th-dd-motif-meander {
-  display: block;
-}
-
-:root[data-cat-hover="meander-seal"] .store-cat-row {
-  position: relative;
-  transition: background-color 180ms ease, color 180ms ease, padding-left 180ms ease;
-}
-
-:root[data-cat-hover="meander-seal"] .store-cat-row::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 50%;
-  width: 6px;
-  height: 14px;
-  background-color: #A6261E;
-  border: 1px solid #7C1913;
-  transform: translateY(-50%) scale(0);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-cat-hover="meander-seal"] .store-cat-row:hover,
-:root[data-cat-hover="meander-seal"] .store-cat-row:focus-visible {
-  background-color: #F4EBDC;
-  color: #3B1F11;
-  padding-left: 20px;
-}
-
-:root[data-cat-hover="meander-seal"] .store-cat-row:hover::before,
-:root[data-cat-hover="meander-seal"] .store-cat-row:focus-visible::before {
-  transform: translateY(-50%) scale(1);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .store-hdr-nav-item::before,
-  .store-hdr-nav-item::after,
   .store-cat-row,
-  .store-cat-row::before,
-  .store-cat-row::after,
   .store-cat-chevron {
     transition: none;
   }
 }
 
 /* ==========================================================================
-   Themeable Hero Proportions & Optional Caption (:root[data-hero-layout])
+   Hero Proportions & Caption
    ========================================================================== */
 .store-hero-outer {
   margin-inline: auto;
@@ -1411,47 +696,21 @@
   }
 }
 
-:root[data-hero-caption="hide"] .store-hero-caption-wrap {
-  display: none;
-}
-
 /* ==========================================================================
-   2-Tier Header Navigation Bar Alignment (:root[data-nav-align="..."])
+   Header Navigation Bar Alignment
    ========================================================================== */
-:root[data-nav-align="left"] .store-hdr-nav-container {
-  justify-content: flex-start;
-}
-
-:root[data-nav-align="center"] .store-hdr-nav-container {
+.store-hdr-nav-container {
   justify-content: center;
 }
 
-:root[data-nav-align="right"] .store-hdr-nav-container {
-  justify-content: flex-end;
-}
-
-:root[data-nav-align="between"] .store-hdr-nav-container {
-  justify-content: space-between;
-}
-
-:root[data-nav-align="between"] .store-hdr-nav-group-wrap,
-:root[data-nav-align="between"] .store-hdr-nav-group-inner {
-  width: 100%;
-  justify-content: space-between;
-}
-
-:root[data-nav-align="between"] .store-hdr-nav-links {
-  flex: 1;
-  justify-content: space-between;
-}
-
 /* ==========================================================================
-   "Danh mục sản phẩm" Trigger Button Presets (:root[data-cat-btn-style="..."])
+   "Danh mục sản phẩm" Trigger Button (artisanal corner brackets)
    ========================================================================== */
 .store-cat-trigger-btn {
   position: relative;
   height: 34px;
-  padding-inline: 10px;
+  padding-inline: 12px;
+  background-color: rgba(217, 164, 65, 0.05);
   transition:
     background-color 180ms ease,
     border-color 180ms ease,
@@ -1459,106 +718,31 @@
     box-shadow 180ms ease;
 }
 
-/* 1. minimal-text: clean text + slim icon */
-:root[data-cat-btn-style="minimal-text"] .store-cat-trigger-btn {
-  padding-inline: 2px;
-  border: 1px solid transparent;
-  background-color: transparent;
-}
-
-/* 2. gold-outline (default): crisp gilded border frame */
-:root[data-cat-btn-style="gold-outline"] .store-cat-trigger-btn {
-  border: 1px solid rgba(217, 164, 65, 0.72);
-  background-color: rgba(217, 164, 65, 0.08);
-  border-radius: 2px;
-}
-
-:root[data-cat-btn-style="gold-outline"] .store-cat-trigger-btn:hover,
-:root[data-cat-btn-style="gold-outline"] .store-nav-trigger:not([data-hover-suppressed="true"]):hover > .store-cat-trigger-btn,
-:root[data-cat-btn-style="gold-outline"] .store-nav-trigger[data-menu-open="true"] > .store-cat-trigger-btn {
-  border-color: #E9BF52;
-  background-color: rgba(217, 164, 65, 0.16);
-}
-
-/* 3. solid-accent: prominent solid bronze/gold block CTA */
-:root[data-cat-btn-style="solid-accent"] .store-cat-trigger-btn {
-  border: 1px solid rgba(252, 224, 132, 0.45);
-  background-color: var(--tea-btn);
-  color: #FAF9F6;
-  border-radius: 2px;
-  padding-inline: 12px;
-  box-shadow: 0 2px 6px rgba(36, 19, 11, 0.16);
-}
-
-:root[data-cat-btn-style="solid-accent"] .store-cat-trigger-btn:hover,
-:root[data-cat-btn-style="solid-accent"] .store-nav-trigger:not([data-hover-suppressed="true"]):hover > .store-cat-trigger-btn,
-:root[data-cat-btn-style="solid-accent"] .store-nav-trigger[data-menu-open="true"] > .store-cat-trigger-btn {
-  background-color: var(--tea-btn-hover);
-  color: #FFFFFF;
-}
-
-/* 4. imperial-pill: rounded royal pill with translucent gold shimmer */
-:root[data-cat-btn-style="imperial-pill"] .store-cat-trigger-btn {
-  border: 1px solid rgba(217, 164, 65, 0.8);
-  background: linear-gradient(90deg, rgba(217, 164, 65, 0.14), rgba(252, 224, 132, 0.22), rgba(217, 164, 65, 0.14));
-  border-radius: 9999px;
-  padding-inline: 14px;
-}
-
-:root[data-cat-btn-style="imperial-pill"] .store-cat-trigger-btn:hover,
-:root[data-cat-btn-style="imperial-pill"] .store-nav-trigger:not([data-hover-suppressed="true"]):hover > .store-cat-trigger-btn,
-:root[data-cat-btn-style="imperial-pill"] .store-nav-trigger[data-menu-open="true"] > .store-cat-trigger-btn {
-  border-color: #FCE186;
-  box-shadow: 0 0 0 2px rgba(217, 164, 65, 0.2);
-}
-
-/* 5. corner-seal: artisanal corner brackets around the category button */
-:root[data-cat-btn-style="corner-seal"] .store-cat-trigger-btn {
-  padding-inline: 12px;
-  background-color: rgba(217, 164, 65, 0.05);
-}
-
-:root[data-cat-btn-style="corner-seal"] .store-cat-trigger-btn::before,
-:root[data-cat-btn-style="corner-seal"] .store-cat-trigger-btn::after {
+.store-cat-trigger-btn::before,
+.store-cat-trigger-btn::after {
   content: "";
   position: absolute;
   width: 8px;
   height: 8px;
   pointer-events: none;
-  opacity: 1;
-  transform: none;
 }
 
-:root[data-cat-btn-style="corner-seal"] .store-cat-trigger-btn::before {
+.store-cat-trigger-btn::before {
   top: 0;
   left: 0;
   border-top: 1.5px solid #D9A441;
   border-left: 1.5px solid #D9A441;
 }
 
-:root[data-cat-btn-style="corner-seal"] .store-cat-trigger-btn::after {
+.store-cat-trigger-btn::after {
   bottom: 0;
   right: 0;
   border-bottom: 1.5px solid #D9A441;
   border-right: 1.5px solid #D9A441;
 }
 
-/* Refined display line-height & tracking for Cormorant Garamond (taller ascenders + Vietnamese accents) */
-:root[data-font-preset="royal-serif"] .font-serif-store,
-:root[data-font-preset="royal-serif"] h1,
-:root[data-font-preset="royal-serif"] .prose-store h2 {
-  line-height: 1.25;
-  letter-spacing: 0.01em;
-}
-
 /* ==========================================================================
-   Separated Out-of-Stock Logo, Promo Badge (6 Styles × 4 Tones) & Stock Badges
-   - :root[data-oos-style="ceramic-seal" | "imperial-crest-seal" | "boutique-glass" | "editorial-minimal"]
-   - :root[data-oos-seal-variant="porcelain-lotus" | "cinnabar-artisan" | "zisha-meander" | "emerald-bamboo" | "obsidian-sunburst" | "burgundy-imperial"]
-   - :root[data-promo-ribbon="on" | "off"]
-   - :root[data-promo-style="wide-silk-ribbon" | "bookmark-pennant" | "hanging-tassel-tag" | "folded-wrap-ribbon" | "wax-seal-stamp" | "floating-pill-luxe"]
-   - :root[data-promo-tone="imperial-mix" | "crimson-velvet" | "zisha-mahogany" | "shan-emerald-gold"]
-   - :root[data-stock-badge-style="pill-glass" | "architectural" | "gallery-seal"]
+   Out-of-Stock Seal, Promo Badge & Stock Badges
    ========================================================================== */
 
 /* A. Out-of-Stock Card Hover Lockout & Gentle Image Softening */
@@ -1584,8 +768,6 @@
   filter: saturate(0.72) brightness(0.90);
 }
 
-.th-card-oos .store-card-shine::before,
-.th-card-oos .store-card-shine::after,
 .th-card-oos .store-imperial-frame,
 .th-card-oos .store-card-hover-img {
   display: none !important;
@@ -1653,9 +835,7 @@
   background-color: var(--th-badge-dot-sold, #D4A853);
 }
 
-/* B. Separated Out-of-Stock Display Style (:root[data-oos-style="..."])
-   & 6 Circular Seal Variants (:root[data-oos-seal-variant="..."]) */
-
+/* B. Out-of-Stock Round Artisan Seal (porcelain lotus) */
 .th-stock-overlay {
   position: absolute;
   inset: 0;
@@ -1665,37 +845,12 @@
   align-items: center;
   justify-content: center;
   padding: 0.75rem;
-}
-
-/* Default & Style 1: ceramic-seal — Dấu Tròn Nghệ Nhân (6 mẫu) */
-:root:not([data-oos-style]) .th-stock-overlay,
-:root[data-oos-style="ceramic-seal"] .th-stock-overlay {
-  inset: 0;
   background: rgba(250, 247, 242, 0.16);
   backdrop-filter: blur(1px);
   -webkit-backdrop-filter: blur(1px);
 }
 
-:root:not([data-oos-style]) .th-oos-round-seal,
-:root[data-oos-style="ceramic-seal"] .th-oos-round-seal {
-  display: flex;
-}
-
-:root:not([data-oos-style]) .th-oos-crest-emblem,
-:root[data-oos-style="ceramic-seal"] .th-oos-crest-emblem,
-:root:not([data-oos-style]) .th-stock-overlay-label,
-:root[data-oos-style="ceramic-seal"] .th-stock-overlay-label {
-  display: none;
-}
-
-/* 6 Circular OOS Seal Color & Motif Variants */
-.th-oos-round-seal .th-seal-motif {
-  display: none;
-}
-
-/* 1. porcelain-lotus (Default) */
-:root:not([data-oos-seal-variant]) .th-oos-round-seal,
-:root[data-oos-seal-variant="porcelain-lotus"] .th-oos-round-seal {
+.th-oos-round-seal {
   background: rgba(250, 247, 242, 0.94);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -1703,184 +858,11 @@
   box-shadow: 0 8px 22px rgba(24, 16, 10, 0.18);
 }
 
-:root:not([data-oos-seal-variant]) .th-oos-round-seal .th-seal-svg,
-:root[data-oos-seal-variant="porcelain-lotus"] .th-oos-round-seal .th-seal-svg {
+.th-oos-round-seal .th-seal-svg {
   color: #C5973D;
 }
 
-:root:not([data-oos-seal-variant]) .th-oos-round-seal .th-seal-motif-lotus,
-:root[data-oos-seal-variant="porcelain-lotus"] .th-oos-round-seal .th-seal-motif-lotus {
-  display: block;
-}
-
-/* 2. cinnabar-artisan */
-:root[data-oos-seal-variant="cinnabar-artisan"] .th-oos-round-seal {
-  background: rgba(252, 246, 238, 0.94);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  color: #9E2219;
-  box-shadow: 0 8px 22px rgba(110, 22, 16, 0.20);
-}
-
-:root[data-oos-seal-variant="cinnabar-artisan"] .th-oos-round-seal .th-seal-svg {
-  color: #A32219;
-}
-
-:root[data-oos-seal-variant="cinnabar-artisan"] .th-oos-round-seal .th-seal-motif-cinnabar {
-  display: block;
-}
-
-/* 3. zisha-meander */
-:root[data-oos-seal-variant="zisha-meander"] .th-oos-round-seal {
-  background: rgba(38, 18, 9, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #FCE9BE;
-  box-shadow: 0 10px 24px rgba(15, 8, 4, 0.36);
-}
-
-:root[data-oos-seal-variant="zisha-meander"] .th-oos-round-seal .th-seal-svg {
-  color: #E8C067;
-}
-
-:root[data-oos-seal-variant="zisha-meander"] .th-oos-round-seal .th-seal-motif-meander {
-  display: block;
-}
-
-/* 4. emerald-bamboo */
-:root[data-oos-seal-variant="emerald-bamboo"] .th-oos-round-seal {
-  background: rgba(20, 42, 32, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #F6E6C2;
-  box-shadow: 0 10px 24px rgba(10, 24, 18, 0.36);
-}
-
-:root[data-oos-seal-variant="emerald-bamboo"] .th-oos-round-seal .th-seal-svg {
-  color: #E2BE74;
-}
-
-:root[data-oos-seal-variant="emerald-bamboo"] .th-oos-round-seal .th-seal-motif-bamboo {
-  display: block;
-}
-
-/* 5. obsidian-sunburst */
-:root[data-oos-seal-variant="obsidian-sunburst"] .th-oos-round-seal {
-  background: rgba(22, 20, 18, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #F5DFA9;
-  box-shadow: 0 10px 24px rgba(10, 10, 10, 0.40);
-}
-
-:root[data-oos-seal-variant="obsidian-sunburst"] .th-oos-round-seal .th-seal-svg {
-  color: #DFB96E;
-}
-
-:root[data-oos-seal-variant="obsidian-sunburst"] .th-oos-round-seal .th-seal-motif-sunburst {
-  display: block;
-}
-
-/* 6. burgundy-imperial */
-:root[data-oos-seal-variant="burgundy-imperial"] .th-oos-round-seal {
-  background: rgba(96, 16, 21, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #FFF3DE;
-  box-shadow: 0 10px 24px rgba(56, 8, 12, 0.38);
-}
-
-:root[data-oos-seal-variant="burgundy-imperial"] .th-oos-round-seal .th-seal-svg {
-  color: #F8D382;
-}
-
-:root[data-oos-seal-variant="burgundy-imperial"] .th-oos-round-seal .th-seal-motif-burgundy {
-  display: block;
-}
-
-/* Style 2: imperial-crest-seal — Ấn Khung Vàng Trà Tâm Giao */
-:root[data-oos-style="imperial-crest-seal"] .th-stock-overlay {
-  inset: 0;
-  padding: 0.75rem;
-  background: radial-gradient(
-    circle at center,
-    rgba(20, 12, 8, 0.28) 0%,
-    rgba(20, 12, 8, 0.12) 100%
-  );
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-:root[data-oos-style="imperial-crest-seal"] .th-oos-crest-emblem {
-  display: flex;
-}
-
-:root[data-oos-style="imperial-crest-seal"] .th-oos-round-seal,
-:root[data-oos-style="imperial-crest-seal"] .th-stock-overlay-label {
-  display: none;
-}
-
-/* Style 3: boutique-glass — Thanh Kính Mờ Đáy Ảnh */
-:root[data-oos-style="boutique-glass"] .th-oos-crest-emblem,
-:root[data-oos-style="boutique-glass"] .th-oos-round-seal {
-  display: none;
-}
-
-:root[data-oos-style="boutique-glass"] .th-stock-overlay {
-  inset: auto 0 0 0;
-  padding: 0.5rem 0.75rem;
-  background: rgba(24, 18, 14, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-top: 1px solid rgba(229, 199, 135, 0.42);
-}
-
-:root[data-oos-style="boutique-glass"] .th-stock-overlay-label {
-  display: inline-block;
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.22em;
-  color: #FAF2E2;
-}
-
-/* Style 4: editorial-minimal — Nhãn Tròn Tối Giản */
-:root[data-oos-style="editorial-minimal"] .th-oos-crest-emblem,
-:root[data-oos-style="editorial-minimal"] .th-oos-round-seal {
-  display: none;
-}
-
-:root[data-oos-style="editorial-minimal"] .th-stock-overlay {
-  inset: 0;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  padding: 0.625rem;
-  align-items: flex-start;
-  justify-content: flex-start;
-}
-
-:root[data-oos-style="editorial-minimal"] .th-stock-overlay-label {
-  display: inline-block;
-  border-radius: 9999px;
-  background: rgba(28, 27, 25, 0.86);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  padding: 0.25rem 0.7rem;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #FFFFFF;
-}
-
-/* C. Promo Badge (6 Styles × 4 Luxury Tones + Hover Auto-Hide) */
-:root[data-promo-ribbon="off"] .th-promo-badge,
-:root[data-promo-ribbon="off"] .th-promo-ribbon {
-  display: none !important;
-}
-
-/* Luxury Color Tokens — Default & imperial-mix (by promo kind) */
+/* C. Promo Badge (swallow-tail pennant, coloured by promo kind, auto-hides on hover) */
 .th-promo-badge-sale {
   --th-pm-bg: linear-gradient(135deg, #7A1217 0%, #B31F25 50%, #630D11 100%);
   --th-pm-fg: #FFF5E2;
@@ -1899,30 +881,20 @@
   --th-pm-border: rgba(244, 208, 130, 0.82);
 }
 
-/* Unified Luxury Tone Overrides (:root[data-promo-tone="..."]) */
-:root[data-promo-tone="crimson-velvet"] .th-promo-badge {
-  --th-pm-bg: linear-gradient(135deg, #6B0F15 0%, #A21C23 50%, #540A0F 100%);
-  --th-pm-fg: #FFF5E2;
-  --th-pm-border: rgba(246, 220, 152, 0.85);
-}
-
-:root[data-promo-tone="zisha-mahogany"] .th-promo-badge {
-  --th-pm-bg: linear-gradient(135deg, #2A140A 0%, #5E3219 50%, #2B140A 100%);
-  --th-pm-fg: #FCE8BE;
-  --th-pm-border: rgba(238, 200, 114, 0.85);
-}
-
-:root[data-promo-tone="shan-emerald-gold"] .th-promo-badge {
-  --th-pm-bg: linear-gradient(135deg, #13291F 0%, #244D3B 50%, #152E22 100%);
-  --th-pm-fg: #F6E6C2;
-  --th-pm-border: rgba(229, 198, 122, 0.82);
-}
-
-/* Base Promo Badge & Hover Auto-Hide */
 .th-promo-badge {
   position: absolute;
+  top: 0;
+  right: 12px;
   z-index: 9;
+  width: 54px;
+  padding: 7px 4px 16px;
   pointer-events: none;
+  background: var(--th-pm-bg);
+  color: var(--th-pm-fg);
+  border-inline: 1px solid var(--th-pm-border);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  box-shadow: 0 5px 14px rgba(15, 9, 6, 0.28);
+  text-align: center;
   transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1932,65 +904,14 @@
   pointer-events: none !important;
 }
 
-.th-promo-cord,
-.th-promo-eyelet,
-.th-promo-sub {
-  display: none;
-}
-
-/* Style 1 (Default): wide-silk-ribbon — Ruy-băng Chéo Bản Lớn */
-:root:not([data-promo-style]) .th-promo-badge,
-:root[data-promo-style="wide-silk-ribbon"] .th-promo-badge {
-  top: 22px;
-  right: -42px;
-  width: 158px;
-  transform: rotate(45deg);
-  padding: 6px 0;
-  text-align: center;
-  background: var(--th-pm-bg);
-  color: var(--th-pm-fg);
-  border-top: 1.5px solid var(--th-pm-border);
-  border-bottom: 1.5px solid var(--th-pm-border);
-  box-shadow: 0 4px 12px rgba(15, 9, 6, 0.32);
-}
-
-:root:not([data-promo-style]) .th-promo-badge .th-promo-body,
-:root[data-promo-style="wide-silk-ribbon"] .th-promo-badge .th-promo-body {
-  display: block;
-}
-
-:root:not([data-promo-style]) .th-promo-badge .th-promo-text,
-:root[data-promo-style="wide-silk-ribbon"] .th-promo-badge .th-promo-text {
-  display: block;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  line-height: 1.2;
-}
-
-/* Style 2: bookmark-pennant — Cờ Đuôi Én Rủ Xuống */
-:root[data-promo-style="bookmark-pennant"] .th-promo-badge {
-  top: 0;
-  right: 12px;
-  width: 54px;
-  padding: 7px 4px 16px;
-  background: var(--th-pm-bg);
-  color: var(--th-pm-fg);
-  border-inline: 1px solid var(--th-pm-border);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
-  box-shadow: 0 5px 14px rgba(15, 9, 6, 0.28);
-  text-align: center;
-}
-
-:root[data-promo-style="bookmark-pennant"] .th-promo-badge .th-promo-body {
+.th-promo-badge .th-promo-body {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
 }
 
-:root[data-promo-style="bookmark-pennant"] .th-promo-badge .th-promo-sub {
+.th-promo-badge .th-promo-sub {
   display: block;
   font-size: 7px;
   font-weight: 600;
@@ -2000,7 +921,7 @@
   line-height: 1.15;
 }
 
-:root[data-promo-style="bookmark-pennant"] .th-promo-badge .th-promo-text {
+.th-promo-badge .th-promo-text {
   display: block;
   font-family: var(--font-ui-serif), Georgia, serif;
   font-size: 9.5px;
@@ -2010,205 +931,12 @@
   line-height: 1.15;
 }
 
-/* Style 3: hanging-tassel-tag — Thẻ Treo Dây Vàng */
-:root[data-promo-style="hanging-tassel-tag"] .th-promo-badge {
-  top: 0;
-  right: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 0;
-}
-
-:root[data-promo-style="hanging-tassel-tag"] .th-promo-badge .th-promo-cord {
-  display: block;
-  width: 1.5px;
-  height: 11px;
-  background: linear-gradient(180deg, #F3D389, #9B6216);
-}
-
-:root[data-promo-style="hanging-tassel-tag"] .th-promo-badge .th-promo-eyelet {
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  border: 1.5px solid #E9BF52;
-  background: #FAF7F2;
-  margin-bottom: -4px;
-  position: relative;
-  z-index: 2;
-}
-
-:root[data-promo-style="hanging-tassel-tag"] .th-promo-badge .th-promo-body {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  min-width: 54px;
-  padding: 7px 8px 6px;
-  border-radius: 4px;
-  background: var(--th-pm-bg);
-  color: var(--th-pm-fg);
-  border: 1px solid var(--th-pm-border);
-  box-shadow: 0 6px 14px rgba(15, 9, 6, 0.30);
-  text-align: center;
-}
-
-:root[data-promo-style="hanging-tassel-tag"] .th-promo-badge .th-promo-sub {
-  display: block;
-  font-size: 7px;
-  font-weight: 600;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  opacity: 0.88;
-  line-height: 1.15;
-}
-
-:root[data-promo-style="hanging-tassel-tag"] .th-promo-badge .th-promo-text {
-  display: block;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  line-height: 1.15;
-}
-
-/* Style 4: folded-wrap-ribbon — Ruy-băng Cạnh Trái */
-:root[data-promo-style="folded-wrap-ribbon"] .th-promo-badge {
-  top: 12px;
-  left: 0;
-  right: auto;
-  padding: 5px 16px 5px 10px;
-  background: var(--th-pm-bg);
-  color: var(--th-pm-fg);
-  border-top: 1px solid var(--th-pm-border);
-  border-bottom: 1px solid var(--th-pm-border);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%);
-  box-shadow: 0 4px 10px rgba(15, 9, 6, 0.28);
-}
-
-:root[data-promo-style="folded-wrap-ribbon"] .th-promo-badge .th-promo-body {
-  display: block;
-}
-
-:root[data-promo-style="folded-wrap-ribbon"] .th-promo-badge .th-promo-text {
-  display: block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  line-height: 1.2;
-}
-
-/* Style 5: wax-seal-stamp — Con Dấu Sáp Tròn */
-:root[data-promo-style="wax-seal-stamp"] .th-promo-badge {
-  top: 10px;
-  right: 10px;
-  width: 58px;
-  height: 58px;
-  border-radius: 9999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--th-pm-bg);
-  color: var(--th-pm-fg);
-  border: 1.5px solid var(--th-pm-border);
-  box-shadow:
-    inset 0 0 0 3px rgba(255, 240, 195, 0.30),
-    0 5px 14px rgba(15, 9, 6, 0.34);
-  text-align: center;
-  padding: 4px;
-}
-
-:root[data-promo-style="wax-seal-stamp"] .th-promo-badge .th-promo-body {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-}
-
-:root[data-promo-style="wax-seal-stamp"] .th-promo-badge .th-promo-sub {
-  display: block;
-  font-size: 6.5px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  opacity: 0.86;
-  line-height: 1.1;
-}
-
-:root[data-promo-style="wax-seal-stamp"] .th-promo-badge .th-promo-text {
-  display: block;
-  font-family: var(--font-ui-serif), Georgia, serif;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  line-height: 1.15;
-}
-
-/* Style 6: floating-pill-luxe — Thẻ Pill Ánh Kim */
-:root[data-promo-style="floating-pill-luxe"] .th-promo-badge {
-  top: 10px;
-  right: 10px;
-  border-radius: 9999px;
-  padding: 4px 11px;
-  background: var(--th-pm-bg);
-  color: var(--th-pm-fg);
-  border: 1px solid var(--th-pm-border);
-  box-shadow: 0 4px 12px rgba(15, 9, 6, 0.26);
-}
-
-:root[data-promo-style="floating-pill-luxe"] .th-promo-badge .th-promo-body {
-  display: block;
-}
-
-:root[data-promo-style="floating-pill-luxe"] .th-promo-badge .th-promo-text {
-  display: block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  line-height: 1.2;
-}
-
-/* D. Stock Badge Styles (PDP & Contact Actions)
-   - :root[data-stock-badge-style="pill-glass" | "architectural" | "gallery-seal"] */
-
-.th-card-contact-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  border-radius: 9999px;
-  border: 1px solid #C9A461;
-  background: linear-gradient(135deg, #FDF9F0 0%, #F5E8CE 100%);
-  padding: 0.35rem 0.9rem;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #4A2810;
-  box-shadow: 0 1px 4px rgba(59, 31, 17, 0.08);
-  transition: all 180ms ease;
-}
-
-.th-card-contact-pill:hover,
-.th-card-contact-pill:focus-visible {
-  background: #3B1F11;
-  border-color: #C9A461;
-  color: #FAF2E2;
-  box-shadow: 0 3px 10px rgba(59, 31, 17, 0.18);
-}
-
+/* D. Stock Badges (PDP) — squared badge with an accent left edge */
 .th-pdp-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  border-radius: 9999px;
+  border-radius: 2px;
   padding: 0.3rem 0.8rem;
   font-size: 12px;
   font-weight: 600;
@@ -2218,24 +946,28 @@
 .th-pdp-badge-in {
   background: #ECFDF5;
   border: 1px solid rgba(16, 185, 129, 0.28);
+  border-left: 3px solid #10B981;
   color: #0F5E44;
 }
 
 .th-pdp-badge-low {
   background: #FFF7ED;
   border: 1px solid rgba(234, 88, 12, 0.28);
+  border-left: 3px solid #D97706;
   color: #9A3412;
 }
 
 .th-pdp-badge-out {
   background: #F5F3F0;
   border: 1px solid rgba(59, 31, 17, 0.18);
+  border-left: 3px solid #78716C;
   color: #3F3A35;
 }
 
 .th-pdp-badge-sold {
   background: #2C180E;
   border: 1px solid rgba(212, 168, 83, 0.55);
+  border-left: 3px solid #D4A853;
   color: #FAF0DC;
 }
 
@@ -2243,7 +975,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  border-radius: 9999px;
+  border-radius: 3px;
   background: linear-gradient(135deg, #3B1F11 0%, #61361B 100%);
   border: 1px solid rgba(201, 164, 97, 0.65);
   padding: 0.32rem 0.95rem;
@@ -2261,53 +993,6 @@
   box-shadow: 0 4px 12px rgba(59, 31, 17, 0.24);
 }
 
-/* Stock Badge Style 2: architectural — Viền Cạnh */
-:root[data-stock-badge-style="architectural"] .th-pdp-badge {
-  border-radius: 2px;
-  border-left-width: 3px;
-}
-
-:root[data-stock-badge-style="architectural"] .th-pdp-badge-in {
-  border-left-color: #10B981;
-}
-
-:root[data-stock-badge-style="architectural"] .th-pdp-badge-low {
-  border-left-color: #D97706;
-}
-
-:root[data-stock-badge-style="architectural"] .th-pdp-badge-out {
-  border-left-color: #78716C;
-}
-
-:root[data-stock-badge-style="architectural"] .th-pdp-badge-sold {
-  border-left-color: #D4A853;
-}
-
-:root[data-stock-badge-style="architectural"] .th-card-contact-pill,
-:root[data-stock-badge-style="architectural"] .th-pdp-contact-btn {
-  border-radius: 3px;
-}
-
-/* Stock Badge Style 3: gallery-seal — Khung Ấn */
-:root[data-stock-badge-style="gallery-seal"] .th-pdp-badge {
-  border-radius: 2px;
-  font-family: var(--font-ui-serif), Georgia, serif;
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65);
-}
-
-:root[data-stock-badge-style="gallery-seal"] .th-pdp-badge-sold {
-  box-shadow: inset 0 0 0 1.5px rgba(212, 168, 83, 0.35);
-}
-
-:root[data-stock-badge-style="gallery-seal"] .th-card-contact-pill,
-:root[data-stock-badge-style="gallery-seal"] .th-pdp-contact-btn {
-  border-radius: 2px;
-  font-family: var(--font-ui-serif), Georgia, serif;
-  box-shadow:
-    inset 0 0 0 1.5px rgba(232, 197, 116, 0.35),
-    0 2px 6px rgba(59, 31, 17, 0.14);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .th-status-dot-ok::after,
   .th-status-dot-warn::after {
@@ -2319,7 +1004,6 @@
     transition: none;
   }
 
-  .th-card-contact-pill,
   .th-pdp-contact-btn,
   .th-pdp-contact-btn:hover,
   .th-pdp-contact-btn:focus-visible {
@@ -2329,8 +1013,7 @@
 }
 
 /* ==========================================================================
-   Horizontal Scrollbar Utility & 5 Luxury Sidebar UI Styles
-   - :root[data-sidebar-style="hotel-gallery" | "imperial-frame" | "dark-lacquer" | "minimal-editorial" | "soft-cards"]
+   Horizontal Scrollbar Utility & Sidebar Cards
    ========================================================================== */
 .no-scrollbar {
   scrollbar-width: none;
@@ -2341,7 +1024,6 @@
   display: none;
 }
 
-/* Base shared structure & Style 1 (Default): hotel-gallery — Phòng Trà 5★ Thanh Lịch */
 .th-sidebar-card {
   border: 1px solid var(--th-wgt-border);
   background: var(--th-wgt-body-bg);
@@ -2539,256 +1221,6 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   filter: brightness(1.08);
 }
 
-/* Style 2: imperial-frame — Khung Kép Hoàng Gia */
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-card {
-  background: #FAF7F1;
-  border: 1px solid #CFA85A;
-  box-shadow:
-    inset 0 0 0 4px #FAF7F1,
-    inset 0 0 0 5px rgba(201, 164, 97, 0.42),
-    0 4px 16px rgba(40, 22, 10, 0.07);
-}
-
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-group-title {
-  font-family: var(--font-ui-serif), Georgia, serif;
-  font-size: 12.5px;
-  letter-spacing: 0.06em;
-}
-
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-item::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 20%;
-  bottom: 20%;
-  width: 2px;
-  background: #C89B3C;
-  opacity: 0;
-  transition: opacity 160ms ease;
-}
-
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-item:hover::before,
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-item-active::before {
-  opacity: 1;
-}
-
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-item-active,
-:root[data-sidebar-style="imperial-frame"] .th-sidebar-item-active:hover {
-  background: linear-gradient(90deg, #3B1F11 0%, #58311B 100%);
-  color: #FAF3E6;
-}
-
-/* Style 3: dark-lacquer — Sơn Mài Trầm Ánh Kim */
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-card {
-  background: linear-gradient(180deg, #24160F 0%, #190F0A 100%);
-  border: 1px solid rgba(229, 199, 135, 0.38);
-  box-shadow: 0 10px 28px rgba(14, 8, 4, 0.24);
-  color: #F3E7D3;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-group {
-  border-bottom-color: rgba(229, 199, 135, 0.14);
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-group-title {
-  color: #E8C476;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-chevron {
-  color: #CFA756;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item {
-  color: #EFE3CE;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item:hover {
-  background-color: rgba(229, 199, 135, 0.12);
-  color: #FCE8BE;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item:hover .th-sidebar-bullet {
-  background-color: #FCE8BE;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item-active {
-  background: linear-gradient(90deg, #D9AE57 0%, #E7C477 100%);
-  color: #1B100A;
-  font-weight: 700;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item-active:hover {
-  background: #E7C477;
-  color: #1B100A;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item-active .th-sidebar-bullet,
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item-active:hover .th-sidebar-bullet {
-  background-color: #1B100A;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-count {
-  background-color: rgba(255, 255, 255, 0.09);
-  color: #DFC9A4;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-item-active .th-sidebar-count {
-  background-color: rgba(27, 16, 10, 0.18);
-  color: #1B100A;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-chip {
-  border-color: rgba(229, 199, 135, 0.28);
-  background: rgba(255, 255, 255, 0.06);
-  color: #EFE3CE;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-chip:hover {
-  border-color: #E8C476;
-  color: #FCE8BE;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-chip-active,
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-chip-active:hover {
-  border-color: #E8C476;
-  background: #E5BC63;
-  color: #1B100A;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-input {
-  border-color: rgba(229, 199, 135, 0.28);
-  background: rgba(255, 255, 255, 0.07);
-  color: #FAF3E6;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-input::placeholder {
-  color: #B8A389;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-input:focus {
-  border-color: #E8C476;
-}
-
-:root[data-sidebar-style="dark-lacquer"] .th-sidebar-price-btn {
-  background: linear-gradient(135deg, #CFA14A 0%, #E6BF6B 55%, #C6953D 100%);
-  color: #1B100A;
-}
-
-/* Style 4: minimal-editorial — Tối Giản Gallery */
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-card {
-  border: none;
-  background: transparent;
-  box-shadow: none;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-header {
-  background: transparent !important;
-  color: var(--s-ink) !important;
-  border-bottom: 1.5px solid var(--primary) !important;
-  text-align: left !important;
-  padding: 0 0 0.65rem 0 !important;
-  font-family: var(--font-ui-serif), Georgia, serif;
-  font-size: 14px;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-body {
-  padding: 0.85rem 0 0 0;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item {
-  padding-inline: 0.25rem;
-  border-radius: 0;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item:hover {
-  background: transparent;
-  color: var(--primary);
-  padding-left: 0.5rem;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item-active {
-  background: transparent;
-  color: var(--primary);
-  font-weight: 700;
-  border-left: 2px solid var(--primary);
-  padding-left: 0.6rem;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item-active:hover {
-  background: transparent;
-  color: var(--primary);
-  padding-left: 0.6rem;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-bullet {
-  width: 4px;
-  height: 4px;
-  border-radius: 9999px;
-  transform: none;
-  background: #B8B0A3;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item:hover .th-sidebar-bullet,
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item-active .th-sidebar-bullet,
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item-active:hover .th-sidebar-bullet {
-  background: var(--primary);
-  transform: none;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-count {
-  background: transparent;
-  padding: 0;
-  color: #78716C;
-}
-
-:root[data-sidebar-style="minimal-editorial"] .th-sidebar-item-active .th-sidebar-count {
-  background: transparent;
-  color: var(--primary);
-}
-
-/* Style 5: soft-cards — Thẻ Bo Mềm Hiện Đại */
-:root[data-sidebar-style="soft-cards"] .th-sidebar-card {
-  border-radius: 12px;
-  border: 1px solid #EAE4D9;
-  background: #FFFFFF;
-  box-shadow: 0 4px 20px rgba(35, 34, 32, 0.06);
-  overflow: hidden;
-}
-
-:root[data-sidebar-style="soft-cards"] .th-sidebar-item {
-  border-radius: 8px;
-  padding: 0.5rem 0.65rem;
-}
-
-:root[data-sidebar-style="soft-cards"] .th-sidebar-bullet {
-  width: 13px;
-  height: 13px;
-  border-radius: 9999px;
-  transform: none;
-  background: #FFFFFF;
-  border: 1.5px solid #CBC3B6;
-}
-
-:root[data-sidebar-style="soft-cards"] .th-sidebar-item:hover .th-sidebar-bullet {
-  border-color: var(--primary);
-  background: #FFFFFF;
-  transform: none;
-}
-
-:root[data-sidebar-style="soft-cards"] .th-sidebar-item-active .th-sidebar-bullet,
-:root[data-sidebar-style="soft-cards"] .th-sidebar-item-active:hover .th-sidebar-bullet {
-  border-color: #F5D284;
-  background: #F5D284;
-  box-shadow: inset 0 0 0 2.5px var(--primary);
-  transform: none;
-}
-
-:root[data-sidebar-style="soft-cards"] .th-sidebar-price-chip,
-:root[data-sidebar-style="soft-cards"] .th-sidebar-price-input,
-:root[data-sidebar-style="soft-cards"] .th-sidebar-price-btn {
-  border-radius: 9999px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .th-sidebar-card,
   .th-sidebar-chevron,
@@ -2868,55 +1300,17 @@ summary.th-sidebar-group-title::-webkit-details-marker {
 }
 
 /* ==========================================================================
-   PDP Buy-Now Color Presets & Gallery Carousel Animations
-   - :root[data-pdp-buy-tone="crimson-tea" | "zisha-brown" | "imperial-gold" | "emerald-jade" | "terracotta-warm" | "obsidian-dark"]
-   - :root[data-pdp-gallery-anim="fade-zoom" | "slide-smooth" | "silk-curtain" | "cinematic-kenburns"]
+   PDP Buy-Now Button & Gallery Slide Animation
    ========================================================================== */
 .th-pdp-buy-now {
-  background: linear-gradient(135deg, #B52A2A 0%, #8C1B1B 100%);
-  border: 1px solid #8C1B1B;
-  color: #FFFFFF;
-  box-shadow: 0 4px 12px -6px rgba(140, 27, 27, 0.5);
+  background: linear-gradient(135deg, #2B2521 0%, #161311 100%);
+  border: 1px solid rgba(212, 175, 106, 0.45);
+  color: #FBF4E4;
+  box-shadow: 0 4px 12px -6px rgba(22, 19, 17, 0.55);
 }
 
 .th-pdp-buy-now:hover:not(:disabled) {
   filter: brightness(1.08);
-  box-shadow: 0 8px 18px -8px rgba(140, 27, 27, 0.6);
-}
-
-:root[data-pdp-buy-tone="zisha-brown"] .th-pdp-buy-now {
-  background: linear-gradient(135deg, #4B2714 0%, #2F170A 100%);
-  border-color: rgba(201, 164, 97, 0.65);
-  color: #FAF2E2;
-  box-shadow: 0 4px 12px -6px rgba(47, 23, 10, 0.52);
-}
-
-:root[data-pdp-buy-tone="imperial-gold"] .th-pdp-buy-now {
-  background: linear-gradient(135deg, #C7922E 0%, #9A6814 100%);
-  border-color: #9A6814;
-  color: #FFFFFF;
-  box-shadow: 0 4px 12px -6px rgba(154, 104, 20, 0.52);
-}
-
-:root[data-pdp-buy-tone="emerald-jade"] .th-pdp-buy-now {
-  background: linear-gradient(135deg, #1B6B53 0%, #104535 100%);
-  border-color: #104535;
-  color: #FFFFFF;
-  box-shadow: 0 4px 12px -6px rgba(16, 69, 53, 0.52);
-}
-
-:root[data-pdp-buy-tone="terracotta-warm"] .th-pdp-buy-now {
-  background: linear-gradient(135deg, #C2532C 0%, #963819 100%);
-  border-color: #963819;
-  color: #FFFFFF;
-  box-shadow: 0 4px 12px -6px rgba(150, 56, 25, 0.52);
-}
-
-:root[data-pdp-buy-tone="obsidian-dark"] .th-pdp-buy-now {
-  background: linear-gradient(135deg, #2B2521 0%, #161311 100%);
-  border-color: rgba(212, 175, 106, 0.45);
-  color: #FBF4E4;
-  box-shadow: 0 4px 12px -6px rgba(22, 19, 17, 0.55);
 }
 
 @keyframes th-pdp-fade-zoom {
@@ -2930,80 +1324,9 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   }
 }
 
-@keyframes th-pdp-slide-next {
-  0% {
-    opacity: 0.35;
-    transform: translateX(28px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes th-pdp-slide-prev {
-  0% {
-    opacity: 0.35;
-    transform: translateX(-28px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes th-pdp-silk-curtain {
-  0% {
-    opacity: 0.35;
-    clip-path: inset(0 16% 0 16%);
-    transform: scale(1.025);
-  }
-  100% {
-    opacity: 1;
-    clip-path: inset(0 0 0 0);
-    transform: scale(1);
-  }
-}
-
-@keyframes th-pdp-kenburns-fade {
-  0% {
-    opacity: 0.2;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-@keyframes th-pdp-kenburns-scale {
-  0% {
-    transform: scale(1.06);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
 .th-pdp-slide-stage {
   will-change: opacity, transform;
   animation: th-pdp-fade-zoom 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-:root[data-pdp-gallery-anim="slide-smooth"] .th-pdp-slide-stage {
-  animation: th-pdp-slide-next 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-:root[data-pdp-gallery-anim="slide-smooth"] .th-pdp-slide-stage[data-slide-dir="prev"] {
-  animation: th-pdp-slide-prev 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-:root[data-pdp-gallery-anim="silk-curtain"] .th-pdp-slide-stage {
-  animation: th-pdp-silk-curtain 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-:root[data-pdp-gallery-anim="cinematic-kenburns"] .th-pdp-slide-stage {
-  animation:
-    th-pdp-kenburns-fade 450ms ease-out both,
-    th-pdp-kenburns-scale 4500ms ease-out both;
 }
 
 .th-pdp-thumb-btn {
@@ -3025,33 +1348,14 @@ summary.th-sidebar-group-title::-webkit-details-marker {
 }
 
 /* ==========================================================================
-   PDP Info Spacing, Spec Row Density & Photo Frame Styles
-   - :root[data-pdp-info-gap="compact" | "balanced" | "airy"]
-   - :root[data-pdp-spec-density="tight" | "normal" | "relaxed"]
-   - :root[data-pdp-img-frame="none" | "hairline" | "soft-shadow" | "gallery-mat" | "imperial-gold"]
+   PDP Info Spacing, Spec Rows & Photo Frame
    ========================================================================== */
 .th-pdp-info-col {
-  gap: 14px;
-}
-
-.th-pdp-head-group {
-  gap: 8px;
-}
-
-:root[data-pdp-info-gap="compact"] .th-pdp-info-col {
   gap: 9px;
 }
 
-:root[data-pdp-info-gap="compact"] .th-pdp-head-group {
+.th-pdp-head-group {
   gap: 5px;
-}
-
-:root[data-pdp-info-gap="airy"] .th-pdp-info-col {
-  gap: 22px;
-}
-
-:root[data-pdp-info-gap="airy"] .th-pdp-head-group {
-  gap: 12px;
 }
 
 .th-pdp-spec-row {
@@ -3060,63 +1364,9 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   line-height: 1.5;
 }
 
-:root[data-pdp-spec-density="tight"] .th-pdp-spec-row {
-  padding: 6px 12px;
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-
-:root[data-pdp-spec-density="relaxed"] .th-pdp-spec-row {
-  padding: 13px 16px;
-  font-size: 14.5px;
-  line-height: 1.6;
-}
-
 .th-pdp-gallery-stage {
-  border: none;
-  background-color: transparent;
-  box-shadow: none;
-  padding: 0;
-  transition: border-color 220ms ease, box-shadow 220ms ease, padding 220ms ease, background-color 220ms ease;
-}
-
-:root[data-pdp-img-frame="hairline"] .th-pdp-gallery-stage {
   border: 1px solid #EAEAEA;
   background-color: #FFFFFF;
-}
-
-:root[data-pdp-img-frame="soft-shadow"] .th-pdp-gallery-stage {
-  border: none;
-  background-color: #FFFFFF;
-  box-shadow:
-    0 16px 38px -16px rgba(32, 20, 10, 0.24),
-    0 4px 12px rgba(32, 20, 10, 0.06);
-}
-
-:root[data-pdp-img-frame="gallery-mat"] .th-pdp-gallery-stage {
-  padding: 10px;
-  border: 1px solid #E5DDD0;
-  background-color: #FAF6F0;
-}
-
-:root[data-pdp-img-frame="imperial-gold"] .th-pdp-gallery-stage {
-  border: 1.5px solid transparent;
-  border-image: linear-gradient(
-      135deg,
-      #FFF3B0 0%,
-      #E6B94C 28%,
-      #A86D18 52%,
-      #FCE084 78%,
-      #B2761B 100%
-    )
-    1;
-  background-color: #FFFDF9;
-  box-shadow: 0 14px 32px -14px rgba(32, 18, 8, 0.22);
-}
-
-:root[data-pdp-img-frame="imperial-gold"] .th-pdp-img-gold-inner {
-  display: block;
-  border: 1px solid rgba(199, 146, 46, 0.45);
 }
 
 .th-card-atc-btn {
@@ -3185,7 +1435,6 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   border-color: #C7922E;
 }
 .th-pdp-thumb-img { display: block; cursor: pointer; overflow: hidden; border: 2px solid; background: #fff; }
-.th-pdp-thumb-vid { position: relative; display: block; height: 72px; width: 72px; cursor: pointer; overflow: hidden; border: 2px solid; background: #18110D; }
 
 .th-pdp-spec-row {
   display: grid;
@@ -3302,8 +1551,6 @@ summary.th-sidebar-group-title::-webkit-details-marker {
 .th-pdp-fb-err { border-color: rgba(185, 28, 28, 0.3); background: #FEECEC; color: #B91C1C; }
 
 .th-pdp-badge-row { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-:root[data-pdp-badge-pos="above-title"] .th-pdp-badge-row { order: -1; margin-top: 0; margin-bottom: 6px; }
-:root[data-pdp-badge-pos="beside-price"] .th-pdp-badge-row { order: 3; margin-top: 2px; }
 
 .th-cookie-banner {
   position: fixed;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 type IconProps = { className?: string; "aria-hidden"?: boolean | "true" | "false" };
 const mkIcon = (d: string) =>
@@ -16,7 +16,6 @@ const Copy = mkIcon("M8 8h12v12H8zM4 16V4h12");
 const Gift = mkIcon("M20 12v10H4V12M2 7h20v5H2zM12 22V7m0 0H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7Zm0 0h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7Z");
 const LogOut = mkIcon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9");
 const ShieldAlert = mkIcon("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1ZM12 8v4m0 4h.01");
-const SlidersHorizontal = mkIcon("M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4");
 const Trash2 = mkIcon("M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6h10ZM10 11v6M14 11v6");
 import {
   StoreApiError,
@@ -41,64 +40,28 @@ import {
   countWithdrawnTransitions
 } from "@/lib/account-consents";
 import { formatDateTimeVn, formatVnd, paymentMethodLabel, paymentStatusLabel } from "@/lib/format";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadErrorPanel } from "@/components/load-error-panel";
 import { useStoreCart } from "@/components/store-cart-context";
 import { VietQrCard } from "@/components/vietqr-card";
-import {
-  getServerStudioVisibleSnapshot,
-  readStudioVisibleSnapshot,
-  subscribeStudioVisible,
-  toggleStudioVisible
-} from "@/lib/preview-runtime";
 
-function AccountStudioToggleCard() {
-  const studioVisible = useSyncExternalStore(
-    subscribeStudioVisible,
-    readStudioVisibleSnapshot,
-    getServerStudioVisibleSnapshot
-  );
-
+function PhoneVerificationNotice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#DFDCD4] bg-[#FAF8F4] px-5 py-4 text-left">
-      <div className="flex min-w-0 items-start gap-3">
-        <SlidersHorizontal
-          className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]"
-          aria-hidden="true"
-        />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-[#232220]">Tùy chỉnh giao diện</p>
-          <p className="mt-0.5 text-xs text-[#63605A]">
-            {studioVisible
-              ? "Đang bật nút «Tùy chỉnh giao diện» ở góc dưới trái màn hình."
-              : "Đang ẩn để hiển thị giao diện chuẩn. Bật lên nếu cần thử các phương án khác."}
-          </p>
-        </div>
+    <div
+      role="status"
+      data-testid="phone-verification-notice"
+      className="flex items-start gap-3 rounded-[2px] border border-[var(--warn-fg)]/30 bg-[var(--warn-bg)] p-4 text-sm text-[var(--warn-fg)]"
+    >
+      <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="font-semibold">{title}</p>
+        <p className="mt-1">{children}</p>
       </div>
-
-      <button
-        type="button"
-        role="switch"
-        aria-checked={studioVisible}
-        data-testid="account-page-studio-toggle"
-        onClick={() => toggleStudioVisible()}
-        className="inline-flex cursor-pointer items-center gap-2.5 rounded-full border border-[#DFDCD4] bg-white px-3 py-1.5 text-xs font-semibold text-[#232220] transition-colors hover:border-[var(--primary)]"
-      >
-        <span>{studioVisible ? "Đang bật" : "Đang tắt"}</span>
-        <span
-          aria-hidden="true"
-          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ${
-            studioVisible ? "bg-[#1B5E3F]" : "bg-[#D4CFC5]"
-          }`}
-        >
-          <span
-            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
-              studioVisible ? "translate-x-[18px]" : "translate-x-[3px]"
-            }`}
-          />
-        </span>
-      </button>
     </div>
   );
 }
+
+type AccountSection = "addresses" | "orders" | "provinces" | "privacy" | "referral";
 
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
@@ -109,6 +72,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [tab, setTab] = useState<AccountTab>(initialTab);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failedSections, setFailedSections] = useState<ReadonlySet<AccountSection>>(new Set());
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Profile form
   const [fullName, setFullName] = useState("");
@@ -116,6 +82,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
   // Addresses
   const [addresses, setAddresses] = useState<AccountAddressView[]>([]);
+  const wardRequestRef = useRef(0);
   const [provinces, setProvinces] = useState<Array<{ code: string; name: string }>>([]);
   const [wards, setWards] = useState<Array<{ code: string; name: string }>>([]);
   const [addrLabel, setAddrLabel] = useState("");
@@ -129,6 +96,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   // Orders
   const [orders, setOrders] = useState<AccountOrderSummaryView[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<AccountOrderDetailView | null>(null);
+  const [cancelCode, setCancelCode] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   // Security
   const [currentPassword, setCurrentPassword] = useState("");
@@ -143,6 +112,43 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [referral, setReferral] = useState<AccountReferralView | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
+  // Each part stands alone: one that fails says so instead of showing "none", the others still work,
+  // and trying it again does not touch what the customer typed in another part.
+  // One request per part at a time: a slower second answer must not undo what was changed after the first.
+  const sectionRequestsRef = useRef(new Map<AccountSection, Promise<void>>());
+  const addressWritesRef = useRef(0);
+  const loadSection = useCallback((section: AccountSection): Promise<void> => {
+    const running = sectionRequestsRef.current.get(section);
+    if (running) return running;
+    const request = (async () => {
+      try {
+        if (section === "addresses") {
+          let list: AccountAddressView[];
+          let writes: number;
+          do {
+            writes = addressWritesRef.current; // An address saved meanwhile is missing from this list.
+            list = await storeApi.getAccountAddresses();
+          } while (writes !== addressWritesRef.current);
+          setAddresses(list);
+        }
+        else if (section === "orders") setOrders((await storeApi.getAccountOrders(1, 20)).items);
+        else if (section === "provinces") setProvinces((await storeApi.getProvinces()).items);
+        else if (section === "referral") setReferral(await storeApi.getAccountReferral());
+        else {
+          const view = await storeApi.getAccountConsents();
+          setConsents(view);
+          setConsentDraft(buildConsentDraft(view.items));
+        }
+        setFailedSections((current) => new Set([...current].filter((item) => item !== section)));
+      } catch (err) {
+        if (err instanceof StoreApiError && err.status === 401) setProfile(null);
+        else setFailedSections((current) => new Set(current).add(section));
+      }
+    })().finally(() => sectionRequestsRef.current.delete(section));
+    sectionRequestsRef.current.set(section, request);
+    return request;
+  }, []);
+
   useEffect(() => {
     let active = true;
     async function init() {
@@ -150,39 +156,23 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         const p = await storeApi.getAccountProfile();
         if (!active) return;
         setProfile(p);
-        setFullName(p.fullName);
+        setFullName(p.fullName ?? "");
         setEmail(p.email ?? "");
-        setAddrReceiver(p.fullName);
+        setAddrReceiver(p.fullName ?? "");
         setAddrPhone(p.phoneE164);
 
-        const [addrList, orderPage, provList, consentView, referralView] = await Promise.all([
-          storeApi.getAccountAddresses(),
-          storeApi.getAccountOrders(1, 20),
-          storeApi.getProvinces(),
-          storeApi.getAccountConsents(),
-          storeApi.getAccountReferral()
-        ]);
-        if (!active) return;
-        setAddresses(addrList);
-        setOrders(orderPage.items);
-        setProvinces(provList.items);
-        setConsents(consentView);
-        setConsentDraft(buildConsentDraft(consentView.items));
-        setReferral(referralView);
-        const firstProv = provList.items[0]?.code ?? "";
-        if (firstProv) {
-          setAddrProvince(firstProv);
-          const wardRes = await storeApi.getWards(firstProv);
-          if (!active) return;
-          setWards(wardRes.items);
-          setAddrWard(wardRes.items[0]?.code ?? "");
-        }
+        const sections: AccountSection[] = ["addresses", "orders", "provinces"];
+        if (!p.profileLocked) sections.push("privacy");
+        if (p.historyUnlockedAt) sections.push("referral");
+        await Promise.all(sections.map(loadSection));
       } catch (err) {
         if (!active) return;
         if (err instanceof StoreApiError && err.status === 401) {
           setProfile(null);
         } else {
-          setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể tải tài khoản.");
+          setLoadError(
+            err instanceof StoreApiError ? err.message : "Không thể tải tài khoản. Vui lòng kiểm tra kết nối mạng."
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -192,14 +182,23 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadKey, loadSection]);
+
+  function reload() {
+    setLoading(true);
+    setLoadError(null);
+    setReloadKey((n) => n + 1);
+  }
 
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
     try {
-      const updated = await storeApi.patchAccountProfile(fullName.trim(), email.trim() || null);
+      const updated = await storeApi.patchAccountProfile(
+        profile?.profileLocked ? null : fullName.trim(),
+        email.trim() || null
+      );
       setProfile(updated);
       setStatusMessage("Đã cập nhật thông tin hồ sơ.");
     } catch (err) {
@@ -219,14 +218,18 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   }
 
   async function handleProvinceChange(code: string) {
+    const request = ++wardRequestRef.current;
     setAddrProvince(code);
+    setWards([]);
+    setAddrWard("");
+    if (!code) return;
     try {
       const res = await storeApi.getWards(code);
-      setWards(res.items);
-      setAddrWard(res.items[0]?.code ?? "");
+      if (request === wardRequestRef.current) setWards(res.items);
     } catch {
-      setWards([]);
-      setAddrWard("");
+      if (request !== wardRequestRef.current) return;
+      setAddrProvince("");
+      setErrorMessage("Không tải được danh sách phường/xã. Vui lòng chọn lại tỉnh/thành phố.");
     }
   }
 
@@ -244,9 +247,11 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         addressLine: addrLine.trim(),
         isDefault: addrDefault
       });
+      addressWritesRef.current += 1;
       setAddresses((prev) => [created, ...prev.filter((a) => a.id !== created.id)]);
       setAddrLabel("");
       setAddrLine("");
+      setAddrWard("");
       setAddrDefault(false);
       setStatusMessage("Đã thêm địa chỉ mới vào sổ địa chỉ.");
     } catch (err) {
@@ -259,6 +264,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     setErrorMessage(null);
     try {
       await storeApi.deleteAccountAddress(id);
+      addressWritesRef.current += 1;
       setAddresses((prev) => prev.filter((a) => a.id !== id));
       setStatusMessage("Đã xóa địa chỉ.");
     } catch (err) {
@@ -279,6 +285,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   async function handleCancelAccountOrder(orderCode: string) {
     setStatusMessage(null);
     setErrorMessage(null);
+    setCancelling(true);
     try {
       const updated = await storeApi.cancelAccountOrder(orderCode, "Khách tự hủy trong tài khoản");
       setSelectedOrder(updated);
@@ -291,7 +298,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       );
       setStatusMessage(`Đã hủy đơn hàng ${orderCode}.`);
     } catch (err) {
-      setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể hủy đơn hàng.");
+      setErrorMessage(err instanceof StoreApiError ? err.message : "Mất kết nối khi hủy đơn, chưa rõ đơn đã hủy hay chưa. Vui lòng tải lại trang để xem trạng thái đơn.");
+    } finally {
+      setCancelling(false);
+      setCancelCode(null);
     }
   }
 
@@ -349,12 +359,19 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   }
 
   async function handleLogout() {
+    setStatusMessage(null);
+    setErrorMessage(null);
     try {
       await storeApi.logoutAccount();
-    } finally {
-      setProfile(null);
-      await refreshCartCount();
+    } catch (err) {
+      // On a shared computer, looking signed out while the session is alive is worse than an error.
+      if (!(err instanceof StoreApiError && err.status === 401)) {
+        setErrorMessage("Chưa đăng xuất được, tài khoản vẫn đang mở trên máy này. Vui lòng thử lại.");
+        return;
+      }
     }
+    setProfile(null);
+    await refreshCartCount();
   }
 
   if (loading) {
@@ -365,6 +382,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     );
   }
 
+  if (loadError) {
+    return <LoadErrorPanel message={loadError} onRetry={reload} />;
+  }
+
   if (!profile) {
     const loginHref =
       initialTab === "privacy"
@@ -373,7 +394,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           ? "/tai-khoan/dang-nhap?returnUrl=%2Ftai-khoan%3Ftab%3Dreferral"
           : "/tai-khoan/dang-nhap";
     return (
-      <div className="mx-auto max-w-xl space-y-5">
+      <div className="mx-auto max-w-xl">
         <div className="space-y-4 rounded-none border border-[#EAEAEA] bg-white p-8 text-center">
           <h2 className="text-xl font-bold text-[#0A0A0A]">Bạn chưa đăng nhập tài khoản</h2>
           <p className="text-sm text-[#474747]">
@@ -395,14 +416,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </Link>
           </div>
         </div>
-        <AccountStudioToggleCard />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <AccountStudioToggleCard />
       {!profile.historyUnlockedAt ? (
         <div
           role="status"
@@ -436,8 +455,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           {(
             [
               ["profile", "Hồ sơ"],
-              ["orders", `Đơn hàng (${orders.length})`],
-              ["addresses", `Sổ địa chỉ (${addresses.length})`],
+              ["orders", failedSections.has("orders") ? "Đơn hàng" : `Đơn hàng (${orders.length})`],
+              ["addresses", failedSections.has("addresses") ? "Sổ địa chỉ" : `Sổ địa chỉ (${addresses.length})`],
               ["referral", "Giới thiệu bạn bè"],
               ["privacy", "Quyền riêng tư & Nhận tin"],
               ["security", "Mật khẩu & bảo mật"]
@@ -486,20 +505,27 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           className="max-w-2xl space-y-4 rounded-none border border-[#EAEAEA] bg-white p-6"
         >
           <h2 className="border-b border-[#EAEAEA] pb-3 text-xl font-bold text-[#0A0A0A]">Thông tin cá nhân</h2>
+          {profile.profileLocked ? (
+            <PhoneVerificationNotice title="Số điện thoại này đã có hồ sơ khách hàng tại Trà Tâm Giao">
+              Để bảo vệ thông tin của chủ số, họ tên và tùy chọn nhận tin chỉ hiển thị sau khi nhân viên xác minh số điện thoại. Bạn vẫn đặt hàng và lưu địa chỉ mới bình thường.
+            </PhoneVerificationNotice>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="profile-fullname" className="block text-sm font-medium text-[#0A0A0A]">
-                Họ và tên
-              </label>
-              <input
-                id="profile-fullname"
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
-              />
-            </div>
+            {profile.profileLocked ? null : (
+              <div>
+                <label htmlFor="profile-fullname" className="block text-sm font-medium text-[#0A0A0A]">
+                  Họ và tên
+                </label>
+                <input
+                  id="profile-fullname"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                />
+              </div>
+            )}
             <div>
               <p className="text-sm font-medium text-[#0A0A0A]">Số điện thoại</p>
               <p className="mt-1 rounded-[2px] border border-[#EAEAEA] bg-[#F7F7F7] px-3 py-2 font-mono text-sm text-[#474747]">
@@ -554,7 +580,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         >
           <div className="min-w-0 space-y-3">
             <h2 className="text-xl font-bold text-[#0A0A0A]">Sổ địa chỉ đã lưu</h2>
-            {addresses.length === 0 ? (
+            {failedSections.has("addresses") ? (
+              <LoadErrorPanel message="Chưa tải được sổ địa chỉ." onRetry={() => loadSection("addresses")} />
+            ) : addresses.length === 0 ? (
               <p className="rounded-none border border-[#EAEAEA] bg-white p-6 text-sm text-[#474747]">
                 Chưa có địa chỉ nào được lưu.
               </p>
@@ -640,16 +668,26 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <select
                   id="addr-province"
+                  required
                   value={addrProvince}
                   onChange={(e) => handleProvinceChange(e.target.value)}
                   className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
+                  <option value="">-- Chọn Tỉnh/Thành --</option>
                   {provinces.map((p) => (
                     <option key={p.code} value={p.code}>
                       {p.name}
                     </option>
                   ))}
                 </select>
+                {failedSections.has("provinces") ? (
+                  <p role="alert" className="mt-1 text-xs text-[var(--bad-fg)]">
+                    Không tải được danh sách tỉnh/thành.{" "}
+                    <button type="button" onClick={() => void loadSection("provinces")} className="font-semibold underline">
+                      Tải lại
+                    </button>
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label htmlFor="addr-ward" className="block text-xs font-medium text-[#0A0A0A]">
@@ -657,10 +695,13 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <select
                   id="addr-ward"
+                  required
+                  disabled={!addrProvince}
                   value={addrWard}
                   onChange={(e) => setAddrWard(e.target.value)}
                   className="mt-1 w-full rounded-[2px] border border-[#CCCCCC] bg-white px-3 py-2 text-sm text-[#0A0A0A] focus:border-[#3B1F11] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
+                  <option value="">-- Chọn Phường/Xã --</option>
                   {wards.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.name}
@@ -709,7 +750,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           className="space-y-6"
         >
           <h2 className="text-xl font-bold text-[#0A0A0A]">Lịch sử đơn hàng</h2>
-          {orders.length === 0 ? (
+          {failedSections.has("orders") ? (
+            <LoadErrorPanel message="Chưa tải được danh sách đơn hàng." onRetry={() => loadSection("orders")} />
+          ) : orders.length === 0 ? (
             <p className="rounded-none border border-[#EAEAEA] bg-white p-6 text-sm text-[#474747]">
               Chưa có đơn hàng nào trong danh sách hiện tại.
             </p>
@@ -776,18 +819,45 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               {selectedOrder.canCancel ? (
                 <button
                   type="button"
-                  onClick={() => handleCancelAccountOrder(selectedOrder.orderCode)}
+                  onClick={() => setCancelCode(selectedOrder.orderCode)}
                   className="rounded-[2px] border border-[var(--bad-fg)] bg-white px-4 py-2 text-sm font-semibold text-[var(--bad-fg)] transition-colors hover:bg-[var(--bad-bg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   Hủy đơn hàng này
                 </button>
+              ) : null}
+              {cancelCode ? (
+                <ConfirmDialog
+                  title={`Hủy đơn ${cancelCode}?`}
+                  confirmLabel="Hủy đơn"
+                  busyLabel="Đang hủy đơn..."
+                  cancelLabel="Giữ đơn"
+                  busy={cancelling}
+                  onConfirm={() => void handleCancelAccountOrder(cancelCode)}
+                  onClose={() => setCancelCode(null)}
+                >
+                  Đơn đã hủy không khôi phục được. Muốn mua lại, bạn cần đặt đơn mới.
+                </ConfirmDialog>
               ) : null}
             </section>
           ) : null}
         </div>
       ) : null}
 
-      {tab === "privacy" ? (
+      {tab === "privacy" && profile.profileLocked ? (
+        <section
+          id="account-panel-privacy"
+          role="tabpanel"
+          aria-labelledby="account-tab-privacy"
+          className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6"
+        >
+          <h2 className="text-xl font-bold text-[#0A0A0A]">Quyền riêng tư &amp; Nhận tin</h2>
+          <PhoneVerificationNotice title="Cần xác minh số điện thoại">
+            Vui lòng nhắn nhân viên Trà Tâm Giao xác minh số điện thoại để xem và thay đổi tùy chọn nhận tin của hồ sơ này.
+          </PhoneVerificationNotice>
+        </section>
+      ) : null}
+
+      {tab === "privacy" && !profile.profileLocked ? (
         <section
           id="account-panel-privacy"
           role="tabpanel"
@@ -811,6 +881,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </div>
           ) : null}
 
+          {consents ? (
           <form onSubmit={handleSaveConsents} className="space-y-5" data-testid="account-consents-form">
             <div className="grid gap-4 md:grid-cols-2">
               {ACCOUNT_CONSENT_CHANNELS.map((channel) => {
@@ -919,10 +990,37 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               </button>
             </div>
           </form>
+          ) : (
+            <LoadErrorPanel message="Chưa tải được tùy chọn nhận tin của bạn." onRetry={() => loadSection("privacy")} />
+          )}
         </section>
       ) : null}
 
-      {tab === "referral" ? (
+      {tab === "referral" && !profile.historyUnlockedAt ? (
+        <section
+          id="account-panel-referral"
+          role="tabpanel"
+          aria-labelledby="account-tab-referral"
+          data-testid="account-referral-panel"
+          className="space-y-5 rounded-none border border-[#EAEAEA] bg-white p-6"
+        >
+          <h2 className="flex items-center gap-2 text-xl font-bold text-[#0A0A0A]">
+            <Gift className="h-5 w-5 text-[#8A4B16]" aria-hidden="true" />
+            <span>Giới thiệu bạn bè</span>
+          </h2>
+          <PhoneVerificationNotice title="Cần xác minh số điện thoại">
+            Mã giới thiệu và mã giảm giá riêng dùng được như tiền, nên chỉ hiển thị sau khi nhân viên Trà Tâm Giao xác minh số điện thoại của bạn.
+          </PhoneVerificationNotice>
+        </section>
+      ) : null}
+
+      {tab === "referral" && failedSections.has("referral") ? (
+        <div id="account-panel-referral" role="tabpanel" aria-labelledby="account-tab-referral">
+          <LoadErrorPanel message="Chưa tải được mã giới thiệu và mã giảm giá." onRetry={() => loadSection("referral")} />
+        </div>
+      ) : null}
+
+      {tab === "referral" && profile.historyUnlockedAt && !failedSections.has("referral") ? (
         <section
           id="account-panel-referral"
           role="tabpanel"

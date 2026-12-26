@@ -430,6 +430,7 @@ public sealed class AdminOrderCommandHandlers(
     IInventoryReservationService reservations,
     IVoucherRedemptionPort vouchers,
     IReferralOrderRejectionPort referralRejection,
+    IReferralCheckoutPort referralCheckout,
     IOrderPricingRead pricingRead,
     IOrderPaymentLedgerReader paymentLedger,
     IOutboxWriter outbox,
@@ -511,9 +512,8 @@ public sealed class AdminOrderCommandHandlers(
         var locked = await reservations.LockVariantsForOrderAsync(variantIds, now, ct);
 
         var calcLines = BuildCheckoutLines(command.Lines, locked);
-        if (calcLines is null || calcLines.Any(l => !l.ProductActive || !l.VariantActive
-            || l.BasePriceVnd is < CheckoutCalculator.MinSellablePriceVnd or > CheckoutCalculator.MaxSellablePriceVnd or null))
-            return Result.Failure<AdminOrderCreatedView>(Error.BusinessRule("variant_not_sellable", "Biến thể không tồn tại hoặc không bán được."));
+        if (calcLines is null || FindUnsellable(variantIds, locked).Length > 0)
+            return Result.Failure<AdminOrderCreatedView>(NotSellableError("Biến thể không tồn tại hoặc không bán được.", variantIds, locked));
 
         // BR-PRC-07: check override price floor against avg_cost_vnd without ever leaking avg_cost_vnd.
         if (CheckPriceFloorViolation(command.Lines, locked, command.Actor.HasCostsRead) is { } floorError)
@@ -637,14 +637,19 @@ public sealed class AdminOrderCommandHandlers(
     {
         var ct = cancellationToken;
 
-        // Defense-in-depth dynamic permission check BEFORE touching stock or cost data.
-        if (command.HasLines && command.Lines!.Any(l => l.UnitPriceVnd is not null) && !command.Actor.HasOverridePrice)
-            return Result.Failure<AdminOrderDetailView>(new("forbidden", "Bạn không có quyền sửa đơn giá dòng hàng.", ErrorType.Forbidden));
-
         var now = clock.UtcNow;
         var loaded = await orders.LoadForUpdateAsync(command.OrderId, command.ExpectedVersion, ct);
         if (loaded.ConcurrencyConflict) return ConcurrencyFailure();
         if (loaded.Order is not { } order) return NotFoundFailure();
+
+        // Permission check BEFORE touching stock or cost data. Sending back an override the order already carries is
+        // not a price change, so staff can still edit an order whose special price was approved by someone else.
+        // Asking for more units at that price is a new decision and is checked again.
+        var newOverrides = (command.HasLines ? command.Lines! : [])
+            .Where(l => l.UnitPriceVnd is not null && !IsAgreedOverride(l, order.Lines))
+            .ToArray();
+        if (newOverrides.Length > 0 && !command.Actor.HasOverridePrice)
+            return Result.Failure<AdminOrderDetailView>(new("forbidden", "Bạn không có quyền sửa đơn giá dòng hàng.", ErrorType.Forbidden));
 
         if (order.IsBackfilled || !OrderStatus.AllowsLineMutation(order.Status))
             return Result.Failure<AdminOrderDetailView>(new("invalid_status_transition", "Chỉ được sửa đơn hàng khi đơn đang chờ hoặc đã xác nhận.", ErrorType.Conflict));
@@ -772,13 +777,13 @@ public sealed class AdminOrderCommandHandlers(
             // L2 -> L3 -> L4: lock products -> variants -> stock_levels before L5 (pricing.vouchers).
             var locked = await reservations.LockVariantsForOrderAsync(allVariantIds, now, ct);
 
-            var calcLines = BuildCheckoutLines(requestedLines, locked);
-            if (calcLines is null || calcLines.Any(l => !l.ProductActive || !l.VariantActive
-                || l.BasePriceVnd is < CheckoutCalculator.MinSellablePriceVnd or > CheckoutCalculator.MaxSellablePriceVnd or null))
-                return Result.Failure<AdminOrderDetailView>(Error.BusinessRule("variant_not_sellable", "Biến thể không tồn tại hoặc không bán được."));
+            var calcLines = BuildCheckoutLines(requestedLines, locked, order.Lines);
+            var requestedIds = requestedLines.Select(x => x.VariantId).Distinct().ToArray();
+            if (calcLines is null || FindUnsellable(requestedIds, locked).Length > 0)
+                return Result.Failure<AdminOrderDetailView>(NotSellableError("Biến thể không tồn tại hoặc không bán được.", requestedIds, locked));
 
             // BR-PRC-07: verify price floor without leaking avg_cost_vnd.
-            if (CheckPriceFloorViolation(requestedLines, locked, command.Actor.HasCostsRead) is { } floorError)
+            if (CheckPriceFloorViolation(newOverrides, locked, command.Actor.HasCostsRead) is { } floorError)
                 return Result.Failure<AdminOrderDetailView>(floorError);
 
             // L5: lock existing applied voucher if present.
@@ -794,6 +799,7 @@ public sealed class AdminOrderCommandHandlers(
             CheckoutDiscountInput discountInput;
             string? effectiveDiscountNote = null;
             var retainingExistingVoucher = false;
+            var retainingReferral = false;
 
             if (command.HasDiscountVnd)
             {
@@ -820,17 +826,28 @@ public sealed class AdminOrderCommandHandlers(
                     discountInput = CheckoutDiscountInput.None;
                 }
             }
-            else if (existingAppliedVoucherId is { } retainedVoucherId && lockedExistingVoucher is not null)
+            else if (lockedExistingVoucher is not null)
             {
+                // BR-ORD-08: the redemption already belongs to this order; an expired or disabled voucher must not block edits.
                 retainingExistingVoucher = true;
-                var snapshotForCalc = lockedExistingVoucher with { UsedCount = Math.Max(0, lockedExistingVoucher.UsedCount - 1) };
-                var appliedByCustomer = await vouchers.CountAppliedByCustomerAsync(
-                    retainedVoucherId,
-                    order.CustomerId,
-                    excludeOrderId: order.Id,
-                    ct);
                 discountInput = new CheckoutDiscountInput(
-                    Voucher: new VoucherDiscountInput(lockedExistingVoucher.Code, snapshotForCalc, order.CustomerId, appliedByCustomer));
+                    Voucher: new VoucherDiscountInput(lockedExistingVoucher.Code, lockedExistingVoucher, order.CustomerId, 0, AlreadyApplied: true));
+            }
+            else if (order.DiscountVnd > 0 && order.ReferralCode is { } referralCode && order.DiscountNote is null)
+            {
+                // BR-MKT-05: a referral discount is not a manual one, so it needs no note and no staff cap.
+                // The minimum only matters when this edit lowers the merchandise total.
+                retainingReferral = true;
+                var referralSettings = await referralCheckout.GetReferralSettingsAsync(ct);
+                discountInput = new CheckoutDiscountInput(Referral: new ReferralDiscountInput(
+                    referralCode,
+                    CodeExists: true,
+                    CodeIsActive: true,
+                    IsSelfReferral: false,
+                    IsEligibleReferee: true,
+                    order.DiscountVnd,
+                    Math.Min(referralSettings.WelcomeMinOrderVnd, order.SubtotalVnd),
+                    AlreadyApplied: true));
             }
             else if (order.DiscountVnd > 0)
             {
@@ -873,8 +890,9 @@ public sealed class AdminOrderCommandHandlers(
                 shippingRule,
                 limits));
 
-            // BR-ORD-08 / G12 = A: auto-remove applied voucher if subtotal drops below min_order_vnd.
-            if (!calc.IsSuccess && retainingExistingVoucher && calc.ErrorCode == "voucher_min_order")
+            // BR-ORD-08 / G12 = A: auto-remove applied voucher (or referral discount) if subtotal drops below its minimum.
+            var referralDropped = !calc.IsSuccess && retainingReferral && calc.ErrorCode == "referral_min_order";
+            if (referralDropped || (!calc.IsSuccess && retainingExistingVoucher && calc.ErrorCode == "voucher_min_order"))
             {
                 calc = CheckoutCalculator.Calculate(new(
                     CheckoutMode.AdminOrder,
@@ -883,9 +901,13 @@ public sealed class AdminOrderCommandHandlers(
                     CheckoutDiscountInput.None,
                     shippingRule,
                     limits));
-                warnings.Add(new AdminOrderWarningView(
-                    "voucher_removed_min_order",
-                    "Voucher đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu."));
+                warnings.Add(referralDropped
+                    ? new AdminOrderWarningView(
+                        "referral_removed_min_order",
+                        "Giảm giá giới thiệu đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu.")
+                    : new AdminOrderWarningView(
+                        "voucher_removed_min_order",
+                        "Voucher đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu."));
             }
 
             if (!calc.IsSuccess)
@@ -974,7 +996,9 @@ public sealed class AdminOrderCommandHandlers(
                 nextVoucherId = order.VoucherId;
                 if (command.HasDiscountNote)
                 {
-                    if (nextDiscountVnd > 0 && nextVoucherId is null)
+                    // A note belongs to a manual discount; it must not turn a referral discount into one.
+                    var isReferralDiscount = order.ReferralCode is not null && order.DiscountNote is null;
+                    if (nextDiscountVnd > 0 && nextVoucherId is null && !isReferralDiscount)
                     {
                         nextDiscountNote = NormalizeOptional(command.DiscountNote);
                         if (nextDiscountNote is null)
@@ -1162,8 +1186,8 @@ public sealed class AdminOrderCommandHandlers(
         var locked = await reservations.LockVariantsForOrderAsync(variantIds, now, ct);
 
         var calcLines = BuildCheckoutLines(freshLineRequests, locked);
-        if (calcLines is null)
-            return Result.Failure<AdminOrderCreatedView>(Error.BusinessRule("variant_not_sellable", "Một số biến thể của đơn gốc không còn mở bán."));
+        if (calcLines is null || FindUnsellable(variantIds, locked).Length > 0)
+            return Result.Failure<AdminOrderCreatedView>(NotSellableError("Một số biến thể của đơn gốc không còn mở bán.", variantIds, locked));
 
         var settings = await pricingRead.GetOrderSettingsAsync(ct);
         var calc = CheckoutCalculator.Calculate(new(
@@ -1264,6 +1288,13 @@ public sealed class AdminOrderCommandHandlers(
             : Result.Success(detail);
     }
 
+    private static bool IsAgreedOverride(AdminOrderLineInput line, IReadOnlyCollection<OrderLineItem> orderedLines) =>
+        orderedLines.Any(x => x.VariantId == line.VariantId
+            && x.PriceSource == OrderPriceSource.Override
+            && x.UnitPriceVnd == line.UnitPriceVnd
+            && line.Quantity <= x.Quantity
+            && string.Equals(x.PriceOverrideReason, line.PriceOverrideReason?.Trim(), StringComparison.Ordinal));
+
     // BR-PRC-07: static message and variantId only — NEVER include avg_cost_vnd, ratio, or floor value.
     private static Error? CheckPriceFloorViolation(
         IReadOnlyList<AdminOrderLineInput> requested,
@@ -1290,15 +1321,46 @@ public sealed class AdminOrderCommandHandlers(
         return null;
     }
 
+    private static UnsellableVariant[] FindUnsellable(
+        IReadOnlyList<Guid> variantIds,
+        IReadOnlyDictionary<Guid, LockedOrderVariant> locked) =>
+        variantIds.Order().Select(id => locked.TryGetValue(id, out var variant)
+            ? new UnsellableVariant(id, variant.Sku, variant switch
+            {
+                { ProductActive: false } => "product_not_active",
+                { VariantActive: false } => "variant_not_active",
+                { PriceVnd: null or < CheckoutCalculator.MinSellablePriceVnd or > CheckoutCalculator.MaxSellablePriceVnd } => "price_not_sellable",
+                _ => ""
+            })
+            : new UnsellableVariant(id, null, "not_found"))
+            .Where(x => x.Reason.Length > 0).ToArray();
+
+    private static Error NotSellableError(string message, IReadOnlyList<Guid> variantIds, IReadOnlyDictionary<Guid, LockedOrderVariant> locked) =>
+        new("variant_not_sellable", message, ErrorType.BusinessRule, Data: new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["items"] = FindUnsellable(variantIds, locked)
+        });
+
+    private sealed record UnsellableVariant(Guid VariantId, string? Sku, string Reason);
+
     private static List<CheckoutLineInput>? BuildCheckoutLines(
         IReadOnlyList<AdminOrderLineInput> requested,
-        IReadOnlyDictionary<Guid, LockedOrderVariant> locked)
+        IReadOnlyDictionary<Guid, LockedOrderVariant> locked,
+        IReadOnlyCollection<OrderLineItem>? orderedLines = null)
     {
+        // BR-PRC-03: lines already on the order keep their agreed price; only new lines use the catalog price.
+        // Sending an overridden line without unitPriceVnd removes the override, so that line is priced afresh.
+        var ordered = (orderedLines ?? []).ToDictionary(x => x.VariantId);
         var result = new List<CheckoutLineInput>(requested.Count);
         foreach (var line in requested)
         {
             if (!locked.TryGetValue(line.VariantId, out var variant))
                 return null;
+            var agreedOverride = IsAgreedOverride(line, orderedLines ?? []);
+            var orderedPrice = ordered.TryGetValue(line.VariantId, out var existing)
+                && (line.UnitPriceVnd is not null || existing.PriceSource != OrderPriceSource.Override)
+                ? new OrderedLinePrice(existing.ListPriceVnd, existing.UnitPriceVnd, existing.PriceSource, existing.PriceOverrideReason)
+                : null;
             result.Add(new(
                 variant.VariantId,
                 variant.ProductId,
@@ -1312,8 +1374,9 @@ public sealed class AdminOrderCommandHandlers(
                 variant.IsUniquePiece,
                 variant.Available,
                 line.Quantity,
-                line.UnitPriceVnd,
-                line.PriceOverrideReason));
+                agreedOverride ? null : line.UnitPriceVnd,
+                agreedOverride ? null : line.PriceOverrideReason,
+                orderedPrice));
         }
         return result;
     }

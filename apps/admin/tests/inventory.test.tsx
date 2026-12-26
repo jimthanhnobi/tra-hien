@@ -29,7 +29,8 @@ import {
   parseCountedQty,
   resolvePostIdempotencyKey,
   stocktakeDelta,
-  validateMovementDateRange
+  validateMovementDateRange,
+  writeUnsettled
 } from "../src/lib/inventory-forms";
 
 const NativeRequest = globalThis.Request;
@@ -76,9 +77,12 @@ test("P1-13-U01 derives all inventory capabilities strictly from permissions nev
   assert.equal(ownerNoCosts.canApproveStocktake, true);
   assert.equal(ownerNoCosts.canOpenImport, true);
   assert.equal(ownerNoCosts.canReadCosts, false);
+  assert.equal(ownerNoCosts.canCorrectCosts, false);
 
   const costsOnly = inventoryPermissions(["inventory.read", "costs.read"]);
   assert.equal(costsOnly.canReadCosts, true);
+  assert.equal(costsOnly.canCorrectCosts, false);
+  assert.equal(inventoryPermissions(["inventory.read", "inventory.approve", "costs.read"]).canCorrectCosts, true);
   assert.equal(costsOnly.canWrite, false);
 });
 
@@ -416,4 +420,17 @@ test("P1-13-U10 validates movement VN date ranges and blocks invalid UUIDs befor
   await assert.rejects(api.getStocktake("not-a-uuid"), ApiError);
   await assert.rejects(api.countStocktakeLine(docId, "bad", version, 1), ApiError);
   assert.equal(fetched, 0);
+});
+
+test("an unanswered write stays unsettled until the operation itself answers", () => {
+  const lost = new TypeError("Failed to fetch");
+  assert.equal(writeUnsettled(lost, false), true);
+  assert.equal(writeUnsettled(new ApiError(502, {}), false), true);
+  assert.equal(writeUnsettled(new ApiError(409, { code: "out_of_stock" }), false), false);
+  assert.equal(writeUnsettled(new ApiError(409, { code: "out_of_stock" }), true), false);
+  for (const status of [401, 403, 429]) {
+    assert.equal(writeUnsettled(new ApiError(status, {}), false), false);
+    assert.equal(writeUnsettled(new ApiError(status, {}), true), true);
+  }
+  assert.equal(writeUnsettled(new ApiError(400, { code: "csrf_invalid" }), true), true);
 });

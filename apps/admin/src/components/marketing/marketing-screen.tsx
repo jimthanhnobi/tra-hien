@@ -17,8 +17,10 @@ import {
   type TrackingChannel,
   type TrackingLinkFormValues,
   type TrackingLinkPage,
-  type TrackingLinkView
+  type TrackingLinkView,
+  vnLocalToUtcIso
 } from "../../lib/marketing-api";
+import { toVnDateTimeLocal } from "../../lib/inventory-forms";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -73,21 +75,13 @@ function emptyForm(): TrackingLinkFormValues {
   };
 }
 
-function toDatetimeLocalValue(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 function formFromLink(link: TrackingLinkView): TrackingLinkFormValues {
   return {
     targetPath: link.targetPath,
     channel: link.channel ?? "",
     label: link.label ?? "",
     code: link.code,
-    expiresAt: toDatetimeLocalValue(link.expiresAt)
+    expiresAt: toVnDateTimeLocal(link.expiresAt)
   };
 }
 
@@ -189,7 +183,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         channel: (values.channel.trim() || null) as TrackingChannel | null,
         label: values.label.trim() || null,
         code: values.code.trim() || null,
-        expiresAt: values.expiresAt.trim() ? new Date(values.expiresAt.trim()).toISOString() : null
+        expiresAt: vnLocalToUtcIso(values.expiresAt)
       }),
     onSuccess: async (created) => {
       setEditorOpen(false);
@@ -205,7 +199,7 @@ export function MarketingScreen({ user }: { user: Auth["user"] }) {
         targetPath: values.targetPath.trim(),
         channel: (values.channel.trim() || null) as TrackingChannel | null,
         label: values.label.trim() || null,
-        expiresAt: values.expiresAt.trim() ? new Date(values.expiresAt.trim()).toISOString() : null
+        expiresAt: vnLocalToUtcIso(values.expiresAt)
       }),
     onSuccess: async (updated) => {
       setEditorOpen(false);

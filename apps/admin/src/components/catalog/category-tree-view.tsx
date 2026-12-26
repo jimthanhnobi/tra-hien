@@ -76,7 +76,8 @@ interface CategoryNodeMeta {
   readonly row: CatalogRow;
   readonly depth: 1 | 2 | 3;
   readonly breadcrumb: string;
-  readonly rootName: string;
+  /** Names from the root category down to this one. */
+  readonly path: readonly string[];
 }
 
 interface VisibleDirectoryItem {
@@ -232,25 +233,21 @@ function collectBranchIds(nodes: readonly CategoryTreeNode[], acc: string[] = []
 function buildNodeMetaMap(roots: readonly CategoryTreeNode[]): Map<string, CategoryNodeMeta> {
   const map = new Map<string, CategoryNodeMeta>();
 
-  const walk = (
-    node: CategoryTreeNode,
-    path: readonly string[],
-    rootName: string
-  ) => {
+  const walk = (node: CategoryTreeNode, path: readonly string[]) => {
     const nextPath = [...path, node.row.name];
     map.set(node.row.id, {
       row: node.row,
       depth: node.depth,
       breadcrumb: nextPath.join(" › "),
-      rootName
+      path: nextPath
     });
     for (const child of node.children) {
-      walk(child, nextPath, rootName);
+      walk(child, nextPath);
     }
   };
 
   for (const root of roots) {
-    walk(root, [], root.row.name);
+    walk(root, []);
   }
 
   return map;
@@ -314,39 +311,16 @@ function applyExpandedOverrides(
   return changed ? next : ids;
 }
 
-function matchProductTypeForRoot(
-  types: readonly TypeRow[],
-  rootName: string
-): TypeRow | null {
-  if (types.length === 0) return null;
-  const normalizedRoot = normalizeSearchText(rootName);
-
-  if (normalizedRoot) {
-    const exact = types.find(
-      (item) => normalizeSearchText(item.name) === normalizedRoot
-    );
-    if (exact) return exact;
-
-    const contains = types.find((item) => {
-      const normalizedType = normalizeSearchText(item.name);
-      return (
-        normalizedType.includes(normalizedRoot) ||
-        normalizedRoot.includes(normalizedType)
-      );
-    });
-    if (contains) return contains;
-
-    const rootTokens = normalizedRoot.split(/\s+/).filter((token) => token.length >= 2);
-    if (rootTokens.length > 0) {
-      const tokenMatch = types.find((item) => {
-        const typeTokens = normalizeSearchText(item.name).split(/\s+/);
-        return rootTokens.some((token) => typeTokens.includes(token));
-      });
-      if (tokenMatch) return tokenMatch;
-    }
+/**
+ * Categories and product types are not linked in the data, so only an equal name counts:
+ * the category's own name first, then its parents'. A looser match shows another type's attributes.
+ */
+export function matchProductType(types: readonly TypeRow[], path: readonly string[]): TypeRow | null {
+  for (const name of [...path].reverse()) {
+    const match = types.find((item) => normalizeSearchText(item.name) === normalizeSearchText(name));
+    if (match) return match;
   }
-
-  return types.find((item) => item.isActive) ?? types[0] ?? null;
+  return null;
 }
 
 function formatAttributeDataType(attribute: AttributeRow): string {
@@ -522,7 +496,7 @@ const CategoryDirectoryRow = memo(function CategoryDirectoryRow({
                     onEdit(row.id);
                   }}
                   className={cn(
-                    "block max-w-full truncate text-left leading-5 transition-colors hover:text-[var(--primary)]",
+                    "block max-w-full truncate text-left leading-5 transition-colors hover:text-[var(--primary-hover)]",
                     nameClass
                   )}
                 >
@@ -553,7 +527,7 @@ const CategoryDirectoryRow = memo(function CategoryDirectoryRow({
                   event.stopPropagation();
                   onToggleNode(row.id);
                 }}
-                className="inline-flex shrink-0 items-center text-xs font-medium text-[var(--muted)] tabular-nums transition-colors hover:text-[var(--primary)] disabled:cursor-default disabled:hover:text-[var(--muted)]"
+                className="inline-flex shrink-0 items-center text-xs font-medium text-[var(--muted)] tabular-nums transition-colors hover:text-[var(--primary-hover)] disabled:cursor-default disabled:hover:text-[var(--muted)]"
               >
                 {descendantCount} con
               </button>
@@ -580,7 +554,7 @@ const CategoryDirectoryRow = memo(function CategoryDirectoryRow({
               event.stopPropagation();
               onAddChild(row);
             }}
-            className="inline-flex h-7 items-center gap-0.5 rounded-[7px] border border-transparent px-1.5 text-[11.5px] font-medium text-[var(--primary-ink)] transition-colors hover:border-[var(--primary-border)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)]"
+            className="inline-flex h-7 items-center gap-0.5 rounded-[7px] border border-transparent px-1.5 text-[11.5px] font-medium text-[var(--primary-ink)] transition-colors hover:border-[var(--primary-border)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary-hover)]"
           >
             <Plus size={13} aria-hidden="true" />
             <span className="hidden sm:inline">Con</span>
@@ -633,42 +607,38 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
 
   const typesQuery = useQuery({
     queryKey: ["catalog", "hub-types-preview"],
-    queryFn: ({ signal }) => api.references({ kind: "types" }, { page: 1, pageSize: 50 }, signal),
+    queryFn: ({ signal }) => api.allReferences({ kind: "types" }, signal),
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
     refetchOnWindowFocus: false
   });
 
   const types = useMemo(
-    () => (typesQuery.data?.items ?? []) as TypeRow[],
-    [typesQuery.data?.items]
+    () => (typesQuery.data ?? []) as TypeRow[],
+    [typesQuery.data]
   );
 
   const matchedType = useMemo(
-    () => matchProductTypeForRoot(types, selectedMeta?.rootName ?? ""),
-    [types, selectedMeta?.rootName]
+    () => matchProductType(types, selectedMeta?.path ?? []),
+    [types, selectedMeta?.path]
   );
 
   const attrsQuery = useQuery({
     queryKey: ["catalog", "hub-type-attrs", matchedType?.id ?? ""],
     enabled: Boolean(matchedType?.id),
     queryFn: ({ signal }) =>
-      api.references(
-        { kind: "attributes", typeId: matchedType!.id },
-        { page: 1, pageSize: 20 },
-        signal
-      ),
+      api.allReferences({ kind: "attributes", typeId: matchedType!.id }, signal),
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
     refetchOnWindowFocus: false
   });
 
   const allAttributes = useMemo(() => {
-    const items = (attrsQuery.data?.items ?? []) as AttributeRow[];
+    const items = (attrsQuery.data ?? []) as AttributeRow[];
     return [...items].sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
-  }, [attrsQuery.data?.items]);
+  }, [attrsQuery.data]);
 
-  const totalAttributes = Number(attrsQuery.data?.totalItems ?? allAttributes.length);
+  const totalAttributes = allAttributes.length;
   const previewAttributes = allAttributes.slice(0, 5);
   const selectedRow = selectedMeta?.row ?? null;
 
@@ -795,7 +765,9 @@ const CategoryContextAttributesCard = memo(function CategoryContextAttributesCar
           </p>
         ) : !matchedType ? (
           <p className="text-[12.5px] text-[var(--muted)]">
-            Chưa có loại sản phẩm nào. Tạo mới tại mục{" "}
+            {types.length === 0
+              ? "Chưa có loại sản phẩm nào. Tạo mới tại mục"
+              : "Chưa có loại sản phẩm nào trùng tên với danh mục này. Xem tất cả tại mục"}{" "}
             <Link href="/catalog/product-types" className="font-medium text-[var(--primary)] hover:underline">
               Loại SP & Thuộc tính
             </Link>
@@ -913,7 +885,7 @@ const EditorialHealthCard = memo(function EditorialHealthCard({
 
   const materialsQuery = useQuery({
     queryKey: ["catalog", "hub-editorial-materials"],
-    queryFn: ({ signal }) => api.list("materials", { page: 1, pageSize: 20 }, signal),
+    queryFn: ({ signal }) => api.listAll("materials", signal),
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false
@@ -921,15 +893,15 @@ const EditorialHealthCard = memo(function EditorialHealthCard({
 
   const artisansQuery = useQuery({
     queryKey: ["catalog", "hub-editorial-artisans"],
-    queryFn: ({ signal }) => api.list("artisans", { page: 1, pageSize: 20 }, signal),
+    queryFn: ({ signal }) => api.listAll("artisans", signal),
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
 
   const { items, warningCount, totalCount } = useMemo(() => {
-    const materialItems = materialsQuery.data?.items ?? [];
-    const artisanItems = artisansQuery.data?.items ?? [];
+    const materialItems = materialsQuery.data ?? [];
+    const artisanItems = artisansQuery.data ?? [];
 
     const combined: EditorialHealthItem[] = [
       ...materialItems.map((row) => {
@@ -987,14 +959,10 @@ const EditorialHealthCard = memo(function EditorialHealthCard({
     });
 
     const warnings = combined.filter((item) => item.needsAttention).length;
-    const total =
-      Number(materialsQuery.data?.totalItems ?? materialItems.length) +
-      Number(artisansQuery.data?.totalItems ?? artisanItems.length);
-
     return {
       items: combined.slice(0, 4),
       warningCount: warnings,
-      totalCount: total
+      totalCount: combined.length
     };
   }, [materialsQuery.data, artisansQuery.data]);
 
@@ -1002,10 +970,8 @@ const EditorialHealthCard = memo(function EditorialHealthCard({
     (materialsQuery.isPending && !materialsQuery.data) ||
     (artisansQuery.isPending && !artisansQuery.data);
   const failed =
-    materialsQuery.isError &&
-    artisansQuery.isError &&
-    !materialsQuery.data &&
-    !artisansQuery.data;
+    (materialsQuery.isError && !materialsQuery.data) ||
+    (artisansQuery.isError && !artisansQuery.data);
 
   return (
     <SectionCard

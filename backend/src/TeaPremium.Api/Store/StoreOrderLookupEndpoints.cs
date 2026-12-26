@@ -64,7 +64,7 @@ public static class StoreOrderLookupEndpoints
             {
                 if (result.Error.Type == ErrorType.NotFound)
                 {
-                    throttle.RecordFailure(ResolveClientIp(http));
+                    throttle.RecordFailure(ClientAddressKey.From(http));
                 }
 
                 return result.Error.ToProblem(http);
@@ -107,7 +107,7 @@ public static class StoreOrderLookupEndpoints
             {
                 if (result.Error.Type == ErrorType.NotFound)
                 {
-                    throttle.RecordFailure(ResolveClientIp(http));
+                    throttle.RecordFailure(ClientAddressKey.From(http));
                 }
 
                 return result.Error.ToProblem(http);
@@ -143,7 +143,7 @@ public static class StoreOrderLookupEndpoints
     {
         var http = context.HttpContext;
         var throttle = http.RequestServices.GetRequiredService<IPublicOrderLookupThrottle>();
-        var decision = throttle.CheckAccess(ResolveClientIp(http));
+        var decision = throttle.CheckAccess(ClientAddressKey.From(http));
         if (!decision.IsAllowed)
         {
             http.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
@@ -151,17 +151,6 @@ public static class StoreOrderLookupEndpoints
         }
 
         return await next(context);
-    }
-
-    private static string ResolveClientIp(HttpContext http)
-    {
-        var ip = http.Connection.RemoteIpAddress;
-        if (ip is null)
-        {
-            return "unknown";
-        }
-
-        return ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4().ToString() : ip.ToString();
     }
 
     private static RouteHandlerBuilder RequireJsonContentType(this RouteHandlerBuilder route) =>

@@ -239,6 +239,7 @@ const PRODUCT_CARDS = [
 
 const carts = new Map<string, CartLine[]>();
 const orders = new Map<string, OrderRecord>();
+const orderReceipts = new Map<string, unknown>();
 const CONSENT_CHANNELS = ["zalo_personal", "email", "sms", "zalo_oa"] as const;
 const CONSENT_PURPOSES = ["marketing_new_products", "marketing_promotions"] as const;
 
@@ -278,9 +279,10 @@ const sessions = new Map<
     profile: {
       accountId: string;
       customerId: string;
-      customerCode: string;
+      customerCode: string | null;
       phoneE164: string;
-      fullName: string;
+      fullName: string | null;
+      profileLocked: boolean;
       email: string | null;
       emailVerifiedAt: string | null;
       phoneVerifiedAt: string | null;
@@ -366,7 +368,13 @@ const seoState = {
   topicFourProducts: false,
   soldUniqueLifecycleArchived: false,
   dynamicRedirects: {} as Record<string, string>,
-  redirectLookups: {} as Record<string, number>
+  redirectLookups: {} as Record<string, number>,
+  // Store reads whose URL contains one of these texts answer 503.
+  outages: [] as string[],
+  // The next store read whose URL matches one of these patterns answers 503, once per pattern.
+  failOnce: [] as string[],
+  embeddedCardPriceVnd: 3500000,
+  googleLoginEnabled: false
 };
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -490,7 +498,8 @@ function buildLookupView(o: OrderRecord) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-  const pathname = url.pathname;
+  // "<slug>-loi-mot-lan" answers like "<slug>", so a one-time failure never hits a page another spec opens.
+  const pathname = url.pathname.replace(/-loi-mot-lan$/, "");
   const method = (req.method ?? "GET").toUpperCase();
   const cookies = parseCookies(req.headers.cookie);
 
@@ -650,6 +659,15 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.soldUniqueLifecycleArchived === "boolean") {
       seoState.soldUniqueLifecycleArchived = body.soldUniqueLifecycleArchived;
     }
+    // Add or remove one text at a time, because spec files run in parallel.
+    if (Array.isArray(body.startOutages)) seoState.outages.push(...body.startOutages.map(String));
+    if (Array.isArray(body.endOutages)) {
+      const ended = body.endOutages.map(String);
+      seoState.outages = seoState.outages.filter((text) => !ended.includes(text));
+    }
+    if (typeof body.failOnce === "string") seoState.failOnce.push(body.failOnce);
+    if (typeof body.googleLoginEnabled === "boolean") seoState.googleLoginEnabled = body.googleLoginEnabled;
+    if (typeof body.embeddedCardPriceVnd === "number") seoState.embeddedCardPriceVnd = body.embeddedCardPriceVnd;
     if (body.resetRedirectLookups === true) seoState.redirectLookups = {};
     if (body.setDynamicRedirect && typeof body.setDynamicRedirect === "object") {
       const { source, target } = body.setDynamicRedirect as { source?: unknown; target?: unknown };
@@ -667,6 +685,18 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/__test/redirect-stats" && method === "GET") {
     sendJson(res, 200, { lookups: { ...seoState.redirectLookups } });
+    return;
+  }
+
+  const failOnceIndex = seoState.failOnce.findIndex((pattern) => new RegExp(pattern).test(req.url ?? ""));
+  if (method === "GET" && failOnceIndex >= 0) {
+    seoState.failOnce.splice(failOnceIndex, 1);
+    sendJson(res, 503, { code: "service_unavailable", status: 503 });
+    return;
+  }
+
+  if (method === "GET" && seoState.outages.some((text) => decodeURIComponent(req.url ?? "").includes(text))) {
+    sendJson(res, 503, { code: "service_unavailable", status: 503 });
     return;
   }
 
@@ -718,7 +748,8 @@ const server = http.createServer(async (req, res) => {
       returnsWindowDays: 7,
       marketing: {
         attributionRequiresCookieConsent: seoState.attributionRequiresCookieConsent
-      }
+      },
+      googleLoginEnabled: seoState.googleLoginEnabled
     });
     return;
   }
@@ -1108,7 +1139,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith("/api/v1/store/reviews/request/") && method === "GET") {
     const token = decodeURIComponent(pathname.slice("/api/v1/store/reviews/request/".length));
-    if (token === "ValidReviewTok-CaseSensitive-1") {
+    if (token === "ValidReviewTok-CaseSensitive-1" || token === "OutageReviewTok-1") {
       sendJson(res, 200, {
         orderLineId: "00000000-0000-7000-8000-00000000ol01",
         orderCode: "TP261201RV01",
@@ -1341,7 +1372,9 @@ const server = http.createServer(async (req, res) => {
       collections: [],
       attributes: [],
       images: [
-        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } }
+        { isCover: true, variantId: null, image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Kiểm Chứng Cache", width: 800, height: 600 } },
+        { isCover: false, variantId: null, image: { url: `${imgBase}/teapot-2.webp`, alt: "Ấm Kiểm Chứng Cache nhìn nghiêng", width: 800, height: 600 } },
+        { isCover: false, variantId: null, image: { url: `${imgBase}/teapot-3.webp`, alt: "Ấm Kiểm Chứng Cache nhìn từ trên", width: 800, height: 600 } }
       ],
       variants: [
         {
@@ -1505,6 +1538,23 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith("/api/v1/store/products/")) {
     sendJson(res, 404, { code: "not_found", status: 404 });
+    return;
+  }
+
+  // Empty categories for the outage tests: opened before the outage, not opened, and one whose product read fails.
+  if (/^\/api\/v1\/store\/categories\/gian-doan-(da-mo|chua-mo)$|^\/api\/v1\/store\/categories\/hang-tam-loi$/.test(pathname)) {
+    sendJson(res, 200, {
+      slug: pathname.split("/").pop(),
+      name: "Danh mục thử gián đoạn",
+      summary: null,
+      descriptionHtml: null,
+      bodyHtml: null,
+      image: null,
+      kind: null,
+      ancestors: [],
+      relatedArticles: [],
+      seo: { title: null, description: null, indexable: seoState.siteIndexable }
+    });
     return;
   }
 
@@ -1681,7 +1731,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === "/api/v1/store/articles") {
-    const categoryParam = url.searchParams.get("category");
+    const categoryParam = url.searchParams.get("category")?.replace(/-loi-mot-lan$/, "") ?? null;
     const sampleArticle = {
       slug: "cach-khai-am-tu-sa",
       title: "Cách khai ấm tử sa đúng chuẩn cho người mới",
@@ -1733,6 +1783,42 @@ const server = http.createServer(async (req, res) => {
       pageSize: 12,
       totalItems: 1,
       category: null
+    });
+    return;
+  }
+
+  if (pathname === "/api/v1/store/articles/gia-trong-the-nhung") {
+    sendJson(res, 200, {
+      article: {
+        slug: "gia-trong-the-nhung",
+        title: "Bài có thẻ sản phẩm",
+        excerpt: null,
+        publishedAt: "2026-12-01T08:00:00Z",
+        category: null,
+        author: { name: "Minh Trà", slug: "minh-tra" }
+      },
+      coverUrl: null,
+      coverAlt: null,
+      ogUrl: null,
+      canonicalUrl: null,
+      seoTitle: null,
+      seoDescription: null,
+      robotsNoindex: true,
+      indexable: false,
+      updatedAt: "2026-12-02T08:00:00Z",
+      parts: [{ html: null, productId: "22222222-2222-4222-8222-222222222201" }],
+      embeddedProducts: [
+        {
+          productId: "22222222-2222-4222-8222-222222222201",
+          slug: "am-van-lo-chu-ne",
+          name: "Ấm Văn Lộ Chu Nê",
+          subtitle: null,
+          price: { effectivePriceVnd: seoState.embeddedCardPriceVnd, originalPriceVnd: null },
+          availability: "in_stock",
+          lowStock: false,
+          cover: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm Văn Lộ Chu Nê", width: 640, height: 480 }
+        }
+      ]
     });
     return;
   }
@@ -1938,6 +2024,16 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { code: "validation_failed", detail: "Missing Idempotency-Key", status: 400 });
       return;
     }
+    // Like the real API: a known key repeats its answer, replay-only never creates an order.
+    const receipt = orderReceipts.get(idemKey);
+    if (receipt) {
+      sendJson(res, 201, receipt);
+      return;
+    }
+    if (req.headers["idempotency-mode"] === "replay-only") {
+      sendJson(res, 409, { code: "idempotency_reconciliation_required", status: 409 });
+      return;
+    }
     const body = await readJsonBody(req);
     const cart = buildCartResponse(cartId);
     const baseShipping = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
@@ -2032,13 +2128,9 @@ const server = http.createServer(async (req, res) => {
     });
     carts.delete(cartId);
 
-    sendJson(res, 201, {
-      orderCode,
-      status: "pending",
-      totalVnd: serverTotal,
-      paymentMethod,
-      paymentInstructions
-    });
+    const created = { orderCode, status: "pending", totalVnd: serverTotal, paymentMethod, paymentInstructions };
+    orderReceipts.set(idemKey, created);
+    sendJson(res, 201, created);
     return;
   }
 
@@ -2073,7 +2165,9 @@ const server = http.createServer(async (req, res) => {
     const body = await readJsonBody(req);
     const phone = String(body.phone ?? "");
     const password = String(body.password ?? "");
-    if (!phone.includes("912345678") || password !== "Secret1234") {
+    // 0912345678: tự tạo hồ sơ, chưa xác minh · 0912345679: đã xác minh · 0912345670: số đã có hồ sơ, chưa xác minh.
+    const suffix = /91234567([890])$/.exec(phone)?.[1];
+    if (!suffix || password !== "Secret1234") {
       sendJson(res, 401, { code: "invalid_credentials", status: 401 });
       return;
     }
@@ -2082,13 +2176,14 @@ const server = http.createServer(async (req, res) => {
       profile: {
         accountId: "22222222-2222-4222-8222-222222222201",
         customerId: "33333333-3333-4333-8333-333333333301",
-        customerCode: "KH-0001",
-        phoneE164: "+84912345678",
-        fullName: "Nguyễn Minh Trà",
+        customerCode: suffix === "0" ? null : "KH-0001",
+        phoneE164: `+8491234567${suffix}`,
+        fullName: suffix === "0" ? null : "Nguyễn Minh Trà",
+        profileLocked: suffix === "0",
         email: "minhtra@example.com",
         emailVerifiedAt: null,
-        phoneVerifiedAt: null,
-        historyUnlockedAt: null,
+        phoneVerifiedAt: suffix === "9" ? "2026-12-02T00:00:00Z" : null,
+        historyUnlockedAt: suffix === "9" ? "2026-12-02T00:00:00Z" : null,
         hasPassword: true,
         linkedProviders: [],
         createdAt: "2026-12-01T00:00:00Z",
@@ -2137,7 +2232,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === "/api/v1/account/profile" && method === "PATCH") {
       const body = await readJsonBody(req);
-      session.profile.fullName = String(body.fullName ?? session.profile.fullName);
+      if (session.profile.profileLocked && "fullName" in body) {
+        sendJson(res, 403, { code: "phone_verification_required", status: 403 });
+        return;
+      }
+      if (typeof body.fullName === "string") session.profile.fullName = body.fullName;
       session.profile.email = typeof body.email === "string" ? body.email : null;
       sendJson(res, 200, session.profile);
       return;
@@ -2189,6 +2288,43 @@ const server = http.createServer(async (req, res) => {
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
       sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return;
+    }
+    const accountOrder = /^\/api\/v1\/account\/orders\/([^/]+)(\/cancel)?$/.exec(pathname);
+    if (accountOrder && method === (accountOrder[2] ? "POST" : "GET")) {
+      const o = orders.get(decodeURIComponent(accountOrder[1]));
+      if (!o) {
+        sendJson(res, 404, { code: "not_found", status: 404 });
+        return;
+      }
+      if (accountOrder[2]) {
+        if (!o.canCancel) {
+          sendJson(res, 409, { code: "invalid_status_transition", status: 409 });
+          return;
+        }
+        o.status = "cancelled";
+        o.statusLabel = "Đã hủy";
+        o.canCancel = false;
+      }
+      sendJson(res, 200, {
+        ...buildLookupView(o),
+        contactName: o.contactName,
+        contactPhone: o.contactPhone,
+        shipping: {
+          receiverName: o.receiverName,
+          receiverPhone: o.receiverPhone,
+          provinceName: o.provinceName,
+          wardName: o.wardName,
+          addressLine: "88 Phố Huế"
+        }
+      });
+      return;
+    }
+    if (
+      (pathname === "/api/v1/account/referral" && !session.profile.historyUnlockedAt) ||
+      (pathname === "/api/v1/account/consents" && session.profile.profileLocked)
+    ) {
+      sendJson(res, 403, { code: "phone_verification_required", status: 403 });
       return;
     }
     if (pathname === "/api/v1/account/referral" && method === "GET") {

@@ -103,7 +103,9 @@ public sealed class EfMediaWorkflow(AppDbContext db, IMediaStorage storage, IMed
         if (query.Purpose == "evidence" && !query.Actor.Has("returns.write")) return Denied<MediaPage>();
         var assets = db.Set<MediaAsset>().AsNoTracking().Where(x => x.Purpose != "evidence"
             || query.Actor.Has("returns.write") && x.CreatedBy == query.Actor.Id);
-        if (query.Purpose is not null) assets = assets.Where(x => x.Purpose == query.Purpose);
+        assets = query.Purpose is not null
+            ? assets.Where(x => x.Purpose == query.Purpose)
+            : assets.Where(x => x.Purpose != "review"); // Customer photos are not selectable for shop content.
         // Search public ALT/key only, never the original upload filename.
         if (!string.IsNullOrEmpty(query.Q)) assets = assets.Where(x => x.DefaultAlt != null && x.DefaultAlt.Contains(query.Q)
             || x.Purpose != "evidence" && x.StorageKey.Contains(query.Q));

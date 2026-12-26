@@ -198,12 +198,14 @@ function ShipmentCard({
 
   const allowed: EventStatus[] =
     shipment.status === "failed"
-      ? ["returned"]
-      : shipment.status === "created"
-        ? ["picked_up", "in_transit", "delivered", "failed"]
-        : shipment.status === "in_transit" || shipment.status === "picked_up"
-          ? ["in_transit", "delivered", "failed"]
-          : [];
+      ? ["returned", "lost"]
+      : shipment.status === "lost"
+        ? ["returned"]
+        : shipment.status === "created"
+          ? ["picked_up", "in_transit", "delivered", "failed"]
+          : shipment.status === "in_transit" || shipment.status === "picked_up"
+            ? ["in_transit", "delivered", "failed"]
+            : [];
 
   const canProgress =
     writable &&
@@ -611,7 +613,9 @@ function ShipmentProgressForm({
       submit={
         status === "returned"
           ? "Xác nhận hàng đã về kho"
-          : "Lưu trạng thái vận đơn"
+          : status === "lost"
+            ? "Ghi nhận mất hàng"
+            : "Lưu trạng thái vận đơn"
       }
       successMessage="Đã cập nhật trạng thái vận đơn."
       onReconcile={refresh}
@@ -620,7 +624,7 @@ function ShipmentProgressForm({
         void refresh().catch(() => {});
         onClose();
       }}
-      danger={status === "failed"}
+      danger={status === "failed" || status === "lost"}
       footerExtra={
         <Button type="button" variant="outline" size="md" onClick={onClose}>
           Đóng
@@ -676,12 +680,22 @@ function ShipmentProgressForm({
               />
             )}
           </div>
+          {status === "lost" && (
+            <Alert tone="warn">
+              Dùng khi đơn vị vận chuyển làm mất cả kiện. Hàng không nhập lại kho, giá vốn của kiện
+              được tính vào chi phí. Nếu sau này tìm thấy, ghi “Đã nhận hàng hoàn” để nhập lại kho.
+            </Alert>
+          )}
           <Note
             label={
-              status === "failed" ? "Lý do giao thất bại" : "Ghi chú trạng thái"
+              status === "failed"
+                ? "Lý do giao thất bại"
+                : status === "lost"
+                  ? "Lý do mất hàng"
+                  : "Ghi chú trạng thái"
             }
             name="note"
-            required={status === "failed"}
+            required={status === "failed" || status === "lost"}
           />
         </>
       )}

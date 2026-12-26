@@ -1,4 +1,5 @@
 import { hasNavigationPermission, type NavigationPermission } from "../../lib/navigation";
+import { resolveStorePublicBaseUrl } from "../../lib/store-url";
 
 export const ADMIN_FEATURE_FLAGS = {
   // "Bán tại cửa hàng" (POS) is an unconfirmed design assumption absent from docs/spec/.
@@ -47,7 +48,7 @@ export interface ShellNavGroup {
   readonly items: readonly ShellNavItem[];
 }
 
-const STOREFRONT_URL = process.env.NEXT_PUBLIC_STORE_URL || "/";
+const STOREFRONT_URL = resolveStorePublicBaseUrl();
 
 export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
   {
@@ -233,7 +234,7 @@ export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
         id: "settings",
         label: "Cài đặt",
         icon: "settings",
-        permission: ["settings.write", "staff.manage"],
+        permission: ["settings.write", "staff.manage", "audit.read"],
         keywords: ["cấu hình", "nhân viên", "phân quyền"],
         children: [
           {
@@ -251,6 +252,14 @@ export const SHELL_NAV_GROUPS: readonly ShellNavGroup[] = [
             permission: "staff.manage",
             activePrefixes: ["/staff"],
             keywords: ["tài khoản", "vai trò", "quyền"]
+          },
+          {
+            id: "settings-system-log",
+            label: "Nhật ký hệ thống",
+            href: "/system/audit",
+            permission: "audit.read",
+            activePrefixes: ["/system"],
+            keywords: ["audit", "nhật ký thao tác", "email lỗi", "telegram", "gửi lại", "thông báo"]
           }
         ]
       }

@@ -156,7 +156,7 @@ public sealed class OpenApiAccountContractTests
         var shipmentProps = schemas.GetProperty("AccountOrderShipmentView").GetProperty("properties");
         OpenApiContractFixture.AssertOpenApiEnum(shipmentProps.GetProperty("purpose"), "order", "replacement");
         OpenApiContractFixture.AssertOpenApiEnum(shipmentProps.GetProperty("status"),
-            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "cancelled");
+            "created", "picked_up", "in_transit", "delivered", "failed", "returned", "lost", "cancelled");
 
         // Zero secrets, zero costs, zero internal staff fields across all Account response DTOs
         foreach (var viewName in new[]

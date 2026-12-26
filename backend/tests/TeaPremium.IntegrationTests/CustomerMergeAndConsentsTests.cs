@@ -356,6 +356,31 @@ INSERT INTO crm.consents(id,customer_id,channel,purpose,status,source,evidence,c
         Assert.Equal("granted", merged.Consents.Single(c => c.Channel == "sms" && c.Purpose == "customer_care").Status);
     }
 
+    [Theory]
+    [InlineData("active", "do_not_contact", "do_not_contact")]
+    [InlineData("do_not_contact", "active", "do_not_contact")]
+    [InlineData("active", "active", "active")]
+    public async Task MergeKeepsTheStricterContactStatusAndTheEarlierPurchaseOfEitherProfile(
+        string targetStatus, string sourceStatus, string expectedStatus)
+    {
+        await using var h = await P009Harness.CreateAsync(fixture);
+        await h.LoginAsync();
+        var target = await CreateCustomerAsync(h, new { fullName = "Khách Giữ Lại", phone = "0901222331" });
+        var source = await CreateCustomerAsync(h, new { fullName = "Khách Bị Gộp", phone = "0901222332" });
+        await h.ExecuteAsync($"""
+UPDATE crm.customers SET contact_status = '{targetStatus}' WHERE id = '{target.Id}';
+UPDATE crm.customers SET contact_status = '{sourceStatus}', had_legacy_purchase = true WHERE id = '{source.Id}';
+""");
+
+        using var response = await h.MutateAsync(HttpMethod.Post, $"{CustomersRoot}/{target.Id}/merge", new { mergeCustomerId = source.Id });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var merged = (await response.Content.ReadFromJsonAsync<CustomerDetailView>(WebJson))!;
+        Assert.Equal(expectedStatus, merged.ContactStatus);
+        await using var db = h.OwnerContext();
+        Assert.True((await db.Set<Customer>().AsNoTracking().SingleAsync(x => x.Id == target.Id)).HadLegacyPurchase);
+    }
+
     [Fact]
     public async Task G17bRp20105MergeCustomersFlattensChainCIntoBIntoAHandlesReferrerSelfRefAndRejectsSelfErasedOrAlreadyMerged()
     {

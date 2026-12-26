@@ -8,6 +8,7 @@ using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Domain.Orders;
+using TeaPremium.Infrastructure.Marketing;
 using TeaPremium.Infrastructure.Persistence;
 using OrderRow = TeaPremium.Infrastructure.Persistence.Order;
 using ShipmentRow = TeaPremium.Infrastructure.Persistence.Shipment;
@@ -181,13 +182,7 @@ public sealed partial class NotificationDeliveryHandler(
         ReferralRewardDelivery reward,
         CancellationToken ct)
     {
-        var email = await db.Set<Customer>().AsNoTracking()
-            .Where(c => c.Id == reward.ReferrerCustomerId
-                && c.ContactStatus != "erased"
-                && c.MergedIntoCustomerId == null)
-            .Select(c => c.Email)
-            .SingleOrDefaultAsync(ct);
-
+        var email = await ReferralRewardRecipient.ReadEmailAsync(db, reward.ReferrerCustomerId, ct);
         return EmailSecurity.IsValidEmailAddress(email)
             && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
             ? email
@@ -222,27 +217,13 @@ public sealed partial class NotificationDeliveryHandler(
             options.StoreBaseUrl);
     }
 
-    // P5-07 / BR-SEO-90 / GAP-P5-11: resolve live contact_email for eligible delivered web order line (skip returned/erased/already reviewed).
+    // P5-07 / BR-SEO-90 / GAP-P5-11: resolve live contact_email for eligible delivered web order line (skip returned/reviewed lines and customers who are not contactable).
     private async Task<string?> ResolveReviewRequestEmailAsync(
         NotificationDeliveryPayload delivery,
         ReviewRequestDelivery request,
         CancellationToken ct)
     {
-        var email = await (
-            from ol in db.Set<OrderLine>().AsNoTracking()
-            join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
-            join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
-            where ol.Id == request.OrderLineId
-                && o.Id == request.OrderId
-                && o.Origin == OrderOrigin.Web
-                && !o.IsBackfilled
-                && o.Status == OrderStatus.Delivered
-                && ol.ReturnedQuantity < ol.Quantity
-                && c.ContactStatus != "erased"
-                && c.MergedIntoCustomerId == null
-                && !db.Set<ProductReview>().AsNoTracking().Any(r => r.OrderLineId == ol.Id)
-            select o.ContactEmail)
-            .SingleOrDefaultAsync(ct);
+        var email = await EligibleReviewLines(request).Select(x => x.ContactEmail).FirstOrDefaultAsync(ct);
 
         return EmailSecurity.IsValidEmailAddress(email)
             && NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(email!)) == delivery.RecipientHash
@@ -250,22 +231,54 @@ public sealed partial class NotificationDeliveryHandler(
             : null;
     }
 
+    private sealed class EligibleReviewLine
+    {
+        public Guid Id { get; init; }
+        public string OrderCode { get; init; } = "";
+        public string ProductName { get; init; } = "";
+        public string? ContactEmail { get; init; }
+    }
+
+    private IQueryable<EligibleReviewLine> EligibleReviewLines(ReviewRequestDelivery request)
+    {
+        var lineIds = request.Items.Select(x => x.OrderLineId).ToArray();
+        return from ol in db.Set<OrderLine>().AsNoTracking()
+               join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
+               join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
+               where lineIds.Contains(ol.Id)
+                   && o.Id == request.OrderId
+                   && o.Origin == OrderOrigin.Web
+                   && !o.IsBackfilled
+                   && o.Status == OrderStatus.Delivered
+                   && ol.ReturnedQuantity < ol.Quantity
+                   && c.ContactStatus == "active"
+                   && c.MergedIntoCustomerId == null
+                   && !db.Set<ProductReview>().AsNoTracking().Any(r => r.OrderLineId == ol.Id)
+               select new EligibleReviewLine
+               {
+                   Id = ol.Id,
+                   OrderCode = o.Code,
+                   ProductName = ol.ProductName,
+                   ContactEmail = o.ContactEmail
+               };
+    }
+
     private async Task<RenderedCustomerEmail> RenderReviewRequestEmailAsync(
         ReviewRequestDelivery request,
         CancellationToken ct)
     {
-        var row = await (
-            from ol in db.Set<OrderLine>().AsNoTracking()
-            join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
-            where ol.Id == request.OrderLineId && o.Id == request.OrderId
-            select new { o.Code, ol.ProductName })
-            .SingleOrDefaultAsync(ct)
-            ?? throw new NotificationDeliveryException("review_request_order_line_unavailable");
+        var rows = await EligibleReviewLines(request).ToDictionaryAsync(x => x.Id, ct);
+        if (rows.Count == 0)
+        {
+            throw new NotificationDeliveryException("review_request_order_line_unavailable");
+        }
 
         return NotificationTemplates.RenderReviewRequestCustomer(
-            row.Code,
-            row.ProductName,
-            request.ProtectedToken,
+            rows.Values.First().OrderCode,
+            request.Items
+                .Where(x => rows.ContainsKey(x.OrderLineId))
+                .Select(x => new ReviewInvitationProduct(rows[x.OrderLineId].ProductName, x.ProtectedToken))
+                .ToArray(),
             options.StoreBaseUrl);
     }
 
@@ -424,9 +437,53 @@ public interface IInventoryMismatchNotifier
     Task TryEnqueueAsync(AppDbContext db, Guid sourceMessageId, InventoryReconciliationAlertModel alert, CancellationToken cancellationToken);
 }
 
-public sealed class TechnicalAlertNotifier(NotificationOptions options, IClock clock)
-    : IOutboxDeadNotifier, IInventoryMismatchNotifier
+/// <summary>Alerts the shop about a background job that keeps failing, at most once a Vietnam day for each job.</summary>
+public interface IJobFailureNotifier
 {
+    /// <returns>False when no channel can carry the alert: Telegram is not configured or not enabled.</returns>
+    Task<bool> TryEnqueueAsync(AppDbContext db, string jobName, int failures, string failureKind, CancellationToken cancellationToken);
+}
+
+public sealed class TechnicalAlertNotifier(NotificationOptions options, IClock clock)
+    : IOutboxDeadNotifier, IInventoryMismatchNotifier, IJobFailureNotifier
+{
+    public async Task<bool> TryEnqueueAsync(AppDbContext db, string jobName, int failures, string failureKind, CancellationToken cancellationToken)
+    {
+        if (!options.IsTelegramConfigured) return false;
+        var telegram = await NotificationSettingsReader.ReadTelegramAsync(db, cancellationToken);
+        if (!telegram.IsEnabled) return false;
+
+        var now = clock.UtcNow;
+        var refId = NotificationContracts.JobFailureRefId(jobName, BusinessCalendar.ToVietnamDate(now));
+        var recipientHash = NotificationContracts.HashRecipient(telegram.ChatId!);
+        // The message id is fixed too, so a restart or a second instance finds the alert of the day already there.
+        if (await db.OutboxMessages.AsNoTracking().AnyAsync(x => x.Id == refId, cancellationToken)
+            || await db.NotificationLogs.AsNoTracking().AnyAsync(x => x.RefType == NotificationRefTypes.JobFailure
+                && x.RefId == refId && x.Status == "sent", cancellationToken))
+            return true;
+
+        var html = NotificationTemplates.RenderJobFailureShop(new JobFailureAlertModel(jobName, failures, failureKind));
+        db.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = refId,
+            Type = NotificationContracts.DeliveryMessageType,
+            Payload = NotificationDeliveryPayload.Serialize(new NotificationDeliveryPayload(
+                NotificationChannels.Telegram,
+                NotificationTemplateNames.JobFailureShop,
+                NotificationRefTypes.JobFailure,
+                refId,
+                recipientHash,
+                Subject: null,
+                TextBody: html,
+                HtmlBody: html)),
+            OccurredAt = now.UtcDateTime,
+            AvailableAt = now.UtcDateTime,
+            Attempts = 0,
+            Status = "pending"
+        });
+        return true;
+    }
+
     public async Task TryEnqueueAsync(AppDbContext db, OutboxMessage deadMessage, DateTime nowUtc, CancellationToken cancellationToken)
     {
         // Never enqueue a Telegram alert when NotificationDelivery itself turns dead (prevents infinite loop).

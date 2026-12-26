@@ -222,6 +222,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 768, height: 102
       await page.getByRole("button", { name: "Thu gọn thanh điều hướng" }).click();
       await expect(page.getByRole("link", { name: "Báo cáo", exact: true }).first()).toHaveAccessibleName("Báo cáo");
     } else {
+      await expect(page.getByRole("link", { name: "Xem website" })).toHaveAttribute("href", "https://tratamgiao.vn");
       await page.getByRole("button", { name: "Thu gọn thanh điều hướng" }).click();
       await expect(page.getByRole("link", { name: "Báo cáo", exact: true }).first()).toHaveAccessibleName("Báo cáo");
     }

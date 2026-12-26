@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
+using TeaPremium.Infrastructure.Diagnostics;
 using TeaPremium.Infrastructure.Notifications;
 using TeaPremium.Infrastructure.Persistence;
 
@@ -32,11 +33,11 @@ public sealed class OutboxBatchProcessor(
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             // A failed savepoint/transaction/commit cannot safely be retried in this scope.
             // Provider exceptions can contain SQL, parameters and payloads, so do not attach them.
-            throw new InvalidOperationException("Outbox transaction failed; retry state was not confirmed.");
+            throw new InvalidOperationException("Outbox transaction failed; retry state was not confirmed.").WithKindOf(exception);
         }
         finally
         {

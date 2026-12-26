@@ -257,5 +257,9 @@ public sealed class NotificationTemplateAndSecurityTests
         Assert.Contains(deadId.ToString("D"), deadHtml, StringComparison.Ordinal);
         Assert.Contains("handler_failed", deadHtml, StringComparison.Ordinal);
         Assert.Contains("https://admin.example.test/system/outbox", deadHtml, StringComparison.Ordinal);
+
+        var jobHtml = NotificationTemplates.RenderJobFailureShop(new JobFailureAlertModel("ExpireUnpaidOrders", 3, "DbUpdateException > PostgresException:23505"));
+        Assert.Contains("ExpireUnpaidOrders", jobHtml, StringComparison.Ordinal);
+        Assert.Contains("DbUpdateException &gt; PostgresException:23505", jobHtml, StringComparison.Ordinal);
     }
 }

@@ -262,6 +262,8 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
           replacementReturnedCostVnd: 50_000,
           damageMovementCostVnd: 100_000,
           adjustmentStocktakeNetCostVnd: 0,
+          lostShipmentNetCostVnd: 0,
+          costCorrectionNetVnd: 0,
           operatingExpensesVnd: 400_000
         },
         contributionMargin1Vnd: 7_500_000,
@@ -830,6 +832,7 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
   await expect(page.getByText(/Vận đơn chưa nhập chi phí vận chuyển/)).toBeVisible();
   await expect(page.getByText(/Cảnh báo bổ trợ \(G16\)/)).toBeVisible();
+  await expect(page.getByText(/chưa tính giá vốn của số hàng này/)).toBeVisible();
   await expect(page.getByRole("img", { name: /Biểu đồ thác Lãi \/ Lỗ/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /NP Lãi ròng/ })).toContainText("2.000.000 ₫");
 
@@ -958,6 +961,36 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(
     page.getByRole("tabpanel", { name: "Xuất dữ liệu doanh thu" }).getByRole("alert")
   ).toContainText("50.000 dòng");
+});
+
+test("month picker works by keyboard alone", async ({ page }) => {
+  await mockFinanceBackend(page, fullFinanceAuth);
+  await page.goto("/finance");
+  await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
+  await page.getByRole("button", { name: "Copy chi phí cố định tháng" }).click();
+  const copyModal = getModal(page, "Copy chi phí cố định sang tháng mới");
+  await pickMonth(copyModal, "Tháng nguồn (YYYY-MM)", "2026-10");
+  const trigger = copyModal.getByLabel("Tháng nguồn (YYYY-MM)");
+  // The closing picker hands the focus back a moment later; reopening before that would close it again.
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  const picker = page.locator('[data-ui-picker-content="true"]');
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: /Chọn nhanh năm/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await picker.getByRole("button", { name: "2026", exact: true }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(picker.getByRole("button", { name: "2025", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => picker.evaluate(node => node.contains(document.activeElement) && document.activeElement !== node)).toBe(true);
+  await picker.getByRole("button", { name: "Tháng 05/2025", exact: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
+  await expect(trigger).toContainText("Tháng 08/2025");
+  await expect(trigger).toBeFocused();
 });
 
 test("GAP-P4-07 finance.read only (without costs.read or finance.write) fires zero 403 cost requests while Cashflow/Customers/Export/Expenses read-only work", async ({ page }) => {

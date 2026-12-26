@@ -118,6 +118,11 @@ STORE_INTERNAL_SECRET=$internal
 # SMTP_PASSWORD=
 # SMTP_FROM_EMAIL=
 # SMTP_FROM_NAME=Trà Tâm Giao
+# Customers get order emails only for events after this moment. Write the time in UTC, ending in Z,
+# and keep it: moving it later stops the emails of earlier orders.
+# Notifications__CustomerEmailEnabledFromUtc=2030-01-31T00:00:00Z
+# Alerts for the shop and the operator (new orders, a scheduled job that keeps failing). Without it
+# nothing is sent. The chat id is a setting in Admin.
 # TELEGRAM_BOT_TOKEN=
 # Product media on Cloudflare R2, two buckets with separate credentials:
 # MediaStorage__Provider=R2
@@ -147,6 +152,7 @@ AWS_ACCESS_KEY_ID=CHANGE_ME
 AWS_SECRET_ACCESS_KEY=CHANGE_ME
 AWS_DEFAULT_REGION=auto
 AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
+# Without both lines nobody is told when the backup fails or the disk is nearly full:
 # TELEGRAM_BOT_TOKEN=
 # TELEGRAM_CHAT_ID=
 CONFIG
@@ -277,9 +283,27 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 CONFIG
+    cat > /etc/systemd/system/teapremium-disk-check.service <<CONFIG
+[Unit]
+Description=Report a nearly full disk
+After=network-online.target
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/usr/local/bin/teapremium-release disk-check
+CONFIG
+    cat > /etc/systemd/system/teapremium-disk-check.timer <<CONFIG
+[Unit]
+Description=Hourly TeaPremium disk check
+[Timer]
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target
+CONFIG
     systemctl daemon-reload
     /usr/local/sbin/teapremium-edge-firewall
-    systemctl enable --now teapremium-backup.timer
+    systemctl enable --now teapremium-backup.timer teapremium-disk-check.timer
 
     step 'Next'
     echo "1. Run 'tailscale up', then log in as $admin_user over Tailscale and run 'lock-ssh'."

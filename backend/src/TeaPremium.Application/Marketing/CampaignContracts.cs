@@ -139,7 +139,8 @@ public sealed record CampaignRecipientItemView(
     string? ZaloUrl,
     DateTimeOffset? SentAt,
     Guid? SentBy,
-    string? SkipReason);
+    string? SkipReason,
+    bool Contactable);
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CampaignRecipientPage(

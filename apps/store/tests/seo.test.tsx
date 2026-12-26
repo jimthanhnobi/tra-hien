@@ -68,7 +68,8 @@ const SAMPLE_SETTINGS: PublicSettings = {
   returnsWindowDays: 7,
   marketing: {
     attributionRequiresCookieConsent: false
-  }
+  },
+  googleLoginEnabled: false
 };
 
 const MULTI_VARIANT_PRODUCT: StoreProductDetail = {

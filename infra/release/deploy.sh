@@ -4,11 +4,18 @@
 # deploy.sh backup    run one backup with the recorded known-good backup image
 # deploy.sh accept-database
 #                     after a migration stopped part-way: record the finished migrations as applied
+# deploy.sh restore <backup name> <age key file>
+#                     replace the application database with a backup; the old database is kept
 # Lines starting with "release:" are static progress messages, safe for a public CI log.
 set -eu
 umask 077
 mode=${1:-deploy}
-case "$#:$mode" in 0:deploy|1:reapply|1:backup|1:accept-database) ;; *) echo 'Unknown release mode.' >&2; exit 2 ;; esac
+case "$#:$mode" in 0:deploy|1:reapply|1:backup|1:accept-database|3:restore) ;; *) echo 'Unknown release mode.' >&2; exit 2 ;; esac
+# A reader that goes away would kill Docker or this script while the shop is closed.
+if [ "$mode" = restore ] && { [ -p /dev/stdout ] || [ -p /dev/stderr ]; }; then
+    echo 'release: Write the output of a restore to a file, not to a pipe.' >&2
+    exit 2
+fi
 
 : "${COMPOSE_PROJECT_NAME:?Compose project required}"
 : "${TP_COMPOSE_ENV:?Compose environment file required}"
@@ -32,7 +39,10 @@ esac
 mkdir -p -- "$state_dir"
 lock="$state_dir/.deploy-lock"
 mkdir -- "$lock" || { echo 'release: Release state is locked.' >&2; exit 1; }
-trap 'rm -f -- "$lock/candidate" "$lock/current" "$lock/previous" "$lock/next" "$lock/database" "$lock/migrating"; rmdir -- "$lock"' EXIT
+trap 'rm -f -- "$lock/candidate" "$lock/current" "$lock/previous" "$lock/next" "$lock/database" "$lock/migrating" "$lock/decrypted"; rmdir -- "$lock"' EXIT
+# Backup and restore run as root, but the release account must keep control of its own state.
+own() { [ "$(id -u)" -ne 0 ] || chown "$(stat -c %u:%g "$state_dir")" "$1"; }
+own "$lock"
 trap 'exit 1' HUP INT TERM
 state="$state_dir/known-good"
 # Line 1: <history hash>:<schema hash> after the last verified migration. Then the applied
@@ -108,11 +118,10 @@ extends() {
 
 ids() { printf '%s\n' "$1" | cut -d ' ' -f 1; }
 digest() { printf '%s' "$1" | sha256sum | cut -d ' ' -f 1; }
-record_database() {
-    printf '%s\n%s\n' "$1" "$2" > "$lock/database"
-    mv -f -- "$lock/database" "$database"
-    rm -f -- "$migrating"
-}
+# Flushed, so that a power cut right after the rename cannot leave an empty record.
+prepare_record() { printf '%s\n%s\n' "$1" "$2" > "$lock/database" && own "$lock/database" && sync "$lock/database"; }
+commit_record() { mv -f -- "$lock/database" "$database" && rm -f -- "$migrating"; }
+record_database() { prepare_record "$1" "$2" && commit_record; }
 
 applied_list=''
 if [ "$mode" = deploy ]; then
@@ -156,6 +165,109 @@ fi
 if [ "$mode" = reapply ]; then
     start && sh "$here/smoke.sh" || fail 'The recorded release did not pass smoke verification.'
     say 'Recorded release is running and passed smoke verification.'
+    exit 0
+fi
+if [ "$mode" = restore ]; then
+    # Restore next to the running database, check it, then swap the names in one transaction.
+    # Nothing is deleted: the operator drops the replaced database after checking the shop.
+    # The first test also rejects a second line, which grep alone would let through.
+    case "$2" in *[!A-Za-z0-9-]*) fail 'Invalid backup name.' ;; esac
+    printf '%s\n' "$2" | grep -Eq '^20[0-9]{6}T[0-9]{6}Z-[A-Za-z0-9]{8}$' || fail 'Invalid backup name.'
+    # It is read twice, so it must be a regular file.
+    [ -f "$3" ] && [ -s "$3" ] || fail 'The age key file is missing or empty.'
+    archive="${TP_BACKUP_DIR:?Backup directory required}/$2"
+    key=$3
+    [ "$(grep -c '^TP_DATABASE=' "$TP_COMPOSE_ENV")" = 1 ] ||
+        fail 'The Compose environment file must have exactly one TP_DATABASE line.'
+    live_name=$(sed -n 's/^TP_DATABASE=//p' "$TP_COMPOSE_ENV")
+    printf '%s\n' "$live_name" | grep -Eq '^[a-z][a-z0-9_]{0,30}$' || fail 'Invalid application database name.'
+    stamp=$(date -u +%Y%m%d%H%M%S)
+    fresh_name="${live_name}_restore_$stamp"
+    kept_name="${live_name}_before_$stamp"
+    admin_sql() { compose exec -T postgres psql -qXAt -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
+    # The key goes in through standard input: it is never mounted, and the container has no network.
+    # Without "--log-driver none" Docker would write the decrypted database to its log on the disk.
+    decrypt() {
+        docker run --rm --interactive --log-driver none --network none --cap-drop ALL --volume "$archive:/backup:ro" \
+            --entrypoint age "$TP_BACKUP_IMAGE" --decrypt --identity - /backup/database.dump.age < "$key"
+    }
+
+    if [ ! -s "$archive/database.dump.age" ] || [ ! -s "$archive/database.dump.age.sha256" ]; then
+        say 'Downloading the backup.'
+        compose --profile tools run --rm --no-deps --entrypoint sh backup -euc '
+            umask 077
+            for file in database.dump.age database.dump.age.sha256; do
+                aws --endpoint-url "${S3_ENDPOINT:?}" s3 cp "${S3_BACKUP_URI:?}/$1/$file" "/backups/$1/$file" --only-show-errors
+            done' sh "$2" || fail 'Could not download the backup.'
+        [ -s "$archive/database.dump.age" ] && [ -s "$archive/database.dump.age.sha256" ] || fail 'The backup is incomplete.'
+    fi
+    # Hash a fixed filename and compare the entire sidecar, avoiding arbitrary path reads.
+    [ "$(cd "$archive" && sha256sum database.dump.age)" = "$(cat "$archive/database.dump.age.sha256")" ] ||
+        fail 'Encrypted backup checksum mismatch.'
+    # Authenticate the whole archive before the shop closes.
+    decrypt > /dev/null || fail 'The key does not open this backup, or the backup file cannot be read.'
+
+    # An interrupted client can leave its session open on the server, hence FORCE.
+    drop_fresh() {
+        admin_sql -c "DROP DATABASE IF EXISTS $fresh_name WITH (FORCE)" ||
+            echo "release: Could not drop $fresh_name. Drop it by hand." >&2
+    }
+    undo() {
+        trap '' HUP INT TERM
+        drop_fresh || :
+        # Closed before this command, for example after a restore that stopped half-way: opening it
+        # now could take orders on a database that the next restore replaces.
+        [ -n "$was_open" ] || fail "$1 The previous database is still in use. The shop was already closed and stays closed."
+        start || fail "$1 The previous database is still in use, but the shop did not start. Run reapply."
+        fail "$1 The previous database is still in use."
+    }
+    # The health check logs in to the application database, so it also fails when that is missing.
+    compose up -d --no-recreate --wait postgres ||
+        fail 'PostgreSQL is not healthy. If the application database is missing, create an empty one first (runbook, section 7).'
+    was_open=$(compose ps --status running --quiet api store admin) || fail 'Could not read the state of the shop.'
+    say 'Closing the shop and restoring next to the current database.'
+    trap 'undo "Interrupted."' HUP INT TERM
+    compose stop api store admin || undo 'Could not close the shop.'
+    compose exec -T -e "TP_DATABASE=$fresh_name" postgres sh /docker-entrypoint-initdb.d/10-roles.sh ||
+        undo 'Could not create the restore database.'
+    # A pipe reports only its last command, so the marker proves that the decryption finished too.
+    { decrypt && : > "$lock/decrypted"; } |
+        compose exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction --dbname "$fresh_name" ||
+        undo 'The restore failed.'
+    [ -e "$lock/decrypted" ] || undo 'The restore failed.'
+    # An older backup is brought up to the release that is running.
+    compose --profile tools run --rm --no-deps -e "PGDATABASE=$fresh_name" migrate || undo 'The migrations failed.'
+    restored=$(compose --profile tools run --rm --no-deps -e "PGDATABASE=$fresh_name" backup status) ||
+        undo 'Could not read the restored database.'
+    # The history must be that of the running release, or the recorded one when a later release left
+    # its migrations behind. The schema text may differ after a dump and restore, because PostgreSQL
+    # prints some expressions in another form, so the new text is recorded below.
+    case "${restored%%:*}" in
+        "${schema#*:}") applied_list=$(migrate list) || undo 'Could not read the migration list.' ;;
+        "${known_database%%:*}") ;;
+        *) undo 'The backup does not belong to the running release.' ;;
+    esac
+    # Everything that can fail in recording the new state happens before the swap, except one rename.
+    prepare_record "$restored" "$applied_list" || undo 'Could not write the release state.'
+    # From here a signal must not separate the swap from its record and from starting the shop.
+    trap '' HUP INT TERM
+    admin_sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$live_name', '$fresh_name')" > /dev/null || :
+    # The answer can be lost after the commit. Without the new database a late swap cannot succeed,
+    # so after the drop the catalog, not the exit code, tells which database is in use.
+    admin_sql -c "BEGIN; ALTER DATABASE $live_name RENAME TO $kept_name; ALTER DATABASE $fresh_name RENAME TO $live_name; COMMIT" ||
+        drop_fresh || :
+    swapped=$(admin_sql -c "SELECT count(*) FROM pg_database WHERE datname = '$kept_name'") || swapped=unknown
+    case "$swapped" in
+        1) ;;
+        0) undo 'Could not swap the databases.' ;;
+        # The shop stays closed in both cases below: orders taken now would be left behind in a
+        # replaced database when the restore runs again.
+        *) fail "Could not confirm the swap. The shop stays closed. List the databases: if $kept_name exists, run this restore again, otherwise run reapply." ;;
+    esac
+    say "The restored database is in use. The previous one is kept as $kept_name." || :
+    commit_record || fail 'The state of the restored database was not recorded. The shop stays closed. Run this restore again, not reapply.'
+    start && sh "$here/smoke.sh" || fail 'The backup is restored, but the site check has not passed.'
+    say 'The site check passed.'
     exit 0
 fi
 if [ -f "$lock/current" ]; then

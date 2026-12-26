@@ -69,7 +69,8 @@ export function Alert({
       <span aria-hidden="true" className="mt-0.5 shrink-0">
         {icon ?? <DefaultAlertIcon tone={tone} />}
       </span>
-      <div className="min-w-0 flex-1 space-y-1">
+      {/* The minimum lets a wide action drop to its own line instead of squeezing the message. */}
+      <div className="min-w-[min(12rem,calc(100%-1.75rem))] flex-1 space-y-1">
         {title && <p className="font-semibold leading-5">{title}</p>}
         {description && <div>{description}</div>}
         {children}
@@ -139,12 +140,15 @@ export interface EmptyStateProps {
   title: string;
   description?: string;
   action?: ReactNode;
+  /** "h1" when this block is the whole page. */
+  headingAs?: "h1" | "h3";
   className?: string;
 }
 
 export function EmptyState({
   icon,
   title,
+  headingAs: Heading = "h3",
   description,
   action,
   className
@@ -164,7 +168,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <h3 className="text-[15px] font-semibold text-[var(--fg)]">{title}</h3>
+      <Heading className="text-[15px] font-semibold text-[var(--fg)]">{title}</Heading>
       {description && (
         <p className="mt-1 max-w-md text-[13px] leading-relaxed text-[var(--muted)]">
           {description}

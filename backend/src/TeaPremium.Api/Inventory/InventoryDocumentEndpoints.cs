@@ -40,6 +40,11 @@ public sealed record CountStocktakeRequest(string RowVersion,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int CountedQty);
 public sealed record InventoryAdjustmentRequest(Guid VariantId,
     [property: JsonNumberHandling(JsonNumberHandling.Strict)] int QuantityDelta, string Type, string Reason);
+public sealed record CostCorrectionPreviewRequest(Guid MovementId,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long UnitCostVnd);
+public sealed record CostCorrectionRequest(Guid MovementId,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long ExpectedUnitCostVnd,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] long UnitCostVnd, string Reason);
 
 public static class InventoryDocumentEndpoints
 {
@@ -108,10 +113,60 @@ public static class InventoryDocumentEndpoints
         endpoints.MapPost("/api/v1/admin/inventory/adjustments", async (HttpContext http, InventoryDocuments service, CancellationToken ct) =>
         {
             var (input, _) = await ReadAsync<InventoryAdjustmentRequest>(http.Request, ct);
-            return input is null ? Invalid("body", http) : Respond(await service.AdjustAsync(input.VariantId, input.QuantityDelta,
-                input.Type, input.Reason, Actor(http), Has(http, "inventory.approve"), ct), http);
+            if (input is null) return (object)Invalid("body", http);
+            var result = await service.AdjustAsync(input.VariantId, input.QuantityDelta,
+                input.Type, input.Reason, Actor(http), Has(http, "inventory.approve"), ct);
+            return result.IsSuccess ? (object)new IdempotentResponse(200, result.Value) : result.Error.ToProblem(http);
         }).WithTags("Inventory").RequireAuthorization(AdminSecurity.Ready, "inventory.write")
-            .Write<InventoryAdjustmentRequest, AdjustmentView>();
+            .Write<InventoryAdjustmentRequest, AdjustmentView>()
+            .AddEndpointFilter(AuthorizeAdjustmentReplayAsync)
+            .WithIdempotency(new("inventory.adjustment.create.v1",
+                http => AdminSecurity.Scheme + ":" + Actor(http).ToString("D"), SafeAdjustmentResponse, KeyOptional: true))
+            .AddOpenApiOperationTransformer((o, _, _) =>
+            {
+                o.Parameters ??= [];
+                o.Parameters.Add(new OpenApiParameter
+                {
+                    Name = "Idempotency-Key",
+                    In = ParameterLocation.Header,
+                    Description = "Send the same key again to repeat a request whose answer was lost. Omitting it gives no protection against a repeat.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" }
+                });
+                return Task.CompletedTask;
+            });
+
+        // BR-INV-14: only someone who may both approve stock and read costs corrects a posted cost.
+        var corrections = endpoints.MapGroup("/api/v1/admin/inventory").WithTags("Inventory")
+            .RequireAuthorization(AdminSecurity.Ready, "inventory.approve", "costs.read");
+        corrections.MapGet("/{variantId:guid}/cost-corrections", async (Guid variantId, HttpContext http, ICostCorrectionStore db, CancellationToken ct) =>
+            await db.ListAsync(variantId, ct) is { } rows ? Results.Ok(rows) : Missing(http))
+            .Produces<IReadOnlyList<CostCorrectionView>>().ReadErrors();
+        corrections.MapPost("/cost-corrections/preview", async (HttpContext http, CostCorrections service, CancellationToken ct) =>
+        {
+            var (input, _) = await ReadAsync<CostCorrectionPreviewRequest>(http.Request, ct);
+            return input is null ? Invalid("body", http) : Respond(await service.PreviewAsync(input.MovementId, input.UnitCostVnd, ct), http);
+        }).Write<CostCorrectionPreviewRequest, CostCorrectionPreview>();
+        corrections.MapPost("/cost-corrections", async (HttpContext http, CostCorrections service, CancellationToken ct) =>
+        {
+            var (input, _) = await ReadAsync<CostCorrectionRequest>(http.Request, ct);
+            if (input is null) return (object)Invalid("body", http);
+            var result = await service.CorrectAsync(input.MovementId, input.ExpectedUnitCostVnd, input.UnitCostVnd, input.Reason, Actor(http), ct);
+            return result.IsSuccess ? (object)new IdempotentResponse(200, result.Value) : result.Error.ToProblem(http);
+        }).Write<CostCorrectionRequest, CostCorrected>()
+            .WithIdempotency(new("inventory.cost-correction.create.v1",
+                http => AdminSecurity.Scheme + ":" + Actor(http).ToString("D"), SafeCostCorrectionResponse))
+            .AddOpenApiOperationTransformer((o, _, _) =>
+            {
+                o.Parameters ??= [];
+                o.Parameters.Add(new OpenApiParameter
+                {
+                    Name = "Idempotency-Key",
+                    In = ParameterLocation.Header,
+                    Required = true,
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" }
+                });
+                return Task.CompletedTask;
+            });
 
         var counts = endpoints.MapGroup(Stocktakes).WithTags("Stocktakes").RequireAuthorization(AdminSecurity.Ready, "inventory.write");
         counts.MapGet("", async (HttpContext http, IInventoryDocumentStore db, CancellationToken ct, int page = 1, int pageSize = 20, string? status = null) =>
@@ -151,7 +206,8 @@ public static class InventoryDocumentEndpoints
         var schemas = document.Components!.Schemas!;
         foreach (var name in new[] { nameof(CreateReceiptRequest), nameof(EditReceiptRequest), nameof(CreateReceiptLineRequest),
             nameof(EditReceiptLineRequest), nameof(InventoryDocumentVersion), nameof(CreateStocktakeRequest),
-            nameof(CountStocktakeRequest), nameof(InventoryAdjustmentRequest) })
+            nameof(CountStocktakeRequest), nameof(InventoryAdjustmentRequest),
+            nameof(CostCorrectionPreviewRequest), nameof(CostCorrectionRequest) })
         {
             ((OpenApiSchema)schemas[name]).AdditionalPropertiesAllowed = false;
         }
@@ -168,6 +224,9 @@ public static class InventoryDocumentEndpoints
         SetMinimum(nameof(CreateReceiptLineRequest), "unitCostVnd", "0");
         SetMinimum(nameof(EditReceiptLineRequest), "unitCostVnd", "0");
         SetMinimum(nameof(CountStocktakeRequest), "countedQty", "0");
+        SetMinimum(nameof(CostCorrectionPreviewRequest), "unitCostVnd", "0");
+        SetMinimum(nameof(CostCorrectionRequest), "unitCostVnd", "0");
+        SetMinimum(nameof(CostCorrectionRequest), "expectedUnitCostVnd", "0");
         var adjustment = schemas[nameof(InventoryAdjustmentRequest)].Properties!;
         var kind = (OpenApiSchema)adjustment["type"].CreateShallowCopy();
         kind.Enum = [System.Text.Json.Nodes.JsonValue.Create("adjustment"), System.Text.Json.Nodes.JsonValue.Create("damage")];
@@ -225,6 +284,34 @@ public static class InventoryDocumentEndpoints
         }
         catch (JsonException) { return (null, default); }
     }
+
+    // A replay skips the handler, so the current right to increase stock is checked before it.
+    private static async ValueTask<object?> AuthorizeAdjustmentReplayAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (!Has(http, "inventory.approve"))
+        {
+            var (input, _) = await ReadAsync<InventoryAdjustmentRequest>(http.Request, http.RequestAborted);
+            http.Request.Body.Position = 0;
+            if (input?.QuantityDelta > 0) return InventoryDocuments.Forbidden.ToProblem(http);
+        }
+        return await next(context);
+    }
+
+    private static bool SafeAdjustmentResponse(JsonElement value) => value.ValueKind == JsonValueKind.Object
+        && value.EnumerateObject().Count() == 4
+        && value.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out _)
+        && value.TryGetProperty("variantId", out var variant) && variant.ValueKind == JsonValueKind.String && variant.TryGetGuid(out _)
+        && value.TryGetProperty("quantityDelta", out var delta) && delta.ValueKind == JsonValueKind.Number && delta.TryGetInt32(out _)
+        && value.TryGetProperty("onHandAfter", out var after) && after.ValueKind == JsonValueKind.Number && after.TryGetInt32(out _);
+
+    // The stored answer carries no cost; the ledger shows the figures to people allowed to read them.
+    private static bool SafeCostCorrectionResponse(JsonElement value) => value.ValueKind == JsonValueKind.Object
+        && value.EnumerateObject().Count() == 3
+        && value.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out _)
+        && value.TryGetProperty("variantId", out var variant) && variant.ValueKind == JsonValueKind.String && variant.TryGetGuid(out _)
+        && value.TryGetProperty("movementId", out var movement) && movement.ValueKind == JsonValueKind.String && movement.TryGetGuid(out _);
 
     private static bool SafePostResponse(JsonElement value) => value.ValueKind == JsonValueKind.Object
         && value.EnumerateObject().Count() == 3

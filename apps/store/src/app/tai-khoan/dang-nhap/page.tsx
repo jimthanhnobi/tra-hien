@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { AccountLoginRegisterClient } from "@/components/account-auth-clients";
+import { getPublicSettings } from "@/lib/server-api";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function AccountLoginPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const raw = await searchParams;
+  const [raw, settings] = await Promise.all([searchParams, getPublicSettings()]);
   const returnUrl = typeof raw.returnUrl === "string" ? raw.returnUrl : "/tai-khoan";
   const initialMode = raw.tab === "register" ? "register" : "login";
 
@@ -30,7 +31,11 @@ export default async function AccountLoginPage({
         />
         <h1 className="text-center text-3xl font-bold text-[#1C1917]">Đăng nhập / Đăng ký</h1>
       </div>
-      <AccountLoginRegisterClient returnUrl={returnUrl} initialMode={initialMode} />
+      <AccountLoginRegisterClient
+        returnUrl={returnUrl}
+        initialMode={initialMode}
+        googleEnabled={settings?.googleLoginEnabled === true}
+      />
     </div>
   );
 }

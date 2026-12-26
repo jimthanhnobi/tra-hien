@@ -20,12 +20,9 @@ export function ImperialFrameOverlay() {
           viewBox="0 0 64 64"
           fill="none"
           focusable="false"
-          className={`store-imperial-corner pointer-events-none absolute h-12 w-12 sm:h-14 sm:w-14 ${positionClass}`}
+          className={`pointer-events-none absolute h-12 w-12 sm:h-14 sm:w-14 ${positionClass}`}
         >
-          <use className="th-motif th-motif-dragon" href="#th-corner-dragon" />
-          <use className="th-motif th-motif-phoenix" href="#th-corner-phoenix" />
-          <use className="th-motif th-motif-meander" href="#th-corner-meander" />
-          <use className="th-motif th-motif-lacquer" href="#th-corner-lacquer" />
+          <use href="#th-corner-phoenix" />
         </svg>
       ))}
 

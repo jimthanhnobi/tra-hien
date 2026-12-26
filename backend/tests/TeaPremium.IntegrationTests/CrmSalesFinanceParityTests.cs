@@ -84,11 +84,25 @@ CREATE TABLE catalog.variants (id uuid PRIMARY KEY);
             {
                 s = Regex.Replace(s, @",\s*ADD CONSTRAINT fk_interactions_campaign FOREIGN KEY \(campaign_id\) REFERENCES marketing\.campaigns\(id\) ON DELETE SET NULL", "");
                 s = Regex.Replace(s, @"\s+REFERENCES marketing\.(tracking_links|campaigns)\(id\)", "");
-                return s;
+                return BeforeLostShipments(s);
             });
         await ExecuteAsync(c, string.Join('\n', statements));
         Assert.Equal(27, await ScalarAsync<int>(c, "SELECT count(*)::int FROM pg_tables WHERE schemaname IN " + Scope));
         return c;
+    }
+
+    // This baseline stops at P2-07. The lost state of BR-SHP-06 came later (StockCostAndLoss) and has its own parity test.
+    private static string BeforeLostShipments(string statement)
+    {
+        if (statement.StartsWith("CREATE TABLE sales.shipments ", StringComparison.Ordinal))
+        {
+            Assert.Contains("'returned','lost','cancelled'", statement, StringComparison.Ordinal);
+            statement = statement.Replace("'returned','lost','cancelled'", "'returned','cancelled'", StringComparison.Ordinal);
+            return Regex.Replace(statement, @"\n\s*lost_at\s+timestamptz,", "");
+        }
+        return statement.StartsWith("CREATE UNIQUE INDEX ux_shipment_active_order ", StringComparison.Ordinal)
+            ? statement.Replace("'returned','lost')", "'returned')", StringComparison.Ordinal)
+            : statement;
     }
 
     private static Task<string> DdlAsync() => File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Specifications", "schema.sql"));

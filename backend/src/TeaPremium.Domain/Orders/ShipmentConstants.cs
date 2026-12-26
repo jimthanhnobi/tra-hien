@@ -29,6 +29,8 @@ public static class ShipmentStatus
     public const string Delivered = "delivered";
     public const string Failed = "failed";
     public const string Returned = "returned";
+    // BR-SHP-06: the carrier lost the parcel after a failed delivery.
+    public const string Lost = "lost";
     public const string Cancelled = "cancelled";
 
     public static readonly string[] All =
@@ -39,29 +41,31 @@ public static class ShipmentStatus
         Delivered,
         Failed,
         Returned,
+        Lost,
         Cancelled
     ];
 
-    // GAP-P208-01 = A (Owner-approved 2026-11-26): HTTP event route accepts strictly these 5 statuses (no HTTP cancelled route).
+    // GAP-P208-01 = A (Owner-approved 2026-11-26): HTTP event route accepts strictly these statuses (no HTTP cancelled route); lost added by BR-SHP-06.
     public static readonly string[] EventRecordable =
     [
         PickedUp,
         InTransit,
         Delivered,
         Failed,
-        Returned
+        Returned,
+        Lost
     ];
 
     public static bool IsValid(string? value) =>
-        value is Created or PickedUp or InTransit or Delivered or Failed or Returned or Cancelled;
+        value is Created or PickedUp or InTransit or Delivered or Failed or Returned or Lost or Cancelled;
 
     public static bool IsEventRecordable(string? value) =>
-        value is PickedUp or InTransit or Delivered or Failed or Returned;
+        value is PickedUp or InTransit or Delivered or Failed or Returned or Lost;
 
     public static bool IsTerminal(string? value) =>
         value is Delivered or Returned or Cancelled;
 
-    // Matches ux_shipment_active_order predicate: status NOT IN ('cancelled','failed','returned').
+    // Matches ux_shipment_active_order predicate: status NOT IN ('cancelled','failed','returned','lost').
     public static bool IsActiveForOrder(string? value) =>
         value is Created or PickedUp or InTransit or Delivered;
 }

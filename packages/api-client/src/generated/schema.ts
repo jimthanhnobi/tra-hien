@@ -330,6 +330,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -1005,6 +1014,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Not Found */
                 404: {
                     headers: {
@@ -1544,6 +1562,15 @@ export interface paths {
                 };
                 /** @description Unauthorized */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2896,13 +2923,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Newest first. from and to are Vietnam dates and to is exclusive. Order, customer, finance and marketing records also need orders.read, customers.read, finance.read or marketing.write. entityType=sales.orders needs entityId and takes no other filter. */
         get: {
             parameters: {
-                query: {
-                    entityId: string;
-                    entityType: string;
+                query?: {
+                    actorId?: string;
+                    entityId?: string;
+                    entityType?: string;
+                    from?: string;
                     page?: number | string;
                     pageSize?: number | string;
+                    to?: string;
                 };
                 header?: never;
                 path?: never;
@@ -8307,6 +8338,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/inventory/{variantId}/cost-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    variantId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostCorrectionView"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/inventory/{variantId}/movements": {
         parameters: {
             query?: never;
@@ -8399,7 +8503,12 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description Send the same key again to repeat a request whose answer was lost. Omitting it gives no protection against a repeat. */
+                    "Idempotency-Key"?: string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -8454,7 +8563,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Conflict */
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8539,6 +8648,196 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/cost-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "Idempotency-Key": string;
+                    /** @description Replay a matching unexpired receipt only. Omit for standard idempotency. */
+                    "Idempotency-Mode"?: "replay-only";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostCorrectionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostCorrected"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict Replay-only returns idempotency_reconciliation_required when the receipt is absent or expired. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/cost-corrections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostCorrectionPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostCorrectionPreview"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -9619,15 +9918,6 @@ export interface paths {
                         "application/problem+json": components["schemas"]["ProblemDetails"];
                     };
                 };
-                /** @description Too Many Requests */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["ProblemDetails"];
-                    };
-                };
                 /** @description Service Unavailable */
                 503: {
                     headers: {
@@ -9698,15 +9988,6 @@ export interface paths {
                 };
                 /** @description Forbidden */
                 403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["ProblemDetails"];
-                    };
-                };
-                /** @description Too Many Requests */
-                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -17679,6 +17960,224 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/system/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Delivery log. channel is email or telegram; status is queued, sent or failed. */
+        get: {
+            parameters: {
+                query?: {
+                    channel?: string;
+                    page?: number | string;
+                    pageSize?: number | string;
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemNotificationPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/system/outbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description status is dead (default) or pending. Message contents and recipients are never returned. */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number | string;
+                    pageSize?: number | string;
+                    status?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemOutboxPage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/system/outbox/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Only a dead message can be queued again; any other state is 409 invalid_status_transition. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemOutboxMessageView"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/tags": {
         parameters: {
             query?: never;
@@ -19451,6 +19950,15 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -21236,7 +21744,7 @@ export interface components {
             /** Format: date-time */
             returnedAt: null | string;
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
             trackingCode: null | string;
         };
         AccountOrderShippingView: {
@@ -21283,13 +21791,13 @@ export interface components {
             accountId: string;
             /** Format: date-time */
             createdAt: string;
-            customerCode: string;
+            customerCode: null | string;
             /** Format: uuid */
             customerId: string;
             email: null | string;
             /** Format: date-time */
             emailVerifiedAt: null | string;
-            fullName: string;
+            fullName: null | string;
             hasPassword: boolean;
             /** Format: date-time */
             historyUnlockedAt: null | string;
@@ -21299,6 +21807,7 @@ export interface components {
             phoneE164: string;
             /** Format: date-time */
             phoneVerifiedAt: null | string;
+            profileLocked: boolean;
         };
         AccountPutConsentsRequest: {
             items: {
@@ -21454,8 +21963,13 @@ export interface components {
             action: string;
             /** Format: uuid */
             actorId: null | string;
+            actorName: null | string;
             actorType: string;
             changes: components["schemas"]["AdminOrderAuditChange"][];
+            /** Format: uuid */
+            entityId: null | string;
+            entityKey: null | string;
+            entityType: string;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
@@ -22250,6 +22764,7 @@ export interface components {
         CampaignRecipientItemView: {
             /** Format: int32 */
             clickCount: number;
+            contactable: boolean;
             customerCode: string;
             /** Format: uuid */
             customerId: string;
@@ -22900,6 +23415,71 @@ export interface components {
             phone?: null | string;
             reason: string;
             rowVersion: string;
+        };
+        CostCorrected: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            movementId: string;
+            /** Format: uuid */
+            variantId: string;
+        };
+        CostCorrectionPreview: {
+            /** Format: int64 */
+            avgCostAfterVnd: number;
+            /** Format: int64 */
+            avgCostBeforeVnd: null | number | string;
+            /** Format: int64 */
+            expensedVnd: number;
+            /** Format: int64 */
+            newUnitCostVnd: number;
+            /** Format: int64 */
+            oldUnitCostVnd: number;
+            /** Format: int32 */
+            onHand: number;
+            /** Format: int32 */
+            quantity: number;
+        };
+        CostCorrectionPreviewRequest: {
+            /** Format: uuid */
+            movementId: string;
+            /** Format: int64 */
+            unitCostVnd: number;
+        };
+        CostCorrectionRequest: {
+            /** Format: int64 */
+            expectedUnitCostVnd: number;
+            /** Format: uuid */
+            movementId: string;
+            reason: string;
+            /** Format: int64 */
+            unitCostVnd: number;
+        };
+        CostCorrectionView: {
+            /** Format: uuid */
+            actorId: string;
+            /** Format: int64 */
+            avgCostAfterVnd: number;
+            /** Format: int64 */
+            avgCostBeforeVnd: null | number | string;
+            /** Format: int64 */
+            expensedVnd: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            movementId: string;
+            movementType: string;
+            /** Format: int64 */
+            newUnitCostVnd: number;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: int64 */
+            oldUnitCostVnd: number;
+            /** Format: int32 */
+            onHand: number;
+            reason: string;
+            /** Format: uuid */
+            receiptId: null | string;
         };
         CountStocktakeRequest: {
             /** Format: int32 */
@@ -23968,6 +24548,8 @@ export interface components {
             /** Format: uuid */
             actorId: null | string;
             actorType: string;
+            /** Format: int64 */
+            correctedUnitCostVnd?: null | number | string;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
@@ -24550,7 +25132,11 @@ export interface components {
             /** Format: int64 */
             codSettlementFeesVnd: number;
             /** Format: int64 */
+            costCorrectionNetVnd: number;
+            /** Format: int64 */
             damageMovementCostVnd: number;
+            /** Format: int64 */
+            lostShipmentNetCostVnd: number;
             /** Format: int64 */
             operatingExpensesVnd: number;
             /** Format: int64 */
@@ -25021,6 +25607,7 @@ export interface components {
             transitDays: components["schemas"]["PublicDaysRange"];
         };
         PublicSettings: {
+            googleLoginEnabled: boolean;
             marketing: components["schemas"]["PublicMarketingSettings"];
             paymentMethodsEnabled: string[];
             /** Format: int32 */
@@ -25072,6 +25659,10 @@ export interface components {
             tagIds: string[];
         };
         ReceiptLineView: {
+            /** Format: int64 */
+            correctedUnitCostVnd?: null | number | string;
+            /** Format: uuid */
+            movementId?: null | string;
             /** Format: int32 */
             quantity: number | string;
             /** Format: int64 */
@@ -25125,7 +25716,7 @@ export interface components {
             /** Format: int64 */
             returnCostVnd?: null | number;
             /** @enum {string} */
-            status: "picked_up" | "in_transit" | "delivered" | "failed" | "returned";
+            status: "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost";
         };
         RedirectEntry: {
             /** Format: date-time */
@@ -25404,6 +25995,8 @@ export interface components {
             failedAt: null | string;
             /** Format: uuid */
             id: string;
+            /** Format: date-time */
+            lostAt: null | string;
             note: null | string;
             orderCode: string;
             /** Format: uuid */
@@ -25427,7 +26020,7 @@ export interface components {
             /** Format: int64 */
             shippingCostVnd: null | number;
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
             trackingCode: null | string;
         };
         ShipmentEventView: {
@@ -25441,7 +26034,7 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "webhook";
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
         };
         SkipCampaignRecipientRequest: {
             reason: string;
@@ -25911,7 +26504,7 @@ export interface components {
             /** Format: date-time */
             returnedAt: null | string;
             /** @enum {string} */
-            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "cancelled";
+            status: "created" | "picked_up" | "in_transit" | "delivered" | "failed" | "returned" | "lost" | "cancelled";
             trackingCode: null | string;
         };
         StoreOrderLookupShippingView: {
@@ -26200,6 +26793,59 @@ export interface components {
             /** Format: int16 */
             rating: number | string;
             status: string;
+        };
+        SystemNotificationPage: {
+            items: components["schemas"]["SystemNotificationView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalItems: number;
+        };
+        SystemNotificationRef: {
+            channel: string;
+            /** Format: uuid */
+            refId: string;
+            refType: string;
+            template: string;
+        };
+        SystemNotificationView: {
+            /** Format: date-time */
+            createdAt: string;
+            error: null | string;
+            /** Format: uuid */
+            id: string;
+            notification: components["schemas"]["SystemNotificationRef"];
+            /** Format: uuid */
+            outboxMessageId: null | string;
+            outboxStatus: null | string;
+            /** Format: date-time */
+            sentAt: null | string;
+            status: string;
+        };
+        SystemOutboxMessageView: {
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            availableAt: string;
+            /** Format: uuid */
+            id: string;
+            lastError: null | string;
+            notification: null | components["schemas"]["SystemNotificationRef"];
+            /** Format: date-time */
+            occurredAt: string;
+            status: string;
+            type: string;
+        };
+        SystemOutboxPage: {
+            items: components["schemas"]["SystemOutboxMessageView"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalItems: number;
         };
         TotpRequest: {
             code: string;

@@ -21,6 +21,7 @@ import { StoreApiError, storeApi, type StoreCartView } from "@/lib/browser-api";
 import { buildAddToCartParams, buildRemoveFromCartParams } from "@/lib/analytics/ga4";
 import { formatVnd, toNumber } from "@/lib/format";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
+import { LoadErrorPanel } from "@/components/load-error-panel";
 import { useStoreCart } from "@/components/store-cart-context";
 
 export function CartClient() {
@@ -30,6 +31,7 @@ export function CartClient() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -50,7 +52,7 @@ export function CartClient() {
     return () => {
       active = false;
     };
-  }, [setTotalQuantity]);
+  }, [setTotalQuantity, reloadKey]);
 
   async function updateQuantity(variantId: string, nextQty: number) {
     setBusyId(variantId);
@@ -143,7 +145,20 @@ export function CartClient() {
     );
   }
 
-  const items = cart?.items ?? [];
+  if (!cart) {
+    return (
+      <LoadErrorPanel
+        message={error ?? "Không thể tải giỏ hàng."}
+        onRetry={() => {
+          setLoading(true);
+          setError(null);
+          setReloadKey((n) => n + 1);
+        }}
+      />
+    );
+  }
+
+  const items = cart.items;
   const availableItems = items.filter((item) => item.isAvailable);
 
   return (

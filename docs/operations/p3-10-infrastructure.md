@@ -25,7 +25,7 @@ Compose chính tách mạng edge, DB và backup egress. Chỉ Caddy publish cổ
 |---|---|
 | `TP_COMPOSE_ENV` | `TP_IMAGE_PREFIX`, `APP_VERSION`, `TP_CONFIG_DIR`, `TP_DATABASE`, `TP_IAM_CERT_DIR`, `TP_CADDY_TLS_FILE`, `TP_CADDY_SERVERS_FILE`, `TP_CADDY_SHOP_ROBOTS_FILE` (mặc định `./caddy/shop-robots.noindex.caddy`), `TP_CADDY_STATE_DIR`, `TP_BACKUP_DIR`, `TP_SHOP_HOST`, `TP_ADMIN_HOST`, và `TP_SITE_INDEXABLE` (mặc định `false`). Mặc định bind loopback và dùng subnet 172.30.0.0/24. |
 | `.env.postgres` | `POSTGRES_PASSWORD` và ba giá trị `TP_OWNER_PASSWORD`, `TP_APP_PASSWORD`, `TP_READONLY_PASSWORD` khi provision cluster mới. PostgreSQL dùng DB bảo trì `postgres`, SQL chung tạo DB ứng dụng thuộc `tp_owner`. |
-| `.env.api` | `ConnectionStrings__Default` với `tp_app`, danh sách ID chứng chỉ trước cần giữ, `REVALIDATE_SECRET`, và `STORE_INTERNAL_SECRET` (khớp `.env.store`). Chỉ thêm cấu hình dịch vụ ngoài đã được duyệt cho môi trường thật. |
+| `.env.api` | `ConnectionStrings__Default` với `tp_app`, danh sách ID chứng chỉ trước cần giữ, `REVALIDATE_SECRET`, và `STORE_INTERNAL_SECRET` (khớp `.env.store`). Email cho khách cần nhóm `SMTP_*` và `Notifications__CustomerEmailEnabledFromUtc` (giờ UTC kết thúc bằng `Z`), xem [production-deploy.md](production-deploy.md) mục 5. Chỉ thêm cấu hình dịch vụ ngoài đã được duyệt cho môi trường thật. |
 | `.env.store` | Biến runtime storefront (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`). Không commit secret thật; Caddy luôn strip header `X-Store-Internal-Secret` từ internet trên cả `api` và `store`. |
 | `.env.migrate` | `PGPASSWORD` của `tp_owner`. Preflight SQL và EF bundle cùng dùng role này. |
 | `.env.backup` | `PGPASSWORD` của `tp_readonly` và `AGE_RECIPIENT`. Khi đã duyệt đích lưu mới cấu hình `S3_BACKUP_URI`, `S3_ENDPOINT`, credential ghi có phạm vi bucket/prefix, và Telegram nếu có. Chỉ drill synthetic local đặt `TP_BACKUP_LOCAL_ONLY=1`. |
@@ -43,6 +43,14 @@ Mount thư mục secret chỉ đọc qua `TP_IAM_CERT_DIR`. Tệp `active.pfx` v
 2. Dừng API. Đưa chứng chỉ cũ vào `previous/<id>/`, khai báo ID và mount bộ hiện hành mới. Dùng ref API theo digest đã ghi trong trạng thái release.
 3. Chạy `docker compose run --rm --no-deps api check-data-protection-keys`. Lệnh mở các khóa giữ lại qua Data Protection trên DB bằng `tp_app`. Nếu preflight lỗi, giữ lưu lượng đóng và khôi phục bộ chứng chỉ phù hợp. Không xóa hoặc tái tạo key ring.
 4. Chạy `docker compose run --rm --no-deps api rotate-data-protection-key` để thêm khóa hiện hành được bảo vệ bằng chứng chỉ mới. Recreate API, kiểm readiness và kiểm phiên Admin cùng CSRF tạo từ trước và sau rotation. Sau khôi phục cô lập, chạy lại preflight bằng bộ chứng chỉ tương ứng và lặp các kiểm tra trước khi mở lưu lượng.
+   Trên VPS cài bằng `setup-host.sh`, hai lệnh `docker compose run` ở bước 3 và 4 cần ref API đã ghi trong trạng thái release, vì `.env.compose` không chứa tag thật:
+
+   ```bash
+   sudo sh -c '. /etc/teapremium/release.env
+   TP_API_IMAGE=$(sed -n "s/^api=//p" "$TP_RELEASE_STATE_DIR/known-good" | head -n 1) \
+     docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f "$TP_APP_DIR/infra/compose.prod.yml" \
+     run --rm --no-deps api check-data-protection-keys'
+   ```
 5. Chỉ bỏ chứng chỉ khỏi bộ runtime khi không còn khóa giữ lại cần chứng chỉ đó và các kiểm tra phục hồi thực tế đã qua. Giữ vật liệu ngoài VPS cho đến khi backup và dữ liệu bảo vệ phụ thuộc đã hết hạn theo chính sách được duyệt. Hết hạn khóa tạo mã mới vẫn có thể cần khóa cũ để đọc dữ liệu đã bảo vệ.
 
 ## Release, migration và rollback
@@ -59,9 +67,11 @@ Sau khi app healthy, schema đã kiểm và smoke qua, cập nhật file `known-
 
 ## Backup và restore
 
-Cài lịch operator chạy `docker compose --profile tools run --rm --no-deps backup` mỗi ngày lúc 02:30 giờ Việt Nam, trước mọi migration và báo kết quả qua Telegram. Dùng đúng file Compose, env file và project của môi trường. Với S3 đã được duyệt, cặp archive mã hóa và SHA-256 có cùng prefix theo lượt chạy. Chỉ chọn cặp đã có đủ hai object và kiểm integrity. Áp dụng retention 14 ngày, 8 tuần, 12 tháng, giữ một bản hằng tháng ngoài VPS và snapshot VPS hằng tuần nếu nhà cung cấp hỗ trợ. Bảo quản khóa giải mã ngoài VPS, hai nơi độc lập theo spec. Không ghi archive rõ ra đĩa.
+`setup-host.sh` cài lịch chạy `teapremium-release backup` mỗi ngày lúc 02:30 giờ Việt Nam. Mỗi lần deploy cũng backup trước migration. Kết quả báo qua Telegram khi đã cấu hình. Với S3 đã được duyệt, cặp archive mã hóa và SHA-256 có cùng prefix theo lượt chạy. Chỉ chọn cặp đã có đủ hai object và kiểm integrity. Áp dụng retention 14 ngày, 8 tuần, 12 tháng, giữ một bản hằng tháng ngoài VPS và snapshot VPS hằng tuần nếu nhà cung cấp hỗ trợ. Bảo quản khóa giải mã ngoài VPS, hai nơi độc lập theo spec. Không ghi archive rõ ra đĩa.
 
-Diễn tập restore hằng tháng. Tải archive và sidecar vào thư mục staging riêng trên máy restore. Khởi động `infra/compose.restore.yml` với tên project duy nhất và volume mới. Chạy service restore với tên thư mục backup và identity mount read-only. Script xác minh checksum, xác thực age và restore giao dịch vào DB tạm trên mạng cô lập. So với snapshot trước backup qua số đơn, số khách và tổng tồn, kiểm role runtime và ghi thời gian thực tế. Nếu restore dữ liệu thật ở một ngày trước đó, đối chiếu nhật ký ID khách đã hoàn tất erase và chạy lại quy trình ẩn danh trong môi trường cô lập trước cutover. Báo Telegram qua quy trình operator. Mục tiêu NFR-05 là RPO ≤ 24 giờ và RTO ≤ 4 giờ. Đo trên quy mô vận hành thật trước khi nhận nghiệm thu chỉ tiêu.
+Khôi phục dữ liệu thật trên VPS dùng `sudo teapremium-release restore`, theo [production-deploy.md](production-deploy.md) mục 7. Đoạn dưới là diễn tập cô lập trên máy khác, không đụng tới database thật.
+
+Diễn tập restore hằng tháng. Tải archive và sidecar vào thư mục staging riêng trên máy restore. Khởi động `infra/compose.restore.yml` với tên project duy nhất và volume mới. Chạy service restore với tên thư mục backup và identity mount read-only. Script xác minh checksum, xác thực age và restore giao dịch vào DB tạm trên mạng cô lập. So với snapshot trước backup qua số đơn, số khách và tổng tồn, kiểm role runtime và ghi thời gian thực tế. Khi khôi phục dữ liệu thật về một ngày trước đó, đối chiếu nhật ký ID khách đã hoàn tất erase và chạy lại quy trình ẩn danh theo runbook ở mục 7. Báo Telegram qua quy trình operator. Mục tiêu NFR-05 là RPO ≤ 24 giờ và RTO ≤ 4 giờ. Đo trên quy mô vận hành thật trước khi nhận nghiệm thu chỉ tiêu.
 
 ## Các cổng trước dữ liệu thật và go-live
 

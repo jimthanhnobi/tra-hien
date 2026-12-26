@@ -22,7 +22,7 @@ public sealed class OutboxLoggingTests
         try
         {
             var entry = await logger.Entry.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal("Outbox dispatch pass failed.", entry.Message);
+            Assert.Equal("Outbox dispatch pass failed (InvalidOperationException).", entry.Message);
             Assert.Null(entry.Exception);
             Assert.DoesNotContain(secret, entry.Message, StringComparison.Ordinal);
         }

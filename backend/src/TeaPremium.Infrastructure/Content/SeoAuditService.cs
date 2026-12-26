@@ -1113,7 +1113,8 @@ public sealed class SeoAuditService(
                             p.EntityId,
                             p.Path,
                             p.DisplayName,
-                            "Ảnh bìa thiếu văn bản thay thế (ALT)."));
+                            "Ảnh bìa thiếu văn bản thay thế (ALT).",
+                            CoverAltAdvice(p.EntityType)));
                     }
 
                     if (coverAsset is { Width: > 0, Height: > 0 })
@@ -1464,6 +1465,14 @@ public sealed class SeoAuditService(
         var report = new SeoAuditReport(nowOffset, siteIndexable, summary, siteWideIssues);
         return new EvaluationOutput(report, targetResult);
     }
+
+    // Only products and articles have an ALT field staff can fill in.
+    private static string CoverAltAdvice(string entityType) => entityType switch
+    {
+        SeoPageTypes.Product => "Mở sản phẩm, sửa ảnh bìa và nhập ALT.",
+        SeoPageTypes.Article => "Mở bài viết và nhập mô tả ALT ảnh bìa.",
+        _ => "Loại trang này chưa có ô nhập ALT. Trang đang tạm dùng tên của mục làm ALT, nhân viên chưa cần làm gì."
+    };
 
     private static HashSet<Guid> ComputeVisibleChainCategoryIds(Category[] allCategories, Dictionary<Guid, Category> byId)
     {

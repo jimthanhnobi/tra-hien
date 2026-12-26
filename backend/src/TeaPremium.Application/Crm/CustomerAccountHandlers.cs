@@ -924,13 +924,8 @@ public sealed class DeleteAccountAddressHandler(ICustomerAccountStore store)
 public sealed class GetAccountConsentsHandler(ICustomerAccountQueries queries)
     : IQueryHandler<GetAccountConsents, AccountConsentsView>
 {
-    public async Task<Result<AccountConsentsView>> Handle(GetAccountConsents query, CancellationToken cancellationToken)
-    {
-        var consents = await queries.GetConsentsAsync(query.AccountId, cancellationToken);
-        return consents is null
-            ? Result.Failure<AccountConsentsView>(new Error("not_found", "Không tìm thấy tài khoản.", ErrorType.NotFound))
-            : Result.Success(consents);
-    }
+    public Task<Result<AccountConsentsView>> Handle(GetAccountConsents query, CancellationToken cancellationToken) =>
+        queries.GetConsentsAsync(query.AccountId, cancellationToken);
 }
 
 public sealed class UpdateAccountConsentsHandler(

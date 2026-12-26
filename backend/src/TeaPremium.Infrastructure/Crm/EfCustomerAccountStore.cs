@@ -267,6 +267,7 @@ public sealed class EfCustomerAccountQueries(
                 account.CustomerId,
                 customer.Code,
                 customer.FullName,
+                CustomerCreatedAt = customer.CreatedAt,
                 account.LoginPhone,
                 account.Email,
                 account.EmailVerifiedAt,
@@ -290,16 +291,19 @@ public sealed class EfCustomerAccountQueries(
             .Distinct()
             .ToArrayAsync(ct);
 
+        var profileLocked = !CustomerAccountRules.OwnsCustomerProfile(
+            row.CustomerCreatedAt, row.CreatedAt, row.HistoryUnlockedAt);
         return new AccountProfileView(
             AccountId: row.Id,
             CustomerId: row.CustomerId,
-            CustomerCode: row.Code,
-            FullName: row.FullName,
+            CustomerCode: profileLocked ? null : row.Code,
+            FullName: profileLocked ? null : row.FullName,
             PhoneE164: row.LoginPhone,
             Email: row.Email,
             EmailVerifiedAt: ToOffset(row.EmailVerifiedAt),
             PhoneVerifiedAt: ToOffset(row.PhoneVerifiedAt),
             HistoryUnlockedAt: ToOffset(row.HistoryUnlockedAt),
+            ProfileLocked: profileLocked,
             HasPassword: row.HasPassword,
             LinkedProviders: providers,
             CreatedAt: ToOffset(row.CreatedAt),
@@ -377,7 +381,7 @@ public sealed class EfCustomerAccountQueries(
         }).ToArray();
     }
 
-    public async Task<AccountConsentsView?> GetConsentsAsync(Guid accountId, CancellationToken ct)
+    public async Task<Result<AccountConsentsView>> GetConsentsAsync(Guid accountId, CancellationToken ct)
     {
         var row = await (
             from account in db.Set<CustomerAccount>().AsNoTracking()
@@ -389,22 +393,30 @@ public sealed class EfCustomerAccountQueries(
             select new
             {
                 account.CustomerId,
+                account.CreatedAt,
+                account.HistoryUnlockedAt,
+                CustomerCreatedAt = customer.CreatedAt,
                 customer.ContactStatus
             })
             .SingleOrDefaultAsync(ct);
 
         if (row is null)
         {
-            return null;
+            return Result.Failure<AccountConsentsView>(new Error("not_found", "Không tìm thấy tài khoản.", ErrorType.NotFound));
+        }
+
+        if (!CustomerAccountRules.OwnsCustomerProfile(row.CustomerCreatedAt, row.CreatedAt, row.HistoryUnlockedAt))
+        {
+            return Result.Failure<AccountConsentsView>(CustomerAccountErrors.PhoneVerificationRequired());
         }
 
         var consents = await db.Set<Consent>().AsNoTracking()
             .Where(x => x.CustomerId == row.CustomerId)
             .ToArrayAsync(ct);
 
-        return BuildConsentsView(
+        return Result.Success(BuildConsentsView(
             doNotContact: string.Equals(row.ContactStatus, "do_not_contact", StringComparison.Ordinal),
-            consents);
+            consents));
     }
 
     internal static AccountConsentsView BuildConsentsView(bool doNotContact, IReadOnlyList<Consent> rows)
@@ -816,6 +828,11 @@ public sealed class EfCustomerAccountStore(
         }
 
         var (customer, account) = locked.Value;
+        var ownsProfile = CustomerAccountRules.OwnsCustomerProfile(customer.CreatedAt, account.CreatedAt, account.HistoryUnlockedAt);
+        if (hasFullName && !ownsProfile)
+        {
+            return Result.Failure<AccountProfileView>(CustomerAccountErrors.PhoneVerificationRequired());
+        }
 
         var customerChanged = false;
         if (hasFullName && !string.Equals(customer.FullName, newFullName, StringComparison.Ordinal))
@@ -842,7 +859,8 @@ public sealed class EfCustomerAccountStore(
                 var customerEmailNorm = string.IsNullOrWhiteSpace(customer.Email)
                     ? null
                     : customer.Email.Trim().ToLowerInvariant();
-                if (customerEmailNorm is null || string.Equals(customerEmailNorm, oldNormalized, StringComparison.Ordinal))
+                if (ownsProfile
+                    && (customerEmailNorm is null || string.Equals(customerEmailNorm, oldNormalized, StringComparison.Ordinal)))
                 {
                     customer.Email = newNormalizedEmail;
                     customerChanged = true;
@@ -1078,6 +1096,11 @@ public sealed class EfCustomerAccountStore(
         }
 
         var (customer, account) = locked.Value;
+        if (!CustomerAccountRules.OwnsCustomerProfile(customer.CreatedAt, account.CreatedAt, account.HistoryUnlockedAt))
+        {
+            return Result.Failure<AccountConsentsView>(CustomerAccountErrors.PhoneVerificationRequired());
+        }
+
         var existingRows = await db.Set<Consent>()
             .Where(x => x.CustomerId == customer.Id)
             .ToListAsync(ct);
@@ -1313,22 +1336,8 @@ public sealed class EfCustomerAccountStore(
                 && existing.MergedIntoCustomerId is null
                 && !string.Equals(existing.ContactStatus, "erased", StringComparison.Ordinal))
             {
-                if (string.IsNullOrWhiteSpace(existing.Email) && normalizedEmail is not null)
-                {
-                    existing.Email = normalizedEmail;
-                    existing.UpdatedAt = nowUtc;
-                    var updatedSource = CustomerRules.BuildSearchSource(
-                        existing.FullName,
-                        existing.ZaloName,
-                        existing.Code,
-                        existing.PhoneE164,
-                        existing.Email);
-                    existing.SearchText = await db.Database
-                        .SqlQuery<string>($"SELECT public.f_unaccent({updatedSource}) AS \"Value\"")
-                        .SingleAsync(ct);
-                    await db.SaveChangesAsync(ct);
-                }
-
+                // BR-IAM-04: link only. The registrant has not proven they own this phone, so nothing they typed
+                // (email included) may be written to the existing profile.
                 return Result.Success(existing);
             }
         }

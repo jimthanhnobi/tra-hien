@@ -16,6 +16,7 @@ import {
   UserCheck
 } from "lucide-react";
 import { isConcurrencyConflict } from "../../lib/api";
+import { useRefusal } from "../../lib/use-refusal";
 import {
   CustomersApi,
   customerCampaignsKey,
@@ -73,7 +74,7 @@ import {
   type WritableContactStatus
 } from "../../lib/customers-forms";
 import { useProductNavigationGuard } from "../products/product-navigation";
-import { useAdmin } from "../providers";
+import { authKey, useAdmin } from "../providers";
 import { RouteLoadingSkeleton } from "../shell/route-loading-skeleton";
 import {
   Alert,
@@ -116,6 +117,7 @@ import {
   TagChip
 } from "./customer-badges";
 import { CustomerInteractionsPanel } from "./customer-interactions-panel";
+import { ConsentModal, CustomerPrivacyCard, type ConsentChoice } from "./customer-privacy-actions";
 
 type DetailTab =
   | "overview"
@@ -161,6 +163,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
+  const refusal = useRefusal(detailQuery, id);
 
   const issueReferralMutation = useMutation({
     mutationFn: () => api.issueReferralCode(id),
@@ -175,10 +178,14 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
     }
   });
 
-  async function refreshAll(toastMessage?: string) {
+  async function refreshAll(toastMessage?: string, forgetOthers = false) {
     setConflictStale(false);
     if (toastMessage) {
       toast.success(toastMessage);
+    }
+    if (forgetOthers) {
+      // Orders, the dashboard, campaigns and more keep this customer's name or phone for a while after they close.
+      queries.removeQueries({ type: "inactive", predicate: (query) => query.queryKey[0] !== authKey[0] });
     }
     await queries.invalidateQueries({ queryKey: customersRootKey });
     await detailQuery.refetch();
@@ -188,7 +195,8 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
     return <RouteLoadingSkeleton variant="detail" />;
   }
 
-  if (detailQuery.isError || !detailQuery.data) {
+  // A failed background refresh keeps the profile and whatever staff are typing in it.
+  if (refusal || !detailQuery.data) {
     return (
       <div className="min-w-0 space-y-4">
         <PageHeader
@@ -198,7 +206,7 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
         />
         <SectionCard>
           <SectionCardBody className="space-y-3">
-            <FormErrorBanner error={detailQuery.error} />
+            <FormErrorBanner error={refusal ?? detailQuery.error} />
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="md" onClick={() => void detailQuery.refetch()}>
                 Thử tải lại
@@ -348,6 +356,20 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
         />
       )}
 
+      {detailQuery.isError && (
+        <Alert
+          tone="warn"
+          role="status"
+          title="Chưa cập nhật được hồ sơ"
+          description="Thông tin đang hiện có thể đã cũ. Hãy chép lại nội dung đang nhập trước khi tải lại hồ sơ."
+          action={
+            <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+              Tải lại hồ sơ
+            </Button>
+          }
+        />
+      )}
+
       <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* Main column */}
         <div className="min-w-0 space-y-4">
@@ -417,7 +439,14 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
 
             {tab === "campaigns" && <CustomerCampaignsTab api={api} customerId={detail.id} />}
 
-            {tab === "preferences" && <CustomerPreferencesTab detail={detail} />}
+            {tab === "preferences" && (
+              <CustomerPreferencesTab
+                api={api}
+                detail={detail}
+                canEdit={canEdit}
+                onDone={(msg) => refreshAll(msg)}
+              />
+            )}
           </div>
         </div>
 
@@ -621,6 +650,8 @@ export function CustomerDetailScreen({ id, perms }: { id: string; perms: Custome
               )}
             </SectionCardBody>
           </SectionCard>
+
+          <CustomerPrivacyCard api={api} detail={detail} perms={perms} onDone={refreshAll} />
         </aside>
       </div>
 
@@ -1725,7 +1756,18 @@ function CustomerCampaignsTab({ api, customerId }: { api: CustomersApi; customer
   );
 }
 
-function CustomerPreferencesTab({ detail }: { detail: CustomerDetail }) {
+function CustomerPreferencesTab({
+  api,
+  detail,
+  canEdit,
+  onDone
+}: {
+  api: CustomersApi;
+  detail: CustomerDetail;
+  canEdit: boolean;
+  onDone: (message?: string) => Promise<void>;
+}) {
+  const [consentForm, setConsentForm] = useState<{ initial?: ConsentChoice } | null>(null);
   return (
     <div className="min-w-0 space-y-4">
       <SectionCard>
@@ -1788,12 +1830,17 @@ function CustomerPreferencesTab({ detail }: { detail: CustomerDetail }) {
         <SectionCardHeader>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-              Đồng ý liên hệ / Consent (chỉ đọc)
+              Đồng ý nhận tin (Consent)
             </h2>
             <p className="text-xs text-[var(--muted)]">
-              Hiển thị trạng thái đồng ý liên hệ hiện có của khách hàng theo từng kênh và mục đích.
+              Khách đồng ý hay đã ngừng nhận tin, theo từng kênh và loại tin.
             </p>
           </div>
+          {canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setConsentForm({})}>
+              Ghi thay đổi
+            </Button>
+          )}
         </SectionCardHeader>
 
         <SectionCardBody>
@@ -1824,15 +1871,38 @@ function CustomerPreferencesTab({ detail }: { detail: CustomerDetail }) {
                       {consentPurposeLabels[item.purpose] ?? item.purpose}
                     </p>
                   </div>
-                  <span className="text-xs text-[var(--muted)] tabular-nums">
-                    Ghi nhận: {formatVnDateTime(item.capturedAt)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-[var(--muted)] tabular-nums">
+                      Ghi nhận: {formatVnDateTime(item.capturedAt)}
+                    </span>
+                    {canEdit && item.status === "granted" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Ghi khách ngừng nhận: ${consentPurposeLabels[item.purpose] ?? item.purpose} qua ${consentChannelLabels[item.channel] ?? item.channel}`}
+                        onClick={() =>
+                          setConsentForm({ initial: { channel: item.channel, purpose: item.purpose } as ConsentChoice })
+                        }
+                      >
+                        Ngừng nhận
+                      </Button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </SectionCardBody>
       </SectionCard>
+      {consentForm && canEdit && (
+        <ConsentModal
+          api={api}
+          detail={detail}
+          onDone={onDone}
+          initial={consentForm.initial}
+          onClose={() => setConsentForm(null)}
+        />
+      )}
     </div>
   );
 }

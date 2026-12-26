@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { StoreImage } from "@/components/store-image";
 import {
   assertFoundOrThrow,
+  assertUpstreamAvailable,
   getPublicSettings,
   getStoreLandingPages,
   getStoreMaterial,
@@ -15,7 +16,7 @@ import {
   type RawSearchParams
 } from "@/lib/catalog-query";
 import { resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
-import { appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
+import { buildMissingMetadata, appendBrandIfFits, buildStoreMetadata, stripHtmlToText } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/jsonld";
 import { toNumber } from "@/lib/format";
 import { Breadcrumbs } from "@/components/breadcrumbs";
@@ -40,7 +41,7 @@ export async function generateMetadata({
     getStoreMaterial(slug),
     getPublicSettings()
   ]);
-  if (!res.data) return { title: "Chất liệu không tồn tại", robots: { index: false, follow: false } };
+  if (!res.data) return buildMissingMetadata(res, "Chất liệu không tồn tại");
   const brand = resolveBrandName(settings);
   const title =
     res.data.seo.title?.trim() ||
@@ -82,6 +83,7 @@ export default async function MaterialDetailPage({
   ]);
 
   const material = assertFoundOrThrow(materialRes, `chất liệu ${slug}`, notFound);
+  assertUpstreamAvailable(productsRes, `sản phẩm của chất liệu ${slug}`);
   const productPage = productsRes.data;
   const totalItems = toNumber(productPage?.totalItems);
   const pageSize = toNumber(productPage?.pageSize) || filterState.pageSize;

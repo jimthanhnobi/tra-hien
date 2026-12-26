@@ -60,6 +60,84 @@ public sealed partial class InventoryApiTests
     }
 
     [Fact]
+    public async Task AdjustmentRetriedWithItsKeyAppliesOnce()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var variant = Assert.Single((await h.Create()).Variants);
+        var key = Guid.CreateVersion7();
+        object Change(int quantity) => new { variantId = variant.Id, quantityDelta = quantity, type = "adjustment", reason = "Found physical items" };
+
+        // The same request sent twice at once, then again later: one movement, one answer.
+        var together = await Task.WhenAll(PostAdjustment(h, Change(5), key), PostAdjustment(h, Change(5), key));
+        var answers = new List<string>();
+        foreach (var response in together)
+        {
+            using (response)
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                answers.Add(await response.Content.ReadAsStringAsync());
+            }
+        }
+        using (var later = await PostAdjustment(h, Change(5), key, "replay-only"))
+        {
+            Assert.Equal(HttpStatusCode.OK, later.StatusCode);
+            answers.Add(await later.Content.ReadAsStringAsync());
+        }
+        Assert.Single(answers.Distinct(StringComparer.Ordinal));
+        using (var other = await PostAdjustment(h, Change(6), key))
+            await Problem(other, HttpStatusCode.Conflict, "idempotency_key_reused");
+        using (var malformed = await PostAdjustment(h, Change(5), "not-a-uuid"))
+            await Problem(malformed, HttpStatusCode.BadRequest, "validation_failed");
+        using (var unknown = await PostAdjustment(h, Change(5), Guid.CreateVersion7(), "replay-only"))
+            await Problem(unknown, HttpStatusCode.Conflict, "idempotency_reconciliation_required");
+        using (var modeWithoutKey = await PostAdjustment(h, Change(5), null, "replay-only"))
+            await Problem(modeWithoutKey, HttpStatusCode.BadRequest, "validation_failed");
+        Assert.Equal(1L, await Scalar(h, "SELECT count(*) FROM inventory.stock_movements"));
+        Assert.Equal(5L, await Scalar(h, "SELECT on_hand::bigint FROM inventory.stock_levels"));
+
+        // A refused request leaves nothing behind, so the same key can be used once the cause is gone.
+        var refused = Guid.CreateVersion7();
+        using (var tooMany = await PostAdjustment(h, Change(-6), refused))
+            Assert.Equal(HttpStatusCode.Conflict, tooMany.StatusCode);
+        Assert.Equal(1L, await Scalar(h, "SELECT count(*) FROM platform.idempotency_keys"));
+        using (var allowed = await PostAdjustment(h, Change(-1), refused))
+            Assert.Equal(4, (await ReadStockResponse<AdjustmentView>(allowed, HttpStatusCode.OK)).OnHandAfter);
+
+        // Callers that send no key keep the old contract.
+        using (var plain = await h.App.MutateAsync(HttpMethod.Post, Adjustments, Change(1)))
+        {
+            Assert.Equal("application/json", plain.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(5, (await ReadStockResponse<AdjustmentView>(plain, HttpStatusCode.OK)).OnHandAfter);
+        }
+        Assert.Equal(2L, await Scalar(h, "SELECT count(*) FROM platform.idempotency_keys"));
+    }
+
+    [Fact]
+    public async Task AdjustmentReplayStillNeedsTheRightToIncreaseStock()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var variant = Assert.Single((await h.Create()).Variants);
+        await h.App.ExecuteAsync("""
+            INSERT INTO iam.role_claims (id, role_id, claim_type, claim_value)
+            SELECT 99999, id, 'permission', 'inventory.approve' FROM iam.roles WHERE name='sales'
+            """);
+        var sales = await ProductImportTests.CreateStaff(h, "sales", true);
+        await h.App.LoginAsync(sales, P009Harness.Password + "-Changed");
+        var key = Guid.CreateVersion7();
+        var increase = new { variantId = variant.Id, quantityDelta = 2, type = "adjustment", reason = "Found physical items" };
+        using (var first = await PostAdjustment(h, increase, key))
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        await h.App.ExecuteAsync("""
+            DELETE FROM iam.role_claims WHERE claim_value='inventory.approve'
+             AND role_id=(SELECT id FROM iam.roles WHERE name='sales')
+            """);
+        await h.App.LoginAsync(sales, P009Harness.Password + "-Changed");
+        using (var replay = await PostAdjustment(h, increase, key))
+            await Problem(replay, HttpStatusCode.Forbidden, "forbidden");
+        Assert.Equal(1L, await Scalar(h, "SELECT count(*) FROM inventory.stock_movements"));
+    }
+
+    [Fact]
     public async Task ReceiptPatchRespectsConcurrencyAndCostPrivacy()
     {
         await using var h = await ProductHarness.Create(fixture);
@@ -205,6 +283,19 @@ public sealed partial class InventoryApiTests
         request.Headers.Add("X-CSRF-TOKEN", csrf);
         request.Headers.Add("Idempotency-Key", key.ToString("D"));
         return await h.App.Client.SendAsync(request, ct);
+    }
+
+    private static Task<HttpResponseMessage> PostAdjustment(ProductHarness h, object body, Guid key, string? mode = null) =>
+        PostAdjustment(h, body, key.ToString("D"), mode);
+
+    private static async Task<HttpResponseMessage> PostAdjustment(ProductHarness h, object body, string? key, string? mode = null)
+    {
+        var csrf = (await h.App.Client.GetFromJsonAsync<CsrfResponse>("/api/v1/admin/auth/csrf"))!.Token;
+        using var request = new HttpRequestMessage(HttpMethod.Post, Adjustments) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        if (key is not null) request.Headers.Add("Idempotency-Key", key);
+        if (mode is not null) request.Headers.Add("Idempotency-Mode", mode);
+        return await h.App.Client.SendAsync(request);
     }
 
     private static async Task<StocktakeView> NewStocktake(ProductHarness h)

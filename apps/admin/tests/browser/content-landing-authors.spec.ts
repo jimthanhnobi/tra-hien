@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { clickSegmentedTab, confirmDialog, getModal, selectCustomOption } from "./ui-helpers";
 
 const landingId = "00000000-0000-7000-8000-000000000141";
@@ -96,6 +97,27 @@ test("Landing page form previews <4 warning, publishes without toggling robotsNo
   await page.getByRole("button", { name: "Nạp và xem bản mới" }).click();
   await confirmDialog(page, "Nạp và xem bản mới", "Nạp bản mới và bỏ thay đổi chưa lưu?");
   await expect(landingTitle).toHaveValue("Ấm chu nê");
+
+  // Prices accept the Vietnamese thousands separator and never save a misread amount.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const min = page.getByLabel("Giá tối thiểu (VND)");
+    const max = page.getByLabel("Giá tối đa (VND)");
+    const saved = writes.length;
+    await min.fill("500.00");
+    await saveLanding.click();
+    await expect(page.getByText("Nhập số tiền nguyên, ví dụ 500000 hoặc 500.000.")).toBeVisible();
+    await expect(min).toBeFocused();
+    expect(writes).toHaveLength(saved);
+    const priceA11y = await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect(priceA11y.violations).toEqual([]);
+    await min.fill("500.000");
+    await max.fill(width === 390 ? "2000000" : "3.000.000");
+    await max.press("Enter");
+    await expect.poll(() => writes.length).toBe(saved + 1);
+    expect(writes.at(-1)?.body.filter).toMatchObject({ priceMin: 500000, priceMax: width === 390 ? 2000000 : 3000000 });
+    await expect(max).toHaveValue(width === 390 ? "2.000.000" : "3.000.000");
+  }
 
   await page.getByRole("button", { name: "Lưu trữ", exact: true }).click();
   const archiveModal = getModal(page, "Lưu trữ trang chủ đề");
@@ -198,7 +220,9 @@ test("Owner with staff.manage sees staff selector, gets 409 author_staff_already
   await authorModal.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(authorModal.getByText(/Nhân viên đã được liên kết với tác giả khác/)).toBeVisible();
   await selectCustomOption(authorModal, "Tài khoản nhân viên liên kết", { value: "" });
+  await expect(authorModal.getByText("Chưa lưu", { exact: true })).toBeVisible();
   await authorModal.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.getByRole("dialog", { name: "Đóng và bỏ thay đổi chưa lưu?" }).getByRole("button", { name: "Bỏ thay đổi" }).click();
   await expect(authorModal).toBeHidden();
   await page.getByRole("button", { name: "Nghệ nhân X", exact: true }).click();
   await expect(authorModal).toBeVisible();

@@ -224,7 +224,7 @@ export function ManualSendPanel({
       const copyPayload = recipient.renderedMessage || recipient.trackingUrl;
       const isSelected = recipient.status === "selected";
 
-      const menuItems: RowContextMenuItem[] = [
+      const sendItems: RowContextMenuItem[] = [
         {
           id: "copy-message",
           label: "Sao chép tin nhắn mẫu",
@@ -238,7 +238,10 @@ export function ManualSendPanel({
           hint: `/r/${recipient.trackingLinkCode}`,
           copyValue: recipient.trackingUrl,
           copyLabel: `liên kết /r/${recipient.trackingLinkCode}`
-        },
+        }
+      ];
+      const menuItems: RowContextMenuItem[] = [
+        ...(recipient.contactable ? sendItems : []),
         {
           id: "copy-customer-code",
           label: "Sao chép mã khách hàng",
@@ -270,24 +273,25 @@ export function ManualSendPanel({
       }
 
       if (isSelected && isActive) {
-        menuItems.push(
-          {
+        if (recipient.contactable) {
+          menuItems.push({
             id: "mark-sent",
             label: "Đánh dấu đã gửi",
             icon: <CheckCircle2 size={14} aria-hidden="true" />,
             dividerBefore: true,
             disabled: markSentMutation.isPending || skipMutation.isPending,
             onSelect: () => markSentMutation.mutate(recipient)
-          },
-          {
-            id: "skip-recipient",
-            label: "Bỏ qua người nhận",
-            icon: <Ban size={14} aria-hidden="true" />,
-            tone: "danger",
-            disabled: markSentMutation.isPending || skipMutation.isPending,
-            onSelect: () => openSkipDialog(recipient)
-          }
-        );
+          });
+        }
+        menuItems.push({
+          id: "skip-recipient",
+          label: "Bỏ qua người nhận",
+          icon: <Ban size={14} aria-hidden="true" />,
+          tone: "danger",
+          dividerBefore: !recipient.contactable,
+          disabled: markSentMutation.isPending || skipMutation.isPending,
+          onSelect: () => openSkipDialog(recipient)
+        });
       }
 
       return {
@@ -361,14 +365,16 @@ export function ManualSendPanel({
                 {messageBody}
               </pre>
               <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--muted)]">
-                <CopyableText
-                  value={recipient.trackingUrl}
-                  displayText={`/r/${recipient.trackingLinkCode}`}
-                  label={`liên kết /r/${recipient.trackingLinkCode}`}
-                  variant="code-badge"
-                  tone="tea"
-                  size="xs"
-                />
+                {recipient.contactable && (
+                  <CopyableText
+                    value={recipient.trackingUrl}
+                    displayText={`/r/${recipient.trackingLinkCode}`}
+                    label={`liên kết /r/${recipient.trackingLinkCode}`}
+                    variant="code-badge"
+                    tone="tea"
+                    size="xs"
+                  />
+                )}
                 <span className="truncate" title={recipient.targetPath}>
                   Đích: <code className="font-mono">{recipient.targetPath}</code>
                 </span>
@@ -421,88 +427,96 @@ export function ManualSendPanel({
 
           return (
             <div className="flex min-w-[200px] flex-wrap items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void handleCopy(
-                    copyMsgKey,
-                    copyPayload,
-                    `nội dung tin nhắn cho ${recipient.fullName}`
-                  )
-                }
-                aria-label={
-                  copiedKey === copyMsgKey
-                    ? `Đã chép tin nhắn cho ${recipient.fullName}`
-                    : `Sao chép tin nhắn cho ${recipient.fullName}`
-                }
-              >
-                {copiedKey === copyMsgKey ? (
-                  <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
-                ) : (
-                  <Copy size={14} aria-hidden="true" />
-                )}
-                <span>{copiedKey === copyMsgKey ? "Đã chép" : "Chép tin"}</span>
-              </Button>
-
-              {safeZaloUrl ? (
-                <a
-                  className={buttonClassName({ variant: "outline", size: "sm" })}
-                  href={safeZaloUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Mở Zalo cho ${recipient.fullName}`}
-                >
-                  <ExternalLink size={14} aria-hidden="true" />
-                  <span>Mở Zalo</span>
-                </a>
-              ) : (
+              {recipient.contactable ? (
                 <>
-                  <Badge tone="neu">Không có SĐT Zalo</Badge>
-                  {recipient.zaloName && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        void handleCopy(
-                          copyZaloKey,
-                          recipient.zaloName!,
-                          `tên Zalo ${recipient.zaloName}`
-                        )
-                      }
-                      aria-label={
-                        copiedKey === copyZaloKey
-                          ? `Đã chép tên Zalo của ${recipient.fullName}`
-                          : `Sao chép tên Zalo của ${recipient.fullName}`
-                      }
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      void handleCopy(
+                        copyMsgKey,
+                        copyPayload,
+                        `nội dung tin nhắn cho ${recipient.fullName}`
+                      )
+                    }
+                    aria-label={
+                      copiedKey === copyMsgKey
+                        ? `Đã chép tin nhắn cho ${recipient.fullName}`
+                        : `Sao chép tin nhắn cho ${recipient.fullName}`
+                    }
+                  >
+                    {copiedKey === copyMsgKey ? (
+                      <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
+                    ) : (
+                      <Copy size={14} aria-hidden="true" />
+                    )}
+                    <span>{copiedKey === copyMsgKey ? "Đã chép" : "Chép tin"}</span>
+                  </Button>
+
+                  {safeZaloUrl ? (
+                    <a
+                      className={buttonClassName({ variant: "outline", size: "sm" })}
+                      href={safeZaloUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Mở Zalo cho ${recipient.fullName}`}
                     >
-                      {copiedKey === copyZaloKey ? (
-                        <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
-                      ) : (
-                        <Copy size={14} aria-hidden="true" />
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>Mở Zalo</span>
+                    </a>
+                  ) : (
+                    <>
+                      <Badge tone="neu">Không có SĐT Zalo</Badge>
+                      {recipient.zaloName && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            void handleCopy(
+                              copyZaloKey,
+                              recipient.zaloName!,
+                              `tên Zalo ${recipient.zaloName}`
+                            )
+                          }
+                          aria-label={
+                            copiedKey === copyZaloKey
+                              ? `Đã chép tên Zalo của ${recipient.fullName}`
+                              : `Sao chép tên Zalo của ${recipient.fullName}`
+                          }
+                        >
+                          {copiedKey === copyZaloKey ? (
+                            <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
+                          ) : (
+                            <Copy size={14} aria-hidden="true" />
+                          )}
+                          <span>{copiedKey === copyZaloKey ? "Đã chép Zalo" : "Chép tên Zalo"}</span>
+                        </Button>
                       )}
-                      <span>{copiedKey === copyZaloKey ? "Đã chép Zalo" : "Chép tên Zalo"}</span>
-                    </Button>
+                    </>
                   )}
                 </>
+              ) : (
+                <Badge tone="warn">Không còn được liên hệ</Badge>
               )}
 
               {isSelected && (
                 <>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={!isActive || markSentMutation.isPending || skipMutation.isPending}
-                    onClick={() => markSentMutation.mutate(recipient)}
-                    aria-label={
-                      isMarkingThis
-                        ? `Đang xác nhận… cho ${recipient.fullName}`
-                        : `Đã gửi cho ${recipient.fullName}`
-                    }
-                  >
-                    <CheckCircle2 size={14} aria-hidden="true" />
-                    <span>{isMarkingThis ? "Đang lưu…" : "Đã gửi"}</span>
-                  </Button>
+                  {recipient.contactable && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={!isActive || markSentMutation.isPending || skipMutation.isPending}
+                      onClick={() => markSentMutation.mutate(recipient)}
+                      aria-label={
+                        isMarkingThis
+                          ? `Đang xác nhận… cho ${recipient.fullName}`
+                          : `Đã gửi cho ${recipient.fullName}`
+                      }
+                    >
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      <span>{isMarkingThis ? "Đang lưu…" : "Đã gửi"}</span>
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -707,14 +721,16 @@ export function ManualSendPanel({
                   {hasTemplateText ? recipient.renderedMessage : recipient.trackingUrl}
                 </pre>
                 <div className="flex flex-wrap items-center gap-2 pt-1 text-[11.5px] text-[var(--muted)]">
-                  <CopyableText
-                    value={recipient.trackingUrl}
-                    displayText={`/r/${recipient.trackingLinkCode}`}
-                    label={`liên kết /r/${recipient.trackingLinkCode}`}
-                    variant="code-badge"
-                    tone="tea"
-                    size="xs"
-                  />
+                  {recipient.contactable && (
+                    <CopyableText
+                      value={recipient.trackingUrl}
+                      displayText={`/r/${recipient.trackingLinkCode}`}
+                      label={`liên kết /r/${recipient.trackingLinkCode}`}
+                      variant="code-badge"
+                      tone="tea"
+                      size="xs"
+                    />
+                  )}
                   <span className="tabular-nums">
                     Lượt bấm:{" "}
                     <strong className="text-[var(--fg)]">
@@ -725,77 +741,87 @@ export function ManualSendPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    void handleCopy(
-                      copyMsgKey,
-                      copyPayload,
-                      `nội dung tin nhắn cho ${recipient.fullName}`
-                    )
-                  }
-                >
-                  {copiedKey === copyMsgKey ? (
-                    <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
-                  ) : (
-                    <Copy size={14} aria-hidden="true" />
-                  )}
-                  <span>{copiedKey === copyMsgKey ? "Đã chép" : "Sao chép tin nhắn"}</span>
-                </Button>
-
-                {safeZaloUrl ? (
-                  <a
-                    className={buttonClassName({ variant: "outline", size: "sm" })}
-                    href={safeZaloUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink size={14} aria-hidden="true" />
-                    <span>Mở Zalo</span>
-                  </a>
-                ) : (
+                {recipient.contactable ? (
                   <>
-                    <Badge tone="neu">Không có SĐT hợp lệ</Badge>
-                    {recipient.zaloName && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          void handleCopy(
-                            copyZaloKey,
-                            recipient.zaloName!,
-                            `tên Zalo ${recipient.zaloName}`
-                          )
-                        }
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        void handleCopy(
+                          copyMsgKey,
+                          copyPayload,
+                          `nội dung tin nhắn cho ${recipient.fullName}`
+                        )
+                      }
+                    >
+                      {copiedKey === copyMsgKey ? (
+                        <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
+                      ) : (
+                        <Copy size={14} aria-hidden="true" />
+                      )}
+                      <span>{copiedKey === copyMsgKey ? "Đã chép" : "Sao chép tin nhắn"}</span>
+                    </Button>
+
+                    {safeZaloUrl ? (
+                      <a
+                        className={buttonClassName({ variant: "outline", size: "sm" })}
+                        href={safeZaloUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
-                        {copiedKey === copyZaloKey ? (
-                          <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
-                        ) : (
-                          <Copy size={14} aria-hidden="true" />
+                        <ExternalLink size={14} aria-hidden="true" />
+                        <span>Mở Zalo</span>
+                      </a>
+                    ) : (
+                      <>
+                        <Badge tone="neu">Không có SĐT hợp lệ</Badge>
+                        {recipient.zaloName && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              void handleCopy(
+                                copyZaloKey,
+                                recipient.zaloName!,
+                                `tên Zalo ${recipient.zaloName}`
+                              )
+                            }
+                          >
+                            {copiedKey === copyZaloKey ? (
+                              <Check size={14} aria-hidden="true" className="text-[var(--ok)]" />
+                            ) : (
+                              <Copy size={14} aria-hidden="true" />
+                            )}
+                            <span>{copiedKey === copyZaloKey ? "Đã chép Zalo" : "Chép tên Zalo"}</span>
+                          </Button>
                         )}
-                        <span>{copiedKey === copyZaloKey ? "Đã chép Zalo" : "Chép tên Zalo"}</span>
-                      </Button>
+                      </>
                     )}
                   </>
+                ) : (
+                  <Badge tone="warn">Không còn được liên hệ</Badge>
                 )}
 
                 {isSelected && (
                   <>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={!isActive || markSentMutation.isPending || skipMutation.isPending}
-                      onClick={() => markSentMutation.mutate(recipient)}
-                    >
-                      <CheckCircle2 size={14} aria-hidden="true" />
-                      <span>{isMarkingThis ? "Đang lưu…" : "Đã gửi"}</span>
-                    </Button>
+                    {recipient.contactable && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={!isActive || markSentMutation.isPending || skipMutation.isPending}
+                        onClick={() => markSentMutation.mutate(recipient)}
+                        aria-label={isMarkingThis ? `Đang xác nhận… cho ${recipient.fullName}` : `Đã gửi cho ${recipient.fullName}`}
+                      >
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        <span>{isMarkingThis ? "Đang lưu…" : "Đã gửi"}</span>
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={!isActive || markSentMutation.isPending || skipMutation.isPending}
                       onClick={() => openSkipDialog(recipient)}
+                      aria-label={`Bỏ qua người nhận ${recipient.fullName}`}
                     >
                       <Ban size={14} aria-hidden="true" />
                       <span>Bỏ qua</span>

@@ -38,6 +38,10 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
     private static readonly byte[] ValidPngBytes = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=");
 
+    // The same picture with the text block a phone or editing app would add before the end marker.
+    private static readonly byte[] PhotoWithLocation =
+        [.. ValidPngBytes[..^12], 0, 0, 0, 12, .. "tEXtA\0GPS 21,105"u8, 0, 0, 0, 0, .. ValidPngBytes[^12..]];
+
     private sealed class MutableTestClock(DateTimeOffset initialUtc) : TimeProvider, IClock
     {
         private DateTimeOffset _utcNow = initialUtc;
@@ -88,7 +92,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
     }
 
     [Fact]
-    public async Task Migration15_UpDownReUp_GrantsAnd79TablesAcross11Schemas()
+    public async Task Migration15_UpDownReUp_GrantsAnd80TablesAcross11Schemas()
     {
         var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero));
         await using var app = await CreateHarnessAsync(clock);
@@ -97,10 +101,10 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
         {
             Assert.False(db.Database.HasPendingModelChanges());
             var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-            Assert.Equal(15, applied.Length);
-            Assert.Equal(ExpectedMigrationHistory.ProductReviews, applied[^1]);
+            Assert.Equal(ExpectedMigrationHistory.UpToProductReviews, applied.Take(15).ToArray());
+            Assert.Equal(ExpectedMigrationHistory.Latest, applied);
 
-            // Down to Migration #14 and re-apply #15 cleanly.
+            // Down to Migration #14 and re-apply everything after it cleanly.
             var migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync(ExpectedMigrationHistory.MarketingFoundation);
             await using var connDown = new NpgsqlConnection(app.OwnerConnection);
@@ -114,12 +118,12 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             Assert.Equal(ExpectedMigrationHistory.Latest, await db.Database.GetAppliedMigrationsAsync());
         }
 
-        // Verify 79 non-IAM tables (+ 7 IAM tables across 11 schemas) and tp_app / tp_readonly least privilege on product_reviews & review_media.
+        // Verify 80 non-IAM tables (+ 7 IAM tables across 11 schemas) and tp_app / tp_readonly least privilege on product_reviews & review_media.
         await using var ownerConn = new NpgsqlConnection(app.OwnerConnection);
         await ownerConn.OpenAsync();
         await using (var cmd = new NpgsqlCommand("SELECT count(*)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance')", ownerConn))
         {
-            Assert.Equal(79, Convert.ToInt32(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(80, Convert.ToInt32(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture));
         }
         await using (var cmd = new NpgsqlCommand("SELECT count(DISTINCT schemaname)::int FROM pg_tables WHERE schemaname IN ('platform','media','catalog','inventory','pricing','crm','sales','marketing','content','finance','iam')", ownerConn))
         {
@@ -189,7 +193,16 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             linkB = (await res.Content.ReadFromJsonAsync<OrderLineReviewLinkView>(WebJson))!;
         }
 
-        // 3. Buyer fetches GET store/reviews/request/{token} (no PII leaked).
+        // 3. Buyer fetches GET store/reviews/request/{token} (no PII leaked), also for a product with a photo while photo storage is down.
+        var coverId = Guid.CreateVersion7();
+        await using (var db = app.OwnerContext())
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO media.assets(id, storage_key, purpose, mime_type, byte_size)
+                VALUES ({coverId}, 'catalog/cover.webp', 'catalog', 'image/webp', 1024);
+                INSERT INTO catalog.product_media(id, product_id, asset_id, alt_text, is_cover)
+                VALUES ({Guid.CreateVersion7()}, {seeded.ProductId}, {coverId}, 'Ảnh bìa', true)
+                """);
+        fakeMedia.Fail = true;
         using var storeClient = CreateStoreClient(app);
         using (var reqRes = await storeClient.GetAsync($"/api/v1/store/reviews/request/{Uri.EscapeDataString(linkA.Token)}"))
         {
@@ -203,6 +216,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             Assert.Equal(3, view.MaxMediaCount);
             Assert.Equal(5 * 1024 * 1024L, view.MaxMediaBytes);
         }
+        fakeMedia.Fail = false;
 
         // 4. CSRF enforced on review upload-intents and submit.
         using (var noCsrf = await storeClient.PostAsJsonAsync("/api/v1/store/reviews/upload-intents", new
@@ -228,7 +242,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
                 token = linkA.Token,
                 fileName = $"photo-{i + 1}.png",
                 mimeType = "image/png",
-                byteSize = (long)ValidPngBytes.Length
+                byteSize = (long)PhotoWithLocation.Length
             }))
             {
                 Assert.Equal(HttpStatusCode.OK, intentRes.StatusCode);
@@ -244,7 +258,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
                 Assert.Equal(seeded.OrderLineAId, session.CreatedBy);
                 stagingKey = MediaKeys.Staging(session);
             }
-            fakeMedia.Staging[stagingKey] = new StoredMedia(ValidPngBytes, "image/png");
+            fakeMedia.Staging[stagingKey] = new StoredMedia(PhotoWithLocation, "image/png");
 
             // Anti-IDOR: OrderLine B's token CANNOT complete OrderLine A's upload session -> 403 forbidden.
             if (i == 0)
@@ -265,6 +279,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             Assert.Equal("review", asset.Purpose);
             Assert.Equal(800, asset.Width);
             Assert.Equal(600, asset.Height);
+            Assert.DoesNotContain("GPS", Encoding.Latin1.GetString(Assert.Single(fakeMedia.Assets, x => asset.Url!.EndsWith(x.Key["review:".Length..], StringComparison.Ordinal)).Value.Bytes), StringComparison.Ordinal);
             uploadedAssetIds.Add(asset.Id);
         }
 
@@ -274,7 +289,7 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
             token = linkA.Token,
             fileName = "photo-4.png",
             mimeType = "image/png",
-            byteSize = (long)ValidPngBytes.Length
+            byteSize = (long)PhotoWithLocation.Length
         }))
             await AssertProblemAsync(fourthRes, HttpStatusCode.UnprocessableEntity, "review_media_limit_exceeded");
 
@@ -419,7 +434,91 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
         {
             Assert.Equal(0, await db.Set<ReviewMedia>().CountAsync(m => m.ReviewId == submitted.Id));
             Assert.True(await db.OutboxMessages.CountAsync(m => m.Type == StorefrontInvalidate.Message) > outboxBeforeErase);
+
+            // All 3 uploads are gone, including the one never attached to the review; the private originals are due for cleanup.
+            Assert.Equal(0, await db.Set<MediaAsset>().CountAsync(a => uploadedAssetIds.Contains(a.Id)));
+            var sessions = await db.Set<UploadSession>().Where(s => s.CreatedBy == seeded.OrderLineAId).ToArrayAsync();
+            Assert.Equal(3, sessions.Length);
+            Assert.All(sessions, s => Assert.Equal(("failed", "erased"), (s.Status, s.OriginalName)));
         }
+
+        Assert.Equal(3, fakeMedia.Assets.Count);
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(100, default);
+        Assert.Empty(fakeMedia.Assets);
+        await using (var db = app.OwnerContext())
+            Assert.Equal("processed", (await db.OutboxMessages.SingleAsync(m => m.Type == DeleteMediaFiles.Message)).Status);
+
+        clock.Advance(TimeSpan.FromHours(25));
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+            Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<UploadCleanup>().RunAsync(default));
+        Assert.Empty(fakeMedia.Staging);
+    }
+
+    [Fact]
+    public async Task UnusedReviewPhotoIsRemovedAfterOneDayAndShopContentCannotPickCustomerPhotos()
+    {
+        var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero));
+        await using var app = await CreateHarnessAsync(clock);
+        await app.LoginAsync();
+        var seeded = await SeedCatalogAndDeliveredOrdersAsync(app, clock.UtcNow.UtcDateTime);
+        var fakeMedia = app.Factory.Services.GetRequiredService<FakeMediaStorage>();
+        using var linkResponse = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/order-lines/{seeded.OrderLineAId:D}/review-link", new { });
+        var token = (await linkResponse.Content.ReadFromJsonAsync<OrderLineReviewLinkView>(WebJson))!.Token;
+        using var client = CreateStoreClient(app);
+        var csrf = await GetStoreCsrfAsync(client);
+
+        using var intentResponse = await PostStoreJsonAsync(client, csrf, "/api/v1/store/reviews/upload-intents", new
+        {
+            token,
+            fileName = "photo.png",
+            mimeType = "image/png",
+            byteSize = (long)PhotoWithLocation.Length
+        });
+        var intent = (await intentResponse.Content.ReadFromJsonAsync<UploadIntent>(WebJson))!;
+        await using (var db = app.OwnerContext())
+            fakeMedia.Staging[MediaKeys.Staging(await db.Set<UploadSession>().SingleAsync(s => s.Id == intent.UploadId))] = new(PhotoWithLocation, "image/png");
+        using (var completed = await PostStoreJsonAsync(client, csrf, $"/api/v1/store/reviews/upload-intents/{intent.UploadId:D}/complete", new { token }))
+            Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+        {
+            Assert.False(await scope.ServiceProvider.GetRequiredService<IPublicImageAssets>().ExistsAsync(intent.UploadId, default));
+            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<UploadCleanup>().RunAsync(default));
+        }
+
+        clock.Advance(TimeSpan.FromHours(25));
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+        {
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<UploadCleanup>().RunAsync(default));
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(100, default);
+        }
+
+        Assert.Empty(fakeMedia.Assets);
+        Assert.Empty(fakeMedia.Staging);
+        await using (var db = app.OwnerContext())
+            Assert.False(await db.Set<MediaAsset>().AnyAsync(a => a.Id == intent.UploadId));
+
+        await app.LoginAsync(); // The staff session ended while the clock moved.
+        using (var eraseRes = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/customers/{seeded.CustomerAId:D}/erase", new
+        {
+            reason = "Khách hàng yêu cầu xóa dữ liệu cá nhân theo NĐ 13",
+            requestChannel = "email"
+        }))
+        {
+            var body = await eraseRes.Content.ReadAsStringAsync();
+            Assert.True(eraseRes.StatusCode == HttpStatusCode.OK, $"Erase failed {(int)eraseRes.StatusCode}: {body}");
+        }
+
+        // The old review link cannot upload again for an erased customer.
+        using var afterEraseUpload = await PostStoreJsonAsync(client, csrf, "/api/v1/store/reviews/upload-intents", new
+        {
+            token,
+            fileName = "again.png",
+            mimeType = "image/png",
+            byteSize = (long)PhotoWithLocation.Length
+        });
+        await AssertProblemAsync(afterEraseUpload, HttpStatusCode.UnprocessableEntity, "review_not_eligible");
     }
 
     [Fact]
@@ -541,6 +640,97 @@ public sealed class ProductReviewsIntegrationTests(PlatformDatabaseFixture fixtu
         clock.Advance(TimeSpan.FromDays(60).Add(TimeSpan.FromSeconds(1)));
         using (var expiredRes = await storeClient.GetAsync($"/api/v1/store/reviews/request/{Uri.EscapeDataString(rawToken)}"))
             await AssertProblemAsync(expiredRes, HttpStatusCode.UnprocessableEntity, "review_token_invalid");
+    }
+
+    [Fact]
+    public async Task ReviewInvitationIsOneEmailPerOrderAndSkipsCustomersWhoAskedNotToBeContacted()
+    {
+        var start = new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTestClock(start);
+        var smtp = new CapturingSmtpTransport();
+        await using var app = await CreateHarnessAsync(clock, smtp);
+        var seeded = await SeedCatalogAndDeliveredOrdersAsync(app, start.UtcDateTime);
+
+        var secondLineId = Guid.CreateVersion7();
+        var variantId = Guid.CreateVersion7();
+        await using (var db = app.OwnerContext())
+        {
+            var first = await db.Set<OrderLine>().AsNoTracking().SingleAsync(x => x.Id == seeded.OrderLineAId);
+            db.Set<Variant>().Add(new Variant
+            {
+                Id = variantId,
+                ProductId = first.ProductId,
+                Sku = "AT-RV-0001-250",
+                Name = "250ml",
+                PriceVnd = 3_500_000L,
+                Status = "active",
+                CreatedAt = start.UtcDateTime,
+                UpdatedAt = start.UtcDateTime
+            });
+            var second = MakeOrderLine(secondLineId, first.OrderId, variantId, first.ProductId, 1, 0);
+            second.Sku = "AT-RV-0001-250";
+            second.ProductName = "Ấm Thứ Hai Review";
+            db.Set<OrderLine>().Add(second);
+            await db.SaveChangesAsync();
+        }
+
+        // Customer B asked not to be contacted: the job must not even queue a message.
+        await app.ExecuteAsync("UPDATE crm.customers SET contact_status = 'do_not_contact' WHERE code = 'KH900002';");
+
+        using var job = new SendReviewRequestsJob(
+            app.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            app.Configuration,
+            app.Factory.Services.GetRequiredService<IHostEnvironment>(),
+            clock,
+            clock,
+            app.Factory.Services.GetRequiredService<ILogger<SendReviewRequestsJob>>());
+        Assert.True(await job.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(new SendReviewRequestsRunSummary(1, 1, 0, 0), job.LastCommittedSummary);
+
+        await using (var db = app.OwnerContext())
+        {
+            Assert.Equal(1, await db.OutboxMessages.CountAsync(x => x.Type == NotificationContracts.DeliveryMessageType));
+            Assert.All(
+                await db.Set<OrderLine>().AsNoTracking().Where(x => x.Id == seeded.OrderLineAId || x.Id == secondLineId).ToArrayAsync(),
+                x => Assert.NotNull(x.ReviewRequestedAt));
+            Assert.Null((await db.Set<OrderLine>().AsNoTracking().SingleAsync(x => x.Id == seeded.OrderLineBId)).ReviewRequestedAt);
+        }
+
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(50, CancellationToken.None);
+
+        var email = Assert.Single(smtp.Sent);
+        Assert.Equal("buyer-a@example.invalid", email.ToEmail);
+        Assert.Contains("Ấm Văn Lộ Chu Nê Review", email.PlainTextBody, StringComparison.Ordinal);
+        Assert.Contains("Ấm Thứ Hai Review", email.PlainTextBody, StringComparison.Ordinal);
+        Assert.Equal(3, email.PlainTextBody.Split("/danh-gia/").Length);
+        Assert.True(await job.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(0, job.LastCommittedSummary!.CandidateCount);
+    }
+
+    [Fact]
+    public async Task QueuedReviewInvitationIsNotSentOnceTheCustomerAsksNotToBeContacted()
+    {
+        var start = new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero);
+        var clock = new MutableTestClock(start);
+        var smtp = new CapturingSmtpTransport();
+        await using var app = await CreateHarnessAsync(clock, smtp);
+        await SeedCatalogAndDeliveredOrdersAsync(app, start.UtcDateTime);
+        using var job = new SendReviewRequestsJob(
+            app.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            app.Configuration,
+            app.Factory.Services.GetRequiredService<IHostEnvironment>(),
+            clock,
+            clock,
+            app.Factory.Services.GetRequiredService<ILogger<SendReviewRequestsJob>>());
+        Assert.True(await job.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(2, job.LastCommittedSummary!.SentCount);
+
+        await app.ExecuteAsync("UPDATE crm.customers SET contact_status = 'do_not_contact' WHERE code = 'KH900002';");
+        await using (var scope = app.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OutboxBatchProcessor>().ProcessAsync(50, CancellationToken.None);
+
+        Assert.Equal("buyer-a@example.invalid", Assert.Single(smtp.Sent).ToEmail);
     }
 
     private sealed record SeededReviewScenario(

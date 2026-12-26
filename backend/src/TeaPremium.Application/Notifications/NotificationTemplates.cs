@@ -14,6 +14,8 @@ public sealed record RenderedShopNotification(
 
 public sealed record RenderedCustomerEmail(string Subject, string PlainText, string Html);
 
+public sealed record ReviewInvitationProduct(string ProductName, string ProtectedToken);
+
 public static class TelegramHtml
 {
     public static string Escape(string? value) => EscapeCore(value, allowNewLines: false);
@@ -281,34 +283,40 @@ public static class NotificationTemplates
     // P5-07 / BR-SEO-90 / GAP-P5-11: Vietnamese review invitation email (zero customer PII; only orderCode, productName, protected link).
     public static RenderedCustomerEmail RenderReviewRequestCustomer(
         string orderCode,
-        string productName,
-        string protectedToken,
+        IReadOnlyList<ReviewInvitationProduct> products,
         string? storeBaseUrl)
     {
         var safeCode = SanitizeSingleLine(orderCode);
-        var safeProduct = SanitizeSingleLine(productName);
         if (string.IsNullOrWhiteSpace(safeCode)
-            || string.IsNullOrWhiteSpace(safeProduct)
-            || string.IsNullOrWhiteSpace(protectedToken)
-            || protectedToken.Any(char.IsControl))
+            || products.Count == 0
+            || products.Any(x => string.IsNullOrWhiteSpace(SanitizeSingleLine(x.ProductName))
+                || string.IsNullOrWhiteSpace(x.ProtectedToken)
+                || x.ProtectedToken.Any(char.IsControl)))
         {
             throw new NotificationDeliveryException("invalid_notification_payload");
         }
 
-        var encodedToken = Uri.EscapeDataString(protectedToken);
-        var reviewLink = BuildSafeStoreLink(storeBaseUrl, $"/danh-gia/{encodedToken}");
+        var links = products
+            .Select(x => (
+                Name: SanitizeSingleLine(x.ProductName),
+                Url: BuildSafeStoreLink(storeBaseUrl, $"/danh-gia/{Uri.EscapeDataString(x.ProtectedToken)}")))
+            .ToArray();
+        var several = links.Length > 1;
         var subject = EmailSecurity.ValidateHeaderValue($"Trà Tâm Giao — Mời bạn đánh giá sản phẩm trong đơn #{safeCode}");
 
         var lines = new List<string>
         {
-            $"Cảm ơn bạn đã tin chọn {safeProduct} tại Trà Tâm Giao (đơn hàng #{safeCode}).",
+            several
+                ? $"Cảm ơn bạn đã tin chọn {links.Length} sản phẩm tại Trà Tâm Giao (đơn hàng #{safeCode})."
+                : $"Cảm ơn bạn đã tin chọn {links[0].Name} tại Trà Tâm Giao (đơn hàng #{safeCode}).",
             "Chia sẻ trải nghiệm thực tế của bạn sẽ giúp cộng đồng yêu trà chọn được trà cụ phù hợp hơn."
         };
-        if (reviewLink is not null)
-        {
-            lines.Add($"Gửi đánh giá tại: {reviewLink}");
-        }
-        lines.Add("Liên kết đánh giá có hiệu lực trong 60 ngày và áp dụng cho một lần gửi.");
+        lines.AddRange(links
+            .Where(x => x.Url is not null)
+            .Select(x => several ? $"Gửi đánh giá {x.Name} tại: {x.Url}" : $"Gửi đánh giá tại: {x.Url}"));
+        lines.Add(several
+            ? "Mỗi liên kết đánh giá có hiệu lực trong 60 ngày và áp dụng cho một lần gửi."
+            : "Liên kết đánh giá có hiệu lực trong 60 ngày và áp dụng cho một lần gửi.");
 
         var encoder = VietnameseHtmlEncoder;
         var html = new StringBuilder(640);
@@ -316,9 +324,11 @@ public static class NotificationTemplates
         html.Append("<h2>").Append(encoder.Encode(subject)).Append("</h2>");
         html.Append("<p>").Append(encoder.Encode(lines[0])).Append("</p>");
         html.Append("<p>").Append(encoder.Encode(lines[1])).Append("</p>");
-        if (reviewLink is not null)
+        foreach (var (name, url) in links)
         {
-            html.Append("<p><a href=\"").Append(encoder.Encode(reviewLink)).Append("\">Viết đánh giá sản phẩm</a></p>");
+            if (url is null) continue;
+            html.Append("<p><a href=\"").Append(encoder.Encode(url)).Append("\">")
+                .Append(several ? encoder.Encode($"Viết đánh giá {name}") : "Viết đánh giá sản phẩm").Append("</a></p>");
         }
         html.Append("<p>").Append(encoder.Encode(lines[^1])).Append("</p>");
         html.Append("</body></html>");
@@ -492,6 +502,18 @@ public static class NotificationTemplates
         var adminLink = BuildSafeAdminLink(adminBaseUrl, "/system/outbox");
         if (adminLink is not null)
             sb.Append("\n• <a href=\"").Append(TelegramHtml.Escape(adminLink)).Append("\">Xem Sự cố hệ thống</a>");
+        return sb.ToString();
+    }
+
+    public static string RenderJobFailureShop(JobFailureAlertModel alert)
+    {
+        ArgumentNullException.ThrowIfNull(alert);
+        var sb = new StringBuilder(256);
+        sb.Append("<b>Việc chạy nền bị lỗi liên tục</b>\n");
+        sb.Append("• Tên việc: <code>").Append(TelegramHtml.Escape(SanitizeSingleLine(alert.JobName))).Append("</code>\n");
+        sb.Append("• Số lần lỗi liền nhau: ").Append(alert.Failures.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        sb.Append("• Loại lỗi: <code>").Append(TelegramHtml.Escape(SanitizeSingleLine(alert.FailureKind))).Append("</code>\n");
+        sb.Append("Hệ thống vẫn tự thử lại. Mỗi việc chỉ báo tối đa một lần mỗi ngày.");
         return sb.ToString();
     }
 

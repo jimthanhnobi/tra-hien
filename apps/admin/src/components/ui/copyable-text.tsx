@@ -343,7 +343,7 @@ export function CopyableText({
             "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] transition-all focus-visible:opacity-100",
             copied
               ? "bg-[var(--primary-soft)] text-[var(--primary)] opacity-100"
-              : "text-[var(--muted)] opacity-75 [@media(hover:none)]:opacity-75 hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] md:opacity-0 md:group-hover/row:opacity-65 md:group-hover/copy:opacity-100 md:group-focus-within/copy:opacity-100"
+              : "text-[var(--muted)] opacity-75 [@media(hover:none)]:opacity-75 hover:bg-[var(--primary-soft)] hover:text-[var(--primary-hover)] md:opacity-0 md:group-hover/row:opacity-65 md:group-hover/copy:opacity-100 md:group-focus-within/copy:opacity-100"
           )}
         >
           {copied ? (

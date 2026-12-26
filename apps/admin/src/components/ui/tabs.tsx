@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { cn } from "../../lib/cn";
 
@@ -37,7 +37,19 @@ export function SegmentedTabs({
   className
 }: SegmentedTabsProps) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const listRef = useRef<HTMLElement | null>(null);
   const isLinkMode = items.some((item) => Boolean(item.href));
+
+  // On a narrow screen the strip scrolls sideways; keep the current tab in sight without moving the page.
+  useEffect(() => {
+    const list = listRef.current;
+    const current = list?.querySelector<HTMLElement>('[aria-current="page"], [aria-selected="true"]');
+    if (!list || !current) return;
+    const left = current.offsetLeft - list.offsetLeft;
+    if (left < list.scrollLeft) list.scrollLeft = left - 4;
+    else if (left + current.offsetWidth > list.scrollLeft + list.clientWidth)
+      list.scrollLeft = left + current.offsetWidth - list.clientWidth + 4;
+  }, [value]);
 
   const firstEnabledIndex = items.findIndex((item) => !item.disabled);
   const activeIndex = items.findIndex(
@@ -120,6 +132,7 @@ export function SegmentedTabs({
   if (isLinkMode) {
     return (
       <nav
+        ref={listRef}
         aria-label={ariaLabel}
         className={cn(
           "inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[10px] bg-[var(--accent)] p-1",
@@ -162,6 +175,9 @@ export function SegmentedTabs({
 
   return (
     <div
+      ref={(el) => {
+        listRef.current = el;
+      }}
       role="tablist"
       aria-label={ariaLabel}
       className={cn(

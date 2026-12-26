@@ -69,13 +69,52 @@ public sealed class ProductReviewRulesAndValidatorsTests
     {
         var rendered = NotificationTemplates.RenderReviewRequestCustomer(
             "TP261208ABCD",
-            "Ấm Văn Lộ Chu Nê",
-            "protected-ciphertext-token",
+            [new("Ấm Văn Lộ Chu Nê", "protected-ciphertext-token")],
             "https://shop.trahien.vn");
 
         Assert.Contains("TP261208ABCD", rendered.Subject, StringComparison.Ordinal);
         Assert.Contains("https://shop.trahien.vn/danh-gia/protected-ciphertext-token", rendered.PlainText, StringComparison.Ordinal);
         Assert.Contains("https://shop.trahien.vn/danh-gia/protected-ciphertext-token", rendered.Html, StringComparison.Ordinal);
         Assert.Contains("60 ngày", rendered.PlainText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReviewRequestTemplateListsEveryProductOfTheOrderWithItsOwnLink()
+    {
+        var rendered = NotificationTemplates.RenderReviewRequestCustomer(
+            "TP261208ABCD",
+            [new("Ấm <Văn Lộ>", "token-one"), new("Chén Nhữ", "token-two")],
+            "https://shop.trahien.vn");
+
+        foreach (var body in new[] { rendered.PlainText, rendered.Html })
+        {
+            Assert.Contains("https://shop.trahien.vn/danh-gia/token-one", body, StringComparison.Ordinal);
+            Assert.Contains("https://shop.trahien.vn/danh-gia/token-two", body, StringComparison.Ordinal);
+            Assert.Contains("Chén Nhữ", body, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("<Văn Lộ>", rendered.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReviewRequestPayloadKeepsReadingMessagesWithoutMoreItemsAndRejectsInvalidOnes()
+    {
+        var lineId = Guid.CreateVersion7();
+        NotificationDeliveryPayload Payload(IReadOnlyList<ReviewRequestItem>? more) => new(
+            NotificationChannels.Email, NotificationTemplateNames.ReviewRequestCustomer, NotificationRefTypes.OrderLine,
+            lineId, NotificationContracts.HashRecipient("khach@example.invalid"), null, "", null,
+            ReviewRequest: new ReviewRequestDelivery(lineId, Guid.CreateVersion7(), "token-one", more));
+
+        var single = NotificationDeliveryPayload.Serialize(Payload(null));
+        Assert.DoesNotContain("moreItems", single, StringComparison.OrdinalIgnoreCase);
+        Assert.True(NotificationDeliveryPayload.TryParse(single, out var parsedSingle));
+        Assert.Single(parsedSingle.ReviewRequest!.Items);
+
+        var several = NotificationDeliveryPayload.Serialize(Payload([new(Guid.CreateVersion7(), "token-two")]));
+        Assert.True(NotificationDeliveryPayload.TryParse(several, out var parsedSeveral));
+        Assert.Equal(["token-one", "token-two"], parsedSeveral.ReviewRequest!.Items.Select(x => x.ProtectedToken));
+
+        Assert.False(NotificationDeliveryPayload.TryParse(NotificationDeliveryPayload.Serialize(Payload([new(Guid.Empty, "token-two")])), out _));
+        Assert.False(NotificationDeliveryPayload.TryParse(NotificationDeliveryPayload.Serialize(Payload([new(Guid.CreateVersion7(), "")])), out _));
     }
 }

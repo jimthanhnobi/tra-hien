@@ -282,6 +282,16 @@ public sealed class AccountConsentsTests(PlatformDatabaseFixture fixture) : ICla
         using var customerClient = CreateCustomerClient(app);
         var account = await RegisterCustomerAsync(customerClient, "0907778899", "Khách Checkout Consent", "MatKhau123", "checkout.consent@example.invalid");
 
+        // BR-IAM-04: the profile existed before the account, so consents stay closed until staff verify the phone.
+        await AssertProblemAsync(await customerClient.GetAsync("/api/v1/account/consents"), HttpStatusCode.Forbidden, "phone_verification_required");
+        await AssertProblemAsync(
+            await SendJsonAsync(customerClient, HttpMethod.Put, "/api/v1/account/consents", await GetAccountCsrfAsync(customerClient, account.AccountId),
+                new { items = BuildFullMatrixPayload((_, _) => false) }),
+            HttpStatusCode.Forbidden, "phone_verification_required");
+        await app.LoginAsync();
+        using (var verified = await app.MutateAsync(HttpMethod.Post, $"/api/v1/admin/customers/{account.CustomerId}/verify-account-phone", new { note = "Đã gọi xác minh" }))
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+
         using (var getRes = await customerClient.GetAsync("/api/v1/account/consents"))
         {
             Assert.Equal(HttpStatusCode.OK, getRes.StatusCode);
@@ -354,6 +364,23 @@ public sealed class AccountConsentsTests(PlatformDatabaseFixture fixture) : ICla
             Assert.Equal("account", req.Channel);
             Assert.Equal("account_settings:zalo_personal:marketing_new_products", req.Note);
         }
+
+        // 5. A guest who only types this phone at checkout cannot undo the withdrawal; the verified owner can.
+        async Task<string> TickAtCheckoutAsync(Guid? accountId)
+        {
+            await using var scope = app.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await scope.ServiceProvider.GetRequiredService<TeaPremium.Application.Crm.Contracts.IStoreCheckoutCustomerPort>()
+                .GrantCheckoutMarketingConsentAsync(account.CustomerId, orderCode, accountId, time.GetUtcNow(), default);
+            await tx.CommitAsync();
+            return await db.Set<Consent>().AsNoTracking()
+                .Where(x => x.CustomerId == account.CustomerId && x.Channel == "zalo_personal" && x.Purpose == "marketing_new_products")
+                .Select(x => x.Status).SingleAsync();
+        }
+
+        Assert.Equal("revoked", await TickAtCheckoutAsync(null));
+        Assert.Equal("granted", await TickAtCheckoutAsync(account.AccountId));
     }
 
     [Fact]

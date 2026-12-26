@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
-import { ExternalLink, PackageX, X } from "lucide-react";
+import { ExternalLink, PackageX, PencilLine, X } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import {
@@ -18,6 +18,7 @@ import {
   formatSignedDelta,
   formatVnDateTime,
   isUuid,
+  movementRefLabels,
   movementTypeLabels,
   movementTypes,
   shortVariantId,
@@ -44,6 +45,7 @@ import {
   type RowContextMenuItem,
   type SelectOption
 } from "../ui/index";
+import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
 import { VariantIdentity, useHydratedVariantLabels } from "./variant-picker";
 
 function movementTypeTone(movementType: string): BadgeTone {
@@ -74,7 +76,7 @@ function renderReferenceLink(item: MovementRow, perms: InventoryPermissions) {
         {perms.canUseReceipts ? (
           <Link
             href={`/inventory/receipts/${item.refId}`}
-            className="text-[12.5px] font-medium text-[var(--primary)] hover:underline"
+            className="inline-flex min-h-11 items-center text-[12.5px] font-medium text-[var(--primary)] hover:underline md:min-h-0"
           >
             Phiếu nhập
           </Link>
@@ -99,7 +101,7 @@ function renderReferenceLink(item: MovementRow, perms: InventoryPermissions) {
         {perms.canUseStocktakes ? (
           <Link
             href={`/inventory/stocktakes/${item.refId}`}
-            className="text-[12.5px] font-medium text-[var(--primary)] hover:underline"
+            className="inline-flex min-h-11 items-center text-[12.5px] font-medium text-[var(--primary)] hover:underline md:min-h-0"
           >
             Kiểm kê
           </Link>
@@ -119,9 +121,19 @@ function renderReferenceLink(item: MovementRow, perms: InventoryPermissions) {
     );
   }
   if (item.refType && item.refId) {
+    const refLabel = movementRefLabels[item.refType] ?? item.refType;
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-[var(--muted)]">{item.refType}</span>
+        {item.refType === "order" && isUuid(item.refId) && perms.canReadOrders ? (
+          <Link
+            href={`/orders/${item.refId}`}
+            className="inline-flex min-h-11 items-center text-[12.5px] font-medium text-[var(--primary)] hover:underline md:min-h-0"
+          >
+            {refLabel}
+          </Link>
+        ) : (
+          <span className="text-[12.5px] font-medium text-[var(--fg-2)]">{refLabel}</span>
+        )}
         <CopyableText
           variant="code-badge"
           size="xs"
@@ -132,7 +144,7 @@ function renderReferenceLink(item: MovementRow, perms: InventoryPermissions) {
       </div>
     );
   }
-  return <span className="text-xs text-[var(--faint)]">{item.refType || "Không có"}</span>;
+  return <span className="text-xs text-[var(--faint)]">{item.refType ? movementRefLabels[item.refType] ?? item.refType : "Không có"}</span>;
 }
 
 export function MovementsPanel({
@@ -145,6 +157,7 @@ export function MovementsPanel({
   const { api: admin } = useAdmin();
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const [type, setType] = useState("");
+  const [costTarget, setCostTarget] = useState<CostCorrectionTarget | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [pagination, setPagination] = useState<PaginationState>({
@@ -209,7 +222,15 @@ export function MovementsPanel({
                 icon: <ExternalLink size={14} aria-hidden="true" className="opacity-70" />,
                 dividerBefore: true
               }
-            : null;
+            : item.refType === "order" && item.refId && isUuid(item.refId) && perms.canReadOrders
+              ? {
+                  id: "open-order",
+                  label: "Mở đơn hàng",
+                  href: `/orders/${item.refId}`,
+                  icon: <ExternalLink size={14} aria-hidden="true" className="opacity-70" />,
+                  dividerBefore: true
+                }
+              : null;
 
       return {
         title: movementTypeLabels[item.movementType] ?? item.movementType,
@@ -253,11 +274,29 @@ export function MovementsPanel({
                 }
               ]
             : []),
-          ...(refLink ? [refLink] : [])
+          ...(refLink ? [refLink] : []),
+          ...(perms.canCorrectCosts && (item.movementType === "receipt" || item.movementType === "opening")
+            ? [
+                {
+                  id: "correct-cost",
+                  label: "Sửa giá vốn",
+                  icon: <PencilLine size={14} aria-hidden="true" className="opacity-70" />,
+                  dividerBefore: !refLink,
+                  onSelect: () =>
+                    setCostTarget({
+                      movementId: item.id,
+                      variantId,
+                      title: label ? `${label.sku} · ${label.productName}` : shortVariantId(variantId),
+                      quantity: item.quantity,
+                      unitCostVnd: item.correctedUnitCostVnd ?? item.unitCostVnd
+                    })
+                }
+              ]
+            : [])
         ]
       };
     },
-    [label, perms.canUseReceipts, perms.canUseStocktakes]
+    [label, perms.canCorrectCosts, perms.canReadOrders, perms.canUseReceipts, perms.canUseStocktakes, variantId]
   );
 
   const columns = useMemo<ColumnDef<MovementRow>[]>(() => {
@@ -322,6 +361,11 @@ export function MovementsPanel({
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-[13px] text-[var(--fg-2)] tabular-nums">
             {formatCostVnd(row.original.unitCostVnd)}
+            {row.original.correctedUnitCostVnd != null && (
+              <span className="block text-xs text-[var(--muted)]">
+                Đã sửa: {formatCostVnd(row.original.correctedUnitCostVnd)}
+              </span>
+            )}
           </span>
         )
       });
@@ -360,6 +404,7 @@ export function MovementsPanel({
     return (
       <EmptyState
         icon={<PackageX size={22} aria-hidden="true" />}
+        headingAs="h1"
         title="Không tìm thấy biến thể"
         description="Biến thể yêu cầu không tồn tại hoặc đã bị gỡ bỏ khỏi danh mục."
         action={
@@ -544,6 +589,8 @@ export function MovementsPanel({
                   {perms.canReadCosts && (
                     <span className="text-[var(--fg-2)] tabular-nums">
                       Giá vốn: {formatCostVnd(item.unitCostVnd)}
+                      {item.correctedUnitCostVnd != null &&
+                        ` · Đã sửa: ${formatCostVnd(item.correctedUnitCostVnd)}`}
                     </span>
                   )}
                 </div>
@@ -559,6 +606,14 @@ export function MovementsPanel({
               </div>
             );
           }}
+        />
+      )}
+
+      {costTarget && (
+        <CostCorrectionDialog
+          key={costTarget.movementId}
+          target={costTarget}
+          onClose={() => setCostTarget(null)}
         />
       )}
     </div>

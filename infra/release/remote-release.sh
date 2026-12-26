@@ -9,11 +9,13 @@
 #   teapremium-release accept-database               record the finished part of an interrupted migration
 # Operator and timer command, as root because the archives belong to the database user:
 #   teapremium-release backup                        back up now, then expire old local archives
+#   teapremium-release restore <backup> <key file>   replace the data with a backup, keep the old database
 # Operator commands for the traffic mode; changing it needs root for the firewall:
 #   teapremium-release edge                          show the current mode
 #   teapremium-release edge direct                   work without Cloudflare: open 80/443, own certificates
 #   teapremium-release edge cloudflare               return to Cloudflare only
 # Used by the backup service when it fails: teapremium-release backup-alert
+# Used by the hourly timer, as the deploy user: teapremium-release disk-check
 set -eu
 umask 077
 self=$0
@@ -28,18 +30,67 @@ set +a
 state="$TP_RELEASE_STATE_DIR/known-good"
 
 say() { echo "release: $1"; }
+# For the server only: a line without the "release:" prefix never reaches the public CI log.
+note() { echo "$1"; }
 fail() { echo "release: $1" >&2; exit 1; }
 compose() {
     docker compose --env-file "$TP_COMPOSE_ENV" -p "$COMPOSE_PROJECT_NAME" -f "$TP_APP_DIR/infra/compose.prod.yml" "$@"
 }
 deploy_script() { sh "$TP_APP_DIR/infra/release/deploy.sh" "$@"; }
 
+settings_dir=$(dirname -- "$TP_COMPOSE_ENV")
+free_kb() { df -Pk "$@" | awk 'NR > 1 && (least == "" || $4 < least) { least = $4 } END { print least }'; }
+telegram_ready() {
+    grep -Eq '^TELEGRAM_CHAT_ID=.' "$settings_dir/.env.backup" 2> /dev/null &&
+        grep -Eq '^TELEGRAM_BOT_TOKEN=.' "$settings_dir/.env.backup"
+}
+# notify <static text>: the operator chat that also gets the backup results.
+notify() {
+    telegram_ready || fail 'Telegram is not configured.'
+    chat=$(sed -n 's/^TELEGRAM_CHAT_ID=//p' "$settings_dir/.env.backup")
+    token=$(sed -n 's/^TELEGRAM_BOT_TOKEN=//p' "$settings_dir/.env.backup")
+    printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
+        curl --config - --max-time 20 --retry 3 --fail --silent --output /dev/null \
+            --data-urlencode "chat_id=$chat" --data-urlencode "text=$1"
+}
+# One message when the disk gets nearly full, the next one only after it has recovered. The limit is
+# above the free space a release needs, so there is time to act.
+disk_check() {
+    low=${TP_LOW_FREE_KB:-8388608}
+    marker="$TP_RELEASE_STATE_DIR/disk-low"
+    free=$(free_kb "$TP_RELEASE_STATE_DIR" "${TP_BACKUP_DIR:?}")
+    say "Free disk space: $((free / 1024)) MB."
+    if [ "$free" -ge "$low" ]; then
+        # A margin, so that a disk around the limit does not alert again and again.
+        [ "$free" -lt "$((low + low / 8))" ] || rm -f -- "$marker"
+        return 0
+    fi
+    [ ! -e "$marker" ] || return 0
+    notify "TeaPremium: ổ đĩa máy chủ sắp đầy, còn $((free / 1024)) MB. Xem mục 6 của production-deploy.md."
+    : > "$marker"
+}
+
 check_host() {
     if grep -lq 'CHANGE_ME' "$(dirname -- "$TP_COMPOSE_ENV")"/.env.* 2> /dev/null; then
         fail 'Host configuration still contains CHANGE_ME values.'
     fi
-    free=$(df -Pk "$TP_RELEASE_STATE_DIR" | awk 'NR == 2 { print $4 }')
+    free=$(free_kb "$TP_RELEASE_STATE_DIR")
     [ "$free" -ge "${TP_MIN_FREE_KB:-6291456}" ] || fail 'Not enough free disk space for a release.'
+    settings="$settings_dir/.env.api"
+    if grep -q '^SMTP_HOST=.' "$settings" 2> /dev/null &&
+        ! grep -Eq "^Notifications__CustomerEmailEnabledFromUtc=[\"']?20.+Z[\"']?\$" "$settings"
+    then
+        say 'WARNING: SMTP_HOST is set, but Notifications__CustomerEmailEnabledFromUtc is not a UTC time ending in Z. Customers get no order emails.'
+    fi
+    incomplete=''
+    if ! telegram_ready; then
+        incomplete=yes
+        note 'WARNING: Telegram is not set in .env.backup. Nobody is told when the nightly backup fails or the disk is nearly full.'
+    fi
+    if ! grep -q '^TELEGRAM_BOT_TOKEN=.' "$settings" 2> /dev/null; then
+        incomplete=yes
+        note 'WARNING: TELEGRAM_BOT_TOKEN is not set in .env.api. The shop gets no alerts, not even when a scheduled job keeps failing.'
+    fi
 }
 
 # Git runs as the owner of the checkout, also when root runs the nightly backup.
@@ -147,6 +198,7 @@ worker() {
         return 0
     fi
     check_host
+    [ -z "$incomplete" ] || say 'WARNING: Host settings are incomplete, see the server log.'
     fetch_main || fail 'Could not fetch the main branch.'
     app_git merge-base --is-ancestor "$commit" origin/main || fail 'The release commit is not on main.'
     if [ -n "$current" ] && [ "$3" != older ]; then
@@ -187,20 +239,14 @@ worker() {
 case "$#:${1:-}" in
     0:) older=no ;;
     1:--allow-older) older=older ;;
-    1:reapply|1:backup|1:accept-database|2:edge) older='' ;;
+    1:reapply|1:backup|1:accept-database|2:edge|3:restore) older='' ;;
     1:edge) say "Traffic mode: $(edge_mode)."; exit 0 ;;
     1:backup-alert)
         # The backup container reports its own failures; this covers a backup that never started.
-        secrets="$(dirname -- "$TP_COMPOSE_ENV")/.env.backup"
-        chat=$(sed -n 's/^TELEGRAM_CHAT_ID=//p' "$secrets")
-        token=$(sed -n 's/^TELEGRAM_BOT_TOKEN=//p' "$secrets")
-        [ -n "$chat" ] && [ -n "$token" ] || fail 'Telegram is not configured.'
-        printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
-            curl --config - --max-time 20 --retry 3 --fail --silent --output /dev/null \
-                --data-urlencode "chat_id=$chat" \
-                --data-urlencode 'text=TeaPremium nightly backup did not finish. Check journalctl -u teapremium-backup.'
+        notify 'TeaPremium nightly backup did not finish. Check journalctl -u teapremium-backup.'
         exit 0
         ;;
+    1:disk-check) disk_check; exit 0 ;;
     4:worker) shift; worker "$@"; exit ;;
     *) fail 'Unknown command.' ;;
 esac
@@ -226,6 +272,22 @@ if [ "${1:-}" = accept-database ]; then
     recover_interrupted
     deploy_script accept-database
     exit 0
+fi
+if [ "${1:-}" = restore ]; then
+    [ -f "$state" ] || fail 'Deploy a release first, then restore the data.'
+    [ -w "${TP_BACKUP_DIR:?}" ] || fail 'Run this command with sudo.'
+    check_host
+    recover_interrupted
+    # Detached like a release: a closed terminal, Ctrl+C or a lost pipe must not leave the shop closed.
+    log="$TP_LOG_DIR/$(date -u +%Y%m%dT%H%M%SZ)-restore.log"
+    : > "$log"
+    say "The restore continues if this connection drops. Log on the server: $log"
+    setsid sh "$TP_APP_DIR/infra/release/deploy.sh" restore "$2" "$3" > "$log" 2>&1 < /dev/null &
+    worker_pid=$!
+    tail -n +1 -f --pid="$worker_pid" "$log" || :
+    code=0
+    wait "$worker_pid" || code=$?
+    exit "$code"
 fi
 if [ "${1:-}" = edge ]; then
     recover_interrupted

@@ -476,6 +476,36 @@ internal static class CatalogInventoryModel
             b.HasIndex(x => new { x.VariantId, x.OccurredAt }).HasDatabaseName("ix_mv_variant_time").IsDescending(false, true);
             b.HasIndex(x => new { x.RefType, x.RefId }).HasDatabaseName("ix_mv_ref");
         });
+        builder.Entity<CostCorrection>(b =>
+        {
+            b.ToTable("cost_corrections", "inventory", t =>
+            {
+                t.HasCheckConstraint("ck_cost_corrections_old_unit_cost_vnd", "old_unit_cost_vnd >= 0");
+                t.HasCheckConstraint("ck_cost_corrections_new_unit_cost_vnd", "new_unit_cost_vnd >= 0 AND new_unit_cost_vnd <> old_unit_cost_vnd");
+                t.HasCheckConstraint("ck_cost_corrections_avg_cost_before_vnd", "avg_cost_before_vnd IS NULL OR avg_cost_before_vnd >= 0");
+                t.HasCheckConstraint("ck_cost_corrections_avg_cost_after_vnd", "avg_cost_after_vnd >= 0");
+                t.HasCheckConstraint("ck_cost_corrections_on_hand", "on_hand >= 0");
+                t.HasCheckConstraint("ck_cost_corrections_reason", "length(trim(reason)) >= 3");
+            });
+            b.HasKey(x => x.Id).HasName("pk_cost_corrections");
+            b.Property(x => x.Id).HasColumnName("id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
+            b.Property(x => x.VariantId).HasColumnName("variant_id").HasColumnType("uuid").IsRequired();
+            b.Property(x => x.MovementId).HasColumnName("movement_id").HasColumnType("uuid").IsRequired();
+            b.Property(x => x.OldUnitCostVnd).HasColumnName("old_unit_cost_vnd").HasColumnType("bigint").IsRequired();
+            b.Property(x => x.NewUnitCostVnd).HasColumnName("new_unit_cost_vnd").HasColumnType("bigint").IsRequired();
+            b.Property(x => x.AvgCostBeforeVnd).HasColumnName("avg_cost_before_vnd").HasColumnType("bigint").IsRequired(false);
+            b.Property(x => x.AvgCostAfterVnd).HasColumnName("avg_cost_after_vnd").HasColumnType("bigint").IsRequired();
+            b.Property(x => x.OnHand).HasColumnName("on_hand").HasColumnType("integer").IsRequired();
+            b.Property(x => x.ExpensedVnd).HasColumnName("expensed_vnd").HasColumnType("bigint").IsRequired();
+            b.Property(x => x.Reason).HasColumnName("reason").HasColumnType("text").IsRequired();
+            b.Property(x => x.ActorId).HasColumnName("actor_id").HasColumnType("uuid").IsRequired();
+            b.Property(x => x.OccurredAt).HasColumnName("occurred_at").HasColumnType("timestamp with time zone").IsRequired();
+            b.HasOne<Variant>().WithMany().HasForeignKey(x => x.VariantId).HasConstraintName("fk_cost_corrections_variant_id").OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.MovementId).HasConstraintName("fk_cost_corrections_movement_id").OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.VariantId, x.OccurredAt }).HasDatabaseName("ix_cost_corrections_variant_time").IsDescending(false, true);
+            b.HasIndex(x => x.MovementId).HasDatabaseName("ix_cost_corrections_movement");
+            b.HasIndex(x => x.OccurredAt).HasDatabaseName("ix_cost_corrections_time");
+        });
         builder.Entity<Receipt>(b =>
         {
             b.ToTable("receipts", "inventory", t =>

@@ -277,13 +277,15 @@ public static class AccountEndpoints
             return Results.NoContent();
         })
         .RequireAuthorization(StoreSecurity.CustomerPolicy)
+        .RequireRateLimiting(StoreSecurity.AccountPasswordChangeRateLimitPolicy)
         .WithJsonRequest<AccountChangePasswordRequest>()
         .Produces(StatusCodes.Status204NoContent)
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
         .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // 8. POST /api/v1/account/auth/verify-email
         auth.MapPost("/verify-email", async (
@@ -725,6 +727,7 @@ public static class AccountEndpoints
         })
         .Produces<AccountConsentsView>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
 
         // 23. PUT /api/v1/account/consents (P5-06 / GAP-P5-05, BR-CRM-09)
@@ -765,6 +768,7 @@ public static class AccountEndpoints
         })
         .Produces<AccountReferralView>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)
+        .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
     }
 

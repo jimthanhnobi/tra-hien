@@ -9,6 +9,13 @@ public enum CheckoutMode
     AdminOrder
 }
 
+// BR-PRC-03: price already agreed on an existing order line; catalog price changes must not touch it.
+public sealed record OrderedLinePrice(
+    long ListPriceVnd,
+    long UnitPriceVnd,
+    string PriceSource,
+    string? PriceOverrideReason);
+
 public sealed record CheckoutLineInput(
     Guid VariantId,
     Guid ProductId,
@@ -23,7 +30,8 @@ public sealed record CheckoutLineInput(
     int AvailableStock,
     int RequestedQuantity,
     long? OverrideUnitPriceVnd = null,
-    string? PriceOverrideReason = null);
+    string? PriceOverrideReason = null,
+    OrderedLinePrice? OrderedPrice = null);
 
 public sealed record VoucherSnapshot(
     Guid Id,
@@ -45,7 +53,9 @@ public sealed record VoucherDiscountInput(
     string Code,
     VoucherSnapshot? Voucher,
     Guid? CustomerId,
-    int CustomerAppliedCount);
+    int CustomerAppliedCount,
+    // BR-ORD-08: the voucher was already redeemed by this order, so only min_order is checked again.
+    bool AlreadyApplied = false);
 
 public sealed record ReferralDiscountInput(
     string Code,
@@ -54,7 +64,9 @@ public sealed record ReferralDiscountInput(
     bool IsSelfReferral,
     bool IsEligibleReferee,
     long WelcomeDiscountVnd,
-    long WelcomeMinOrderVnd);
+    long WelcomeMinOrderVnd,
+    // The referral was already accepted when this order was placed; an admin edit only keeps its discount.
+    bool AlreadyApplied = false);
 
 public sealed record AdminManualDiscountInput(
     long DiscountVnd,
@@ -169,7 +181,7 @@ public static class CheckoutCalculator
             if (line.VariantId == Guid.Empty || line.ProductId == Guid.Empty || !seenVariants.Add(line.VariantId))
                 return CheckoutCalculationResult.Failure("validation_failed", "Danh sách biến thể không hợp lệ hoặc bị trùng.");
 
-            if (line.OverrideUnitPriceVnd is not null && input.Mode != CheckoutMode.AdminOrder)
+            if ((line.OverrideUnitPriceVnd is not null || line.OrderedPrice is not null) && input.Mode != CheckoutMode.AdminOrder)
                 return CheckoutCalculationResult.Failure("validation_failed", "Đơn web không được sửa giá tay.");
 
             // ASSUMPTION-P205-02 = A: both web and admin require active product + active variant + valid price.
@@ -201,6 +213,7 @@ public static class CheckoutCalculator
                 ?? throw new InvalidOperationException("Sellable variant produced null effective price.");
 
             int finalQty;
+            var listPriceVnd = line.OrderedPrice?.ListPriceVnd ?? effectivePrice.BasePriceVnd;
             long unitPriceVnd;
             string priceSource;
             string? overrideReason = null;
@@ -269,6 +282,12 @@ public static class CheckoutCalculator
                     priceSource = OrderPriceSource.Override;
                     overrideReason = trimmed;
                 }
+                else if (line.OrderedPrice is { } ordered)
+                {
+                    unitPriceVnd = ordered.UnitPriceVnd;
+                    priceSource = ordered.PriceSource;
+                    overrideReason = ordered.PriceOverrideReason;
+                }
                 else
                 {
                     unitPriceVnd = effectivePrice.EffectivePriceVnd;
@@ -284,7 +303,7 @@ public static class CheckoutCalculator
                 line.Sku,
                 line.ProductName,
                 line.VariantName,
-                effectivePrice.BasePriceVnd,
+                listPriceVnd,
                 unitPriceVnd,
                 priceSource,
                 overrideReason,
@@ -307,7 +326,7 @@ public static class CheckoutCalculator
 
         if (input.Discount.Referral is { } referralInput)
         {
-            if (input.Mode == CheckoutMode.AdminOrder)
+            if ((input.Mode == CheckoutMode.AdminOrder) != referralInput.AlreadyApplied)
                 return CheckoutCalculationResult.Failure("referral_not_available", "Mã giới thiệu chỉ áp dụng cho đơn đặt hàng trực tuyến.");
 
             var referralResult = EvaluateReferral(referralInput, subtotalVnd);
@@ -380,6 +399,13 @@ public static class CheckoutCalculator
         // BR-MKT-05 + GAP-P5-09 precedence:
         // 1. referral_not_found -> 2. referral_disabled -> 3. referral_self_not_allowed
         // -> 4. referral_not_eligible -> 5. referral_min_order
+        if (input.AlreadyApplied)
+        {
+            return subtotalVnd < input.WelcomeMinOrderVnd
+                ? (false, "referral_min_order", "Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giới thiệu.", 0, null, null)
+                : (true, null, null, Math.Min(Math.Max(0L, input.WelcomeDiscountVnd), subtotalVnd), input.Code, $"Giới thiệu {input.Code}");
+        }
+
         if (!input.CodeExists)
             return (false, "referral_not_found", "Không tìm thấy mã giới thiệu.", 0, null, null);
         if (!input.CodeIsActive)
@@ -407,18 +433,21 @@ public static class CheckoutCalculator
         var v = input.Voucher;
         if (v is null)
             return (false, "voucher_not_found", "Không tìm thấy mã giảm giá.", 0, null, null);
-        if (!string.Equals(v.Status, "active", StringComparison.Ordinal))
-            return (false, "voucher_disabled", "Mã giảm giá đã bị tắt.", 0, null, null);
-        if (evaluatedAt < v.StartsAt)
-            return (false, "voucher_not_started", "Mã giảm giá chưa đến thời gian áp dụng.", 0, null, null);
-        if (evaluatedAt >= v.EndsAt)
-            return (false, "voucher_expired", "Mã giảm giá đã hết hạn.", 0, null, null);
-        if (v.UsageLimit is { } usageLimit && v.UsedCount >= usageLimit)
-            return (false, "voucher_usage_exhausted", "Mã giảm giá đã hết lượt sử dụng.", 0, null, null);
-        if (v.BoundCustomerId is { } bound && bound != input.CustomerId)
-            return (false, "voucher_not_for_customer", "Mã giảm giá không áp dụng cho khách hàng này.", 0, null, null);
-        if (input.CustomerId is not null && input.CustomerAppliedCount >= v.PerCustomerLimit)
-            return (false, "voucher_customer_limit", "Khách hàng đã dùng hết lượt của mã giảm giá này.", 0, null, null);
+        if (!input.AlreadyApplied)
+        {
+            if (!string.Equals(v.Status, "active", StringComparison.Ordinal))
+                return (false, "voucher_disabled", "Mã giảm giá đã bị tắt.", 0, null, null);
+            if (evaluatedAt < v.StartsAt)
+                return (false, "voucher_not_started", "Mã giảm giá chưa đến thời gian áp dụng.", 0, null, null);
+            if (evaluatedAt >= v.EndsAt)
+                return (false, "voucher_expired", "Mã giảm giá đã hết hạn.", 0, null, null);
+            if (v.UsageLimit is { } usageLimit && v.UsedCount >= usageLimit)
+                return (false, "voucher_usage_exhausted", "Mã giảm giá đã hết lượt sử dụng.", 0, null, null);
+            if (v.BoundCustomerId is { } bound && bound != input.CustomerId)
+                return (false, "voucher_not_for_customer", "Mã giảm giá không áp dụng cho khách hàng này.", 0, null, null);
+            if (input.CustomerId is not null && input.CustomerAppliedCount >= v.PerCustomerLimit)
+                return (false, "voucher_customer_limit", "Khách hàng đã dùng hết lượt của mã giảm giá này.", 0, null, null);
+        }
         if (subtotalVnd < v.MinOrderVnd)
             return (false, "voucher_min_order", "Đơn hàng chưa đạt giá trị tối thiểu để áp mã.", 0, null, null);
 

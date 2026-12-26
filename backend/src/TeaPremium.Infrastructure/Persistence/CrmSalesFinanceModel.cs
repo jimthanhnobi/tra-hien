@@ -633,7 +633,7 @@ internal static class CrmSalesFinanceModel
             {
                 t.HasCheckConstraint("ck_shipments_purpose", "purpose IN ('order','replacement')");
                 t.HasCheckConstraint("ck_shipments_provider", "provider IN ('manual','ghn','ghtk')");
-                t.HasCheckConstraint("ck_shipments_status", "status IN ('created','picked_up','in_transit','delivered','failed','returned','cancelled')");
+                t.HasCheckConstraint("ck_shipments_status", "status IN ('created','picked_up','in_transit','delivered','failed','returned','lost','cancelled')");
                 t.HasCheckConstraint("ck_shipments_cod_amount_vnd", "cod_amount_vnd >= 0");
                 t.HasCheckConstraint("ck_shipments_shipping_cost_vnd", "shipping_cost_vnd IS NULL OR shipping_cost_vnd >= 0");
                 t.HasCheckConstraint("ck_shipments_return_cost_vnd", "return_cost_vnd IS NULL OR return_cost_vnd >= 0");
@@ -658,9 +658,10 @@ internal static class CrmSalesFinanceModel
             b.Property(x => x.DeliveredAt).HasColumnName("delivered_at").HasColumnType("timestamp with time zone").IsRequired(false);
             b.Property(x => x.FailedAt).HasColumnName("failed_at").HasColumnType("timestamp with time zone").IsRequired(false);
             b.Property(x => x.ReturnedAt).HasColumnName("returned_at").HasColumnType("timestamp with time zone").IsRequired(false);
+            b.Property(x => x.LostAt).HasColumnName("lost_at").HasColumnType("timestamp with time zone").IsRequired(false);
             b.HasOne<Order>().WithMany().HasForeignKey(x => x.OrderId).HasConstraintName("fk_shipments_order_id").OnDelete(DeleteBehavior.NoAction);
             b.HasOne<ReturnRequest>().WithMany().HasForeignKey(x => x.ReturnRequestId).HasConstraintName("fk_shipments_return_request_id").OnDelete(DeleteBehavior.NoAction);
-            b.HasIndex(x => x.OrderId).IsUnique().HasDatabaseName("ux_shipment_active_order").HasFilter("purpose = 'order' AND status NOT IN ('cancelled','failed','returned')");
+            b.HasIndex(x => x.OrderId).IsUnique().HasDatabaseName("ux_shipment_active_order").HasFilter("purpose = 'order' AND status NOT IN ('cancelled','failed','returned','lost')");
             b.HasIndex(x => new { x.CarrierName, x.TrackingCode }).IsUnique().HasDatabaseName("ux_shipment_tracking").HasFilter("tracking_code IS NOT NULL");
         });
 

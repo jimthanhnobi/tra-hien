@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TeaPremium.Application.Media;
+using TeaPremium.Application.Outbox;
 
 namespace TeaPremium.Infrastructure.Media;
 
@@ -30,6 +31,7 @@ public static class MediaRegistration
         services.AddScoped<IMediaWorkflow, EfMediaWorkflow>();
         services.AddScoped<IPublicImageAssets, EfPublicImageAssets>();
         services.AddScoped<UploadCleanup>();
+        services.AddScoped<IOutboxHandler, DeleteMediaFilesHandler>();
         if (!string.IsNullOrWhiteSpace(configuration.GetConnectionString("Default")) && configuration["MediaStorage:Provider"] is "R2" or "Fake")
             services.AddHostedService<ExpireUploadSessions>();
         return services;

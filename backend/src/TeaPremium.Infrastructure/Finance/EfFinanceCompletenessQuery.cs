@@ -30,6 +30,10 @@ public sealed class EfFinanceCompletenessQuery(AppDbContext db) : IFinanceComple
             join order in FinanceQueryPredicates.RecognizedOrders(db, period, includeBackfilled) on line.OrderId equals order.Id
             where line.UnitCostVnd == null
             select line.Id).LongCountAsync(ct);
+        // BR-SHP-06: a lost parcel without a cost understates the loss in F the same way.
+        missingOrderLineCostCount += await FinanceQueryPredicates.LostShipmentLines(db, period, includeBackfilled)
+            .Where(line => line.UnitCostVnd == null)
+            .LongCountAsync(ct);
 
         var receiveGoodsPrefix = ReturnInventoryMarkers.ReceiveGoodsPrefix;
         var replacementReturnedPrefix = ReturnInventoryMarkers.ReplacementReturnedPrefix;

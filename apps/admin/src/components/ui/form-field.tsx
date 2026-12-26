@@ -192,22 +192,28 @@ export function SwitchField({
         aria-describedby={descriptionId}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cn(
-          "relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:cursor-not-allowed",
-          checked
-            ? tone === "warn"
-              ? "bg-[var(--warn)]"
-              : "bg-[var(--primary)]"
-            : "bg-[var(--border)]"
-        )}
+        // On phones the button is 44px high to be easy to tap; the drawn track keeps its size and line.
+        className="mt-0.5 inline-flex shrink-0 items-center rounded-full disabled:cursor-not-allowed max-md:-mt-2.5 max-md:-mb-3 max-md:min-h-[44px]"
       >
         <span
           aria-hidden="true"
+          data-switch-track=""
           className={cn(
-            "pointer-events-none block h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgba(26,33,30,0.2)] transition-transform duration-150",
-            checked ? "translate-x-4" : "translate-x-0"
+            "pointer-events-none flex h-5 w-9 items-center rounded-full p-0.5 transition-colors",
+            checked
+              ? tone === "warn"
+                ? "bg-[var(--warn)]"
+                : "bg-[var(--primary)]"
+              : "bg-[var(--border)]"
           )}
-        />
+        >
+          <span
+            className={cn(
+              "block h-4 w-4 rounded-full bg-white shadow-[0_1px_2px_rgba(26,33,30,0.2)] transition-transform duration-150",
+              checked ? "translate-x-4" : "translate-x-0"
+            )}
+          />
+        </span>
       </button>
     </div>
   );

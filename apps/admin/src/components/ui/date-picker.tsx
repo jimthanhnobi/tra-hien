@@ -380,11 +380,74 @@ function isYearOutOfBounds(
   return false;
 }
 
+const PICKER_CONTROLS = "button:not(:disabled), input:not(:disabled)";
+
+function pickerControls(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(PICKER_CONTROLS)].filter(
+    (node) => node.getClientRects().length > 0
+  );
+}
+
+/** The one cell of a grid that Tab stops at: the chosen one, else today, else the first. */
+function gridEntry(grid: HTMLElement): HTMLElement | undefined {
+  const cells = pickerControls(grid);
+  return (
+    cells.find((cell) => cell.matches('[aria-pressed="true"], [aria-selected="true"]')) ??
+    cells.find((cell) => cell.matches('[aria-current="date"]')) ??
+    cells[0]
+  );
+}
+
+const ARROW_STEPS: Record<string, (columns: number) => number> = {
+  ArrowLeft: () => -1,
+  ArrowRight: () => 1,
+  ArrowUp: (columns) => -columns,
+  ArrowDown: (columns) => columns
+};
+
+/**
+ * The surrounding menu primitive cancels Tab and knows only menu items, so the picker moves
+ * the focus itself: Tab between controls (one stop per grid), arrow keys inside a grid.
+ */
 function handlePickerContentKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-  if (event.key === "Escape" || event.key === "Tab") {
+  if (event.key === "Escape") return;
+  event.stopPropagation();
+  const root = event.currentTarget;
+  const active = document.activeElement as HTMLElement | null;
+  const grid = active?.closest<HTMLElement>("[data-picker-grid]");
+
+  if (event.key === "Tab") {
+    event.preventDefault();
+    const stops = pickerControls(root).filter((node) => {
+      const own = node.closest<HTMLElement>("[data-picker-grid]");
+      return !own || (own === grid ? node === active : node === gridEntry(own));
+    });
+    const index = active ? stops.indexOf(active) : -1;
+    const next = event.shiftKey ? (index <= 0 ? stops.length : index) - 1 : (index + 1) % stops.length;
+    stops[next]?.focus();
     return;
   }
-  event.stopPropagation();
+
+  const step = ARROW_STEPS[event.key]?.(Number(grid?.dataset.pickerGrid));
+  if (!grid || !active || !step) return;
+  event.preventDefault();
+  const cells = [...grid.querySelectorAll<HTMLButtonElement>("button")];
+  for (let index = cells.indexOf(active as HTMLButtonElement) + step; cells[index]; index += step) {
+    if (cells[index]!.disabled) continue;
+    cells[index]!.focus();
+    return;
+  }
+}
+
+/** Choosing a month or year replaces the grid, and with it the focused button. */
+function useGridFocusAfter(viewMode: string) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const grid = panelRef.current?.querySelector<HTMLElement>("[data-picker-grid]");
+    if (grid) gridEntry(grid)?.focus();
+  }, [viewMode]);
+  return panelRef;
 }
 
 function useControllableIsoValue(
@@ -563,7 +626,7 @@ function CalendarPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div data-picker-grid="3" className="grid grid-cols-3 gap-1.5">
           {decadeYears.map((year) => {
             const disabled = isYearOutOfBounds(
               year,
@@ -640,7 +703,7 @@ function CalendarPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div data-picker-grid="3" className="grid grid-cols-3 gap-1.5">
           {MONTH_SHORT_LABELS.map((label, idx) => {
             const monthNumber = idx + 1;
             const disabled = isMonthOutOfBounds(
@@ -737,7 +800,7 @@ function CalendarPanel({
         ))}
       </div>
 
-      <div className="grid grid-cols-7 gap-y-0.5">
+      <div data-picker-grid="7" className="grid grid-cols-7 gap-y-0.5">
         {cells.map((cell) => {
           const disabled = isDayDisabled(cell);
           const isSelected =
@@ -822,6 +885,7 @@ export function DatePicker({
 
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"day" | "month" | "year">("day");
+  const panelRef = useGridFocusAfter(viewMode);
   const [viewYear, setViewYear] = useState<number>(() => {
     const initial = parseIsoDate(value ?? defaultValue);
     return clampYear(initial ? initial.year : getVietnamNowParts().year);
@@ -899,6 +963,8 @@ export function DatePicker({
   const handleClear = useCallback(
     (event?: MouseEvent<HTMLButtonElement>) => {
       event?.stopPropagation();
+      // The clear button disappears with the value, so the focus goes back to the field.
+      event?.currentTarget.parentElement?.querySelector("button")?.focus();
       setValue("");
       setOpen(false);
     },
@@ -970,6 +1036,7 @@ export function DatePicker({
             sideOffset={5}
             collisionPadding={8}
             role="dialog"
+            aria-orientation={undefined}
             aria-modal="false"
             aria-label={ariaLabel ? `Chọn ${ariaLabel}` : "Chọn ngày"}
             data-ui-picker-content="true"
@@ -980,7 +1047,7 @@ export function DatePicker({
               contentClassName
             )}
           >
-            <div className="p-2.5">
+            <div ref={panelRef} className="p-2.5">
               <CalendarPanel
                 viewYear={viewYear}
                 viewMonth={viewMonth}
@@ -1078,6 +1145,7 @@ export function MonthPicker({
 
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"month" | "year">("month");
+  const panelRef = useGridFocusAfter(viewMode);
   const [viewYear, setViewYear] = useState<number>(() => {
     const initial = parseIsoMonth(value ?? defaultValue);
     return clampYear(initial ? initial.year : getVietnamNowParts().year);
@@ -1147,6 +1215,8 @@ export function MonthPicker({
   const handleClear = useCallback(
     (event?: MouseEvent<HTMLButtonElement>) => {
       event?.stopPropagation();
+      // The clear button disappears with the value, so the focus goes back to the field.
+      event?.currentTarget.parentElement?.querySelector("button")?.focus();
       setValue("");
       setOpen(false);
     },
@@ -1221,6 +1291,7 @@ export function MonthPicker({
             sideOffset={5}
             collisionPadding={8}
             role="dialog"
+            aria-orientation={undefined}
             aria-modal="false"
             aria-label={ariaLabel ? `Chọn ${ariaLabel}` : "Chọn tháng"}
             data-ui-picker-content="true"
@@ -1231,7 +1302,7 @@ export function MonthPicker({
               contentClassName
             )}
           >
-            <div className="p-2.5">
+            <div ref={panelRef} className="p-2.5">
               {viewMode === "year" ? (
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-1">
@@ -1273,7 +1344,7 @@ export function MonthPicker({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div data-picker-grid="3" className="grid grid-cols-3 gap-1.5">
                     {decadeYears.map((year) => {
                       const yearDisabled = isYearOutOfBounds(
                         year,
@@ -1354,7 +1425,7 @@ export function MonthPicker({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div data-picker-grid="3" className="grid grid-cols-3 gap-1.5">
                     {MONTH_SHORT_LABELS.map((label, idx) => {
                       const monthNumber = idx + 1;
                       const candidate: MonthParts = {
@@ -1496,6 +1567,7 @@ export function DateTimePicker({
 
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"day" | "month" | "year">("day");
+  const panelRef = useGridFocusAfter(viewMode);
   const [viewYear, setViewYear] = useState<number>(() => {
     const initial = parseIsoDateTime(value ?? defaultValue);
     return clampYear(initial ? initial.year : getVietnamNowParts().year);
@@ -1832,6 +1904,8 @@ export function DateTimePicker({
   const handleClear = useCallback(
     (event?: MouseEvent<HTMLButtonElement>) => {
       event?.stopPropagation();
+      // The clear button disappears with the value, so the focus goes back to the field.
+      event?.currentTarget.parentElement?.querySelector("button")?.focus();
       setValue("");
       setEditingField(null);
       setOpen(false);
@@ -1928,6 +2002,7 @@ export function DateTimePicker({
             sideOffset={5}
             collisionPadding={8}
             role="dialog"
+            aria-orientation={undefined}
             aria-modal="false"
             aria-label={ariaLabel ? `Chọn ${ariaLabel}` : "Chọn ngày và giờ"}
             data-ui-picker-content="true"
@@ -1939,7 +2014,7 @@ export function DateTimePicker({
             )}
           >
             <div className="flex flex-col sm:flex-row">
-              <div className="w-full p-2 sm:w-[272px] sm:p-2.5">
+              <div ref={panelRef} className="w-full p-2 sm:w-[272px] sm:p-2.5">
                 <CalendarPanel
                   viewYear={viewYear}
                   viewMonth={viewMonth}
@@ -2055,6 +2130,7 @@ export function DateTimePicker({
                     </div>
                     <div
                       role="listbox"
+                      data-picker-grid="1"
                       aria-label="Chọn giờ"
                       className="h-[212px] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)]/60 p-1"
                     >
@@ -2097,6 +2173,7 @@ export function DateTimePicker({
                     </div>
                     <div
                       role="listbox"
+                      data-picker-grid="1"
                       aria-label="Chọn phút"
                       className="h-[212px] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--canvas)]/60 p-1"
                     >

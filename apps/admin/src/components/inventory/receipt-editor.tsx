@@ -11,10 +11,12 @@ import {
   FileX2,
   Loader2,
   PackagePlus,
+  PencilLine,
   Plus,
   Trash2
 } from "lucide-react";
-import { ApiError, isConcurrencyConflict } from "../../lib/api";
+import { isConcurrencyConflict } from "../../lib/api";
+import { useRefusal } from "../../lib/use-refusal";
 import { cn } from "../../lib/cn";
 import {
   InventoryApi,
@@ -69,6 +71,7 @@ import {
   useToast,
   type RowContextMenuItem
 } from "../ui/index";
+import { CostCorrectionDialog, type CostCorrectionTarget } from "./cost-correction-dialog";
 import { VariantIdentity, VariantPicker, useHydratedVariantLabels } from "./variant-picker";
 
 function receiptToDraft(doc: ReceiptView, canReadCosts: boolean): ReceiptFormDraft {
@@ -142,16 +145,20 @@ export function ReceiptDetail({
     queryFn: ({ signal }) => api.getReceipt(id, signal),
     refetchOnWindowFocus: false
   });
+  const refusal = useRefusal(query, id);
 
   if (query.isPending) {
     return <InlineLoading label="Đang tải phiếu nhập…" />;
   }
 
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.status === 404) {
+  const missing = refusal?.status === 404;
+  // A failed refetch keeps the open form and what was typed in it.
+  if (!query.data || refusal) {
+    if (missing) {
       return (
         <EmptyState
           icon={<FileX2 size={22} />}
+          headingAs="h1"
           title="Không tìm thấy phiếu nhập"
           description="Phiếu nhập không tồn tại hoặc đường dẫn không hợp lệ."
           action={
@@ -167,7 +174,7 @@ export function ReceiptDetail({
     }
     return (
       <FormErrorBanner
-        error={query.error}
+        error={refusal ?? query.error}
         onReload={() => void query.refetch()}
         reloadLabel="Thử tải lại"
       />
@@ -209,10 +216,13 @@ function ReceiptEditorBody({
   const toast = useToast();
 
   const [doc, setDoc] = useState<ReceiptView | undefined>(initialDoc);
+  // Posting answers without the time; the refetch that follows it brings the time in.
+  const postedAt = doc?.document.postedAt ?? initialDoc?.document.postedAt;
   const [baseline, setBaseline] = useState<ReceiptFormDraft>(initialDraft);
   const [draft, setDraft] = useState<ReceiptFormDraft>(initialDraft);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [postConfirmOpen, setPostConfirmOpen] = useState(false);
+  const [costTarget, setCostTarget] = useState<CostCorrectionTarget | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<ReceiptValidationErrors>({ lineFields: {} });
   const [apiError, setApiError] = useState<unknown>();
@@ -228,6 +238,18 @@ function ReceiptEditorBody({
   const dirty = isDraft && !draftsEqual(draft, baseline);
   const lineErrors = useMemo(() => extractLineErrors(apiError), [apiError]);
   const statusChanged = isInvalidStatusTransition(apiError);
+
+  // The posted lines carry the ledger entry and any later cost correction; they come with the refetch after posting.
+  const postedLines = useMemo(
+    () =>
+      new Map(
+        (initialDoc?.document.status === "posted" ? initialDoc.lines : []).map((line) => [
+          line.variantId.toLowerCase(),
+          line
+        ])
+      ),
+    [initialDoc]
+  );
 
   const variantIds = useMemo(() => draft.lines.map((l) => l.variantId), [draft.lines]);
   const labels = useHydratedVariantLabels(variantIds, perms.canRead);
@@ -423,6 +445,15 @@ function ReceiptEditorBody({
         return sum + qty * cost;
       }, 0)
     : null;
+  const correctedTotalVnd =
+    totalReceiptVnd !== null &&
+    [...postedLines.values()].some((line) => line.correctedUnitCostVnd != null)
+      ? [...postedLines.values()].reduce(
+          (sum, line) =>
+            sum + Number(line.quantity) * Number(line.correctedUnitCostVnd ?? line.unitCostVnd ?? 0),
+          0
+        )
+      : null;
 
   const docStatusMeta = doc
     ? (RECEIPT_STATUS_BADGE[doc.document.status] ?? {
@@ -539,11 +570,11 @@ function ReceiptEditorBody({
               <span className="tabular-nums">
                 Tạo lúc {formatVnDateTime(doc.document.createdAt)}
               </span>
-              {doc.document.postedAt && (
+              {postedAt && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">
-                    Chốt lúc {formatVnDateTime(doc.document.postedAt)}
+                    Chốt lúc {formatVnDateTime(postedAt)}
                   </span>
                 </>
               )}
@@ -735,6 +766,7 @@ function ReceiptEditorBody({
                     {draft.lines.map((line, lineIndex) => {
                       const key = line.variantId.toLowerCase();
                       const label = labels[key];
+                      const postedLine = postedLines.get(key);
                       const serverLineErr = lineErrors[key];
                       const localLineErr = fieldErrors.lineFields[line.variantId];
                       const showCostInput =
@@ -917,6 +949,14 @@ function ReceiptEditorBody({
                                       {formatCostVnd(line.unitCostVnd)}
                                     </strong>
                                   </span>
+                                  {postedLine?.correctedUnitCostVnd != null && (
+                                    <span className="tabular-nums">
+                                      Đã sửa thành:{" "}
+                                      <strong className="font-semibold text-[var(--fg)]">
+                                        {formatCostVnd(postedLine.correctedUnitCostVnd)}
+                                      </strong>
+                                    </span>
+                                  )}
                                   <span className="tabular-nums">
                                     Thành tiền:{" "}
                                     <strong className="font-semibold text-[var(--fg)]">
@@ -926,6 +966,30 @@ function ReceiptEditorBody({
                                     </strong>
                                   </span>
                                 </>
+                              )}
+                              {perms.canCorrectCosts && postedLine?.movementId && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Sửa giá vốn ${label?.sku ?? shortVariantId(line.variantId)}`}
+                                  onClick={() =>
+                                    setCostTarget({
+                                      movementId: postedLine.movementId!,
+                                      variantId: line.variantId,
+                                      title: label
+                                        ? `${label.sku} · ${label.productName}`
+                                        : shortVariantId(line.variantId),
+                                      quantity: postedLine.quantity,
+                                      unitCostVnd:
+                                        postedLine.correctedUnitCostVnd ?? postedLine.unitCostVnd
+                                    })
+                                  }
+                                  className="sm:ml-auto"
+                                >
+                                  <PencilLine size={14} aria-hidden="true" />
+                                  <span>Sửa giá vốn</span>
+                                </Button>
                               )}
                             </div>
                           )}
@@ -949,7 +1013,7 @@ function ReceiptEditorBody({
           </SectionCard>
         </div>
 
-        <aside className="space-y-4 xl:sticky xl:top-[76px]">
+        <aside aria-label="Tổng kết và thao tác" className="space-y-4 xl:sticky xl:top-[76px]">
           <SectionCard>
             <SectionCardHeader>
               <h2 className="text-[15px] font-semibold text-[var(--fg)]">
@@ -980,6 +1044,14 @@ function ReceiptEditorBody({
                     </dt>
                     <dd className="text-[15px] font-bold tabular-nums text-[var(--primary-ink)]">
                       {formatCostVnd(totalReceiptVnd)}
+                    </dd>
+                  </div>
+                )}
+                {correctedTotalVnd !== null && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-[var(--muted)]">Sau khi sửa giá vốn</dt>
+                    <dd className="font-semibold tabular-nums text-[var(--fg)]">
+                      {formatCostVnd(correctedTotalVnd)}
                     </dd>
                   </div>
                 )}
@@ -1096,6 +1168,14 @@ function ReceiptEditorBody({
             }}
           />
         </>
+      )}
+
+      {costTarget && (
+        <CostCorrectionDialog
+          key={costTarget.movementId}
+          target={costTarget}
+          onClose={() => setCostTarget(null)}
+        />
       )}
 
       <VariantPicker

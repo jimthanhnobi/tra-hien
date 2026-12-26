@@ -167,6 +167,7 @@ test("BR-FIN-03 & G16 completeness evaluation distinguishes core warning from au
   );
   assert.match(html, /Lãi chưa chính xác/);
   assert.match(html, /G16/);
+  assert.match(html, /chưa tính giá vốn của số hàng này/);
 
   const gateHtml = renderToStaticMarkup(
     <PermissionGateNotice title="Cần quyền giá vốn" requiredPermissions={["finance.read", "costs.read"]} detail="Thiếu quyền" />
@@ -204,6 +205,8 @@ test("Signed VND formatting and pure SVG chart math handle negative values and a
       replacementReturnedCostVnd: 0,
       damageMovementCostVnd: 0,
       adjustmentStocktakeNetCostVnd: 0,
+      lostShipmentNetCostVnd: 0,
+      costCorrectionNetVnd: 0,
       operatingExpensesVnd: 500_000
     },
     contributionMargin1Vnd: 2_800_000,

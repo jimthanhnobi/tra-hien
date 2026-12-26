@@ -263,7 +263,8 @@ class CiScopeTests(unittest.TestCase):
         self.assertEqual(workflow.count("in docs|tooling|frontend|backend|full) ;;"), 3)
         self.assertEqual(workflow.count("needs.scope.outputs.mode != 'docs'"),
                          workflow.count("needs.scope.outputs.mode != 'docs' && needs.scope.outputs.mode != 'tooling'"))
-        self.assertEqual(workflow.count("needs.scope.outputs.mode == 'tooling'"), 1)
+        # Documentation and tooling start no worker job; the gates then expect "skipped".
+        self.assertNotIn("needs.scope.outputs.mode == 'tooling'", workflow)
 
     def test_required_statuses_gate_their_parallel_suites(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -274,6 +275,19 @@ class CiScopeTests(unittest.TestCase):
                 self.assertIn(f"name: {name}\n    needs: [scope, {suite}]\n    if: ${{{{ always() }}}}\n", job)
                 self.assertIn(f"SUITE_RESULT: ${{{{ needs.{suite}.result }}}}", job)
                 self.assertIn('test "$SUITE_RESULT" = "$expected"', job)
+
+    def test_docker_status_gates_development_and_production_images(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  docker:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("name: Docker regression builds\n    needs: [scope, docker-suite, release-build]\n    if: ${{ always() }}\n", job)
+        self.assertIn('test "$SUITE_RESULT" = "$expected"', job)
+        self.assertIn('test "$RELEASE_RESULT" = "$expected"', job)
+        release = workflow.split("\n  release-build:\n", 1)[1].split("\n\n", 1)[0]
+        condition = "needs.scope.outputs.mode == 'full' && github.event_name == 'pull_request'"
+        self.assertIn(f"if: ${{{{ {condition} }}}}", release)
+        self.assertIn(f"RELEASE_NEEDED: ${{{{ {condition} }}}}", job)
+        for dockerfile in ("api", "web", "backup"):
+            self.assertIn(f"infra/Dockerfile.release-{dockerfile}", release)
 
     def test_backend_parts_are_exact_complements(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")

@@ -1270,9 +1270,10 @@ function EditOrder({
             }
           }
         }
-        const discount = optionalInteger(data, "discountVnd");
+        // An emptied field means no discount.
+        const discount = optionalInteger(data, "discountVnd") ?? 0;
         const discountNote = readText(data, "discountNote") || null;
-        if (discount !== undefined && discount !== base.discountVnd) {
+        if (discount !== base.discountVnd) {
           body.discountVnd = discount;
         }
         if (discountNote !== base.discountNote) body.discountNote = discountNote;
@@ -1346,7 +1347,18 @@ function EditOrder({
           <LinesEditor
             api={api}
             lines={lines}
-            onChange={setLines}
+            onChange={next =>
+              // Bỏ rồi thêm lại cùng sản phẩm: máy chủ vẫn giữ giá đã chốt, nên màn hình cũng phải hiện giá đó.
+              setLines(
+                next.map(line =>
+                  line.agreed
+                    ? line
+                    : (orderLineDrafts(base).find(
+                        draft => draft.variantId === line.variantId
+                      ) ?? line)
+                )
+              )
+            }
             catalog={user.permissions.includes("catalog.read")}
             override={user.permissions.includes("orders.override_price")}
           />

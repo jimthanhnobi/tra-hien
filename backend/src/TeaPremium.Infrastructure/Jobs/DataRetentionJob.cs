@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using TeaPremium.Application.Notifications;
 using TeaPremium.Application.Retention;
 using TeaPremium.Application.Time;
 using TeaPremium.Infrastructure.Persistence;
@@ -14,7 +15,8 @@ namespace TeaPremium.Infrastructure.Jobs;
 /// Runs daily at/after 03:00 Asia/Ho_Chi_Minh under PeriodicJob advisory lock and JobExecutionGuard.
 /// Defaults to fail-closed dry-run (DataRetention:DeletionEnabled = false) with 0 DELETE and zero-PII JSON logging.
 /// When enabled, deletes in bounded tracked batches (&lt;= 500) using RemoveRange:
-/// expired sales.carts, aged platform.notification_logs, and aged media.upload_sessions in status='expired'.
+/// expired sales.carts, aged platform.notification_logs with the finished platform.outbox_messages of the same age,
+/// and aged media.upload_sessions in status='expired'.
 /// </summary>
 public sealed partial class DataRetentionJob(
     IServiceScopeFactory scopeFactory,
@@ -91,6 +93,9 @@ public sealed partial class DataRetentionJob(
         var eligibleWebVitals = await db.WebVitalsSamples.AsNoTracking()
             .CountAsync(v => v.RecordedAt < webVitalsCutoffUtc, cancellationToken);
 
+        var eligibleOutboxMessages = await ExpiredOutboxMessages(db, notificationLogsCutoffUtc).AsNoTracking()
+            .CountAsync(cancellationToken);
+
         var eligibleLinkClicks = await db.Set<LinkClick>().AsNoTracking()
             .CountAsync(c => c.ClickedAt < linkClicksCutoffUtc, cancellationToken);
 
@@ -99,6 +104,7 @@ public sealed partial class DataRetentionJob(
         var deletedExpiredUploads = 0;
         var deletedWebVitals = 0;
         var deletedLinkClicks = 0;
+        var deletedOutboxMessages = 0;
 
         if (deletionEnabled)
         {
@@ -107,6 +113,7 @@ public sealed partial class DataRetentionJob(
             deletedExpiredUploads = await DeleteExpiredUploadSessionsAsync(db, expiredUploadsCutoffUtc, cancellationToken);
             deletedWebVitals = await DeleteExpiredWebVitalsSamplesAsync(db, webVitalsCutoffUtc, cancellationToken);
             deletedLinkClicks = await DeleteExpiredLinkClicksAsync(db, linkClicksCutoffUtc, cancellationToken);
+            deletedOutboxMessages = await DeleteExpiredOutboxMessagesAsync(db, notificationLogsCutoffUtc, cancellationToken);
         }
 
         db.OutboxMessages.Add(new OutboxMessage
@@ -136,7 +143,9 @@ public sealed partial class DataRetentionJob(
             deletedWebVitals,
             retention.LinkClicksDays,
             eligibleLinkClicks,
-            deletedLinkClicks);
+            deletedLinkClicks,
+            eligibleOutboxMessages,
+            deletedOutboxMessages);
     }
 
     protected override void OnJobCommitted()
@@ -163,7 +172,9 @@ public sealed partial class DataRetentionJob(
                 summary.DeletedNotificationLogs,
                 summary.DeletedExpiredUploadSessions,
                 summary.DeletedWebVitalsSamples,
-                summary.DeletedLinkClicks);
+                summary.DeletedLinkClicks,
+                summary.EligibleOutboxMessages,
+                summary.DeletedOutboxMessages);
         }
     }
 
@@ -313,11 +324,47 @@ public sealed partial class DataRetentionJob(
         return total;
     }
 
+    // Finished messages share the notification log window: a delivery keeps the recipient hash just as its log row does.
+    // Other dead messages stay until somebody handles them, and one checkpoint row is a job's memory, not history.
+    private static IQueryable<OutboxMessage> ExpiredOutboxMessages(AppDbContext db, DateTime cutoffUtc) =>
+        db.OutboxMessages.Where(m => m.OccurredAt < cutoffUtc
+            && m.Type != ActivateScheduledPricesJob.CheckpointMessageType
+            && ((m.Status == "processed" && m.ProcessedAt < cutoffUtc)
+                || (m.Status == "dead" && m.Type == NotificationContracts.DeliveryMessageType)));
+
+    private static async Task<int> DeleteExpiredOutboxMessagesAsync(
+        AppDbContext db,
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var batch = await ExpiredOutboxMessages(db, cutoffUtc)
+                .OrderBy(m => m.OccurredAt)
+                .ThenBy(m => m.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+
+            if (batch.Count == 0)
+            {
+                break;
+            }
+
+            db.OutboxMessages.RemoveRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            total += batch.Count;
+        }
+
+        return total;
+    }
+
     [LoggerMessage(
         EventId = 1,
         EventName = "DataRetentionCompleted",
         Level = LogLevel.Information,
-        Message = "DataRetention completed for vietnamDate={VietnamDate} mode={Mode}: windows(cartsDays={CartsDays}, notificationLogsDays={NotificationLogsDays}, abandonedUploadHours={AbandonedUploadHours}, webVitalsDays={WebVitalsDays}, linkClicksDays={LinkClicksDays}) eligible(carts={EligibleCarts}, notificationLogs={EligibleNotificationLogs}, expiredUploadSessions={EligibleExpiredUploadSessions}, webVitalsSamples={EligibleWebVitalsSamples}, linkClicks={EligibleLinkClicks}) deleted(carts={DeletedCarts}, notificationLogs={DeletedNotificationLogs}, expiredUploadSessions={DeletedExpiredUploadSessions}, webVitalsSamples={DeletedWebVitalsSamples}, linkClicks={DeletedLinkClicks})")]
+        Message = "DataRetention completed for vietnamDate={VietnamDate} mode={Mode}: windows(cartsDays={CartsDays}, notificationLogsDays={NotificationLogsDays}, abandonedUploadHours={AbandonedUploadHours}, webVitalsDays={WebVitalsDays}, linkClicksDays={LinkClicksDays}) eligible(carts={EligibleCarts}, notificationLogs={EligibleNotificationLogs}, expiredUploadSessions={EligibleExpiredUploadSessions}, webVitalsSamples={EligibleWebVitalsSamples}, linkClicks={EligibleLinkClicks}, outboxMessages={EligibleOutboxMessages}) deleted(carts={DeletedCarts}, notificationLogs={DeletedNotificationLogs}, expiredUploadSessions={DeletedExpiredUploadSessions}, webVitalsSamples={DeletedWebVitalsSamples}, linkClicks={DeletedLinkClicks}, outboxMessages={DeletedOutboxMessages})")]
     private static partial void LogCompleted(
         ILogger logger,
         DateOnly vietnamDate,
@@ -336,5 +383,7 @@ public sealed partial class DataRetentionJob(
         int deletedNotificationLogs,
         int deletedExpiredUploadSessions,
         int deletedWebVitalsSamples,
-        int deletedLinkClicks);
+        int deletedLinkClicks,
+        int eligibleOutboxMessages,
+        int deletedOutboxMessages);
 }

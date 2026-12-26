@@ -36,8 +36,10 @@ export interface InventoryPermissions {
   canUseReceipts: boolean;
   canAdjust: boolean;
   canIncreaseAdjustment: boolean;
+  canCorrectCosts: boolean;
   canUseStocktakes: boolean;
   canApproveStocktake: boolean;
+  canReadOrders: boolean;
 }
 
 // Strict permission checks from user.permissions only; never infer from roles.
@@ -60,8 +62,10 @@ export function inventoryPermissions(permissions: readonly string[]): InventoryP
     canUseReceipts: canRead && canWrite,
     canAdjust: canRead && canWrite,
     canIncreaseAdjustment: canRead && canWrite && canApprove,
+    canCorrectCosts: canRead && canApprove && canReadCosts,
     canUseStocktakes: canRead && canWrite,
-    canApproveStocktake: canRead && canWrite && canApprove
+    canApproveStocktake: canRead && canWrite && canApprove,
+    canReadOrders: has("orders.read")
   };
 }
 
@@ -79,6 +83,15 @@ export const movementTypeLabels: Record<string, string> = {
   stocktake: "Kiểm kê",
   damage: "Vỡ / hỏng",
   replacement_out: "Xuất đổi hàng"
+};
+
+export const movementRefLabels: Record<string, string> = {
+  receipt: "Phiếu nhập",
+  order: "Đơn hàng",
+  return: "Phiếu đổi trả",
+  adjustment: "Điều chỉnh",
+  stocktake: "Kiểm kê",
+  import: "Nhập tồn đầu kỳ"
 };
 
 export const movementTypes = Object.keys(movementTypeLabels) as Array<keyof typeof movementTypeLabels>;
@@ -593,4 +606,15 @@ export function resolvePostIdempotencyKey(
     return current;
   }
   return { receiptId, rowVersion, key: generate() };
+}
+
+/**
+ * Whether a sent write may have been applied although no usable answer came back.
+ * Once one try is unanswered, only an answer from the operation itself settles it: a refusal
+ * before that point (session, permission, rate limit) says nothing about the earlier try.
+ */
+export function writeUnsettled(error: unknown, earlierTryUnanswered: boolean): boolean {
+  if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408) return true;
+  return earlierTryUnanswered
+    && ([401, 403, 429].includes(error.status) || error.code === "csrf_invalid" || error.code === "https_required");
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { RichHtml } from "@/components/rich-html";
+import { StrokeIcon } from "@/components/ui/stroke-icon";
 
 export interface CollapsibleRichContentProps {
   html: string | null | undefined;
@@ -67,9 +68,7 @@ export function CollapsibleRichContent({
             <span className="border-b border-transparent pb-0.5 transition-colors duration-200 group-hover:border-[#9E661F]">
               {expanded ? "Thu gọn" : "Xem thêm"}
             </span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} aria-hidden="true">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
+            <StrokeIcon d="m6 9 6 6 6-6" strokeWidth={2.25} className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} />
           </button>
         </div>
       ) : null}

@@ -189,6 +189,8 @@ Upload/complete tuân 02 §5.10/schema: ảnh ≤15 MiB, evidence mp4/quicktime 
 | POST | `admin/inventory/opening-import?dryRun=` (file `sku, quantity, unit_cost_vnd`) | `inventory.approve` |
 | GET/POST/PATCH | `admin/receipts[/{id}]`; POST `.../{id}/post` **[idem]**; POST `.../{id}/cancel` (chỉ draft) | `inventory.write` |
 | POST | `admin/inventory/adjustments` `{variantId, quantityDelta, type: adjustment\|damage, reason}` | `inventory.write` (tăng: `inventory.approve`) |
+| POST | `admin/inventory/cost-corrections/preview` `{movementId, unitCostVnd}` (không ghi gì); POST `admin/inventory/cost-corrections` **[idem]** `{movementId, expectedUnitCostVnd, unitCostVnd, reason}` (BR-INV-14, *Owner-approved 2026-12-24*) | `inventory.approve` + `costs.read` |
+| GET | `admin/inventory/{variantId}/cost-corrections` (mới nhất trước) | `inventory.approve` + `costs.read` |
 | GET/POST | `admin/stocktakes[/{id}]`; PUT `.../{id}/lines/{variantId}` `{countedQty}`; POST `.../{id}/submit`, `.../{id}/approve`, `.../{id}/cancel` | `inventory.write`; approve: `inventory.approve` |
 
 Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy availability in_stock/out_of_stock, không low/onHand/reserved/available/giá vốn/movements. Filter/response lồng nhau/export không được tiết lộ mức low hoặc số lượng gián tiếp. Inventory.write được số lượng/movements, giá vốn vẫn cần costs.read. Kiểm JSON/403 theo permission, không chỉ ẩn UI/không hardcode role.
@@ -206,7 +208,7 @@ Người đọc hạn chế (inventory.read không inventory.write) chỉ thấy
 | POST | `admin/orders/{id}/extend-payment` `{rowVersion, hours ≤ 72, reason}` | `orders.write` |
 | POST | `admin/orders/{id}/shipments` `{carrierName, trackingCode?, shippingCostVnd?, note?}` → đơn `shipping` | `orders.write` |
 | PATCH | `admin/shipments/{id}` `{rowVersion, trackingCode?, shippingCostVnd?, returnCostVnd?}`. Thiếu hoặc sai phiên bản trả `400 validation_failed`, phiên bản cũ trả `409 concurrency_conflict` trước khi ghi. Trường lược bỏ giữ nguyên, `null` xóa giá trị. | `orders.write` |
-| POST | `admin/shipments/{id}/events` `{status: picked_up\|in_transit\|delivered\|failed\|returned, occurredAt, note?}` | `orders.write` |
+| POST | `admin/shipments/{id}/events` `{status: picked_up\|in_transit\|delivered\|failed\|returned\|lost, occurredAt, note?}` (`lost`: BR-SHP-06, *Owner-approved 2026-12-24*) | `orders.write` |
 | POST | `admin/orders/{id}/reorder` **[idem]** (BR-ORD-03); body tùy chọn `{salesChannel?, paymentMethod?, internalNote?}`; `201 AdminOrderCreatedView` kèm `Location: /api/v1/admin/orders/{newId}`. Cùng actor/key với đơn gốc hoặc payload khác trả `409 idempotency_key_reused`. | `orders.write` |
 | GET | `admin/orders/{id}/packing-slip` (HTML) | `orders.read` |
 | POST | `admin/orders/{id}/payments` **[idem]** `{method: bank_transfer\|cash, amountVnd, receivedAt, bankReference?, note?}` | `payments.write` |

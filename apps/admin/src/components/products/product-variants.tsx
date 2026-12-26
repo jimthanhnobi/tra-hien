@@ -2,7 +2,7 @@
 
 import { ProductQrButton } from "./product-qr";
 import { memo, useCallback, useId, useMemo, useState } from "react";
-import { Loader2, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, Package, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import type { AttributeRow } from "../../lib/catalog-api";
 import { cn } from "../../lib/cn";
@@ -42,6 +42,7 @@ import {
 import { AttributeFields, DimensionFields, type AttributeChanges } from "./product-attributes";
 import { fieldMessage, inputError } from "./product-fields";
 import type { VariantStockSummary } from "./product-references";
+import { VariantSalePricesModal } from "./variant-sale-prices";
 
 const intFormat = new Intl.NumberFormat("vi-VN");
 
@@ -188,6 +189,8 @@ export interface ProductVariantsSectionProps {
   variantStockMap?: ReadonlyMap<string, VariantStockSummary>;
   stockLoading: boolean;
   editable: boolean;
+  /** Sale prices need `pricing.write`, to read as well as to change. */
+  canPrice: boolean;
   disabled: boolean;
   onAdd: () => void;
   onEdit: (variant: Variant) => void;
@@ -205,10 +208,14 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
   variantStockMap,
   stockLoading,
   editable,
+  canPrice,
   disabled,
   onAdd,
   onEdit
 }: ProductVariantsSectionProps) {
+  const [pricingId, setPricingId] = useState<string | null>(null);
+  const pricingIndex = canPrice && pricingId ? variants.findIndex((row) => row.id === pricingId) : -1;
+  const pricing = pricingIndex >= 0 ? variants[pricingIndex] : undefined;
   const contextMenu = useRowContextMenu<{ variant: Variant; index: number }>();
 
   const missingPriceCount = variants.filter(
@@ -260,6 +267,16 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
         hint: productSlug
       });
     }
+    if (canPrice && variant.id) {
+      const variantId = variant.id;
+      items.push({
+        id: "sale-prices",
+        dividerBefore: true,
+        label: "Giá khuyến mãi",
+        icon: <Tag size={14} aria-hidden="true" />,
+        onSelect: () => setPricingId(variantId)
+      });
+    }
     if (editable && variant.id) {
       items.push({
         id: "edit-variant",
@@ -275,6 +292,7 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
       items
     };
   }, [
+    canPrice,
     contextMenu.state,
     definitionsReady,
     disabled,
@@ -454,6 +472,17 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
                         {vnd.format(Number(row.priceVnd))}
                       </span>
                     )}
+                    {canPrice && row.id && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Giá khuyến mãi của ${row.sku || title}`}
+                        onClick={() => setPricingId(row.id ?? null)}
+                      >
+                        <Tag size={12} aria-hidden="true" />
+                        <span>Khuyến mãi</span>
+                      </Button>
+                    )}
                   </div>
 
                   {canReadInventory && (
@@ -506,6 +535,15 @@ export const ProductVariantsSection = memo(function ProductVariantsSection({
         items={activeMenu?.items ?? []}
         onClose={contextMenu.close}
       />
+
+      {pricing?.id && (
+        <VariantSalePricesModal
+          key={pricing.id}
+          variant={{ ...pricing, id: pricing.id }}
+          title={resolveVariantTitle(pricing, pricingIndex)}
+          onClose={() => setPricingId(null)}
+        />
+      )}
 
       {definitions.length > 0 && variants.length > 0 && (
         <div className="border-t border-[var(--border-soft)] bg-[var(--canvas)]/50 px-4 py-2 text-[11.5px] text-[var(--muted)]">

@@ -810,6 +810,53 @@ VALUES ('{Guid.CreateVersion7()}','{order2.Id}','order','manual','GHTK','created
     }
 
     [Fact]
+    public async Task UnsellableVariantsAreRefusedWithTheirSkuAndReasonOnCreatePatchAndReorder()
+    {
+        await using var h = await P009Harness.CreateAsync(fixture);
+        await SeedAdminLocationsAsync(h);
+        await h.LoginAsync();
+
+        var customerId = await CreateHttpCustomerAsync(h, "Khách Chưa Mở Bán", "0904888077");
+        var sold = await SeedVariantOnlyAsync(h, isUniquePiece: false, onHand: 10, priceVnd: 500_000L, avgCostVnd: 200_000L, suffix: "unsell1");
+        var draft = await SeedVariantOnlyAsync(h, isUniquePiece: false, onHand: 10, priceVnd: 500_000L, avgCostVnd: 200_000L, suffix: "unsell2");
+        var order = await CreateAdminOrderViaHttpAsync(h, customerId, sold, quantity: 1, paymentMethod: "bank_transfer");
+        await h.ExecuteAsync($"UPDATE catalog.products SET status = 'draft', published_at = NULL WHERE id = (SELECT product_id FROM catalog.variants WHERE id = '{draft}')");
+
+        using var create = await PostIdempotentJsonAsync(h.Client, OrdersRoot, new
+        {
+            customerId,
+            salesChannel = "phone",
+            paymentMethod = "bank_transfer",
+            lines = new[] { new { variantId = sold, quantity = 1 }, new { variantId = draft, quantity = 1 } },
+            shipping = DefaultShipping()
+        }, Guid.CreateVersion7().ToString("D"));
+        await AssertRefusedAsync(create, draft, "product_not_active");
+
+        var detail = (await h.Client.GetFromJsonAsync<AdminOrderDetailView>($"{OrdersRoot}/{order.Id}", WebJson))!;
+        using var patch = await h.MutateAsync(HttpMethod.Patch, $"{OrdersRoot}/{order.Id}", new
+        {
+            rowVersion = detail.RowVersion,
+            lines = new[] { new { variantId = draft, quantity = 1 } }
+        });
+        await AssertRefusedAsync(patch, draft, "product_not_active");
+
+        using var cancel = await h.MutateAsync(HttpMethod.Post, $"{OrdersRoot}/{order.Id}/cancel", new { rowVersion = detail.RowVersion, reason = "Khách đổi ý" });
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        await h.ExecuteAsync($"UPDATE catalog.variants SET status = 'inactive' WHERE id = '{sold}'");
+        using var reorder = await PostRawIdempotentJsonAsync(h.Client, $"{OrdersRoot}/{order.Id}/reorder", "{}", Guid.CreateVersion7().ToString("D"));
+        await AssertRefusedAsync(reorder, sold, "variant_not_active");
+
+        async Task AssertRefusedAsync(HttpResponseMessage response, Guid variantId, string reason)
+        {
+            var problem = await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "variant_not_sellable");
+            var item = Assert.Single(problem.GetProperty("data").GetProperty("items").EnumerateArray().ToArray());
+            Assert.Equal(variantId, item.GetProperty("variantId").GetGuid());
+            Assert.Equal(await ScalarAsync<string>(h, $"SELECT sku FROM catalog.variants WHERE id = '{variantId}'"), item.GetProperty("sku").GetString());
+            Assert.Equal(reason, item.GetProperty("reason").GetString());
+        }
+    }
+
+    [Fact]
     public async Task ListAndGetAdminOrdersSearchFlagsO1O2O3ParityAndReadsAllSixRealChildTables()
     {
         await using var h = await P009Harness.CreateAsync(fixture);

@@ -89,4 +89,6 @@ public sealed record DataRetentionRunSummary(
     int DeletedWebVitalsSamples,
     int LinkClicksDays = DataRetentionSettings.DefaultLinkClicksDays,
     int EligibleLinkClicks = 0,
-    int DeletedLinkClicks = 0);
+    int DeletedLinkClicks = 0,
+    int EligibleOutboxMessages = 0,
+    int DeletedOutboxMessages = 0);

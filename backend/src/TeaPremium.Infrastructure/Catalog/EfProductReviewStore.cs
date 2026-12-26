@@ -25,6 +25,7 @@ public sealed class EfProductReviewStore(
     IMediaContentValidator mediaValidator,
     IOutboxWriter outbox,
     NotificationOptions notificationOptions,
+    MediaStorageOptions media,
     IClock clock) : IProductReviewStore
 {
     private IMediaStorage Storage => services.GetRequiredService<IMediaStorage>();
@@ -131,23 +132,15 @@ public sealed class EfProductReviewStore(
         var alreadySubmitted = await db.Set<ProductReview>().AsNoTracking()
             .AnyAsync(r => r.OrderLineId == row.Id, ct);
 
-        var coverAsset = await (
+        // The same public address as the product page: a picture never decides whether the customer can write.
+        var coverKey = await (
             from pm in db.Set<ProductMedia>().AsNoTracking()
-            join a in db.Set<MediaAsset>().AsNoTracking() on pm.AssetId equals a.Id
+            join a in EfPublicImageAssets.Query(db) on pm.AssetId equals a.Id
             where pm.ProductId == row.ProductId
             orderby pm.IsCover descending, pm.SortOrder, pm.Id
-            select new { a.StorageKey, a.Purpose })
+            select a.StorageKey)
             .FirstOrDefaultAsync(ct);
-
-        string? productImageUrl = null;
-        if (coverAsset is not null)
-        {
-            productImageUrl = await Storage.AssetUrlAsync(
-                coverAsset.StorageKey,
-                coverAsset.Purpose,
-                clock.UtcNow.AddMinutes(10),
-                ct);
-        }
+        var productImageUrl = coverKey is null ? null : EfPublicImageAssets.PublicUrl(media, coverKey);
 
         return Result.Success(new StoreReviewRequestView(
             row.Id,
@@ -317,13 +310,15 @@ public sealed class EfProductReviewStore(
             return Result.Failure<AssetView>(Error.BusinessRule("upload_content_mismatch", "Tệp tải lên không khớp với khai báo."));
         }
 
-        var dimensions = await mediaValidator.ValidateAsync(content, ct);
-        if (dimensions is null)
+        // Phone photos carry GPS position, device and time. Clean first, then validate exactly what will be published.
+        var published = ImageMetadataSanitizer.Sanitize(content);
+        var dimensions = published is null ? null : await mediaValidator.ValidateAsync(published, ct);
+        if (published is null || dimensions is null)
         {
             return Result.Failure<AssetView>(Error.BusinessRule("upload_content_invalid", "Nội dung tệp không phải ảnh hợp lệ."));
         }
 
-        await Storage.WriteAssetAsync(session.StorageKey, session.Purpose, content, ct);
+        await Storage.WriteAssetAsync(session.StorageKey, session.Purpose, published, ct);
 
         var nowUtc = clock.UtcNow.UtcDateTime;
         var asset = new MediaAsset
@@ -331,10 +326,10 @@ public sealed class EfProductReviewStore(
             Id = session.Id,
             StorageKey = session.StorageKey,
             MimeType = session.MimeType,
-            ByteSize = session.ExpectedBytes,
+            ByteSize = published.Bytes.LongLength,
             Width = dimensions.Width,
             Height = dimensions.Height,
-            ChecksumSha256 = Convert.ToHexStringLower(SHA256.HashData(content.Bytes)),
+            ChecksumSha256 = Convert.ToHexStringLower(SHA256.HashData(published.Bytes)),
             Purpose = session.Purpose,
             CreatedBy = session.CreatedBy,
             CreatedAt = nowUtc
@@ -659,11 +654,23 @@ public sealed class EfProductReviewStore(
         SendReviewRequestEmailCommand command,
         CancellationToken ct)
     {
-        var orderLine = await db.Set<OrderLine>()
-            .FromSqlInterpolated($"SELECT * FROM sales.order_lines WHERE id = {command.OrderLineId} FOR UPDATE")
-            .SingleOrDefaultAsync(ct);
+        // NOWAIT: several rows are locked at once, so give way to a return or edit in progress; the next run retries.
+        var lockedLines = await db.Set<OrderLine>()
+            .FromSqlInterpolated($"SELECT * FROM sales.order_lines WHERE order_id = {command.OrderId} FOR UPDATE NOWAIT")
+            .ToListAsync(ct);
+        var lineIds = lockedLines.Select(x => x.Id).ToArray();
+        var reviewedLineIds = await db.Set<ProductReview>().AsNoTracking()
+            .Where(r => lineIds.Contains(r.OrderLineId))
+            .Select(r => r.OrderLineId)
+            .ToArrayAsync(ct);
+        var orderLines = lockedLines
+            .Where(x => x.ReviewRequestedAt is null
+                && x.ReturnedQuantity < x.Quantity
+                && !reviewedLineIds.Contains(x.Id))
+            .OrderBy(x => x.Id)
+            .ToArray();
 
-        if (orderLine is null || orderLine.ReviewRequestedAt is not null || orderLine.ReturnedQuantity >= orderLine.Quantity)
+        if (orderLines.Length == 0)
         {
             return Result.Success(new SendReviewRequestOutcome(SendReviewRequestStatus.Skipped));
         }
@@ -674,7 +681,7 @@ public sealed class EfProductReviewStore(
         var order = await (
             from o in db.Set<OrderRow>().AsNoTracking()
             join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
-            where o.Id == orderLine.OrderId
+            where o.Id == command.OrderId
             select new
             {
                 o.Id,
@@ -696,35 +703,36 @@ public sealed class EfProductReviewStore(
             || order.DeliveredAt is null
             || order.DeliveredAt > deliveredCutoffUtc
             || !EmailSecurity.IsValidEmailAddress(order.ContactEmail)
-            || string.Equals(order.ContactStatus, "erased", StringComparison.Ordinal)
+            || !string.Equals(order.ContactStatus, "active", StringComparison.Ordinal)
             || order.MergedIntoCustomerId is not null)
         {
             return Result.Success(new SendReviewRequestOutcome(SendReviewRequestStatus.Skipped));
         }
 
-        var alreadyReviewed = await db.Set<ProductReview>().AsNoTracking()
-            .AnyAsync(r => r.OrderLineId == orderLine.Id, ct);
-        if (alreadyReviewed)
+        foreach (var line in orderLines)
         {
-            return Result.Success(new SendReviewRequestOutcome(SendReviewRequestStatus.Skipped));
+            line.ReviewRequestedAt = nowUtc.UtcDateTime;
         }
 
-        orderLine.ReviewRequestedAt = nowUtc.UtcDateTime;
-        var token = tokenService.CreateToken(orderLine.Id, order.Id, order.CustomerId, orderLine.ProductId);
+        var items = orderLines
+            .Select(x => new ReviewRequestItem(x.Id, tokenService.CreateToken(x.Id, order.Id, order.CustomerId, x.ProductId)))
+            .ToArray();
+        var first = items[0];
 
         var recipientHash = NotificationContracts.HashRecipient(NotificationContracts.NormalizeEmail(order.ContactEmail!));
         var delivery = new NotificationDeliveryPayload(
             NotificationChannels.Email,
             NotificationTemplateNames.ReviewRequestCustomer,
             NotificationRefTypes.OrderLine,
-            orderLine.Id,
+            first.OrderLineId,
             recipientHash,
             Subject: null,
             TextBody: "",
             HtmlBody: null,
-            ReviewRequest: new ReviewRequestDelivery(orderLine.Id, order.Id, token));
+            ReviewRequest: new ReviewRequestDelivery(
+                first.OrderLineId, order.Id, first.ProtectedToken, items.Length > 1 ? items[1..] : null));
 
-        var messageId = NotificationContracts.ReviewRequestDeliveryId(orderLine.Id);
+        var messageId = NotificationContracts.ReviewRequestDeliveryId(first.OrderLineId);
         var json = NotificationDeliveryPayload.Serialize(delivery);
 
         await db.SaveChangesAsync(ct);
@@ -745,6 +753,7 @@ public sealed class EfProductReviewStore(
             from ol in db.Set<OrderLine>().AsNoTracking()
             join o in db.Set<OrderRow>().AsNoTracking() on ol.OrderId equals o.Id
             join p in db.Set<Product>().AsNoTracking() on ol.ProductId equals p.Id
+            join c in db.Set<Customer>().AsNoTracking() on o.CustomerId equals c.Id
             where ol.Id == payload.OrderLineId && o.Id == payload.OrderId && p.Id == payload.ProductId
             select new
             {
@@ -753,6 +762,7 @@ public sealed class EfProductReviewStore(
                 ol.ReturnedQuantity,
                 o.Status,
                 o.IsBackfilled,
+                CustomerErased = c.ContactStatus == "erased",
                 ProductSlug = p.Slug
             })
             .SingleOrDefaultAsync(ct);
@@ -760,6 +770,7 @@ public sealed class EfProductReviewStore(
         if (row is null
             || row.Status != OrderStatus.Delivered
             || row.IsBackfilled
+            || row.CustomerErased
             || row.ReturnedQuantity >= row.Quantity)
         {
             return Result.Failure<(Guid, string)>(NotEligibleError());

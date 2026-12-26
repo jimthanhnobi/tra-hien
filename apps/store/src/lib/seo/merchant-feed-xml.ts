@@ -1,6 +1,7 @@
 import { toNumber } from "@/lib/format";
-import { isSiteIndexable, resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
+import { isSiteIndexable, isSiteIndexableUnknown, resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { escapeXml } from "@/lib/seo/sitemap-xml";
+import { outageResponse } from "@/lib/upstream-outage";
 import {
   getPublicSettings,
   getStoreGoogleMerchantFeed,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/server-api";
 
 const XML_HEADER = '<?xml version="1.0" encoding="UTF-8"?>';
+const FEED_UNAVAILABLE = "Merchant feed upstream unavailable.";
 const GOOGLE_MERCHANT_NS = "http://base.google.com/ns/1.0";
 // Strip illegal XML 1.0 control characters (keep tab 0x09, LF 0x0A, CR 0x0D).
 const ILLEGAL_XML_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
@@ -154,6 +156,9 @@ export function renderGoogleMerchantFeedXml(
 
 export async function renderGoogleMerchantFeedResponse(): Promise<Response> {
   const settings = await getPublicSettings();
+  if (isSiteIndexableUnknown(settings)) {
+    return outageResponse(FEED_UNAVAILABLE, "text/plain; charset=utf-8");
+  }
   const siteIndexable = isSiteIndexable(settings);
   const siteUrl = resolveSiteUrl();
 
@@ -170,13 +175,7 @@ export async function renderGoogleMerchantFeedResponse(): Promise<Response> {
 
   const feedRes = await getStoreGoogleMerchantFeed();
   if (feedRes.unreachable || feedRes.status >= 500 || !feedRes.data) {
-    return new Response("Merchant feed upstream unavailable.", {
-      status: 503,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store"
-      }
-    });
+    return outageResponse(FEED_UNAVAILABLE, "text/plain; charset=utf-8");
   }
 
   const xml = renderGoogleMerchantFeedXml(siteUrl, feedRes.data, siteIndexable, settings);

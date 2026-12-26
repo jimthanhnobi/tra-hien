@@ -21,9 +21,11 @@ import {
   formatInt,
   formatSignedDelta,
   shortVariantId,
+  writeUnsettled,
   type AdjustmentDirection,
   type AdjustmentFieldErrors,
   type AdjustmentKind,
+  type InventoryAdjustmentRequest,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
 import { useProductNavigationGuard } from "../products/product-navigation";
@@ -105,6 +107,9 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
   const [pending, setPending] = useState(false);
   const entryContextMenu = useRowContextMenu<SessionAdjustmentEntry>();
   const busy = useRef(false);
+  // A request whose answer was lost. It is repeated unchanged, with the same key, until its result is known.
+  const [unanswered, setUnanswered] = useState<{ payload: InventoryAdjustmentRequest; key: string } | null>(null);
+  const locked = pending || unanswered !== null;
 
   const effectiveDirection: AdjustmentDirection =
     type === "damage" || !perms.canIncreaseAdjustment ? "decrease" : direction;
@@ -128,7 +133,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
   useProductNavigationGuard(Boolean(manualVariant || draftChanged), pending);
 
   function chooseQr(target: InventoryQrTarget) {
-    if (busy.current) return;
+    if (busy.current || unanswered) return;
     window.history.replaceState(null, "", inventoryQrHref(target));
     setManualVariant(null);
     setQr(target);
@@ -187,27 +192,32 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
     setApiError(undefined);
     setResult(null);
 
-    const built = buildAdjustmentPayload(
-      {
-        variantId: selected?.variantId ?? "",
-        type,
-        direction: effectiveDirection,
-        quantity,
-        reason
-      },
-      perms.canIncreaseAdjustment
-    );
-    if (built.errors || !built.payload) {
-      setFieldErrors(built.errors ?? {});
-      return;
+    let request = unanswered;
+    if (!request) {
+      const built = buildAdjustmentPayload(
+        {
+          variantId: selected?.variantId ?? "",
+          type,
+          direction: effectiveDirection,
+          quantity,
+          reason
+        },
+        perms.canIncreaseAdjustment
+      );
+      if (built.errors || !built.payload) {
+        setFieldErrors(built.errors ?? {});
+        return;
+      }
+      request = { payload: built.payload, key: crypto.randomUUID() };
     }
 
-    const payload = built.payload;
+    const { payload, key } = request;
     setFieldErrors({});
     busy.current = true;
     setPending(true);
     try {
-      const saved = await api.createAdjustment(payload);
+      const saved = await api.createAdjustment(payload, key);
+      setUnanswered(null);
       setResult(saved);
       if (selected) {
         setRecentEntries((prev) => [
@@ -252,9 +262,11 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
     } catch (error) {
       // Preserve every form input on 400/403/404/409/422 so the user can inspect or correct without retyping.
       setApiError(error);
+      const unsettled = writeUnsettled(error, unanswered !== null);
+      setUnanswered(unsettled ? request : null);
       toast.error(
-        "Không thể lưu điều chỉnh kho",
-        "Kiểm tra thông báo lỗi trên biểu mẫu."
+        unsettled ? "Chưa rõ điều chỉnh đã được ghi hay chưa" : "Không thể lưu điều chỉnh kho",
+        unsettled ? "Bấm Thử lại yêu cầu cũ trên biểu mẫu." : "Kiểm tra thông báo lỗi trên biểu mẫu."
       );
     } finally {
       busy.current = false;
@@ -322,7 +334,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
 
   return (
     <div className="space-y-5">
-      {canReadCatalog && <InventoryQrScanner disabled={pending} onTarget={target => {
+      {canReadCatalog && <InventoryQrScanner disabled={locked} onTarget={target => {
         if (selected?.variantId === target.variantId && selected.productId === target.productId) return;
         if (draftChanged) setNextQr(target);
         else chooseQr(target);
@@ -366,9 +378,15 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
         <SectionCardBody>
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <FormErrorBanner error={apiError} />
+            {unanswered && (
+              <Alert tone="warn" role="status">
+                Chưa rõ máy chủ đã ghi điều chỉnh này hay chưa. Bấm “Thử lại yêu cầu cũ”:
+                kho chỉ được ghi một lần. Nếu rời trang này, hãy xem sổ kho trước khi nhập lại.
+              </Alert>
+            )}
 
             <fieldset
-              disabled={pending}
+              disabled={locked}
               className="m-0 min-w-0 space-y-4 border-0 p-0"
             >
               <FormField
@@ -413,7 +431,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
                   <Button
                     variant="outline"
                     size="md"
-                    disabled={pending}
+                    disabled={locked}
                     onClick={() => setPickerOpen(true)}
                   >
                     <PackageSearch size={14} aria-hidden="true" />
@@ -432,7 +450,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
                     id="adjustment-type"
                     ariaLabel="Loại nghiệp vụ"
                     searchable={false}
-                    disabled={pending}
+                    disabled={locked}
                     value={type}
                     options={ADJUSTMENT_TYPE_OPTIONS}
                     onValueChange={(nextValue) => {
@@ -455,7 +473,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
                     id="adjustment-direction"
                     ariaLabel="Chiều điều chỉnh"
                     searchable={false}
-                    disabled={pending}
+                    disabled={locked}
                     invalid={Boolean(fieldErrors.direction)}
                     value={effectiveDirection}
                     options={directionOptions}
@@ -522,14 +540,14 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
                 {pending && (
                   <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                 )}
-                <span>{pending ? "Đang lưu…" : "Lưu điều chỉnh"}</span>
+                <span>{pending ? "Đang lưu…" : unanswered ? "Thử lại yêu cầu cũ" : "Lưu điều chỉnh"}</span>
               </Button>
             </div>
           </form>
         </SectionCardBody>
       </SectionCard>
 
-      <aside className="space-y-4 xl:sticky xl:top-[76px]">
+      <aside aria-label="Xem trước biến động và quy tắc" className="space-y-4 xl:sticky xl:top-[76px]">
         <SectionCard aria-labelledby="adjustment-preview-heading">
           <SectionCardHeader>
             <h2

@@ -398,7 +398,7 @@ export function StocktakesPanel() {
       />
 
       <DataTable<StocktakeSummary>
-        caption="Danh sách phiên kiểm kê"
+        caption="Bảng phiên kiểm kê"
         data={query.data?.items ?? []}
         columns={columns}
         totalItems={Number(query.data?.totalItems ?? 0)}

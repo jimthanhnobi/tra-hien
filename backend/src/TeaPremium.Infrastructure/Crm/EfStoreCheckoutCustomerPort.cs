@@ -303,6 +303,15 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
         var existing = await db.Set<Consent>()
             .SingleOrDefaultAsync(x => x.CustomerId == customerId && x.Channel == channel && x.Purpose == purpose, ct);
 
+        // BR-CRM-09: whoever typed this phone at checkout has not proven they own it, so they may opt in a customer
+        // who never answered, but may not undo a withdrawal. Only the account that owns the profile can do that here.
+        if (existing is not null
+            && string.Equals(existing.Status, CustomerAccountRules.ConsentStatusRevoked, StringComparison.Ordinal)
+            && !await IsProfileOwnerAsync(customerId, capturedByAccountId, ct))
+        {
+            return;
+        }
+
         if (existing is not null)
         {
             existing.Status = "granted";
@@ -382,6 +391,24 @@ public sealed class EfStoreCheckoutCustomerPort(AppDbContext db, IClock clock) :
         });
 
         await db.SaveChangesAsync(ct);
+    }
+
+    private async Task<bool> IsProfileOwnerAsync(Guid customerId, Guid? accountId, CancellationToken ct)
+    {
+        if (accountId is null)
+        {
+            return false;
+        }
+
+        var row = await (
+            from account in db.Set<CustomerAccount>().AsNoTracking()
+            join customer in db.Set<Customer>().AsNoTracking() on account.CustomerId equals customer.Id
+            where account.Id == accountId && customer.Id == customerId
+            select new { CustomerCreatedAt = customer.CreatedAt, account.CreatedAt, account.HistoryUnlockedAt })
+            .SingleOrDefaultAsync(ct);
+
+        return row is not null
+            && CustomerAccountRules.OwnsCustomerProfile(row.CustomerCreatedAt, row.CreatedAt, row.HistoryUnlockedAt);
     }
 
     private async Task FillMissingEmailIfProvidedAsync(Customer customer, string? email, DateTime nowUtc, CancellationToken ct)

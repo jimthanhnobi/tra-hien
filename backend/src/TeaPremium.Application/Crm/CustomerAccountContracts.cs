@@ -4,17 +4,27 @@ using TeaPremium.Application.UseCases;
 
 namespace TeaPremium.Application.Crm;
 
+// BR-IAM-04: the account exists, but nobody has confirmed that its holder owns the phone number yet.
+public static class CustomerAccountErrors
+{
+    public static Error PhoneVerificationRequired() => new(
+        "phone_verification_required",
+        "Vui lòng nhắn shop xác minh số điện thoại để dùng mục này.",
+        ErrorType.Forbidden);
+}
+
 // Public OpenAPI response DTOs (strictly zero secrets: no passwordHash, no securityStamp, no providerKey).
 public sealed record AccountProfileView(
     Guid AccountId,
     Guid CustomerId,
-    string CustomerCode,
-    string FullName,
+    string? CustomerCode,
+    string? FullName,
     string PhoneE164,
     string? Email,
     DateTimeOffset? EmailVerifiedAt,
     DateTimeOffset? PhoneVerifiedAt,
     DateTimeOffset? HistoryUnlockedAt,
+    bool ProfileLocked,
     bool HasPassword,
     IReadOnlyList<string> LinkedProviders,
     DateTimeOffset CreatedAt,
@@ -247,7 +257,7 @@ public interface ICustomerAccountQueries
     Task<AccountProfileView?> GetProfileAsync(Guid accountId, CancellationToken ct);
     Task<CustomerAccountScope?> GetActiveScopeAsync(Guid accountId, CancellationToken ct);
     Task<IReadOnlyList<AccountAddressView>> ListAddressesAsync(Guid accountId, CancellationToken ct);
-    Task<AccountConsentsView?> GetConsentsAsync(Guid accountId, CancellationToken ct);
+    Task<Result<AccountConsentsView>> GetConsentsAsync(Guid accountId, CancellationToken ct);
 }
 
 public interface ICustomerAccountStore

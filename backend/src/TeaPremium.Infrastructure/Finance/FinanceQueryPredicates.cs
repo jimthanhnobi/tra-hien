@@ -1,4 +1,5 @@
 using System.Data;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using TeaPremium.Application.Finance;
@@ -78,6 +79,28 @@ public static class FinanceQueryPredicates
               && shipment.Status != ShipmentStatus.Cancelled
               && (includeBackfilled || !order.IsBackfilled)
         select shipment;
+
+    /// <summary>
+    /// BR-SHP-06: order lines of parcels reported lost in [FromUtc, ToUtc). Replacement parcels are left out
+    /// because their cost already entered F with the replacement_out movement.
+    /// </summary>
+    public static IQueryable<OrderLine> LostShipmentLines(AppDbContext db, FinancePeriodRange period, bool includeBackfilled) =>
+        OrderShipmentLines(db, includeBackfilled, s => s.LostAt >= period.FromUtc && s.LostAt < period.ToUtc);
+
+    /// <summary>
+    /// BR-SHP-06: order lines of parcels that were reported lost and came back in [FromUtc, ToUtc).
+    /// </summary>
+    public static IQueryable<OrderLine> FoundShipmentLines(AppDbContext db, FinancePeriodRange period, bool includeBackfilled) =>
+        OrderShipmentLines(db, includeBackfilled,
+            s => s.LostAt != null && s.ReturnedAt >= period.FromUtc && s.ReturnedAt < period.ToUtc);
+
+    private static IQueryable<OrderLine> OrderShipmentLines(
+        AppDbContext db, bool includeBackfilled, Expression<Func<PersistenceShipment, bool>> filter) =>
+        from shipment in db.Set<PersistenceShipment>().AsNoTracking().Where(filter)
+        join order in db.Set<PersistenceOrder>().AsNoTracking() on shipment.OrderId equals order.Id
+        join line in db.Set<OrderLine>().AsNoTracking() on order.Id equals line.OrderId
+        where shipment.Purpose == ShipmentPurpose.Order && (includeBackfilled || !order.IsBackfilled)
+        select line;
 
     /// <summary>
     /// Expenses incurred in half-open Vietnam calendar range [FromDate, ToDate) (GAP-P4-08).

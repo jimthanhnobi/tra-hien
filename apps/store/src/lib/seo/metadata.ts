@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
-import type { PublicSettings, StoreProductDetail } from "@/lib/server-api";
+import {
+  isUpstreamOutage,
+  type PublicSettings,
+  type ServerFetchResult,
+  type StoreProductDetail
+} from "@/lib/server-api";
 import { isSiteIndexable, resolveBrandName, resolveSiteUrl } from "@/lib/seo/config";
 import { formatVnd, toNumber } from "@/lib/format";
 
@@ -302,6 +307,17 @@ export function buildStoreMetadata(input: BuildStoreMetadataInput): Metadata {
       description: finalDescription,
       images: [resolvedOgImage]
     }
+  };
+}
+
+/** Title for a public page without data: a real 404 says so, an API outage must not. */
+export function buildMissingMetadata(
+  res: ServerFetchResult<unknown>,
+  notFoundTitle: string
+): Metadata {
+  return {
+    title: isUpstreamOutage(res) ? "Không thể tải nội dung lúc này" : notFoundTitle,
+    robots: { index: false, follow: false }
   };
 }
 
