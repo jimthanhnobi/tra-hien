@@ -2468,6 +2468,67 @@ test("cộng 1: đồng nghiệp đếm món B lúc mất mạng thì lưu món 
   await expect.poll(() => count(varB)).toBe(8);
 });
 
+test("cộng 1: tải bản mới xong thì phần treo chờ bấm Lưu lại hoặc Bỏ, quét món khác không tự gửi nó", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  await page.getByLabel("Mỗi lần quét cộng 1").check();
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.focus();
+  const count = (id: string) => fx.stocktakes[stocktakeId].lines.find(line => line.variantId === id)?.countedQty;
+  const colleague = { variantId: varB, countedQty: 9, systemQtyAtCount: 2, countedAt: "2026-11-24T09:00:00Z", countedBy: uid(977) };
+  fx.mutateStocktakeRemote(stocktakeId, { rowVersion: "st-remote-8" }, colleague);
+  await scanInto(page, labelOf(varB));
+  await page.getByRole("button", { name: "Bỏ thay đổi và tải phiên bản mới" }).click();
+  const unsaved = page.getByRole("alert").filter({ hasText: "Chưa lưu được" });
+  await expect(unsaved.getByRole("button", { name: "Lưu lại" })).toBeVisible();
+
+  await box.focus();
+  await scanInto(page, labelOf(varA));
+  await expect.poll(() => count(varA)).toBe(1);
+  await scanInto(page, labelOf(varB));
+  await expect(unsaved).toContainText("CH-MT-0002 +2");
+  await expect(unsaved).not.toContainText("AM-TD-0001");
+  // Long enough for a save nobody asked for.
+  await page.waitForTimeout(1_000);
+  expect(count(varB)).toBe(9);
+  await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeDisabled();
+  await unsaved.getByRole("button", { name: "Bỏ", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Gửi duyệt" })).toBeEnabled();
+  expect(count(varB)).toBe(9);
+  // Answered: a new scan is an ordinary one again.
+  await box.focus();
+  await scanInto(page, labelOf(varB));
+  await expect.poll(() => count(varB)).toBe(10);
+});
+
+test("xung đột ở ô gõ số khi còn món cộng 1 đang treo: tải bản mới xong không tự gửi món treo", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory/stocktakes/${stocktakeId}`);
+  await page.getByLabel("Mỗi lần quét cộng 1").check();
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.focus();
+  await page.route("**/stocktakes/*/lines/*", route => route.abort());
+  await scanInto(page, labelOf(varB));
+  const unsaved = page.getByRole("alert").filter({ hasText: "Chưa lưu được" });
+  await expect(unsaved).toBeVisible();
+  await page.unroute("**/stocktakes/*/lines/*");
+
+  await page.getByLabel("Mỗi lần quét cộng 1").uncheck();
+  await page.getByRole("button", { name: "Chọn biến thể" }).click();
+  await getModal(page, "Chọn biến thể kiểm kê").getByRole("listitem").filter({ hasText: "AM-TD-0001" }).getByRole("button", { name: "Chọn", exact: true }).click();
+  for (const [variantId, countedQty] of [[varA, 4], [varB, 9]] as const) {
+    fx.mutateStocktakeRemote(stocktakeId, { rowVersion: "st-remote-9" }, { variantId, countedQty, systemQtyAtCount: 2, countedAt: "2026-11-24T09:00:00Z", countedBy: uid(977) });
+  }
+  await page.getByLabel(/Số đếm thực tế/).fill("3");
+  await page.getByRole("button", { name: "Lưu số đếm" }).click();
+  await page.getByRole("button", { name: "Bỏ thay đổi và tải phiên bản mới" }).click();
+  await expect(unsaved.getByRole("button", { name: "Lưu lại" })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(fx.stocktakes[stocktakeId].lines.map(line => line.countedQty)).toEqual([4, 9]);
+  await unsaved.getByRole("button", { name: "Lưu lại" }).click();
+  await expect.poll(() => fx.stocktakes[stocktakeId].lines.find(line => line.variantId === varB)?.countedQty).toBe(10);
+});
+
 test("cộng 1: bỏ phần chưa lưu rồi quét tiếp thì lần quét mới vẫn được cộng", async ({ page }) => {
   const fx = await setupFixture(page);
   await page.goto(`/inventory/stocktakes/${stocktakeId}`);

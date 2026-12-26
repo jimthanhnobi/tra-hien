@@ -258,7 +258,8 @@ test("the quantity column depends on the document", () => {
   assert.deepEqual([quantity(sheet, 1), quantity(sheet, 0)], ["5", "85"]);
   assert.deepEqual([quantity("Mã\tSố lượng\tSố đếm\nATS-1\t40\t39", 0), quantity("Mã\tSố lượng\tSố đếm\nATS-1\t40\t39", 1)], ["39", "40"]);
   assert.deepEqual(["Số lượng tồn", "SL sổ sách", "Số lượng hệ thống", "Số lượng nhập"].map(heading => quantity(`Mã\t${heading}\nATS-1\t9`, 0)), ["", "", "", ""]);
-  assert.equal(quantity("Mã\tSL\nATS-1\t9", 0), "9");
+  for (const heading of ["SL", "Số thực đếm", "Tồn thực tế", "Tồn kho thực tế", "Số lượng tồn thực tế"]) assert.equal(quantity(`Mã\tTồn kho\t${heading}\nATS-1\t87\t9`, 0), "9", heading);
+  assert.equal(quantity("Mã\tTồn thực tế\nATS-1\t9", 1), "");
 });
 
 test("the price column is the one in the money of the document", () => {

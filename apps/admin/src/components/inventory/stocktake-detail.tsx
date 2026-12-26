@@ -175,8 +175,9 @@ function StocktakeDetailBody({
    * Pieces scanned one by one: `unsaved` still has to reach the server, `before` was counted when the scanning began.
    * `seen` is the count they are added to. It moves on only with our own save or when the staff member loads the new version:
    * saving other goods brings a newer session along, which may hold somebody else's count of these.
+   * `held`: left over when the new version was loaded. Only the staff member can say whether that count includes them already.
    */
-  const [tally, setTally] = useState<Readonly<Record<string, { unsaved: number; before: number | null; unique: boolean; seen: StocktakeView["lines"][number] | undefined }>>>({});
+  const [tally, setTally] = useState<Readonly<Record<string, { unsaved: number; before: number | null; unique: boolean; held: boolean; seen: StocktakeView["lines"][number] | undefined }>>>({});
   /** Counts whose answer was lost and that were taken for our own. */
   const [ownLost, setOwnLost] = useState<Readonly<Record<string, number>>>({});
   const [tallyStopped, setTallyStopped] = useState(false);
@@ -233,6 +234,9 @@ function StocktakeDetailBody({
   }, [doc.lines]);
 
   const unsavedIds = Object.keys(tally).filter((id) => tally[id].unsaved > 0);
+  const sendableIds = unsavedIds.filter((id) => !tally[id].held);
+  /** Shown with "Lưu lại" and "Bỏ". */
+  const stoppedIds = tallyStopped ? unsavedIds : unsavedIds.filter((id) => tally[id].held);
   /** Scanned or picked, and nobody has said how many there are. */
   const uncounted = waiting.length + (selectedVariantId && count.opened === "" ? 1 : 0);
   const typedUnsaved = countTyped(count) && count.opened !== "";
@@ -300,9 +304,9 @@ function StocktakeDetailBody({
         let room = lineLimit.remaining - Object.keys(prev).filter((id) => prev[id].unsaved > 0 && !isCounted(id)).length;
         for (const item of items) {
           const id = item.variantId;
-          const known = next[id] ?? { unsaved: 0, before: savedCount(id) === undefined ? null : Number(savedCount(id)), unique: item.isUniquePiece, seen: countLine(doc, id) };
+          const known = next[id] ?? { unsaved: 0, before: savedCount(id) === undefined ? null : Number(savedCount(id)), unique: item.isUniquePiece, held: false, seen: countLine(doc, id) };
           if (item.isUniquePiece && Number(savedCount(id) ?? 0) + known.unsaved >= 1) next[id] = known;
-          else if (isCounted(id) || known.unsaved > 0 || room-- > 0) next[id] = { ...known, unsaved: known.unsaved + 1, seen: known.unsaved > 0 ? known.seen : countLine(doc, id) };
+          else if (isCounted(id) || known.unsaved > 0 || room-- > 0) next[id] = { ...known, unsaved: known.unsaved + 1, held: known.unsaved > 0 && known.held, seen: known.unsaved > 0 ? known.seen : countLine(doc, id) };
         }
         return next;
       });
@@ -340,7 +344,7 @@ function StocktakeDetailBody({
 
   /** Sends the pieces scanned one by one, all pieces of one variant together. */
   const saveTally = async () => {
-    const variantId = unsavedIds[0];
+    const variantId = sendableIds[0];
     if (!variantId || busy.current || staleConflict || tallyStopped || !isCounting) return;
     const pieces = tally[variantId].unsaved;
     busy.current = true;
@@ -371,7 +375,7 @@ function StocktakeDetailBody({
   };
   const sendTally = useRef(saveTally);
   useEffect(() => { sendTally.current = saveTally; });
-  const tallyReady = unsavedIds.length > 0 && pendingAction === null && !tallyStopped && !staleConflict;
+  const tallyReady = sendableIds.length > 0 && pendingAction === null && !tallyStopped && !staleConflict;
   useEffect(() => { if (tallyReady) void sendTally.current(); }, [tallyReady]);
 
   // The count box of the goods just opened takes the cursor, also when they came from the waiting list.
@@ -567,7 +571,8 @@ function StocktakeDetailBody({
     try {
       const view = await api.getStocktake(doc.document.id);
       adopt(view);
-      setTally((prev) => Object.fromEntries(Object.entries(prev).map(([id, piece]) => [id, { ...piece, seen: countLine(view, id) }])));
+      setTally((prev) => Object.fromEntries(Object.entries(prev).map(([id, piece]) => [id, { ...piece, held: piece.unsaved > 0, seen: countLine(view, id) }])));
+      setTallyStopped(false);
       // What was scanned stays: only the number typed against the old copy goes.
       changeCount({ type: "reload", counted: (variantId) => savedText(variantId, view) });
       setStaleConflict(false);
@@ -822,17 +827,21 @@ function StocktakeDetailBody({
                       Nếu có máy khác dùng chung tài khoản này cũng đang đếm món đó thì hãy đếm lại.
                     </Alert>
                   )}
-                  {tallyStopped && unsavedIds.length > 0 && (
+                  {stoppedIds.length > 0 && (
                     <Alert
                       tone="bad"
                       role="alert"
                       action={!staleConflict ? <div className="flex gap-1.5">
-                        <Button size="sm" onClick={() => { setApiError(undefined); setTallyStopped(false); }}>Lưu lại</Button>
-                        <Button size="sm" onClick={() => { forgetScans(unsavedIds); setApiError(undefined); setTallyStopped(false); }}>Bỏ</Button>
+                        <Button size="sm" onClick={() => {
+                          setApiError(undefined);
+                          setTallyStopped(false);
+                          setTally((prev) => Object.fromEntries(Object.entries(prev).map(([id, piece]) => [id, { ...piece, held: false }])));
+                        }}>Lưu lại</Button>
+                        <Button size="sm" onClick={() => { forgetScans(stoppedIds); setApiError(undefined); setTallyStopped(false); }}>Bỏ</Button>
                       </div> : undefined}
                     >
                       Chưa lưu được:{" "}
-                      {unsavedIds.map((id) => `${labels[id.toLowerCase()]?.sku ?? shortVariantId(id)} +${tally[id].unsaved}`).join(", ")}.
+                      {stoppedIds.map((id) => `${labels[id.toLowerCase()]?.sku ?? shortVariantId(id)} +${tally[id].unsaved}`).join(", ")}.
                       {staleConflict ? " Tải phiên bản mới để xem số đếm hiện tại, phần chưa lưu này vẫn được giữ." : " Bấm Lưu lại để cộng vào số đếm ở bảng dưới, hoặc Bỏ nếu số đó đã đủ. Không cần quét lại."}
                     </Alert>
                   )}

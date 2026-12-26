@@ -24,7 +24,7 @@ const MONEY = new RegExp(`^(?:(?:${UNIT})\\s*\\d[\\d\\s.,]*|\\d[\\d\\s.,]*(?:${U
 const UNIT_TEXT = new RegExp(`^(?:${UNIT})\\s*|\\s*(?:${UNIT})$`, "giu");
 /** Best heading first: a list may hold both "Số lượng" and "Số lượng nhập", and a count sheet both of those and "Thực đếm". */
 const RECEIPT_HEADINGS = [/^(?:sl|so luong|so)? ?(?:thuc )?nhap\b/, /^(?:sl|so luong)\b/, /^(?:qty|quantity)$/];
-const COUNT_HEADINGS = [/^(?:sl |so luong )?thuc dem\b/, /^(?:sl |so luong |so )?dem\b/, /^(?:sl |so luong )?thuc te\b/, /^(?:sl|so luong)\b(?!.*\bnhap\b)/, /^(?:qty|quantity)$/];
+const COUNT_HEADINGS = [/^(?:sl |so luong |so )?thuc dem\b/, /^(?:sl |so luong |so )?dem\b/, /^(?:sl |so luong |so )?thuc te\b/, /^(?:sl|so luong)\b(?!.*\bnhap\b)/, /^(?:qty|quantity)$/];
 const PRICE_HEADINGS = [/^gia (?:nhap|von)\b/, /^unit_cost_(?:vnd|cny)$/, /^don gia (?:nhap|von)\b/, /^gia te\b/, /^don gia\b/, /^gia(?: *\(.*\))?$/];
 /** What the shop sells for or has left is neither what it buys for nor how many came in. */
 const OTHER_HEADING = /\b(?:ban|niem yet|ton|giu|khuyen mai|he thong|so sach|theo so)\b/;
@@ -35,9 +35,9 @@ function plain(text: string): string {
   return text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 }
 
-/** Every heading that fits, best first. */
+/** Every heading that fits, best first. "Tồn thực tế" is what was counted, not what the books say. */
 const headingsAt = (headings: readonly string[], wanted: readonly RegExp[]) =>
-  [...new Set(wanted.flatMap(pattern => headings.flatMap((cell, at) => pattern.test(cell) && !OTHER_HEADING.test(cell) ? [at] : [])))];
+  [...new Set(wanted.flatMap(pattern => headings.map(cell => cell.replace(/\bton (?:kho )?(?=thuc (?:te|dem)\b)/, "")).flatMap((cell, at) => pattern.test(cell) && !OTHER_HEADING.test(cell) ? [at] : [])))];
 
 /** Which money a heading or a price names, if any. */
 function priceUnit(text: string): PriceUnit | undefined {
