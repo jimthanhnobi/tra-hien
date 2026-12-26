@@ -612,6 +612,13 @@ Nếu lỡ tạo sản phẩm với mã `AM-...`: dừng nhập và báo ngườ
 
 Khách tải ảnh đánh giá thẳng từ trình duyệt lên bucket riêng tư của R2. Hai chỗ phải cho phép: website và bucket. Thiếu một trong hai thì khách vẫn gửi được đánh giá bằng chữ, nhưng đính ảnh sẽ báo lỗi. `setup-host.sh` không sửa file `.env.store` đã có, nên VPS dựng từ trước phải thêm tay.
 
+0. VPS dựng từ trước bản này: cài lại cổng nhận bản phát hành sau khi đã deploy bản mới, vì deploy không tự cập nhật `/usr/local/bin/teapremium-release` (mục 6). Bỏ qua bước này thì dòng `WARNING` ở bước 3 không bao giờ hiện, kể cả khi địa chỉ sai. Xem lại thay đổi trong `infra/release/` trước, chạy lúc vắng khách vì lệnh có thể cập nhật và khởi động lại Docker. Lệnh dùng lại đúng hai khóa SSH đang có:
+
+```bash
+cd /opt/teapremium/app
+sudo env ADMIN_SSH_KEY="$(cat /etc/ssh/authorized_keys.d/tpadmin)" DEPLOY_SSH_KEY="$(cat /etc/ssh/authorized_keys.d/deploy)" sh infra/release/setup-host.sh install
+```
+
 1. Xem địa chỉ R2 mà API đang dùng:
 
 ```bash
@@ -619,7 +626,7 @@ sudo grep '^MediaStorage__Endpoint=' /etc/teapremium/.env.api
 ```
 
 2. Mở `sudo nano /etc/teapremium/.env.store`. Thêm dòng `MEDIA_UPLOAD_ORIGIN=` với đúng địa chỉ đó, dạng `https://<mã tài khoản>.r2.cloudflarestorage.com`. Không thêm tên bucket hay đường dẫn phía sau.
-3. Áp dụng: `sudo -u deploy teapremium-release reapply`. Không cần build lại. Nếu còn dòng `WARNING: MEDIA_UPLOAD_ORIGIN...` thì hai địa chỉ chưa giống nhau.
+3. Áp dụng: `sudo -u deploy teapremium-release reapply`. Không cần build lại. Nếu còn dòng `WARNING: MEDIA_UPLOAD_ORIGIN...` thì hai địa chỉ chưa giống nhau. Không thấy dòng này chỉ có nghĩa khi đã làm bước 0.
 4. Trong Cloudflare, mở **R2 → bucket riêng tư** (tên ở `MediaStorage__Private__Bucket`) **→ Settings → CORS Policy**. Danh sách `AllowedOrigins` phải có cả website và trang quản trị:
 
 ```json
