@@ -26,7 +26,8 @@ internal static partial class ProductImportFile
 
     public static ImportProductLine[] Read(Stream input, string filename) => Read(input, filename, null);
 
-    public static ImportProductLine[] Read(Stream input, string filename, string[]? openingColumns, string[]? optionalColumns = null)
+    public static ImportProductLine[] Read(Stream input, string filename, string[]? openingColumns, string[]? optionalColumns = null,
+        string[]? decimalColumns = null)
     {
         var schema = openingColumns is null
             ? ProductSchema
@@ -36,7 +37,8 @@ internal static partial class ProductImportFile
                 MaxRows,
                 ImportSheetMode.SingleOnly,
                 null,
-                "Tệp có hơn 500 dòng dữ liệu.");
+                "Tệp có hơn 500 dòng dữ liệu.",
+                decimalColumns);
 
         try
         {

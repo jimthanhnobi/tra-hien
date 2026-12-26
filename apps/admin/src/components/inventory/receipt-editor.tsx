@@ -452,7 +452,11 @@ function ReceiptEditorBody({
           rowVersion: posted.rowVersion
         }
       };
+      const nextDraft = receiptToDraft(nextDoc, perms.canReadCosts);
       setDoc(nextDoc);
+      // The page now reads prices from here, so drop figures typed in the currency that was not used.
+      setBaseline(nextDraft);
+      setDraft(nextDraft);
       queries.setQueryData(inventoryReceiptKey(doc.document.id), nextDoc);
       void queries.invalidateQueries({ queryKey: inventoryReceiptsKey });
       void queries.invalidateQueries({ queryKey: inventoryStockKey });

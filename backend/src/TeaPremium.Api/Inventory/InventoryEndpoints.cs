@@ -126,7 +126,7 @@ public static class InventoryEndpoints
             (lines, digest) = await ProductImportEndpoint.ReadUploadAsync(http.Request, (data, filename) =>
             {
                 var hash = SHA256.HashData(data.GetBuffer().AsSpan(0, (int)data.Length));
-                var rows = ProductImportFile.Read(data, filename, OpeningColumns, OpeningOptionalColumns);
+                var rows = ProductImportFile.Read(data, filename, OpeningColumns, OpeningOptionalColumns, decimalColumns: OpeningOptionalColumns);
                 return (rows.Select(x => new OpeningInput(x.Row, x.Cell("sku"), x.Cell("quantity"), x.Cell("unit_cost_vnd"),
                     x.Cell("unit_cost_cny"), x.Cell("exchange_rate"))).ToArray(), hash);
             }, ct);

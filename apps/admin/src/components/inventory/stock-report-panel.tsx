@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
@@ -26,7 +26,7 @@ import {
   formatVnDateTime,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
-import { stockReportAddress, useListAddress } from "../../lib/list-address";
+import { stockReportAddress, useAddressDraft, useListAddress, useSearchSettling } from "../../lib/list-address";
 import { periodQuery, resolvePeriod } from "../../lib/report-period";
 import { changeText, reportFilters, reportSelection, selectionAddress, stepNames } from "../../lib/stock-report";
 import { useProductTypes, useTaxonomy } from "../products/product-references";
@@ -70,7 +70,6 @@ const SORT_OPTIONS = [
   { value: "margin", label: "Lãi gộp % cao nhất" },
   { value: "name", label: "Tên A đến Z" }
 ];
-const SEARCH_DEBOUNCE_MS = 450;
 const NO_MOVEMENT = <span className="text-[var(--faint)]">0</span>;
 
 type Change = (next: Parameters<ReturnType<typeof useListAddress<keyof typeof stockReportAddress>>[1]>[0]) => void;
@@ -445,13 +444,13 @@ export function StockReportPanel({ perms }: { perms: InventoryPermissions }) {
   const toast = useToast();
   const [address, change] = useListAddress(stockReportAddress);
 
-  const [search, setSearch] = useState(address.q ?? "");
+  const { text: search, settled, type: setSearch, settle } = useAddressDraft(address.q ?? "");
   const text = search.trim();
-  useEffect(() => {
-    if (text === (address.q ?? "")) return;
-    const timer = window.setTimeout(() => change({ q: text || undefined }), text ? SEARCH_DEBOUNCE_MS : 0);
-    return () => window.clearTimeout(timer);
-  }, [text, address.q, change]);
+  const applySearch = useCallback((next: string) => {
+    settle(next);
+    change({ q: next || undefined });
+  }, [settle, change]);
+  useSearchSettling(text, text !== settled, applySearch);
 
   const selection = reportSelection(address);
   const validPeriod = "period" in resolvePeriod(selection);

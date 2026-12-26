@@ -285,7 +285,10 @@ async function setupFixture(
 
   // Cost corrections, newest first. Ten were received and four of them have left the shop.
   const corrections: CostCorrectionView[] = [];
-  const correctionPlan = (movementId: string, unitCostVnd: number) => {
+  const correctionPlan = (movementId: string, price: Record<string, unknown> | null | undefined) => {
+    const unitCostVnd = price?.unitCostCny === undefined
+      ? Number(price?.unitCostVnd)
+      : Math.round(Number(price.unitCostCny) * Number(price.exchangeRate));
     const line = Object.values(receipts).flatMap(r => r.lines).find(l => l.movementId === movementId)
       ?? Object.values(movementsByVariant).flat().find(m => m.id === movementId);
     const oldUnitCostVnd = Number(corrections.find(c => c.movementId === movementId)?.newUnitCostVnd ?? line?.unitCostVnd ?? 0);
@@ -506,12 +509,12 @@ async function setupFixture(
       return fulfill(corrections);
     }
     if (path === "inventory/cost-corrections/preview" && method === "POST") {
-      return fulfill(correctionPlan(String(body?.movementId), Number(body?.unitCostVnd)));
+      return fulfill(correctionPlan(String(body?.movementId), body));
     }
     if (path === "inventory/cost-corrections" && method === "POST") {
       expect(headers["idempotency-key"]).toBeTruthy();
       const movementId = String(body?.movementId);
-      const plan = correctionPlan(movementId, Number(body?.unitCostVnd));
+      const plan = correctionPlan(movementId, body);
       if (body?.expectedUnitCostVnd !== plan.oldUnitCostVnd) return fulfill({ code: "concurrency_conflict" }, 409);
       corrections.unshift({
         id: uid(800 + corrections.length), movementId, movementType: "receipt", receiptId: null,
@@ -1787,6 +1790,66 @@ test("sửa giá vốn phiếu đã chốt: tính thử, bắt buộc lý do, g�
   await expect(main).toContainText("1.300.000 đ");
   await page.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
   await expect(dialog.getByRole("region", { name: "Các lần sửa trước" })).toContainText("Nhập nhầm giá trên hóa đơn");
+});
+
+test("sửa giá vốn phiếu tệ: tỷ giá điền sẵn, gửi giá tệ kèm tỷ giá, gửi lại đúng yêu cầu cũ", async ({ page }) => {
+  const posted = postedReceipt()[receiptDraftId];
+  const fx = await setupFixture(page, {
+    receipts: {
+      [receiptDraftId]: {
+        document: { ...posted.document, currency: "CNY", exchangeRate: 3650.5 },
+        lines: posted.lines.map(line => ({ ...line, unitCostCny: 100, unitCostVnd: 365_050 }))
+      }
+    }
+  });
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await page.getByRole("button", { name: "Sửa giá vốn AM-TD-0001" }).click();
+  const dialog = getModal(page, "Sửa giá vốn đã nhập");
+  const price = dialog.getByLabel("Giá nhập đúng (tệ)");
+  const rate = dialog.getByLabel("Tỷ giá (đồng cho 1 tệ)");
+  const calculate = dialog.getByRole("button", { name: "Tính thử" });
+  const figures = dialog.getByRole("region", { name: "Kết quả tính thử" });
+  await expect(rate).toHaveValue("3650,5");
+
+  await price.fill("128,55");
+  await rate.fill("365");
+  await calculate.click();
+  await expect(dialog.getByText(/Tỷ giá phải từ 1.000 đến 10.000/)).toBeVisible();
+  expect(fx.calls.filter(c => c.path === "inventory/cost-corrections/preview")).toHaveLength(0);
+
+  await rate.fill("3650,5");
+  await calculate.click();
+  await expect(figures).toContainText("469.272 đ");
+  // A changed rate needs new figures before it can be saved.
+  await rate.fill("3700");
+  await expect(figures).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Ghi giá vốn mới" })).toHaveCount(0);
+  await calculate.click();
+  await expect(figures).toContainText("475.635 đ");
+  const previews = fx.calls.filter(c => c.path === "inventory/cost-corrections/preview");
+  expect(previews.map(c => c.body)).toEqual([
+    { movementId: postedMovementId, unitCostCny: 128.55, exchangeRate: 3650.5 },
+    { movementId: postedMovementId, unitCostCny: 128.55, exchangeRate: 3700 }
+  ]);
+
+  await dialog.getByLabel("Lý do sửa").fill("Nhập nhầm tỷ giá");
+  fx.rejectNext({ status: 502, code: "" });
+  await dialog.getByRole("button", { name: "Ghi giá vốn mới" }).click();
+  await expect(dialog.getByText(/giá vốn chỉ được sửa một lần/)).toBeVisible();
+  await expect(price).toBeDisabled();
+  await expect(rate).toBeDisabled();
+  await dialog.getByRole("button", { name: "Thử lại yêu cầu cũ" }).click();
+  await expect(dialog).toBeHidden();
+
+  const writes = fx.calls.filter(c => c.path === "inventory/cost-corrections" && c.method === "POST");
+  expect(writes).toHaveLength(2);
+  expect(writes[0].headers["idempotency-key"]).toBeTruthy();
+  expect(writes[1].headers["idempotency-key"]).toBe(writes[0].headers["idempotency-key"]);
+  expect(writes[1].body).toEqual(writes[0].body);
+  expect(writes[0].body).toEqual({
+    movementId: postedMovementId, expectedUnitCostVnd: 365_050, unitCostCny: 128.55, exchangeRate: 3700, reason: "Nhập nhầm tỷ giá"
+  });
+  await expect(page.getByRole("main")).toContainText("Đã sửa thành: 475.635 đ");
 });
 
 test("sửa giá vốn khi người khác vừa sửa trước: tính lại theo giá mới, không mất nội dung", async ({ page }) => {

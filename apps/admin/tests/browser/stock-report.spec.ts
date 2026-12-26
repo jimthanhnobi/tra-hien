@@ -106,6 +106,11 @@ async function open(page: Page, path: string, permissions = ["inventory.read", "
         drafts.set(name.slice(9), draftView(body, current));
       }
       await route.fulfill({ json: visible(drafts.get(name.slice(9))!, permissions) });
+    } else if (name === `receipts/${id(401)}/post` && drafts.has(id(401))) {
+      const current = drafts.get(id(401))!;
+      const document = { ...(current.document as Record<string, unknown>), status: "posted", postedAt: "2026-12-25T04:00:00Z", postedBy: id(901), rowVersion: "posted" };
+      drafts.set(id(401), { ...current, document });
+      await route.fulfill({ json: { id: id(401), status: "posted", rowVersion: "posted" } });
     } else if (name === "receipts" && route.request().method() === "POST" && nextCreate !== "refuse") {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       saved.push(body);
@@ -322,6 +327,63 @@ test("cảnh báo lệch tỷ giá còn nguyên sau khi lưu nháp và hộp ch�
   await expect(confirm).toContainText("Tổng số tệ: 257,1 tệ");
   await expect(confirm).toContainText("Tổng giá trị: 1.195.516 đ");
   await expect(confirm).toContainText("Cao hơn lần trước 27,4%");
+});
+
+test("chốt phiếu tệ: giá VND gõ thử rồi bỏ không hiện trên phiếu đã chốt", async ({ page }) => {
+  const fx = await open(page, "/inventory");
+  fx.keep(draftView({ currency: "CNY", exchangeRate: 3650, lines: [{ variantId: id(101), quantity: 2, unitCostCny: 100 }] }));
+  await page.goto(`/inventory/receipts/${id(401)}`);
+  const choose = async (option: string) => {
+    await page.getByRole("combobox", { name: "Giá nhập tính bằng" }).click();
+    await page.getByRole("option", { name: option }).click();
+  };
+  await choose("Việt Nam đồng (VND)");
+  await page.getByLabel(/Đơn giá vốn \(VND\)/).fill("500000");
+  await choose("Tệ (CNY)");
+  await page.getByRole("button", { name: "Chốt phiếu nhập" }).click();
+  await page.getByRole("button", { name: "Xác nhận chốt phiếu" }).click();
+  await expect(page.getByText("Đã chốt phiếu nhập PN-261225-009")).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main).toContainText("Đơn giá vốn: 365.000 đ");
+  await expect(main).toContainText("Thành tiền: 730.000 đ");
+  await expect(main).not.toContainText("500.000");
+  await expect(main).not.toContainText("1.000.000");
+});
+
+test("báo cáo kho: đang gõ tìm mà bấm sang trang khác thì trang đó vẫn mở", async ({ page }) => {
+  const fx = await open(page, "/inventory/reports");
+  await expect(page.getByLabel("Số tổng của kỳ")).toBeVisible();
+  // Slower than the pause after typing, so a late address change would cancel the page being opened.
+  await page.route(/\/inventory\/receipts\?.*_rsc=/, async route => {
+    await new Promise(resolve => setTimeout(resolve, 900));
+    await route.continue();
+  });
+  await page.getByRole("searchbox", { name: "Tìm mã hoặc tên sản phẩm" }).fill("ấm");
+  await page.locator('a[href="/inventory/receipts"]:visible').first().click();
+  await expect(page).toHaveURL(/\/inventory\/receipts$/);
+  await expect(page.getByLabel("Số tổng của kỳ")).toHaveCount(0);
+  expect(fx.reports().filter(url => url.searchParams.has("q"))).toHaveLength(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("báo cáo kho: ô tìm theo địa chỉ, mở lại mục Báo cáo hoặc xóa lọc thì hết từ khóa", async ({ page }) => {
+  const fx = await open(page, "/inventory/reports?q=abc");
+  const search = page.getByRole("searchbox", { name: "Tìm mã hoặc tên sản phẩm" });
+  await expect(search).toHaveValue("abc");
+  await expect.poll(() => fx.reports().at(-1)?.searchParams.get("q")).toBe("abc");
+  await page.locator('a[href="/inventory/reports"]:visible').first().click();
+  await expect(search).toHaveValue("");
+  // Longer than the pause after typing: the old words must not come back.
+  await page.waitForTimeout(700);
+  await expect(page).toHaveURL(/\/inventory\/reports$/);
+  await expect(search).toHaveValue("");
+
+  await search.fill("ấm");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("ấm");
+  await expect.poll(() => fx.reports().at(-1)!.searchParams.get("q")).toBe("ấm");
+  await page.getByRole("button", { name: "Xóa lọc" }).click();
+  await expect(page).toHaveURL(/\/inventory\/reports$/);
+  await expect(search).toHaveValue("");
 });
 
 test("tạo phiếu mà mất phản hồi: báo chưa rõ, dẫn sang danh sách, không gửi lại cho tới khi đã kiểm", async ({ page }) => {
