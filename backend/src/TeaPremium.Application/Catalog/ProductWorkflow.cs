@@ -180,7 +180,7 @@ public sealed class ProductWorkflow(IProductStore store, ICatalogContent content
     private async Task<ProductData> SaveNewAsync(ProductData product, ProductReference reference, ProductActor actor,
         string? reason, IReadOnlySet<string>? reservedSkus, CancellationToken ct)
     {
-        product.SkuBase = await store.AllocateBaseAsync(reference, product.MaterialId is not null, ct);
+        product.SkuBase = await store.AllocateBaseAsync(reference, product, reservedSkus, ct);
         product.UpdatedAt = Now();
         await store.SaveAsync(product, true, actor, reason, ct, reservedSkus);
         return (await store.LoadAsync(product.Id, false, ct))!;

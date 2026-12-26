@@ -8,7 +8,7 @@ Checklist này chia thành **2 nhóm độc lập, bắt buộc tách biệt tuy
 
 | Nhóm | Phạm vi | Cơ chế xác minh | Trạng thái hiện tại |
 |---|---|---|---|
-| **Nhóm 1 — Repo-Verifiable Gate** | Mã nguồn 18/18 task Phase 3, cấu hình hạ tầng safe-by-default trên `infra/`, 15 EF Core migrations, bộ script vận hành, test rollback, diễn tập Docker local synthetic, E2E/Lighthouse & CI contract. | Tự động qua `infra/release/check-golive-repo.sh`, `infra/release/test-deploy.sh`, `infra/release/local-drill.ps1`, và kiểm chứng `verify-linux.ps1 -Mode full`. | **`VERIFIED`** (kiểm chứng trên mã nguồn & stack synthetic local) |
+| **Nhóm 1 — Repo-Verifiable Gate** | Mã nguồn 18/18 task Phase 3, cấu hình hạ tầng safe-by-default trên `infra/`, 17 EF Core migrations, bộ script vận hành, test rollback, diễn tập Docker local synthetic, E2E/Lighthouse & CI contract. | Tự động qua `infra/release/check-golive-repo.sh`, `infra/release/test-deploy.sh`, `infra/release/local-drill.ps1`, và kiểm chứng `verify-linux.ps1 -Mode full`. | **`VERIFIED`** (kiểm chứng trên mã nguồn & stack synthetic local) |
 | **Nhóm 2 — External / Ops / Legal Gate** | VPS/domain/TLS/Cloudflare thật, SPF/DKIM/DMARC/SMTP thật, `B01` trên Production thật, `G24` (pháp lý/thuế/dữ liệu), `Q1–Q8`, `O5`, chuyển thử tiền thật `payment.bank`, tồn đầu kỳ, import khách cũ thật, Search Console / Merchant Center / GBP thật, xóa sạch dữ liệu demo trên DB thật, cấu hình Repository Variable `MEDIA_PUBLIC_BASE_URL` cùng kiểm live `/_next/image` HTTP `200` trên ảnh Cloudflare R2 thật. | Xác minh trực tiếp trên hạ tầng thật, với kế toán/tư vấn pháp lý và chữ ký phê duyệt của Owner. | **`HOLD_FOR_OWNER_EXTERNAL_SIGN_OFF`** (`NOT_RUN` / `OPEN` / `IMPLEMENTED_BUT_NOT_CONFIRMED`) |
 
 > **Cấm tạo PASS giả:** Việc Nhóm 1 đạt `VERIFIED` và 18/18 task Phase 3 hoàn thành trên repository **không đồng nghĩa** hệ thống đã đủ điều kiện mở bán công khai hay bật lập chỉ mục Google. Cấm bật `TP_SITE_INDEXABLE=true` hoặc bỏ `X-Robots-Tag: noindex, nofollow` trước khi toàn bộ các mục bắt buộc của Nhóm 2 được Owner ký duyệt.
@@ -33,6 +33,8 @@ Trên máy vận hành Windows có Docker Desktop Linux containers (diễn tập
 ./infra/release/local-drill.ps1 -LockWaitSeconds 300
 ```
 
+CI cũng chạy `check-golive-repo.sh` ở job `Classify changes and validate docs`, với mọi loại thay đổi.
+
 Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
 
 1. **Vệ sinh bí mật/PII/backup trong Git:** 0 tệp `.env` (trừ `.env.example`), `.pem`, `.key`, `.pfx`, `.p12`, `.secret`, `.dump`, `.dump.age`, `.sql.gz`, `.bak`, hoặc đường dẫn `secrets/` được track trong Git.
@@ -41,13 +43,15 @@ Các chốt an toàn `check-golive-repo.sh` kiểm tự động (fail-closed):
    - Có đủ `infra/caddy/shop-robots.noindex.caddy` (phát `header X-Robots-Tag "noindex, nofollow"`) và `infra/caddy/shop-robots.indexable.caddy` (mẫu cutover go-live, không phát `noindex`).
    - Strip header `X-Store-Internal-Secret` từ internet (`header_up -X-Store-Internal-Secret`) trên **cả** block `(api)` **lẫn** `reverse_proxy store:3000` (bảo vệ endpoint 404 nội bộ `GAP-P317-01`), được kiểm sống bằng live spoof probe qua Caddy trong `infra/release/local-drill.ps1` (trả HTTP `401`, 0 bản ghi lọt vào `content.not_found_logs`).
    - Block `https://{$TP_ADMIN_HOST}` luôn giữ cố định `X-Robots-Tag "noindex, nofollow"`.
+   - Log của Caddy bỏ header, query, token trong đường dẫn và che bớt IP khách (`NFR-04`). `infra/release/test-caddy-log.sh` chứng minh bằng Caddy thật.
 3. **Compose Production safe-by-default (`infra/compose.prod.yml`):**
    - `caddy` mount mặc định `${TP_CADDY_SHOP_ROBOTS_FILE:-./caddy/shop-robots.noindex.caddy}:/etc/caddy/shop-robots.caddy:ro`.
    - `api` và `store` dùng `SITE_INDEXABLE: ${TP_SITE_INDEXABLE:-false}` (mặc định an toàn `false`).
-   - `store` nạp runtime `${TP_CONFIG_DIR}/.env.store` (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`).
+   - `store` nạp runtime `${TP_CONFIG_DIR}/.env.store` (`REVALIDATE_SECRET`, `STORE_INTERNAL_SECRET`, `GA4_MEASUREMENT_ID`, `MEDIA_PUBLIC_BASE_URL`, `MEDIA_UPLOAD_ORIGIN`).
+   - `postgres` chạy với `jit=off`.
    - Không mở cổng `postgres` hay `api` ra host; bật `cap_drop: [ALL]` và `security_opt: [no-new-privileges:true]`.
-4. **Cơ sở dữ liệu & phân quyền:** Đủ **16** EF Core migrations (tới `202612241159_StockCostAndLoss.cs`) cùng `infra/postgres/{init-roles.sql,init-roles.sh,preflight.sql,protect-credentials.sql}`.
-5. **Bộ script vận hành & cú pháp POSIX:** Đủ `infra/release/{deploy,backup,restore,migrate,smoke,schema-status,test-deploy,check-golive-repo,remote-release,test-remote-release,setup-host,edge-firewall}.sh`, `local-drill.ps1`, `build-local.ps1`, `verify-restore.sql`, toàn bộ `*.sh` pass `sh -n`.
+4. **Cơ sở dữ liệu & phân quyền:** Đủ **17** EF Core migrations (tới `202612241300_P1_05_NamedProductSku.cs`) cùng `infra/postgres/{init-roles.sql,init-roles.sh,preflight.sql,protect-credentials.sql}`.
+5. **Bộ script vận hành & cú pháp POSIX:** Đủ `infra/release/{deploy,backup,restore,migrate,smoke,schema-status,test-deploy,check-golive-repo,remote-release,test-remote-release,test-caddy-log,setup-host,edge-firewall}.sh`, `local-drill.ps1`, `build-local.ps1`, `verify-restore.sql`, toàn bộ `*.sh` pass `sh -n`.
 6. **Runbook, E2E, Lighthouse, CI & wiring release `MEDIA_PUBLIC_BASE_URL`:** Đủ `p3-10-infrastructure.md`, `p3-18-analytics-search-console-merchant.md`, `p3-12-golive-checklist.md`, `p0-closure-acceptance.md`, `tests/e2e/run-e2e.mjs`, `apps/store/tests/lighthouse/run-lighthouse.mjs`, `.github/workflows/ci.yml` giữ đủ 4 required jobs + job `e2e` có điều kiện, `infra/Dockerfile.release-web` khai báo `ARG MEDIA_PUBLIC_BASE_URL` (không đặt `ENV MEDIA_PUBLIC_BASE_URL`), và `.github/workflows/release-images.yml` nối `MEDIA_PUBLIC_BASE_URL` cho `store` cùng guard `env.TP_BUILT_IMAGE != ''`.
 7. **An toàn rollback & chất lượng tài liệu:** Pass `infra/release/test-deploy.sh` và `validate_docs` (`scripts/ci-fastpath.py`).
 
@@ -202,6 +206,8 @@ sudo -u deploy teapremium-release reapply
 
 Lệnh kiểm cấu hình Caddy trước, tạo lại container Caddy, tạo lại `api` và `store` vì biến môi trường đã đổi, rồi tự chạy smoke test. Cấu hình Caddy sai thì lệnh dừng, chưa thay container nào.
 
+Sau đó vào Cloudflare, **Caching → Configuration → Purge Everything**: ảnh lưu ở Cloudflare từ trước cutover còn mang `X-Robots-Tag: noindex`.
+
 3. Kiểm tra hậu cutover:
 
 ```bash
@@ -246,6 +252,8 @@ Chạy lại `sudo -u deploy teapremium-release reapply` và xác nhận `curl -
 - [ ] **Nhóm 2 — `B01` Production:** Đã nghiệm thu đủ 6 mục bắt buộc (HTTPS, Owner đầu, TOTP/CSRF, Lockout/logout/password, Settings/audit, Backup/restore) trên môi trường thật.
 - [ ] **Nhóm 2 — `G24` & `Q1–Q8` & `O5`:** Đã có xác nhận pháp lý/kế toán/hạ tầng, chốt `Q1–Q8`, và rà soát `O5`.
 - [ ] **Pre-release `P3-16` follow-up (hạ tầng thật):** Đã cấu hình GitHub Actions Repository Variable `MEDIA_PUBLIC_BASE_URL` cho domain thật (wiring build-arg trong repo đã hoàn tất), build/push image `store` đúng SHA và kiểm live `/_next/image` trả HTTP `200` trên ảnh Cloudflare R2 thật.
+- [ ] **Loại ấm trên Production (`GAP-CAT-PREFIX-01`):** Trước khi tạo hoặc import sản phẩm đầu tiên, đã đổi loại `teapot` trong Admin thành tên "Ấm tử sa", tiền tố `ATS` theo [production-deploy.md](production-deploy.md) mục 9.7. `NOT_RUN`.
+- [ ] **Ảnh đánh giá của khách:** `.env.store` có `MEDIA_UPLOAD_ORIGIN` trùng `MediaStorage__Endpoint`, bucket riêng tư của R2 có CORS `PUT` cho `https://tratamgiao.vn`, và đã đính thử một ảnh theo [production-deploy.md](production-deploy.md) mục 9.8. `NOT_RUN`.
 - [ ] **Ủy quyền Cutover:** Owner phê duyệt bật `TP_SITE_INDEXABLE=true` + `shop-robots.indexable.caddy` và mở bán công khai.
 
 - **Người phê duyệt (Owner):** `____________________________` · **Ngày ký:** `____-__-__`

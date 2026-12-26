@@ -7,6 +7,12 @@ import {
   HeaderCartBadge,
   MobileNavDrawer
 } from "@/components/site-header-client";
+import {
+  CategoryMenuColumns,
+  categoryMenuScrollClass,
+  categoryMenuWidthClass,
+  usesCategoryColumns
+} from "@/components/category-menu-columns";
 import { DropdownFrameOverlay } from "@/components/ui/dropdown-frame-overlay";
 import { HeaderFrameOverlay } from "@/components/ui/header-frame-overlay";
 import { LOGO_WORDMARK } from "@/lib/seo/config";
@@ -17,7 +23,7 @@ export interface NavTaxonomyItem {
 }
 
 const DESKTOP_LINK_CLASS =
-  "inline-flex h-full items-center whitespace-nowrap text-[13.5px] font-medium text-[var(--th-hdr-ink)] transition-colors hover:text-[var(--th-hdr-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]";
+  "store-hdr-nav-item inline-flex h-full items-center whitespace-nowrap text-[13.5px] font-medium text-[var(--th-hdr-ink)] transition-colors hover:text-[var(--th-hdr-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]";
 
 function SsrCategoryTreeBranch({
   node,
@@ -259,7 +265,7 @@ export function SiteHeader({
               className="store-hdr-nav-group-wrap relative z-[3] flex h-full items-center gap-[var(--th-hdr-nav-gap)]"
             >
               <div className="store-hdr-nav-group-inner relative z-[3] flex h-full items-center gap-[var(--th-hdr-nav-gap)]">
-                <div className="store-nav-trigger relative flex h-full shrink-0 items-center">
+                <div data-cat-primary="true" className="store-nav-trigger relative flex h-full shrink-0 items-center">
                   <button
                     type="button"
                     data-testid="header-category-trigger"
@@ -276,51 +282,55 @@ export function SiteHeader({
 
                   <div
                     data-testid="header-category-menu"
-                    className="store-nav-menu z-[50] w-[280px] rounded-none border border-[#DFDCD4] bg-white py-1 shadow-xl"
+                    className={`store-nav-menu z-[50] rounded-none border border-[#DFDCD4] bg-white py-1 shadow-xl ${categoryMenuWidthClass(categories)}`}
                   >
                     <DropdownFrameOverlay />
                     <div className="relative z-[2]">
-                      {categories.length > 0 ? (
-                        <ul>
-                          {categories.map((cat) => (
-                            <SsrCategoryTreeBranch key={cat.slug} node={cat} />
-                          ))}
-                        </ul>
-                      ) : null}
-
-                      {collections.length > 0 ? (
-                        <div
-                          className={
-                            categories.length > 0
-                              ? "store-cat-divider mt-1 border-t border-[#DFDCD4] pt-1"
-                              : undefined
-                          }
-                        >
-                          <p className="store-cat-section-label px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#63605A]">
-                            Bộ sưu tập
-                          </p>
+                      <div className={categoryMenuScrollClass(categories)}>
+                        {usesCategoryColumns(categories) ? (
+                          <CategoryMenuColumns categories={categories} />
+                        ) : categories.length > 0 ? (
                           <ul>
-                            {collections.map((col) => (
-                              <li
-                                key={col.slug}
-                                className="store-cat-col-item border-b border-[#EFECE5] last:border-b-0"
-                              >
-                                <Link
-                                  href={`/bo-suu-tap/${col.slug}`}
-                                  prefetch={false}
-                                  className="store-cat-row block truncate px-4 py-2 text-[13.5px] text-[#3E3C38] transition-colors hover:bg-[#F6F5F1] hover:text-[#3B1F11] focus-visible:bg-[#F6F5F1] focus-visible:text-[#3B1F11] focus-visible:outline-none"
-                                >
-                                  {col.name}
-                                </Link>
-                              </li>
+                            {categories.map((cat) => (
+                              <SsrCategoryTreeBranch key={cat.slug} node={cat} />
                             ))}
                           </ul>
-                        </div>
-                      ) : null}
+                        ) : null}
+
+                        {collections.length > 0 ? (
+                          <div
+                            className={
+                              categories.length > 0
+                                ? "store-cat-divider mt-1 border-t border-[#DFDCD4] pt-1"
+                                : undefined
+                            }
+                          >
+                            <p className="store-cat-section-label px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#63605A]">
+                              Bộ sưu tập
+                            </p>
+                            <ul>
+                              {collections.map((col) => (
+                                <li
+                                  key={col.slug}
+                                  className="store-cat-col-item border-b border-[#EFECE5] last:border-b-0"
+                                >
+                                  <Link
+                                    href={`/bo-suu-tap/${col.slug}`}
+                                    prefetch={false}
+                                    className="store-cat-row block truncate px-4 py-2 text-[13.5px] text-[#3E3C38] transition-colors hover:bg-[#F6F5F1] hover:text-[#3B1F11] focus-visible:bg-[#F6F5F1] focus-visible:text-[#3B1F11] focus-visible:outline-none"
+                                  >
+                                    {col.name}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
 
                       <div className="store-cat-divider mt-1 border-t border-[#DFDCD4] px-2 pb-1.5 pt-2">
                         <Link
-                          href="/tim-kiem"
+                          href="/cua-hang"
                           prefetch={false}
                           className="store-cat-cta-btn flex items-center justify-between bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
                         >

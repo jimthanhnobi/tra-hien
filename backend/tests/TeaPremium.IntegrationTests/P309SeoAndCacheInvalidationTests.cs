@@ -63,7 +63,8 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
               ('{rootCatId}',NULL,'tra-cu','Trà cụ','visible',false,now()),
               ('{childCatId}','{rootCatId}','am-tu-sa','Ấm tử sa','visible',false,now()),
               ('{hiddenCatId}',NULL,'an-cat','Ẩn','hidden',false,NULL),
-              ('{noindexCatId}',NULL,'khong-index','Noindex','visible',true,now());
+              ('{noindexCatId}',NULL,'khong-index','Noindex','visible',true,now()),
+              ('{Guid.CreateVersion7()}','{rootCatId}','danh-muc-trong','Danh mục trống','visible',false,now());
             INSERT INTO catalog.collections(id,slug,name,status,robots_noindex,first_published_at) VALUES
               ('{colId}','qua-tang','Quà tặng','visible',false,now());
             INSERT INTO catalog.materials(id,slug,name,kind,sku_code,status,robots_noindex,first_published_at) VALUES
@@ -109,9 +110,21 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
         Assert.Equal("https://assets.example.test/catalog/am-chu-ne/cover.webp", img.Url);
         Assert.Equal("Ấm Một góc chính", img.Title);
 
-        // Categories: visible & not noindex only
+        // Categories: visible, not noindex, and listing at least one product (descendants count for the parent)
         var categories = (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=categories"))!;
         Assert.Equal(["/danh-muc/am-tu-sa", "/danh-muc/tra-cu"], categories.Select(x => x.Path).ToArray());
+        foreach (var (slug, indexable) in new[] { ("am-tu-sa", true), ("tra-cu", true), ("danh-muc-trong", false), ("khong-index", false) })
+            Assert.Equal(indexable, (await app.Client.GetFromJsonAsync<StoreTaxonomyDetail>("/api/v1/store/categories/" + slug))!.Seo.Indexable);
+
+        // The moment a priced, active product lands in the empty category it becomes eligible; an unpriced one does not count.
+        await app.ExecuteAsync($"""
+            INSERT INTO catalog.product_categories(product_id,category_id)
+              SELECT '{p1}', id FROM catalog.categories WHERE slug='danh-muc-trong';
+            """);
+        Assert.Contains("/danh-muc/danh-muc-trong", (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=categories"))!.Select(x => x.Path));
+        await app.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=NULL WHERE product_id='{p1}'");
+        Assert.DoesNotContain("/danh-muc/danh-muc-trong", (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=categories"))!.Select(x => x.Path));
+        await app.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=1000000 WHERE product_id='{p1}'; DELETE FROM catalog.product_categories pc USING catalog.categories c WHERE c.id=pc.category_id AND c.slug='danh-muc-trong'");
 
         // Collections, Materials, Artisans, Articles, Authors, Pages
         Assert.Equal(["/bo-suu-tap/qua-tang"], (await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=collections"))!.Select(x => x.Path));
@@ -249,6 +262,33 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
     }
 
     [Fact]
+    public async Task SitemapLastModifiedMovesWhenAScheduledSaleStartsAndEnds()
+    {
+        var clock = new MutableClock(BaseTime);
+        await using var app = await P009Harness.CreateAsync(fixture, new TestAppScopeOptions(Clock: clock));
+        app.Configuration["SITE_INDEXABLE"] = "true";
+        var (typeId, productId, variantId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (edited, startsAt, endsAt) = (BaseTime.AddDays(-9), BaseTime.AddMinutes(3), BaseTime.AddMinutes(13));
+        await app.ExecuteAsync($"""
+            INSERT INTO catalog.product_types(id,code,name,sku_prefix) VALUES ('{typeId}','teapot','Ấm','AM');
+            INSERT INTO catalog.products(id,product_type_id,sku_base,slug,name,status,published_at,first_published_at,description_word_count,search_text,updated_at) VALUES
+              ('{productId}','{typeId}','AM-XX-0001','am-promo','Ấm Promo','active',now(),now(),180,'am promo','{edited:O}');
+            INSERT INTO catalog.variants(id,product_id,sku,price_vnd,status,position,updated_at) VALUES
+              ('{variantId}','{productId}','AM-XX-0001',2000000,'active',1,'{edited:O}');
+            INSERT INTO pricing.sale_prices(id,variant_id,sale_price_vnd,starts_at,ends_at,created_by,created_at) VALUES
+              ('{Guid.CreateVersion7()}','{variantId}',1600000,'{startsAt:O}','{endsAt:O}','{app.OwnerId}','{edited:O}');
+            """);
+        async Task<DateTime> LastModifiedAsync(DateTimeOffset now)
+        {
+            clock.UtcNow = now;
+            return Assert.Single((await app.Client.GetFromJsonAsync<StoreSitemapEntry[]>("/api/v1/store/sitemap-data?type=products"))!).LastModified;
+        }
+        Assert.Equal(edited.UtcDateTime, await LastModifiedAsync(BaseTime));
+        Assert.Equal(startsAt.UtcDateTime, await LastModifiedAsync(BaseTime.AddMinutes(5)));
+        Assert.Equal(endsAt.UtcDateTime, await LastModifiedAsync(BaseTime.AddMinutes(15)));
+    }
+
+    [Fact]
     public async Task ActivateScheduledPricesJobInvalidatesCacheAcrossStartAndEndBoundariesUnderJobGuard()
     {
         var clock = new MutableClock(BaseTime);
@@ -371,7 +411,7 @@ public sealed class P309SeoAndCacheInvalidationTests(PlatformDatabaseFixture fix
             return payloads.Count(p =>
             {
                 var tags = JsonSerializer.Deserialize<StorefrontInvalidate>(p)!.Tags;
-                return tags.Length == 3 && tags.Contains("product:" + product.Slug) && tags.Contains("catalog") && tags.Contains("feed");
+                return tags.Length == 3 && tags.Contains("product:" + product.Slug) && tags.Contains("stock") && tags.Contains("feed");
             });
         }
 

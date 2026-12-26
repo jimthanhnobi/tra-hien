@@ -20,6 +20,7 @@ import {
   getCustomSelectTrigger,
   getModal,
   selectCustomOption,
+  slowNavigation,
   type UiScope
 } from "./ui-helpers";
 
@@ -120,6 +121,8 @@ async function setupCrmFixture(
     hasWebAccount?: boolean;
     accountPhoneVerified?: boolean;
     accountHistoryUnlocked?: boolean;
+    /** Customers the list says there are, to get more than one page. */
+    listTotal?: number;
   } = {}
 ) {
   const perms = options.permissions ?? ownerPerms;
@@ -760,7 +763,7 @@ async function setupCrmFixture(
         .filter(d => beforeMs === null || (d.stats.lastDeliveredAt !== null && Date.parse(d.stats.lastDeliveredAt) < beforeMs))
         .map(toSummary);
 
-      return respond({ items: list, page: 1, pageSize: 20, totalItems: list.length });
+      return respond({ items: list, page: 1, pageSize: 20, totalItems: options.listTotal ?? list.length });
     }
     if (path === "customers") {
       if (method === "POST") {
@@ -1193,7 +1196,7 @@ test("P2-14-B02 customer 360 profile: edit, 409 conflict reload, tags, correct-i
   await expect(page.getByText("tr_cust_a_01")).toBeVisible();
 
   // Interests & Consents tab is read-only with honest notes and NO fake write buttons
-  await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
+  await page.getByRole("tab", { name: "Sở thích & đồng ý nhận tin" }).click();
   await expect(page.getByText("3 – 10 triệu")).toBeVisible();
   await expect(page.getByText("Tự động từ đơn giao")).toBeVisible();
   await expect(page.getByText("Thông tin sản phẩm mới")).toBeVisible();
@@ -1318,7 +1321,7 @@ test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plu
     mimeType: "text/csv",
     buffer: Buffer.from("full_name,phone,zalo_name,tags,note\nKhach Zalo,,Zalo A,Khách Hội An,Ghi chu\n", "utf8")
   });
-  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
 
   await expect(page.getByText("Khách Hội An").first()).toBeVisible();
   await expect(page.getByText(/zalo_only_reimport_risk/).first()).toBeVisible();
@@ -1327,7 +1330,7 @@ test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plu
 
   // Switch to clean dry-run -> unlocks Apply -> confirm -> committed = true
   fx.setImportMode("clean");
-  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
   await expect(applyButton).toBeEnabled();
   await applyButton.click();
   await confirmDialog(page, "Nhập dữ liệu", "Xác nhận nhập danh sách khách hàng cũ?");
@@ -1359,6 +1362,24 @@ test("P2-14-B06 legacy customer import dry-run/apply with warnings & errors, plu
   await expect(
     page.locator('[data-ui-toast="ok"]').filter({ hasText: "Đã cập nhật nhãn khách hàng" })
   ).toContainText("Sưu tầm cao cấp");
+});
+
+test("opening a customer from page 2 while a search is being typed is not cancelled", async ({ page }) => {
+  await setupCrmFixture(page, { listTotal: 25 });
+  await slowNavigation(page, `/customers/${custA}`);
+  await page.goto("/customers?page=2");
+  const link = page.getByRole("link", { name: "Nguyễn Minh Quân", exact: true });
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox").fill("Lan");
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/customers/${custA}$`));
+});
+
+test("a page number past the end of the customer list shows the last page", async ({ page }) => {
+  await setupCrmFixture(page, { listTotal: 25 });
+  await page.goto("/customers?group=retail&page=9");
+  await expect(page).toHaveURL(/\/customers\?group=retail&page=2$/);
+  await expect(page.getByText("Trang 2 / 2", { exact: true })).toBeVisible();
 });
 
 test("a failed background refresh keeps the profile edits being typed", async ({ page }) => {
@@ -1432,7 +1453,7 @@ test("P2-14-B07 customers.read-only user fires ZERO 403/write/tags/addresses/geo
   await page.getByRole("tab", { name: "Chiến dịch" }).click();
   await expect(page.getByText("Ấm Tử Sa Thu Đông")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Sở thích & Consent" }).click();
+  await page.getByRole("tab", { name: "Sở thích & đồng ý nhận tin" }).click();
   await expect(page.getByText("3 – 10 triệu")).toBeVisible();
 
   // Direct URLs to write-only sections render 403 UI immediately with 0 API calls
@@ -1667,4 +1688,29 @@ test("P3-05-B01 customer web accountSummary & Admin verify-account-phone flow wi
   await expect(verifySection.getByText("Chưa xác minh SĐT")).toBeVisible();
   await expect(verifySection.getByRole("button", { name: "Xác minh SĐT mở lịch sử" })).toHaveCount(0);
   expect(readOnlyFx.calls.filter(c => c.method !== "GET")).toEqual([]);
+});
+
+test("bộ lọc và số trang khách hàng nằm trên địa chỉ web, tải lại vẫn giữ, từ khóa thì không", async ({ page }) => {
+  const fx = await setupCrmFixture(page, { permissions: ["customers.read"], roles: ["sales"] });
+  await page.goto("/customers");
+  await selectCustomOption(page, "Nhóm khách", { value: "retail" });
+  await expect(page).toHaveURL(/\/customers\?group=retail$/);
+  await page.getByRole("button", { name: "Lọc thêm" }).click();
+  await page.getByLabel("Chi tiêu tối thiểu (VND)").pressSequentially("1000000");
+  await expect(page.getByLabel("Chi tiêu tối thiểu (VND)")).toHaveValue("1000000");
+  await expect(page).toHaveURL(/\/customers\?group=retail&minLtv=1000000$/);
+  await page.keyboard.press("Escape");
+  await page.locator('input[type="search"]').fill("912345678");
+  await expect.poll(() => fx.calls.some(c => c.path === "customers/search")).toBe(true);
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/customers\?group=retail&minLtv=1000000$/);
+  await expect(page.getByRole("button", { name: "Bỏ lọc chi tiêu tối thiểu" })).toBeVisible();
+  await expect(page.locator('input[type="search"]')).toHaveValue("");
+  await expect.poll(() => {
+    const last = fx.calls.filter(c => c.path === "customers").at(-1);
+    return [last?.query.get("group"), last?.query.get("minLtv")];
+  }).toEqual(["retail", "1000000"]);
+  await page.getByRole("button", { name: "Xóa lọc" }).click();
+  await expect(page).toHaveURL(/\/customers$/);
 });

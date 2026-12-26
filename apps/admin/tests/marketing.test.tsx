@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError } from "../src/lib/api";
+import { AdminApi, ApiError } from "../src/lib/api";
+import { referralRulesText } from "../src/components/marketing/referrals-tab";
 import {
   allowedNextCampaignStatuses,
   buildCampaignFilterPayload,
@@ -23,6 +24,7 @@ import {
   isValidInternalTargetPath,
   isValidTrackingCodeFormat,
   isValidVoucherCode,
+  MarketingApi,
   marketingQueryKeys,
   MAX_SKIP_REASON_LENGTH,
   referralRejectReasonLabel,
@@ -177,7 +179,7 @@ test("P5-02: campaign validation, state machine (GAP-P5-12), filter builder, and
   });
   assert.equal(badLtvRange.ok, false);
 
-  assert.match(exclusionReasonLabel("no_consent"), /Consent Gate/);
+  assert.match(exclusionReasonLabel("no_consent"), /đồng ý nhận tin/);
   assert.match(exclusionReasonLabel("care_cooldown_180d"), /180 ngày/);
   assert.notEqual(marketingQueryKeys.campaigns("", "", "", 1, 20)[0], "auth");
 });
@@ -416,4 +418,37 @@ test("times typed in marketing forms are Vietnam times on a computer in another 
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
   }
+});
+
+test("the referral text quotes the amounts set in settings and no amount when they cannot be read", () => {
+  const values = {
+    "referral.welcome_discount_vnd": 50_000, "referral.welcome_min_order_vnd": 300_000,
+    "referral.qualify_after_days": 10, "referral.max_rewards_per_year": 5,
+    "referral.reward_voucher": { type: "fixed", value: 100_000, max_discount_vnd: null, min_order_vnd: 500_000, valid_days: 90 }
+  };
+  const text = referralRulesText(values);
+  for (const part of ["300.000 ₫", "50.000 ₫", "10 ngày", "100.000 ₫", "5 lần"]) assert.ok(text.includes(part), part);
+  assert.match(referralRulesText({ ...values, "referral.reward_voucher": { type: "percent", value: 15, max_discount_vnd: 200_000 } }), /15% \(nhiều nhất 200\.000 ₫\)/);
+  for (const missing of [undefined, {}, { ...values, "referral.reward_voucher": null }]) {
+    assert.doesNotMatch(referralRulesText(missing), /\d/);
+  }
+});
+
+test("the campaign pick list reads every page", async t => {
+  const pages: string[] = [];
+  const NativeRequest = globalThis.Request;
+  t.after(() => { globalThis.Request = NativeRequest; });
+  globalThis.Request = class extends NativeRequest {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(typeof input === "string" ? new URL(input, "https://admin.example.invalid") : input, init);
+    }
+  };
+  const admin = new AdminApi((async (input: Request) => {
+    const page = new URL(input.url).searchParams.get("page")!;
+    pages.push(page);
+    return Response.json({ items: page === "1" ? Array.from({ length: 100 }, (_, i) => ({ id: `c${i}` })) : [{ id: "c100" }], page: Number(page), pageSize: 100, totalItems: 101 });
+  }) as typeof fetch);
+  const rows = await new MarketingApi(admin, "staff-1").listAllCampaigns();
+  assert.deepEqual(pages, ["1", "2"]);
+  assert.equal(rows.at(-1)?.id, "c100");
 });

@@ -6,6 +6,7 @@ import { isUuid } from "./inventory-forms";
 type Schemas = components["schemas"];
 export type StockRow = Schemas["InventoryStockView"];
 export type StockPage = Schemas["CatalogPageOfInventoryStockView"];
+export type StockSummary = Schemas["InventorySummaryView"];
 export type MovementRow = Schemas["InventoryMovementView"];
 export type MovementPage = Schemas["CatalogPageOfInventoryMovementView"];
 export type AlertsView = Schemas["InventoryAlertsView"];
@@ -29,6 +30,7 @@ export type StocktakeLineView = Schemas["StocktakeLineView"];
 export type ProductTypeView = Schemas["ProductTypeView"];
 
 export type StockQuery = NonNullable<paths["/api/v1/admin/inventory"]["get"]["parameters"]["query"]>;
+export type StockSummaryQuery = NonNullable<paths["/api/v1/admin/inventory/summary"]["get"]["parameters"]["query"]>;
 export type MovementQuery = NonNullable<paths["/api/v1/admin/inventory/{variantId}/movements"]["get"]["parameters"]["query"]>;
 export type ReceiptListQuery = NonNullable<paths["/api/v1/admin/receipts"]["get"]["parameters"]["query"]>;
 export type StocktakeListQuery = NonNullable<paths["/api/v1/admin/stocktakes"]["get"]["parameters"]["query"]>;
@@ -53,7 +55,7 @@ export const variantLabelCache = {
   refetchOnReconnect: false
 } as const;
 
-// GAP-P1-13-01 Option A: bounded direct-URL hydration (max 5 pages x 100 = 500 variants), stop early once resolved.
+// Bounded read of the stock list when it is already narrowed to one product (product editor).
 export const MAX_VARIANT_HYDRATE_PAGES = 5;
 export const VARIANT_HYDRATE_PAGE_SIZE = 100;
 
@@ -65,6 +67,9 @@ export interface VariantLabel {
   variantName: string | null;
 }
 
+/** What a document or ledger line shows of its goods. */
+export type VariantNames = Pick<VariantLabel, "sku" | "productName" | "variantName">;
+
 export function toVariantLabel(row: Pick<StockRow, "variantId" | "productId" | "sku" | "productName" | "variantName">): VariantLabel {
   return {
     variantId: row.variantId,
@@ -75,7 +80,7 @@ export function toVariantLabel(row: Pick<StockRow, "variantId" | "productId" | "
   };
 }
 
-export function cacheVariantLabels(queries: QueryClient, items: readonly VariantLabel[]) {
+export function cacheVariantLabels(queries: QueryClient, items: readonly (VariantNames & { variantId: string })[]) {
   if (!items.length) return;
   queries.setQueryDefaults(variantLabelRootKey, variantLabelCache);
   for (const item of items) {
@@ -85,44 +90,21 @@ export function cacheVariantLabels(queries: QueryClient, items: readonly Variant
   }
 }
 
-export function readCachedVariantLabels(queries: QueryClient, variantIds: readonly string[]): Record<string, VariantLabel> {
-  const result: Record<string, VariantLabel> = {};
-  for (const id of variantIds) {
-    const key = id.toLowerCase();
-    const cached = queries.getQueryData<VariantLabel>(variantLabelKey(key));
-    if (cached) result[key] = cached;
+/** Names sent by the server with each receipt or stocktake line, by lower-case variant id. */
+export function lineVariantNames(
+  lines: readonly { variantId: string; sku?: string | null; productName?: string | null; variantName?: string | null }[]
+): Record<string, VariantNames> {
+  const result: Record<string, VariantNames> = {};
+  for (const line of lines) {
+    if (line.sku && line.productName) {
+      result[line.variantId.toLowerCase()] = {
+        sku: line.sku,
+        productName: line.productName,
+        variantName: line.variantName ?? null
+      };
+    }
   }
   return result;
-}
-
-export async function hydrateVariantLabels(
-  api: InventoryApi,
-  queries: QueryClient,
-  variantIds: readonly string[],
-  signal?: AbortSignal
-): Promise<Record<string, VariantLabel>> {
-  const uniqueIds = [...new Set(variantIds.filter(isUuid).map(id => id.toLowerCase()))];
-  const resolved = readCachedVariantLabels(queries, uniqueIds);
-  const missing = new Set(uniqueIds.filter(id => !resolved[id]));
-  if (missing.size === 0) return resolved;
-
-  for (let page = 1; page <= MAX_VARIANT_HYDRATE_PAGES && missing.size > 0; page++) {
-    if (signal?.aborted) break;
-    const batch = await api.listStock({ page, pageSize: VARIANT_HYDRATE_PAGE_SIZE }, signal);
-    const labels = batch.items.map(toVariantLabel);
-    if (!signal?.aborted) cacheVariantLabels(queries, labels);
-    for (const label of labels) {
-      const key = label.variantId.toLowerCase();
-      if (missing.has(key)) {
-        resolved[key] = label;
-        missing.delete(key);
-      }
-    }
-    if (batch.items.length === 0 || page * VARIANT_HYDRATE_PAGE_SIZE >= Number(batch.totalItems)) {
-      break;
-    }
-  }
-  return resolved;
 }
 
 function required<T>(data: T | undefined): T {
@@ -140,6 +122,10 @@ export class InventoryApi {
 
   async listStock(query: StockQuery, signal?: AbortSignal): Promise<StockPage> {
     return required((await this.admin.client.GET("/api/v1/admin/inventory", { params: { query }, signal })).data);
+  }
+
+  async stockSummary(query: StockSummaryQuery, signal?: AbortSignal): Promise<StockSummary> {
+    return required((await this.admin.client.GET("/api/v1/admin/inventory/summary", { params: { query }, signal })).data);
   }
 
   async listProductTypes(signal?: AbortSignal): Promise<ProductTypeView[]> {

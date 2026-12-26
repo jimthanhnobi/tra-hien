@@ -14,7 +14,7 @@ import {
   Send,
   XCircle
 } from "lucide-react";
-import { isConcurrencyConflict } from "../../lib/api";
+import { ApiError, isConcurrencyConflict } from "../../lib/api";
 import { useRefusal } from "../../lib/use-refusal";
 import { cn } from "../../lib/cn";
 import {
@@ -23,15 +23,20 @@ import {
   inventoryStockKey,
   inventoryStocktakeKey,
   inventoryStocktakesKey,
-  type StocktakeView
+  lineVariantNames,
+  toVariantLabel,
+  type StocktakeView,
+  type VariantNames
 } from "../../lib/inventory-api";
 import {
+  documentLineLimit,
   extractLineErrors,
   formatInt,
   formatSignedDelta,
   formatVnDateTime,
   hasStaleStocktakeError,
   isInvalidStatusTransition,
+  MAX_RECEIPT_LINES,
   parseCountedQty,
   shortVariantId,
   stocktakeDelta,
@@ -49,7 +54,7 @@ import {
   EmptyState,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   PageHeader,
   RowContextMenu,
@@ -66,8 +71,7 @@ import {
 } from "../ui/index";
 import {
   VariantIdentity,
-  VariantPicker,
-  useHydratedVariantLabels
+  VariantPicker
 } from "./variant-picker";
 
 function resolveStocktakeBadge(status: string) {
@@ -98,7 +102,7 @@ export function StocktakeDetail({
   const refusal = useRefusal(query, id);
 
   if (query.isPending) {
-    return <InlineLoading label="Đang tải phiên kiểm kê…" />;
+    return <PanelLoading label="Đang tải phiên kiểm kê…" rows={6} />;
   }
 
   const missing = refusal?.status === 404;
@@ -220,6 +224,7 @@ function StocktakeDetailBody({
   >(null);
   const lineContextMenu = useRowContextMenu<StocktakeView["lines"][number]>();
   const busy = useRef(false);
+  const [picked, setPicked] = useState<Record<string, VariantNames>>({});
 
   const status = doc.document.status;
   const statusMeta = resolveStocktakeBadge(status);
@@ -230,14 +235,13 @@ function StocktakeDetailBody({
   const hasStaleLines = hasStaleStocktakeError(apiError);
   const statusChanged = isInvalidStatusTransition(apiError);
 
-  const allVariantIds = useMemo(
-    () => [
-      ...doc.lines.map((l) => l.variantId),
-      ...(selectedVariantId ? [selectedVariantId] : [])
-    ],
-    [doc.lines, selectedVariantId]
+  const labels = useMemo<Record<string, VariantNames>>(
+    () => ({ ...picked, ...lineVariantNames(doc.lines) }),
+    [picked, doc.lines]
   );
-  const labels = useHydratedVariantLabels(allVariantIds, perms.canRead);
+  const lineLimit = documentLineLimit(doc.lines.length, "stocktake");
+  const isCounted = (variantId: string) =>
+    doc.lines.some((line) => line.variantId.toLowerCase() === variantId.toLowerCase());
 
   const summary = useMemo(() => {
     let discrepancyCount = 0;
@@ -265,6 +269,10 @@ function StocktakeDetailBody({
 
     if (!selectedVariantId) {
       setQtyError("Vui lòng chọn biến thể để nhập số đếm.");
+      return;
+    }
+    if (lineLimit.full && lineLimit.warning && !isCounted(selectedVariantId)) {
+      setQtyError(lineLimit.warning);
       return;
     }
     let parsedQty: number;
@@ -302,6 +310,10 @@ function StocktakeDetailBody({
           "Phiên kiểm kê đã thay đổi ở phiên làm việc khác."
         );
       } else {
+        // Someone else filled the last lines meanwhile: this is the only refusal the server puts on `lines`.
+        if (error instanceof ApiError && error.fields.lines) {
+          setQtyError(documentLineLimit(MAX_RECEIPT_LINES, "stocktake").warning ?? "");
+        }
         toast.error("Không thể lưu số đếm kiểm kê");
       }
     } finally {
@@ -605,6 +617,11 @@ function StocktakeDetailBody({
 
               <SectionCardBody>
                 <form onSubmit={handleSaveCount} noValidate className="space-y-4">
+                  {lineLimit.warning && (
+                    <Alert tone="warn" role="status">
+                      {lineLimit.warning}
+                    </Alert>
+                  )}
                   <fieldset
                     disabled={pendingAction !== null || staleConflict}
                     className="m-0 space-y-4 border-0 p-0"
@@ -700,6 +717,9 @@ function StocktakeDetailBody({
                 >
                   Các dòng đã đếm ({doc.lines.length})
                 </h2>
+                {isCounting && (
+                  <span className="text-[12.5px] tabular-nums text-[var(--muted)]">{lineLimit.usage}</span>
+                )}
                 {summary.discrepancyCount > 0 && (
                   <Badge tone="warn">
                     {formatInt(summary.discrepancyCount)} dòng lệch
@@ -1139,7 +1159,9 @@ function StocktakeDetailBody({
         onClose={() => setPickerOpen(false)}
         onSelect={(items) => {
           if (items[0]) {
-            setSelectedVariantId(items[0].variantId);
+            const chosen = items[0];
+            setPicked((prev) => ({ ...prev, [chosen.variantId.toLowerCase()]: toVariantLabel(chosen) }));
+            setSelectedVariantId(chosen.variantId);
             const existing = doc.lines.find(
               (l) =>
                 l.variantId.toLowerCase() === items[0].variantId.toLowerCase()

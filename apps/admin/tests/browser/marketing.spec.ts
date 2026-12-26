@@ -937,8 +937,8 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await expect(page.getByText(/Đã cập nhật 1 sản phẩm gắn chiến dịch/)).toBeVisible();
 
     // Preview Consent Gate with exclusion breakdown -> then generate recipients & personalized tracking links
-    await page.getByRole("button", { name: "Xem trước & Kiểm Consent Gate" }).click();
-    await expect(page.getByText(/Thiếu hoặc đã rút đồng ý nhận tin \(Consent Gate\)/)).toBeVisible();
+    await page.getByRole("button", { name: "Xem trước khách nhận tin" }).click();
+    await expect(page.getByText(/Thiếu hoặc đã rút đồng ý nhận tin/)).toBeVisible();
     await expect(page.getByText("Nguyễn Thị Trà")).toBeVisible();
 
     await page.getByRole("button", { name: "Sinh người nhận & Tracking Links" }).click();
@@ -1172,7 +1172,7 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await page.goto("/marketing");
     await page.getByRole("button", { name: "Quản lý" }).click();
 
-    await expect(page.getByRole("heading", { name: /Hiệu quả chiến dịch \(BR-MKT-10\)/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hiệu quả chiến dịch", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: /Biểu đồ phễu chuyển đổi chiến dịch/ })).toBeVisible();
     await expect(page.getByRole("img", { name: /Biểu đồ cơ cấu doanh thu thuần/ })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
@@ -1191,13 +1191,13 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await page.goto("/marketing");
     await page.getByRole("button", { name: "Quản lý" }).click();
 
-    await expect(page.getByRole("heading", { name: /Hiệu quả chiến dịch \(BR-MKT-10\)/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hiệu quả chiến dịch", exact: true })).toBeVisible();
     await expect(page.getByText("2.880.000 ₫", { exact: true })).toBeVisible();
     await expect(page.getByText("1.000.000 ₫", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Chỉ số giá vốn, lãi gộp & ROI bị giới hạn" })).toBeVisible();
-    await expect(page.getByText("Giá vốn hàng bán (COGS)")).toHaveCount(0);
-    await expect(page.getByText("Lãi sau marketing (GP − M)")).toHaveCount(0);
-    await expect(page.getByText("ROI chiến dịch ((GP − M) / M)")).toHaveCount(0);
+    await expect(page.getByText("Giá vốn hàng bán", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Lãi sau marketing", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Tỷ lệ lãi trên chi phí (ROI)", { exact: true })).toHaveCount(0);
 
     const salesMetricsA11y = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -1217,6 +1217,8 @@ test.describe("P5-01 & P5-02 Admin /marketing Campaigns, Consent Gate, Tracking 
     await page.getByRole("tab", { name: "Giới thiệu bạn bè" }).click();
     await expect(page.getByText("TH261205-0001")).toBeVisible();
     await expect(page.getByText("THGT98AB")).toBeVisible();
+    // Without the settings permission no amount is promised to customers.
+    await expect(page.getByText(/Mức giảm và quà tặng do chủ shop đặt trong phần Cài đặt/)).toBeVisible();
 
     const refA11y = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -1322,6 +1324,14 @@ for (const width of [390, 1280]) {
     await expect(sending.getByText("Không có người nhận nào khớp trạng thái đang lọc.")).toHaveCount(0);
   });
 }
+
+test("staff without the catalog see plain words, not a permission code, on a campaign without products", async ({ page }) => {
+  await mockMarketingBackend(page, makeAuth(STAFF_MARKETING_ID, "Hải Đăng", ["marketing.write"]));
+  await page.goto("/marketing");
+  await page.getByRole("button", { name: "Quản lý" }).click();
+  await expect(page.getByText("Chưa gắn sản phẩm nào (bạn chưa có quyền xem danh mục sản phẩm).")).toBeVisible();
+  await expect(page.getByText("catalog.read")).toHaveCount(0);
+});
 
 test("date and time picker in a dialog works by keyboard alone", async ({ page }) => {
   await mockMarketingBackend(page, ownerMarketingAuth);

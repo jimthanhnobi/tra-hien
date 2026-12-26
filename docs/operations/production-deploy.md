@@ -77,7 +77,7 @@ Tạo khóa `age` trên máy cá nhân, không tạo trên VPS. Cất khóa riê
 age-keygen -o teapremium-backup.key
 ```
 
-Mở `/etc/teapremium/.env.backup` trên VPS, thay mọi giá trị `CHANGE_ME`: `AGE_RECIPIENT` là dòng khóa công khai, còn lại là thông tin object storage. VPS từ chối mọi bản phát hành khi còn `CHANGE_ME`. Bỏ dấu `#` và điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: thiếu hai dòng này thì backup lỗi hoặc ổ đĩa sắp đầy mà không có tin báo.
+Mở `/etc/teapremium/.env.backup` trên VPS, thay mọi giá trị `CHANGE_ME`: `AGE_RECIPIENT` là dòng khóa công khai, còn lại là thông tin object storage (chọn nơi lưu theo mục 9.2, phải ở Việt Nam). VPS từ chối mọi bản phát hành khi còn `CHANGE_ME`. Bỏ dấu `#` và điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: thiếu hai dòng này thì backup lỗi hoặc ổ đĩa sắp đầy mà không có tin báo.
 
 Chép `/etc/teapremium/iam/active.pfx` và `active.password` ra nơi an toàn, tách khỏi bản backup. Mất hai file này thì backup mở được nhưng API không chạy được với dữ liệu trong đó. Lưu thêm nội dung các file `/etc/teapremium/.env.*` vào trình quản lý mật khẩu, và cập nhật mỗi khi sửa. Mục 7 cần những thứ này khi phải dựng VPS mới.
 
@@ -94,6 +94,7 @@ sudo chmod 0400 /var/lib/teapremium/caddy/origin/*.pem
 
 4. Redirect Rule: `www.tratamgiao.vn/*` chuyển 301 về `https://tratamgiao.vn/` kèm đường dẫn và query, có bản ghi `www` bật proxy.
 5. Không bật thử thách bot cho `/health/ready` và `/api/v1/store/settings`, vì bước kiểm tra sau deploy gọi hai địa chỉ này từ VPS.
+6. Tạo quy tắc lưu ảnh đã thu nhỏ theo mục 9.6.
 
 Caddy gửi HSTS kèm `includeSubDomains`. Với cửa hàng ở tên miền gốc, mọi tên miền con của `tratamgiao.vn` đều phải có HTTPS hợp lệ.
 
@@ -214,7 +215,8 @@ Các lệnh chạy trên VPS bằng tài khoản `tpadmin`.
 - **Lần deploy đầu lỗi sau khi đã chạy migration.** Database không còn trống nên không khởi tạo lại được. Khi chắc chắn chưa có dữ liệu thật, Owner duyệt xóa volume `teapremium_pgdata` rồi làm lại mục 5.
 - **Cloudflare đổi dải IP.** Sửa `infra/caddy/production-servers.caddy` qua PR, deploy, rồi chạy lại `setup-host.sh config` và `sudo teapremium-edge-firewall`.
 - **Docker không khởi động.** Tường lửa chạy trước Docker. Nếu không đặt được luật thì Docker không chạy và website đóng, thay vì mở cho mọi địa chỉ. Chạy `sudo teapremium-edge-firewall` để xem lỗi, sửa rồi `sudo systemctl restart docker`.
-- **Sửa cổng nhận bản phát hành.** `remote-release.sh`, `edge-firewall.sh`, `setup-host.sh` và các lịch chạy (backup, kiểm ổ đĩa) không tự cập nhật theo deploy. Người quản trị xem lại thay đổi rồi chạy lại `setup-host.sh install`. Cấu hình PostgreSQL trong `compose.prod.yml` cũng cần áp dụng bằng tay trong giờ bảo trì.
+- **Sửa cổng nhận bản phát hành.** `remote-release.sh`, `edge-firewall.sh`, `setup-host.sh` và các lịch chạy (backup, kiểm ổ đĩa) không tự cập nhật theo deploy. Người quản trị xem lại thay đổi rồi chạy lại `setup-host.sh install`. Cấu hình PostgreSQL trong `compose.prod.yml` cũng cần áp dụng bằng tay trong giờ bảo trì, theo mục 9.1.
+- **Trang web chậm.** Xem câu lệnh database chạy quá 0,5 giây: `sudo docker logs --since 24h teapremium-postgres-1 2>&1 | grep 'duration:'`. Log chỉ có câu lệnh, giá trị được thay bằng `$1`, `$2` nên không lộ thông tin khách. Xem RAM đang dùng: `sudo docker stats --no-stream`.
 
 ### Cập nhật PostgreSQL và Caddy
 
@@ -426,5 +428,232 @@ sudo install -m 0640 -o root -g 1654 active.pfx active.password /etc/teapremium/
 ## 8. Giới hạn đã biết
 
 - Tự quay lui chỉ an toàn khi migration là additive: thêm bảng, thêm cột cho phép trống hoặc có mặc định. Hệ thống chặn việc sửa migration đã chạy, kể cả migration của một bản đã quay lui. CI báo đỏ khi migration mới xóa, đổi tên, đổi kiểu hoặc bắt buộc nhập một cột (`MigrationSafetyTests`). Khi thật sự cần, thêm đúng dòng mà test in ra vào danh sách `Acknowledged` kèm lý do, và người duyệt PR xem lý do đó. Test không hiểu hết mọi câu SQL viết tay, nên người duyệt vẫn đọc migration.
-- Website gián đoạn vài giây khi thay ứng dụng, vì chỉ có một VPS.
+- Website chậm lại vài giây khi thay ứng dụng, vì chỉ có một VPS. Caddy giữ khách chờ tối đa khoảng 30 giây cho tới khi bản mới nhận kết nối; quá thời gian đó khách thấy lỗi 502. Nên deploy lúc vắng khách.
+- Ảnh đã thu nhỏ nằm trong volume `teapremium_store-images`, tối đa 2 GB, giữ nguyên qua các lần deploy. Xóa volume này không mất ảnh gốc, chỉ phải thu nhỏ lại.
 - VPS giữ image của hai bản gần nhất và bản backup cục bộ 14 ngày. Hạn giữ dài hơn đặt ở object storage.
+
+## 9. Việc cần làm trên VPS trước khi mở bán
+
+Làm đúng thứ tự, vì việc sau cần việc trước:
+
+| Thứ tự | Việc | Vì sao ở vị trí này |
+|---|---|---|
+| 1 | Giới hạn kết nối và cấu hình PostgreSQL (9.1) | Tránh lỗi khi đông khách |
+| 2 | Đưa backup ra ngoài VPS (9.2) | Hỏng VPS vẫn còn dữ liệu |
+| 3 | Diễn tập khôi phục (9.3) | Backup chưa mở thử thì chưa chắc dùng được; việc nhập tỉnh thành đòi bước này |
+| 4 | Telegram và giám sát từ ngoài (9.4) | Các việc sau có lỗi thì có người biết |
+| 5 | Đổi tên và tiền tố loại ấm (9.7) | Phải xong trước khi tạo hoặc import sản phẩm đầu tiên |
+| 6 | Nhập tỉnh thành, rồi bật email (9.5) | Khách chọn được địa chỉ mới đặt được đơn thử để kiểm email |
+| 7 | Quy tắc lưu ảnh ở Cloudflare (9.6) | Giảm việc cho VPS |
+| 8 | Mở đường cho ảnh đánh giá của khách (9.8) | Phải có R2 và website chạy trước; thiếu bước này khách không gửi được ảnh |
+| 9 | Lưu lại nghệ nhân, chất liệu đã lưu trữ từ trước (9.9) | Cần bản mới chạy trước; chỉ làm khi có mục như vậy |
+
+Cả mục này chưa chạy trên VPS thật (`NOT_RUN`). Phần khôi phục trên máy cá nhân ở 9.3 đã chạy với dữ liệu giả.
+
+### 9.1 Giới hạn kết nối và cấu hình PostgreSQL trên VPS đang chạy
+
+PostgreSQL nhận 60 kết nối. API dùng tối đa 40, phần còn lại dành cho migration, backup và người quản trị. Bản API mới tự giới hạn ở 40 cả khi cấu hình chưa ghi. Nên ghi rõ vào cấu hình để người sau nhìn thấy.
+
+1. Thêm giới hạn vào cuối dòng kết nối. Lệnh không in mật khẩu và chạy lại không thêm lần hai:
+
+```bash
+sudo sed -i '/^ConnectionStrings__Default=/{/Maximum Pool Size/!s/$/;Maximum Pool Size=40/}' /etc/teapremium/.env.api
+sudo grep -c '^ConnectionStrings__Default=.*;Maximum Pool Size=40$' /etc/teapremium/.env.api
+sudo -u deploy teapremium-release reapply
+```
+
+Lệnh thứ hai phải in `1`.
+
+2. Deploy không tự khởi động lại PostgreSQL, nên giới hạn RAM mới, cấu hình log và việc tắt JIT chỉ có hiệu lực sau bước này. Làm lúc vắng khách, sau khi đã deploy bản có thay đổi đó. Website ngừng khoảng một phút:
+
+```bash
+sudo teapremium-release backup
+sudo docker compose --env-file /etc/teapremium/.env.compose -p teapremium -f /opt/teapremium/app/infra/compose.prod.yml up -d --no-deps --wait postgres
+sudo -u deploy teapremium-release reapply
+```
+
+3. Kiểm lại. Kết quả phải là `500ms`, `0`, `terse`, `60` và `off`:
+
+```bash
+sudo docker exec teapremium-postgres-1 psql -U postgres -At -c 'SHOW log_min_duration_statement' -c 'SHOW log_parameter_max_length' -c 'SHOW log_error_verbosity' -c 'SHOW max_connections' -c 'SHOW jit'
+```
+
+Hai giá trị `0` và `terse` giữ số điện thoại, email và địa chỉ của khách ngoài log PostgreSQL (`NFR-04`). Vì vậy log không có dòng `DETAIL` khi câu lệnh lỗi.
+
+Dòng `off` cuối cùng là JIT đã tắt. Khi có nhiều đơn, JIT mất nhiều thời gian biên dịch câu truy vấn của trang Tổng quan hơn là chạy câu đó.
+
+### 9.2 Đưa backup ra ngoài VPS
+
+Khi `.env.backup` có dòng `TP_BACKUP_LOCAL_ONLY=1`, backup chỉ nằm trên chính VPS. Hỏng VPS là mất hết đơn và khách.
+
+1. Tạo một bucket riêng tư có giao diện S3. **Bucket phải đặt tại Việt Nam**, vì dữ liệu khách không được ra nước ngoài (`DEC-19`). Không dùng Cloudflare R2 hay vùng nước ngoài của AWS cho backup, dù file đã mã hóa. Owner chọn nhà cung cấp, nên khác với nơi đặt VPS, và xin họ xác nhận bằng văn bản nơi đặt máy chủ lưu trữ (cổng `G24`).
+2. Tạo khóa truy cập chỉ cho bucket đó, có quyền ghi và đọc. Đặt quy tắc tự xóa ở bucket sau 370 ngày (giải thích ngay dưới danh sách này). Bật khóa chống xóa (object lock) nếu có, để người chiếm được VPS không xóa được backup.
+3. Mở `sudo nano /etc/teapremium/.env.backup`. Điền `S3_BACKUP_URI` (dạng `s3://<tên bucket>/teapremium`), `S3_ENDPOINT` (bắt đầu bằng `https://`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`. **Xóa dòng `TP_BACKUP_LOCAL_ONLY=1`.**
+4. Chạy `sudo teapremium-release backup` và chờ dòng `Backup complete: <tên>`.
+5. Mở trang quản lý của nhà cung cấp. Phải thấy thư mục cùng tên, có đủ hai file `database.dump.age` và `database.dump.age.sha256`.
+6. Kiểm những thứ phải cất ngoài VPS, ở hai nơi: khóa riêng `teapremium-backup.key`, hai file `active.pfx` và `active.password`, nội dung các file `/etc/teapremium/.env.*`. Thiếu khóa riêng thì không ai mở được backup.
+7. Mỗi tháng tải một bản về máy riêng của Owner, để nguyên dạng mã hóa.
+
+Hạn giữ theo spec 06 mục 6 là 14 bản ngày, 8 bản tuần và 12 bản tháng. Quy tắc của bucket chỉ xóa theo tuổi file, không biết chọn bản tuần hay bản tháng. Đặt ngắn hơn 12 tháng thì mất bản tháng. Vì vậy tạm giữ mọi bản 370 ngày: đủ các bản spec cần, đổi lại tốn chỗ hơn. Muốn giữ đúng số bản thì cần thêm script dọn, hiện chưa có.
+
+### 9.3 Diễn tập khôi phục
+
+Diễn tập trên máy cá nhân có Docker Desktop. Cách này không đụng tới VPS. Làm trước khi mở bán, sau đó mỗi tháng một lần. File tải về và database tạm chứa dữ liệu khách thật, nên dùng máy của Owner và xóa ngay khi xong.
+
+1. Tạo thư mục `D:\khoi-phuc\backups`. Từ trang quản lý bucket, tải cả thư mục backup mới nhất vào đó, giữ nguyên tên thư mục và tên hai file. Phải tải từ bucket, không chép từ VPS, vì mục đích là thử đúng bản nằm ngoài VPS.
+2. Chép khóa riêng vào `D:\khoi-phuc\teapremium-backup.key`.
+3. Mở PowerShell tại thư mục mã nguồn, thay tên backup ở dòng đầu rồi chạy cả đoạn:
+
+```powershell
+$backup = '20300130T193000Z-AbCd1234'
+$dir = 'D:/khoi-phuc'
+$start = Get-Date
+docker build -t khoi-phuc-backup:local -f infra/Dockerfile.release-backup .
+$password = [Guid]::NewGuid().ToString('N')
+function Save($name, $lines) { [IO.File]::WriteAllLines("$dir/$name", [string[]]$lines) }
+Save '.env.restore-postgres' @("POSTGRES_PASSWORD=$password", "TP_OWNER_PASSWORD=o$password", "TP_APP_PASSWORD=a$password", "TP_READONLY_PASSWORD=r$password")
+Save '.env.restore' @("PGPASSWORD=$password")
+Save '.env.compose' @('TP_IMAGE_PREFIX=khoi-phuc', 'APP_VERSION=local', "TP_CONFIG_DIR=$dir", "TP_BACKUP_DIR=$dir/backups",
+    "TP_RESTORE_KEY_FILE=$dir/teapremium-backup.key", 'TP_RESTORE_DATABASE=teapremium_restore_dien_tap')
+$compose = @('compose', '--env-file', "$dir/.env.compose", '-p', 'khoi-phuc', '-f', 'infra/compose.restore.yml', '--profile', 'tools')
+docker @compose up -d --wait restore-db
+docker @compose run --rm --no-deps restore $backup
+"Ket qua: $LASTEXITCODE, thoi gian: $((Get-Date) - $start)"
+```
+
+4. Đạt khi có `Ket qua: 0`. Dòng cuối của phần khôi phục in ba số cách nhau bởi dấu `|`: số đơn, số khách, tổng tồn. So với số trên VPS lúc backup:
+
+```bash
+sudo docker exec -i teapremium-postgres-1 psql -U postgres -d teapremium < /opt/teapremium/app/infra/release/verify-restore.sql
+```
+
+5. Dọn sạch, kể cả khi lỗi. Lệnh đầu xóa database tạm, lệnh sau xóa file tải về và bản sao của khóa:
+
+```powershell
+docker @compose down --volumes
+Remove-Item -Recurse -Force 'D:/khoi-phuc'
+```
+
+6. Ghi lại ngày, tên backup, ba số đối chiếu và thời gian làm. Mục tiêu là khôi phục xong trong 4 giờ.
+
+| Báo lỗi | Ý nghĩa |
+|---|---|
+| `Encrypted backup checksum mismatch.` | File tải về hỏng hoặc thiếu. Tải lại. |
+| `no identity matched any of the recipients` | Sai khóa. Tìm đúng khóa đi với `AGE_RECIPIENT` trong `.env.backup`. |
+| `Restore target must be a fresh, provisioned database.` | Lần trước chưa dọn. Chạy `docker @compose down --volumes` rồi làm lại bước 3. |
+
+Cách trên thử được file backup và khóa. Nó không thử lệnh khôi phục trên VPS. Trước khi có khách thật, làm thêm trọn mục 7 trường hợp A một lần trên VPS.
+
+### 9.4 Telegram và giám sát từ ngoài
+
+Làm phần "Bật cảnh báo qua Telegram" ở mục 5 trước. Cảnh báo đó chạy ngay trên VPS, nên VPS tắt thì nó cũng im. Vì vậy cần thêm một dịch vụ bên ngoài gọi vào website.
+
+Owner chọn một dịch vụ có gói miễn phí, ví dụ UptimeRobot, Better Stack hoặc HetrixTools. Đọc điều khoản trước: có gói miễn phí không cho dùng với website bán hàng, và giới hạn hay thay đổi. Tạo ba mục kiểm tra, mỗi 5 phút hoặc nhanh hơn:
+
+| Địa chỉ | Đạt khi | Báo điều gì |
+|---|---|---|
+| `https://tratamgiao.vn/health/ready` | Mã 200 và có chữ `Healthy` | API và database |
+| `https://tratamgiao.vn/` | Mã 200 | Trang bán hàng |
+| `https://admin.tratamgiao.vn/login` | Mã 200 | Trang quản trị |
+
+- Bật báo qua Telegram hoặc email của Owner. Đừng dùng email tên miền `tratamgiao.vn`, vì nó có thể hỏng cùng lúc.
+- Đặt thời gian chờ từ 30 giây trở lên và báo sau hai lần lỗi liền, để một lần deploy không gây báo động giả.
+- Chỉ nhập địa chỉ công khai. Không đưa mật khẩu, khóa hay IP của VPS cho dịch vụ này.
+- Thử thật một lần lúc vắng khách: chạy `sudo docker stop teapremium-store-1`, chờ tin báo, rồi mở lại bằng `sudo -u deploy teapremium-release reapply`.
+
+### 9.5 Nhập tỉnh thành, rồi bật email
+
+**Tỉnh thành.** Danh mục trên VPS trống cho tới khi nhập. Lệnh nhập cố ý bị khóa ở production cho tới khi đủ hồ sơ. Làm cùng người lập trình, theo thứ tự:
+
+1. Owner hoặc người được giao đọc biên bản đối chiếu với danh mục của nhà nước và ký xác nhận.
+2. Làm xong 9.2 và 9.3. Chỉ được khai `AdministrativeImport__RestoreDrillVerified=true` khi đã khôi phục thử thành công.
+3. Chạy backup ngay trước khi nhập, ghi tên và mã SHA-256 của bản đó vào hồ sơ duyệt.
+4. Chạy `import-provinces` với `--dry-run`, đọc kế hoạch: đúng số tỉnh, số xã, không xóa gì.
+5. Owner duyệt đúng kế hoạch đó, rồi chạy lại với `--plan` và `--approval`. Lệnh hỏi email, mật khẩu và mã TOTP của tài khoản owner trên màn hình.
+6. Mở trang đặt hàng, chọn thử vài tỉnh và phường xã.
+
+Cấu hình và định dạng hồ sơ nằm ở [p0-09-implementation.md](../plans/p0-09-implementation.md).
+
+**Email.** Làm phần "Bật email cho khách" ở mục 5. Đơn thử ở bước cuối của phần đó cần có tỉnh thành và ít nhất một sản phẩm đang bán.
+
+### 9.6 Lưu ảnh đã thu nhỏ ở Cloudflare
+
+Trang bán hàng thu nhỏ ảnh ngay trên VPS, tại địa chỉ `/_next/image`. Cloudflare mặc định không lưu địa chỉ này, nên mọi lượt xem ảnh đều tới VPS. Quy tắc dưới để Cloudflare trả ảnh thay.
+
+Trong Cloudflare, mở **Caching → Cache Rules → Create rule**, bấm **Edit expression** và dán:
+
+```text
+(http.host eq "tratamgiao.vn" and http.request.uri.path eq "/_next/image" and any(http.request.headers["accept"][*] contains "image/avif"))
+```
+
+- **Cache eligibility:** Eligible for cache.
+- **Edge TTL:** Use cache-control header if present, bypass cache if not. Không chọn thời gian cố định, vì khi đó trang lỗi cũng có thể bị lưu.
+- **Browser TTL:** Respect origin.
+- Không đổi phần **Cache key**: địa chỉ ảnh có kèm kích thước trong query, bỏ query là mọi ảnh bị lẫn vào nhau.
+
+Phần `image/avif` là bắt buộc. Cùng một địa chỉ, website trả ảnh AVIF cho trình duyệt mới và WebP hoặc JPEG cho máy cũ. Nếu bỏ điều kiện, máy cũ có thể nhận ảnh AVIF và không hiện được. Với điều kiện này, máy cũ vẫn lấy ảnh từ VPS.
+
+Kiểm tra: mở một trang sản phẩm bằng Chrome, bấm F12, thẻ **Network**, chọn một dòng `image?url=`. Tải lại trang hai lần, phần header phải có `cf-cache-status: HIT`.
+
+Khi ảnh sai vẫn còn hiện, hoặc sau khi mở website cho Google tìm kiếm (ảnh đã lưu còn mang `noindex`), vào **Caching → Configuration → Purge Everything**. Không tạo quy tắc lưu cho trang HTML, `/api/` hay tên miền `admin`.
+
+### 9.7 Đổi tên và tiền tố loại ấm
+
+Database trên VPS được tạo từ bản cũ, nên loại ấm vẫn tên "Ấm", tiền tố `AM`. Bản mới dùng "Ấm tử sa", tiền tố `ATS`, nhưng deploy không ghi đè loại đã có (`GAP-CAT-PREFIX-01`). Mã sản phẩm và thư mục ảnh lấy theo loại lúc tạo, đổi loại sau đó không đổi mã đã cấp. Vì vậy làm bước này **trước khi tạo hoặc import sản phẩm đầu tiên**:
+
+1. Vào Admin, mở **Loại sản phẩm**, chọn loại có mã `teapot`, bấm sửa.
+2. Đổi tên thành `Ấm tử sa`, tiền tố SKU thành `ATS`. Giữ nguyên mã `teapot`. Lưu.
+3. Mở lại loại đó, phải thấy `SKU: ATS`. Nếu đã là `ATS` từ đầu thì không cần làm gì.
+4. Tạo sản phẩm đầu tiên rồi xem mã trước khi nhập tiếp. Ví dụ "Ấm tử sa Tây Thi – Lục Nê 200ml", chất liệu lục nê, dung tích 200 ml phải ra `ATS-TAYTHI-LN-200`.
+
+Nếu lỡ tạo sản phẩm với mã `AM-...`: dừng nhập và báo người lập trình. Mã chỉ sửa tay được khi sản phẩm chưa có nhập xuất kho và chưa có trong đơn nào (`BR-CAT-02`). Ảnh đã tải lên vẫn nằm ở thư mục cũ.
+
+### 9.8 Mở đường cho ảnh đánh giá của khách
+
+Khách tải ảnh đánh giá thẳng từ trình duyệt lên bucket riêng tư của R2. Hai chỗ phải cho phép: website và bucket. Thiếu một trong hai thì khách vẫn gửi được đánh giá bằng chữ, nhưng đính ảnh sẽ báo lỗi. `setup-host.sh` không sửa file `.env.store` đã có, nên VPS dựng từ trước phải thêm tay.
+
+0. VPS dựng từ trước bản này: cài lại cổng nhận bản phát hành sau khi đã deploy bản mới, vì deploy không tự cập nhật `/usr/local/bin/teapremium-release` (mục 6). Bỏ qua bước này thì dòng `WARNING` ở bước 3 không bao giờ hiện, kể cả khi địa chỉ sai. Xem lại thay đổi trong `infra/release/` trước, chạy lúc vắng khách vì lệnh có thể cập nhật và khởi động lại Docker. Lệnh dùng lại đúng hai khóa SSH đang có:
+
+```bash
+cd /opt/teapremium/app
+sudo env ADMIN_SSH_KEY="$(cat /etc/ssh/authorized_keys.d/tpadmin)" DEPLOY_SSH_KEY="$(cat /etc/ssh/authorized_keys.d/deploy)" sh infra/release/setup-host.sh install
+```
+
+1. Xem địa chỉ R2 mà API đang dùng:
+
+```bash
+sudo grep '^MediaStorage__Endpoint=' /etc/teapremium/.env.api
+```
+
+2. Mở `sudo nano /etc/teapremium/.env.store`. Thêm dòng `MEDIA_UPLOAD_ORIGIN=` với đúng địa chỉ đó, dạng `https://<mã tài khoản>.r2.cloudflarestorage.com`. Không thêm tên bucket hay đường dẫn phía sau.
+3. Áp dụng: `sudo -u deploy teapremium-release reapply`. Không cần build lại. Nếu còn dòng `WARNING: MEDIA_UPLOAD_ORIGIN...` thì hai địa chỉ chưa giống nhau. Không thấy dòng này chỉ có nghĩa khi đã làm bước 0.
+4. Trong Cloudflare, mở **R2 → bucket riêng tư** (tên ở `MediaStorage__Private__Bucket`) **→ Settings → CORS Policy**. Danh sách `AllowedOrigins` phải có cả website và trang quản trị:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://tratamgiao.vn", "https://admin.tratamgiao.vn"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 600
+  }
+]
+```
+
+Chỉ sửa bucket riêng tư. Không dùng `*`, và không cho `PUT` ở bucket công khai (xem [media-r2.md](../runbooks/media-r2.md)).
+
+5. Thử thật: mở một link đánh giá của đơn thử, đính một ảnh, phải thấy ảnh hiện trong form. Nếu lỗi, bấm F12, thẻ **Console**: dòng có `Content Security Policy` là sai bước 2, dòng có `CORS` là sai bước 4.
+
+Chạy trên VPS và R2 thật: `NOT_RUN`.
+
+### 9.9 Nghệ nhân, chất liệu đã lưu trữ từ trước
+
+Bản mới tự chuyển link cũ về trang danh sách khi lưu trữ một nghệ nhân hoặc chất liệu đã từng công khai (`BR-CAT-08` mục 5). Mục lưu trữ từ trước bản này chưa có chuyển hướng nên link cũ vẫn báo không tìm thấy.
+
+1. Vào Admin, mở **Nghệ nhân**, lọc trạng thái **Đã lưu trữ**.
+2. Mở từng mục đã từng công khai, bấm **Lưu thay đổi**, không cần sửa gì.
+3. Mở link cũ của mục đó trên website, phải về trang danh sách nghệ nhân.
+4. Làm tương tự ở **Chất liệu**.
+
+Chạy trên VPS thật: `NOT_RUN`.

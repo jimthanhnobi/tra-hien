@@ -23,7 +23,7 @@ function renderStarsText(rating: number): string {
  * BR-SEO-90/91 & BR-SEO-86 / GAP-P5-11:
  * 100% Server Component (+0 KB client JS on PDP).
  * Renders verified buyer reviews matching JSON-LD AggregateRating / Review,
- * using next/image getImageProps on the server (AVIF/WebP, lazy, fixed dimensions).
+ * photos lazy with fixed dimensions, straight from R2 (see `unoptimized` below).
  */
 export function ProductReviewsSection({
   reviews,
@@ -141,6 +141,9 @@ export function ProductReviewsSection({
                         height: Math.min(height, 320),
                         sizes: "120px",
                         loading: "lazy",
+                        // A photo erased at the customer's request must be gone everywhere (NFR-12); the resized
+                        // copies of /_next/image would outlive it.
+                        unoptimized: true,
                         className:
                           "h-24 w-24 rounded-none border border-[#EAEAEA] object-cover"
                       });

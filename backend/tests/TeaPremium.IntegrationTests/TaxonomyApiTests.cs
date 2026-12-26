@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Iam;
+using TeaPremium.Application.Outbox;
 using TeaPremium.Application.Time;
 using TeaPremium.Application.UseCases;
 using TeaPremium.Infrastructure.Outbox;
@@ -47,7 +48,8 @@ public sealed class TaxonomyApiTests(PlatformDatabaseFixture fixture) : IClassFi
         using var invalid = await h.PatchResponseAsync(resource, patched, new { name = "", unknown = "field" }); Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         using var crossEntity = await h.App.MutateAsync(HttpMethod.Patch, Root + (resource == "artisans" ? "materials" : "artisans") + "/" + created.Id, new { rowVersion = patched.RowVersion, name = "Wrong entity" });
         Assert.Equal(HttpStatusCode.NotFound, crossEntity.StatusCode);
-        using var deletion = await h.App.MutateAsync(HttpMethod.Delete, Root + resource + "/" + created.Id, new { }); Assert.Equal(HttpStatusCode.MethodNotAllowed, deletion.StatusCode);
+        using var deletion = await h.App.MutateAsync(HttpMethod.Delete, Root + resource + "/" + created.Id, new { });
+        Assert.Equal(resource == "collections" ? HttpStatusCode.MethodNotAllowed : HttpStatusCode.BadRequest, deletion.StatusCode);
     }
 
     [Fact]
@@ -102,7 +104,9 @@ CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EA
         await using (var db = h.App.OwnerContext())
         {
             var redirects = await db.Set<Redirect>().ToDictionaryAsync(x => x.SourcePath, x => x.TargetPath);
-            Assert.Equal(prefix + "c", redirects[prefix + "a"]); Assert.Equal(prefix + "c", redirects[prefix + "b"]);
+            // An archived material or artisan sends every old address to its list page (Owner 25/12/2026).
+            var hiddenTarget = hiddenStatus == "archived" ? prefix.TrimEnd('/') : prefix + "c";
+            Assert.Equal(hiddenTarget, redirects[prefix + "a"]); Assert.Equal(hiddenTarget, redirects[prefix + "b"]);
         }
         entry = await h.PatchAsync(resource, entry, new { slug = "a" });
         entry = resource is "materials" or "artisans" ? await h.PublishViewAsync(resource, entry) : await h.PatchAsync(resource, entry, new { status = publicStatus });
@@ -110,11 +114,79 @@ CREATE TRIGGER pause_reparent_fixture BEFORE UPDATE ON catalog.categories FOR EA
         await using (var db = h.App.OwnerContext())
         {
             var redirects = await db.Set<Redirect>().ToDictionaryAsync(x => x.SourcePath, x => x.TargetPath);
-            Assert.False(redirects.ContainsKey(prefix + "a")); Assert.Equal(prefix + "a", redirects[prefix + "c"]);
+            Assert.False(redirects.ContainsKey(prefix + "a")); Assert.Equal(hiddenStatus == "archived" ? prefix.TrimEnd('/') : prefix + "a", redirects[prefix + "c"]);
             Assert.All(redirects, r => Assert.False(redirects.ContainsKey(r.Value)));
             var audits = await db.AuditLogs.Where(x => x.EntityId == entry.Id).ToArrayAsync(); Assert.NotEmpty(audits);
             Assert.All(audits, log => Assert.DoesNotContain("biography@example.test", log.Changes, StringComparison.Ordinal));
         }
+    }
+
+    // GAP-SEO-ARCHIVE-01 (Owner 25/12/2026).
+    [Theory]
+    [InlineData("materials", "/chat-lieu")]
+    [InlineData("artisans", "/nghe-nhan")]
+    public async Task ArchivedPageSendsOldLinksToItsListAndOpensAgainWhenRepublished(string resource, string list)
+    {
+        await using var h = await Harness.CreateAsync(fixture);
+        var draft = await h.CreateAsync(resource, new { name = "Nháp", slug = "nhap", kind = "clay" });
+        await h.PatchAsync(resource, draft, new { status = "archived" });
+        Assert.Empty(await RedirectsAsync(h));
+
+        var entry = await h.PublishViewAsync(resource, await h.CreateAsync(resource, new { name = "A", slug = "a", kind = "clay" }));
+        entry = await h.PatchAsync(resource, entry, new { slug = "b" });
+        await RedirectByHandAsync(h, "/bai-cu", list + "/b");
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PatchAsync(resource, entry, new { status = "archived" });
+        Assert.Equal(new Dictionary<string, string> { [list + "/a"] = list, [list + "/b"] = list, ["/bai-cu"] = list }, await RedirectsAsync(h));
+        Assert.Equal(list, await LookupAsync(h, list + "/b"));
+        Assert.Contains("redirects", await LastTagsAsync(h));
+
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PublishViewAsync(resource, entry);
+        Assert.Equal(new Dictionary<string, string> { [list + "/a"] = list, ["/bai-cu"] = list }, await RedirectsAsync(h));
+        Assert.Null(await LookupAsync(h, list + "/b"));
+        Assert.Contains("redirects", await LastTagsAsync(h));
+
+        // A redirect that staff put in place of the automatic one stays while the page is archived; an open page has none.
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PatchAsync(resource, entry, new { status = "archived" });
+        using (var removed = await h.App.MutateAsync(HttpMethod.Delete, Root + "redirects" + list + "/b", new { }))
+            Assert.True(removed.IsSuccessStatusCode, await removed.Content.ReadAsStringAsync());
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        await RedirectByHandAsync(h, list + "/b", "/cua-hang");
+        entry = await h.PatchAsync(resource, entry, new { name = "B" });
+        Assert.Equal("/cua-hang", await LookupAsync(h, list + "/b"));
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
+        entry = await h.PublishViewAsync(resource, entry);
+        Assert.False((await RedirectsAsync(h)).ContainsKey(list + "/b"));
+        Assert.Contains("redirects", await LastTagsAsync(h));
+        // Nothing stands in the way of the open page, so staff can send other addresses to it again.
+        await RedirectByHandAsync(h, "/bai-khac", list + "/b");
+        Assert.Equal(list + "/b", await LookupAsync(h, "/bai-khac"));
+        await h.PatchAsync(resource, entry, new { status = "archived" });
+        Assert.Equal((list, list), (await LookupAsync(h, list + "/b"), await LookupAsync(h, "/bai-khac")));
+    }
+    private static async Task<Dictionary<string, string>> RedirectsAsync(Harness h)
+    {
+        await using var db = h.App.OwnerContext();
+        return await db.Set<Redirect>().ToDictionaryAsync(x => x.SourcePath, x => x.TargetPath);
+    }
+    private static async Task RedirectByHandAsync(Harness h, string sourcePath, string targetPath)
+    {
+        using var made = await h.App.MutateAsync(HttpMethod.Post, Root + "redirects", new { sourcePath, targetPath });
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+    }
+    private static async Task<string?> LookupAsync(Harness h, string path)
+    {
+        using var found = await h.App.Client.GetAsync("/api/v1/store/redirects?path=" + Uri.EscapeDataString(path));
+        return found.StatusCode == HttpStatusCode.NotFound ? null
+            : (await found.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("targetPath").GetString();
+    }
+    private static async Task<IReadOnlyList<string>> LastTagsAsync(Harness h)
+    {
+        await using var db = h.App.OwnerContext();
+        var payload = await db.Set<OutboxMessage>().Where(x => x.Type == StorefrontInvalidate.Message).OrderByDescending(x => x.OccurredAt).Select(x => x.Payload).FirstAsync();
+        return JsonSerializer.Deserialize<StorefrontInvalidate>(payload)!.Tags;
     }
 
     [Theory]
@@ -377,13 +449,13 @@ CREATE TRIGGER reject_rebuild_fixture BEFORE INSERT ON platform.outbox_messages 
     }
 
     [Fact]
-    public async Task OpenApiHasTwentyTaxonomyOperationsAndTypedWriteAndWarningContracts()
+    public async Task OpenApiHasTwentySixTaxonomyOperationsAndTypedWriteAndWarningContracts()
     {
         using var doc = await OpenApi.OpenApiContractFixture.GetDocumentAsync();
         var paths = doc.RootElement.GetProperty("paths");
         var count = paths.EnumerateObject().Where(p => Resources.Any(r => p.Name.StartsWith(Root + r, StringComparison.Ordinal)))
-            .Sum(p => p.Value.EnumerateObject().Count(x => x.Name is "get" or "post" or "patch" or "put"));
-        Assert.Equal(20, count);
+            .Sum(p => p.Value.EnumerateObject().Count(x => x.Name is "get" or "post" or "patch" or "put" or "delete"));
+        Assert.Equal(26, count);
         Assert.Contains("MaterialWriteRequest", paths.GetProperty(Root + "materials").GetProperty("post").GetProperty("requestBody").GetRawText(), StringComparison.Ordinal);
         var schemas = doc.RootElement.GetProperty("components").GetProperty("schemas"); Assert.True(schemas.TryGetProperty("ContentWarning", out _)); Assert.True(schemas.TryGetProperty("CatalogPublication", out _));
     }

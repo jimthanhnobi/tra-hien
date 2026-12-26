@@ -17,7 +17,18 @@ public sealed record InventoryStockView(Guid VariantId, Guid ProductId, Guid Pro
 public sealed record InventoryMovementView(Guid Id, string MovementType, int Quantity, int OnHandAfter,
     string? RefType, Guid? RefId, string? Reason, string ActorType, Guid? ActorId, DateTime OccurredAt, DateTime CreatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CorrectedUnitCostVnd = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CorrectedUnitCostVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sku = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProductName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VariantName = null);
+
+/// <summary>Stock totals. <c>CostValueVnd</c> = Σ on_hand × average cost; <c>ListValueVnd</c> = Σ on_hand × list price, before promotions.</summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record InventorySummaryView(long StockedVariantCount, long OnHand, long Reserved, long Available,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? CostValueVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? MissingCostVariantCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ListValueVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? MissingPriceVariantCount = null);
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record LowStockAlertItem(Guid VariantId, Guid ProductId, string ProductName,
@@ -32,15 +43,17 @@ public sealed record InventoryAlertsView(DateTime CheckedAt, long DeadAlertOutbo
     long LowStockTotal, IReadOnlyList<LowStockAlertItem> LowStockItems,
     long MismatchTotal, IReadOnlyList<InventoryMismatchItem> Mismatches);
 
-public sealed record ListInventory(int Page, int PageSize, string? Q, string? Status, Guid? Type, bool Detailed, bool Costs)
+public sealed record ListInventory(int Page, int PageSize, string? Q, string? Status, Guid? Type, bool Detailed, bool Costs, Guid? VariantId = null, Guid? ProductId = null)
     : IQuery<CatalogPage<InventoryStockView>>;
 public sealed record ListMovements(Guid VariantId, int Page, int PageSize, string? Type, DateTime? From, DateTime? To, bool Costs)
     : IQuery<CatalogPage<InventoryMovementView>>;
+public sealed record GetInventorySummary(string? Q, string? Status, Guid? Type, bool Costs) : IQuery<InventorySummaryView>;
 public sealed record GetInventoryAlerts(int Limit) : IQuery<InventoryAlertsView>;
 
 public interface IInventoryQueries
 {
     Task<CatalogPage<InventoryStockView>> ListAsync(ListInventory query, CancellationToken ct);
+    Task<InventorySummaryView> SummaryAsync(GetInventorySummary query, CancellationToken ct);
     Task<CatalogPage<InventoryMovementView>?> MovementsAsync(ListMovements query, CancellationToken ct);
     Task<InventoryAlertsView> AlertsAsync(GetInventoryAlerts query, CancellationToken ct);
 }
@@ -59,6 +72,18 @@ public sealed class ListInventoryValidator : AbstractValidator<ListInventory>
     {
         RuleFor(x => x.Page).InclusiveBetween(1, int.MaxValue / 100);
         RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
+        RuleFor(x => x.Q).MaximumLength(200).Must(x => x?.Any(char.IsControl) != true);
+        RuleFor(x => x.Status).Must(x => x is null or "in" or "out" or "low");
+        RuleFor(x => x.Type).Must(x => x != Guid.Empty);
+        RuleFor(x => x.VariantId).Must(x => x != Guid.Empty);
+        RuleFor(x => x.ProductId).Must(x => x != Guid.Empty);
+    }
+}
+
+public sealed class GetInventorySummaryValidator : AbstractValidator<GetInventorySummary>
+{
+    public GetInventorySummaryValidator()
+    {
         RuleFor(x => x.Q).MaximumLength(200).Must(x => x?.Any(char.IsControl) != true);
         RuleFor(x => x.Status).Must(x => x is null or "in" or "out" or "low");
         RuleFor(x => x.Type).Must(x => x != Guid.Empty);
@@ -83,6 +108,12 @@ public sealed class ListInventoryHandler(IInventoryQueries queries) : IQueryHand
         !query.Detailed && query.Status == "low"
             ? Result.Failure<CatalogPage<InventoryStockView>>(new("forbidden", "Không có quyền đọc mức tồn thấp.", ErrorType.Forbidden))
             : Result.Success(await queries.ListAsync(query, cancellationToken));
+}
+
+public sealed class GetInventorySummaryHandler(IInventoryQueries queries) : IQueryHandler<GetInventorySummary, InventorySummaryView>
+{
+    public async Task<Result<InventorySummaryView>> Handle(GetInventorySummary query, CancellationToken cancellationToken) =>
+        Result.Success(await queries.SummaryAsync(query, cancellationToken));
 }
 
 public sealed class ListMovementsHandler(IInventoryQueries queries) : IQueryHandler<ListMovements, CatalogPage<InventoryMovementView>>

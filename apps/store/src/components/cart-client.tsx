@@ -17,12 +17,18 @@ const Minus = mkIcon("M5 12h14");
 const Plus = mkIcon("M5 12h14M12 5v14");
 const ShoppingBag = mkIcon("M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18M16 10a4 4 0 0 1-8 0");
 const Trash2 = mkIcon("M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6h10ZM10 11v6M14 11v6");
+import { PanelSkeleton } from "@/components/ui/skeleton";
 import { StoreApiError, storeApi, type StoreCartView } from "@/lib/browser-api";
 import { buildAddToCartParams, buildRemoveFromCartParams } from "@/lib/analytics/ga4";
 import { formatVnd, toNumber } from "@/lib/format";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { LoadErrorPanel } from "@/components/load-error-panel";
 import { useStoreCart } from "@/components/store-cart-context";
+
+const UNAVAILABLE_TEXT: Record<string, string> = {
+  out_of_stock: "Sản phẩm đã hết hàng",
+  variant_not_sellable: "Sản phẩm hiện không còn mở bán"
+};
 
 export function CartClient() {
   const { setTotalQuantity } = useStoreCart();
@@ -138,11 +144,7 @@ export function CartClient() {
   }
 
   if (loading) {
-    return (
-      <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
-        Đang tải giỏ hàng của bạn...
-      </div>
-    );
+    return <PanelSkeleton label="Đang tải giỏ hàng của bạn..." />;
   }
 
   if (!cart) {
@@ -273,7 +275,7 @@ export function CartClient() {
                       </p>
                       {!item.isAvailable ? (
                         <p className="text-xs font-semibold text-[var(--bad-fg)]">
-                          Không khả dụng: {item.unavailableReason || "Hết hàng hoặc ngừng bán"}
+                          {UNAVAILABLE_TEXT[item.unavailableReason ?? ""] ?? "Sản phẩm hết hàng hoặc ngừng bán"}
                         </p>
                       ) : (
                         <div className="flex flex-wrap items-baseline gap-2 text-sm">

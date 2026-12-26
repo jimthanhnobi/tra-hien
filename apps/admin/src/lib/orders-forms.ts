@@ -1,4 +1,6 @@
 import { ApiError } from "./api";
+import { fieldText } from "./field-texts";
+import { serverNow } from "./server-clock";
 
 export const orderStatuses = {
   pending: "Chờ xác nhận", confirmed: "Đã xác nhận", shipping: "Đang giao",
@@ -69,12 +71,24 @@ export function vietnamTime(raw: string) {
   return raw + ":00+07:00";
 }
 
-export function transactionTime(raw: string) {
-  return raw ? vietnamTime(raw) : new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().replace("Z", "+07:00");
+/**
+ * A blank time means now. The server clock estimate can be up to a second behind, so a step sent right after
+ * the previous one would look earlier than it. `after` holds times the server already recorded: the latest one
+ * is a safe floor, sent back unchanged because it has more digits than a Date keeps.
+ */
+export function transactionTime(raw: string, after: readonly (string | null | undefined)[] = []) {
+  if (raw) return vietnamTime(raw);
+  const now = serverNow();
+  let latest = "";
+  for (const time of after) {
+    if (time && Date.parse(time) >= now && (!latest || Date.parse(time) > Date.parse(latest)
+      || (Date.parse(time) === Date.parse(latest) && time > latest))) latest = time;
+  }
+  return latest || new Date(now + 7 * 60 * 60 * 1000).toISOString().replace("Z", "+07:00");
 }
 
 export function vietnamNow() {
-  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  return new Date(serverNow() + 7 * 60 * 60 * 1000).toISOString().slice(0, 16);
 }
 
 export function uncertainWrite(error: unknown) {
@@ -130,7 +144,7 @@ export function orderErrorDetails(error: ApiError): { message: string; details: 
     };
   }
   if (values.some(value => orderFieldCodes[value])) {
-    return { message: error.message, details: values.map(value => orderFieldCodes[value] ?? value) };
+    return { message: error.message, details: values.map(value => orderFieldCodes[value] ?? fieldText(value)) };
   }
   return null;
 }

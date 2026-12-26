@@ -164,9 +164,11 @@ export function StoreCartToast({ toast, onClose }: StoreCartToastProps) {
                       {formatVnd(toast.priceVnd)}
                     </span>
                   ) : null}
-                  <span className="border border-[#C7922E]/45 bg-[#FAF6F0] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#8A4B16]">
-                    +{toast.addedQuantity ?? 1}
-                  </span>
+                  {toast.addedQuantity === 0 ? null : (
+                    <span className="border border-[#C7922E]/45 bg-[#FAF6F0] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#8A4B16]">
+                      +{toast.addedQuantity ?? 1}
+                    </span>
+                  )}
                 </div>
 
                 {typeof toast.totalCartQuantity === "number" ? (
@@ -180,6 +182,12 @@ export function StoreCartToast({ toast, onClose }: StoreCartToastProps) {
                 ) : null}
               </div>
             </div>
+
+            {toast.message ? (
+              <p data-testid="cart-toast-message" className="mt-2.5 text-[12.5px] leading-relaxed text-[#63605A]">
+                {toast.message}
+              </p>
+            ) : null}
 
             <div className="mt-3.5 grid grid-cols-2 gap-2">
               <Link

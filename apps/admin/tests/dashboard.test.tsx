@@ -12,7 +12,6 @@ import {
   formatVietnamMonth,
   formatVnd,
   hasAnyDashboardSection,
-  parseOrdersDeepLink,
   parseSettlementDeepLink,
   type DashboardView
 } from "../src/lib/dashboard-api";
@@ -72,20 +71,7 @@ test("Dashboard cache constants follow GAP-P216-03 and clearOtherQueries isolati
   assert.ok(DASHBOARD_GC_TIME_MS >= DASHBOARD_STALE_TIME_MS);
 });
 
-test("parseOrdersDeepLink and parseSettlementDeepLink strictly whitelist non-PII parameters", () => {
-  assert.deepEqual(parseOrdersDeepLink({ status: "pending", flag: "needs_refund" }), {
-    status: "pending",
-    flag: "needs_refund"
-  });
-  assert.deepEqual(parseOrdersDeepLink({ status: "confirmed" }), {
-    status: "confirmed",
-    flag: undefined
-  });
-  // Unknown values and any PII-like `q` parameter must be ignored completely.
-  assert.deepEqual(
-    parseOrdersDeepLink({ status: "invalid", flag: "secret", q: "0912345678" } as unknown as { status?: string; flag?: string }),
-    { status: undefined, flag: undefined }
-  );
+test("parseSettlementDeepLink strictly whitelists non-PII parameters", () => {
   assert.equal(parseSettlementDeepLink({ type: "bank_transfer" }), "bank_transfer");
   assert.equal(parseSettlementDeepLink({ type: "cod" }), "cod");
   assert.equal(parseSettlementDeepLink({ type: "unknown" }), "cod");

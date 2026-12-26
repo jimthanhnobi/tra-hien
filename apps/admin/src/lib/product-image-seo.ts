@@ -1,5 +1,5 @@
 export const RECOMMENDED_ALT_MAX = 125;
-export const COVER_MIN_SHORT_EDGE_PX = 1200;
+export const COVER_MIN_SHORT_EDGE_PX = 500;
 
 export function toPositiveDim(value: number | string | null | undefined): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
@@ -35,12 +35,12 @@ export function getProductImageWarnings(
   const height = toPositiveDim(image.height);
   if (image.isCover && width !== null && height !== null && Math.min(width, height) < COVER_MIN_SHORT_EDGE_PX) {
     warnings.push(
-      `Ảnh bìa có cạnh ngắn ${Math.min(width, height)} px (< ${COVER_MIN_SHORT_EDGE_PX} px khuyến nghị theo BR-SEO-84).`
+      `Ảnh bìa có cạnh ngắn ${Math.min(width, height)} px (< ${COVER_MIN_SHORT_EDGE_PX} px tối thiểu).`
     );
   }
   const alt = (image.altText ?? "").trim();
   if (alt.length > RECOMMENDED_ALT_MAX) {
-    warnings.push(`ALT dài ${alt.length} ký tự (khuyến nghị ≤ ${RECOMMENDED_ALT_MAX} ký tự theo BR-SEO-83).`);
+    warnings.push(`ALT dài ${alt.length} ký tự (khuyến nghị ≤ ${RECOMMENDED_ALT_MAX} ký tự).`);
   }
   const normalized = normalizeAltForDuplicateCheck(alt);
   if (normalized.length > 0) {
@@ -48,7 +48,7 @@ export function getProductImageWarnings(
       other => (image.id ? other.id !== image.id : true) && normalizeAltForDuplicateCheck(other.altText) === normalized
     );
     if (hasDuplicate) {
-      warnings.push("ALT trùng với ảnh khác trong cùng sản phẩm (mỗi ảnh nên có ALT riêng theo BR-SEO-83).");
+      warnings.push("ALT trùng với ảnh khác trong cùng sản phẩm (mỗi ảnh nên có ALT riêng).");
     }
   }
   return warnings;

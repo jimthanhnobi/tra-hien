@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError } from "../src/lib/api";
+import { AdminApi, ApiError } from "../src/lib/api";
 import { privateAssetUrl } from "../src/lib/orders-api";
-import { notSellableReason, orderErrorDetails, readInteger, transactionTime, uncertainWrite, vietnamTime } from "../src/lib/orders-forms";
+import { notSellableReason, orderErrorDetails, readInteger, transactionTime, uncertainWrite, vietnamNow, vietnamTime } from "../src/lib/orders-forms";
+import { noteServerDate, resetServerClock, serverNow } from "../src/lib/server-clock";
 
 test("money values accept integer VND and reject unsafe or ambiguous numeric inputs", () => {
   assert.equal(readInteger("0", "shipping"), 0);
@@ -20,6 +21,54 @@ test("business dates encode Vietnam offset and preserve an immediate timestamp",
   const latest = transactionTime("");
   assert.ok(latest.endsWith("+07:00"));
   assert.ok(Date.parse(latest) >= before && Date.parse(latest) <= Date.now());
+});
+
+test("a blank business time follows the server clock when the staff computer is fast or slow", async t => {
+  const server = Date.parse("2026-12-25T03:00:00.400Z");
+  t.after(resetServerClock);
+  for (const skew of [60_000, -60_000]) {
+    resetServerClock();
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ["Date"], now: server + skew });
+    const api = new AdminApi((async () => Response.json({}, { headers: { Date: new Date(server).toUTCString() } })) as typeof fetch);
+    await api.createAdministrativeGeoClient().GET("/api/v1/store/provinces", { baseUrl: "https://admin.example.invalid" });
+    const sent = Date.parse(transactionTime(""));
+    assert.ok(sent <= server && server - sent < 1000, `skew ${skew} sent ${sent - server} ms from the server`);
+    assert.equal(vietnamNow(), "2026-12-25T10:00");
+    assert.equal(transactionTime("2026-12-25T09:30"), "2026-12-25T09:30:00+07:00");
+  }
+});
+
+test("the server clock keeps its closest sample, never runs ahead and survives a changed local clock", t => {
+  t.after(resetServerClock);
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000_900 });
+  resetServerClock();
+  noteServerDate(null); noteServerDate("not a date");
+  assert.equal(serverNow(), 1_000_000_900);
+  const at = (ms: number) => new Date(ms).toUTCString();
+  noteServerDate(at(1_000_000_000));
+  assert.equal(serverNow(), 1_000_000_000);
+  t.mock.timers.tick(200);
+  noteServerDate(at(1_000_001_000));
+  assert.equal(serverNow(), 1_000_001_000);
+  t.mock.timers.tick(800);
+  noteServerDate(at(1_000_001_000));
+  assert.equal(serverNow(), 1_000_001_800);
+  // The local clock is moved one minute ahead: the next answer corrects it.
+  t.mock.timers.setTime(1_000_062_000);
+  noteServerDate(at(1_000_002_000));
+  assert.equal(serverNow(), 1_000_002_000);
+});
+
+test("a blank time is never earlier than what the server recorded for the previous step", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-25T02:00:00.400Z") });
+  t.after(resetServerClock);
+  resetServerClock();
+  noteServerDate("Fri, 25 Dec 2026 02:00:00 GMT");
+  const older = "2026-12-25T01:59:00+00:00", created = "2026-12-25T02:00:00.3712345+00:00", picked = "2026-12-25T02:00:00.3719876+00:00";
+  assert.equal(transactionTime("", [older, picked, null, created]), picked);
+  assert.equal(transactionTime("", [older, undefined]), "2026-12-25T09:00:00.000+07:00");
+  assert.equal(transactionTime("2026-12-25T08:30", [picked]), "2026-12-25T08:30:00+07:00");
 });
 
 test("uncertain failures retain request identity and definite business failures release it", () => {

@@ -60,7 +60,7 @@ public sealed partial class InventoryApiTests(PlatformDatabaseFixture fixture) :
         Assert.Equal(10, changes.RootElement.GetProperty("on_hand").GetProperty("after").GetInt32());
         Assert.Equal(0, changes.RootElement.GetProperty("reserved").GetProperty("after").GetInt32());
         Assert.Equal("[redacted]", changes.RootElement.GetProperty("avg_cost_vnd").GetProperty("after").GetString());
-        Assert.Equal(1L, await Scalar(h, $"SELECT count(*) FROM platform.outbox_messages WHERE type='StorefrontInvalidate' AND payload->'Tags'=jsonb_build_array('product:{product.Slug}', 'catalog', 'feed')"));
+        Assert.Equal(1L, await Scalar(h, $"SELECT count(*) FROM platform.outbox_messages WHERE type='StorefrontInvalidate' AND payload->'Tags'=jsonb_build_array('product:{product.Slug}', 'stock', 'feed')"));
         Assert.Equal("tp_app", await CatalogInventoryFixture.ScalarAsync<string>(h.App.RuntimeConnection, "SELECT current_user"));
         foreach (var sql in new[] { "UPDATE inventory.stock_movements SET quantity=1", "DELETE FROM inventory.stock_movements", "TRUNCATE inventory.stock_movements" })
             await CatalogInventoryFixture.ErrorAsync(h.App.RuntimeConnection, sql, PostgresErrorCodes.InsufficientPrivilege);
@@ -203,6 +203,61 @@ INSERT INTO inventory.stock_movements(id,variant_id,movement_type,quantity,on_ha
         Assert.False(Item(await h.App.Client.GetFromJsonAsync<JsonElement>(moves)).TryGetProperty("unitCostVnd", out _));
         using var salesApply = await Send(h.App.Client, file, "false", preview.PreviewToken);
         await Problem(salesApply, HttpStatusCode.Forbidden, "forbidden");
+    }
+
+    [Fact]
+    public async Task SummaryTotalsFollowFiltersAndHideMoneyWithoutCostPermission()
+    {
+        await using var h = await ProductHarness.Create(fixture);
+        var blank = await h.App.Client.GetFromJsonAsync<JsonElement>(Root + "/summary");
+        Assert.Equal(0L, blank.GetProperty("onHand").GetInt64());
+        Assert.Equal(0L, blank.GetProperty("costValueVnd").GetInt64());
+
+        var teapot = Assert.Single((await h.Create("Thạch Biều")).Variants);
+        var cup = Assert.Single((await h.Create("Chén gốm")).Variants);
+        var noCost = Assert.Single((await h.Create("Khay gỗ")).Variants);
+        await h.Create("Chưa nhập kho");
+        var file = Csv((teapot.Sku, 3, 200_000), (cup.Sku, 10, 15_500));
+        Assert.True((await Apply(h.App.Client, file, await Preview(h.App.Client, file))).Committed);
+        Assert.True((await PostStock(h, noCost.Id,
+            new("return_restock", 2, null, "return", Guid.CreateVersion7(), null, "system", null))).IsSuccess);
+        await h.App.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=NULL WHERE id='{noCost.Id}'");
+        await h.App.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=350000 WHERE id='{teapot.Id}'");
+        await h.App.ExecuteAsync($"UPDATE catalog.variants SET price_vnd=40000, low_stock_threshold=50 WHERE id='{cup.Id}'");
+        await h.App.ExecuteAsync($"UPDATE inventory.stock_levels SET reserved=1 WHERE variant_id='{teapot.Id}'");
+
+        await Totals("", 3, 15, 1, 755_000, 1, 1_450_000, 1);
+        await Totals("?q=thach+bieu", 1, 3, 1, 600_000, 0, 1_050_000, 0);
+        await Totals($"?type={h.Type}&status=low", 1, 10, 0, 155_000, 0, 400_000, 0);
+        await Totals("?status=out", 0, 0, 0, 0, 0, 0, 0);
+        foreach (var bad in new[] { "?status=foo", $"?type={Guid.Empty}", "?q=" + new string('a', 201) })
+        {
+            using var response = await h.App.Client.GetAsync(Root + "/summary" + bad);
+            await Problem(response, HttpStatusCode.BadRequest, "validation_failed");
+        }
+
+        var content = await ProductImportTests.CreateStaff(h, "content", true);
+        var sales = await ProductImportTests.CreateStaff(h, "sales", true);
+        using var anonymous = h.App.Factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new("https://localhost") });
+        using (var response = await anonymous.GetAsync(Root + "/summary"))
+            await Problem(response, HttpStatusCode.Unauthorized, "unauthenticated");
+        await h.App.LoginAsync(content, P009Harness.Password + "-Changed");
+        using (var response = await h.App.Client.GetAsync(Root + "/summary"))
+            await Problem(response, HttpStatusCode.Forbidden, "forbidden");
+        await h.App.LoginAsync(sales, P009Harness.Password + "-Changed");
+        var quantities = await h.App.Client.GetFromJsonAsync<JsonElement>(Root + "/summary");
+        Assert.Equal(["stockedVariantCount", "onHand", "reserved", "available"], quantities.EnumerateObject().Select(x => x.Name));
+        Assert.Equal(15L, quantities.GetProperty("onHand").GetInt64());
+
+        async Task Totals(string query, long stocked, long onHand, long reserved, long cost, long missingCost, long list, long missingPrice)
+        {
+            var json = await h.App.Client.GetFromJsonAsync<JsonElement>(Root + "/summary" + query);
+            long Value(string name) => json.GetProperty(name).GetInt64();
+            Assert.Equal((stocked, onHand, reserved, onHand - reserved),
+                (Value("stockedVariantCount"), Value("onHand"), Value("reserved"), Value("available")));
+            Assert.Equal((cost, missingCost, list, missingPrice),
+                (Value("costValueVnd"), Value("missingCostVariantCount"), Value("listValueVnd"), Value("missingPriceVariantCount")));
+        }
     }
 
     [Fact]

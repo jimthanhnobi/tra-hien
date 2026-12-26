@@ -12,7 +12,7 @@ export PGHOST=postgres PGPORT=5432 PGUSER=tp_owner PGCONNECT_TIMEOUT=5
 case "$PGDATABASE" in
     ''|*[!a-z0-9_]*) echo 'Invalid application database name.' >&2; exit 2 ;;
 esac
-export ConnectionStrings__Default="Host=$PGHOST;Port=$PGPORT;Database=$PGDATABASE;Username=$PGUSER;Timeout=5"
+export ConnectionStrings__Default="Host=$PGHOST;Port=$PGPORT;Database=$PGDATABASE;Username=$PGUSER;Timeout=5;Maximum Pool Size=5"
 psql -X -q -v ON_ERROR_STOP=1 -f /app/preflight.sql
 
 [ "$#" -eq 0 ] || exit 2

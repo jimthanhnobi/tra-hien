@@ -77,7 +77,7 @@ function serverErrors<T extends FieldValues>(
 ) {
   if (!(error instanceof ApiError)) return;
   for (const field of fields) {
-    const match = Object.entries(error.fields).find(
+    const match = Object.entries(error.fieldTexts).find(
       ([key]) => key.toLowerCase() === field.toLowerCase()
     );
     if (match) setError(field, { message: match[1].join(" ") });

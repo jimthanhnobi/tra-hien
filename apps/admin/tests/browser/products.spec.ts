@@ -56,6 +56,7 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
   let product = { ...structuredClone(base), ...options.product };
   const more = Array.from({ length: 21 }, (_, index) => ({ ...base, id: uid(100 + index), name: `Sản phẩm ${index + 2}`, skuBase: `AM-XX-${index + 2}`, status: "active", productTypeId: secondType }));
   const calls: Call[] = [];
+  const sales: Record<string, unknown>[] = [];
   let nonce = 0, nextVersion = 0, signedFailure = options.signedFailure;
   let nextError: Failure | undefined;
   let writeGate: Promise<void> | undefined;
@@ -91,7 +92,39 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
         issues: []
       });
     }
-    if (resource === "categories") return list([{ id: categoryId, name: "Trà cụ", status: "visible" }]);
+    if (resource === "variants" && relation === "sale-prices") {
+      if (method === "POST") {
+        if (sales.length) return result({ code: "sale_price_overlap", title: "Khoảng thời gian khuyến mãi bị chồng lấn." }, 409);
+        sales.push({ id: uid(88), note: null, createdAt: stamp, ...body, rowVersion: "sale-1" });
+        return result(sales[0], 201);
+      }
+      if (method === "DELETE") {
+        sales.length = 0;
+        return request.fulfill({ status: 204 });
+      }
+      return result({ rowVersion: "variant-sale", items: sales });
+    }
+    if (path === "products/insights") {
+      return result({
+        items: query.getAll("ids").map((productId, index) => ({
+          productId,
+          price: { listPriceVnd: 1000000, salePriceVnd: 800000, discountPercent: 20, saleEndsAt: null, nextSaleStartsAt: null },
+          stock: { onHand: 50, reserved: 2, available: index === 0 ? 3 : 40 + index, level: index === 0 ? "low" : "in", lowStockThreshold: 4 },
+          seo: { score: 72, grade: "needs_improvement", stale: false, issues: [] }
+        })),
+        seo: { average: 72, good: 0, needsImprovement: 1, poor: 0, scored: 1, ranAt: stamp }
+      });
+    }
+    if (path === "settings/admin") {
+      if (method === "PUT") return result({ group: "admin", version: "layout-2", values: body?.values });
+      return result({ group: "admin", version: "layout-1", values: {} });
+    }
+    if (resource === "categories") return list([
+      { id: categoryId, name: "Trà cụ", status: "visible", parentId: null },
+      { id: uid(61), name: "Chén", status: "visible", parentId: null },
+      { id: uid(62), name: "Ly Bạch Định", status: "visible", parentId: uid(61) },
+      { id: uid(63), name: "Ly Bạch Định", status: "hidden", parentId: categoryId }
+    ]);
     if (resource === "materials") return list([{ id: materialId, name: "Tử nê", status: "archived" }]);
     if (resource === "artisans") return list([{ id: artisanId, name: "Chu Bân", status: "archived" }]);
     if (resource === "product-types") {
@@ -272,7 +305,7 @@ test("P1-12 G4 F2 changed definitions and options require explicit reconciliatio
   await confirmDialog(page, "Bỏ thay đổi không tương thích", "Bỏ các thay đổi thuộc tính không tương thích?", { exact: true });
   await expect(page.getByRole("textbox", { name: /Dung tích \(l\)/ })).toHaveValue("");
   await expectCustomSelectValue(page, "Có chứng nhận", "false", { exact: true });
-  await expect(button(page, "Công khai")).toBeDisabled();
+  await expect(button(page, "Mở bán")).toBeDisabled();
   await expect(save(page)).toBeEnabled();
   await expect(discard(page)).toBeEnabled();
   await save(page).click();
@@ -298,12 +331,12 @@ test("P1-12 G4 F2 discarding the last incompatible edit releases ownership", asy
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await refreshed;
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Dung tích · 17");
-  await expect(button(page, "Công khai")).toBeDisabled();
+  await expect(button(page, "Mở bán")).toBeDisabled();
   await button(page, "Bỏ thay đổi không tương thích").click();
   await confirmDialog(page, "Bỏ thay đổi không tương thích", "Bỏ các thay đổi thuộc tính không tương thích?", { exact: true });
   await expect(save(page)).toBeDisabled();
   await expect(page.getByRole("button", { name: "Hủy thay đổi", exact: true })).toHaveCount(0);
-  await expect(button(page, "Công khai")).toBeEnabled();
+  await expect(button(page, "Mở bán")).toBeEnabled();
   await expect(page.getByRole("textbox", { name: /Dung tích \(l\)/ })).toHaveValue("");
   expect(api.writes()).toHaveLength(0);
 });
@@ -354,12 +387,14 @@ test("P1-12 server list, reference filters, pagination and stale search response
   await expect(table).toBeVisible();
   await expect(table.getByText("AM-XX-0001", { exact: true })).toBeVisible();
   await button(page, "Trang sau").click();
-  await expect(page.getByText("Trang 2 / 3")).toBeVisible();
-  await expect(page.getByText("Đã chọn 0 / 22 · đang hiện 10 sản phẩm")).toBeVisible();
+  await expect(page.getByText("Trang 2 / 3 · 22 sản phẩm")).toBeVisible();
   await page.getByRole("button", { name: "Trạng thái", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Nháp", exact: true }).click();
-  await page.getByRole("button", { name: "Danh mục", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Trà cụ", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Chưa bán", exact: true }).click();
+  await page.getByRole("combobox", { name: "Danh mục", exact: true }).click();
+  await page.getByPlaceholder("Tìm danh mục…").fill("ly bach dinh");
+  await expect(page.getByRole("option")).toHaveText(["Chén / Ly Bạch Định", "Trà cụ / Ly Bạch ĐịnhĐang ẩn"]);
+  await page.getByPlaceholder("Tìm danh mục…").fill("tra cu");
+  await page.getByRole("option", { name: "Trà cụ", exact: true }).click();
   await page.getByRole("button", { name: /Lọc thêm/ }).click();
   const extraPopover = getModal(page, "Bộ lọc nâng cao");
   await selectCustomOption(extraPopover, "Loại sản phẩm", typeId, { exact: true });
@@ -367,8 +402,7 @@ test("P1-12 server list, reference filters, pagination and stale search response
   await selectCustomOption(extraPopover, "Nghệ nhân", artisanId, { exact: true });
   await page.keyboard.press("Escape");
   await expect(extraPopover).toBeHidden();
-  await expect(page.getByText("Đã chọn 0 / 1 · đang hiện 1 sản phẩm")).toBeVisible();
-  await expect(page.getByText("Trang 1 / 1")).toBeVisible();
+  await expect(page.getByText("Trang 1 / 1 · 1 sản phẩm")).toBeVisible();
   const release = api.holdSearch();
   const search = page.getByRole("searchbox", { name: "Tìm tên sản phẩm, SKU hoặc slug" });
   await search.fill("cũ");
@@ -391,15 +425,114 @@ test("P1-12 draft create handles duplicate slug without GET new or duplicate wri
   await nameInput.fill("Ấm mới");
   await slugInput.fill("am-moi");
   api.reject({ status: 409, code: "slug_exists" });
-  await button(page, "Tạo bản nháp").click();
+  await button(page, "Tạo sản phẩm").first().click();
   await expect(page.getByRole("main").getByRole("alert").filter({ hasText: "Đường dẫn đã tồn tại" }).first()).toBeVisible();
   await expect(nameInput).toHaveValue("Ấm mới");
   await slugInput.fill("am-moi-2");
-  await button(page, "Tạo bản nháp").click();
+  await button(page, "Tạo sản phẩm").first().click();
   await expect(page).toHaveURL(new RegExp(`${productId}$`));
   await expect(page.getByRole("heading", { name: "Ấm mới" })).toBeVisible();
   expect(api.writes().at(-1)?.body).toEqual({ name: "Ấm mới", slug: "am-moi-2", productTypeId: typeId });
   expect(api.calls.some(call => call.path === "products/new")).toBe(false);
+});
+
+test("create sends the photos in the chosen order with the chosen cover, and says when one is missing", async ({ page }) => {
+  const api = await fixture(page);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const assets: Record<string, string> = { "a.png": uid(80), "b.png": otherPhoto, "c.png": photo };
+  const uploads: { fileName: string; productId: string }[] = [];
+  let secondReady!: () => void;
+  const second = new Promise<void>(resolve => { secondReady = resolve; });
+  await page.route("**/api/v1/admin/media/upload-intents", request => {
+    const body = request.request().postDataJSON() as { fileName: string; productId: string };
+    uploads.push({ fileName: body.fileName, productId: body.productId });
+    return request.fulfill({ json: { uploadId: assets[body.fileName], putUrl: `https://fixture.r2.cloudflarestorage.com/${body.fileName}`,
+      headers: { "content-type": "image/png" }, expiresAt: new Date(Date.now() + 60000).toISOString() } });
+  });
+  await page.route("https://fixture.r2.cloudflarestorage.com/a.png", request =>
+    request.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" } }));
+  await page.route("**/api/v1/admin/media/upload-intents/*/complete", async request => {
+    const id = new URL(request.request().url()).pathname.split("/").at(-2);
+    // The photo that comes first finishes last: the order must follow the page, not the network.
+    if (id === photo) await second;
+    await request.fulfill({ json: { ...asset, id } });
+    if (id === otherPhoto) secondReady();
+  });
+
+  await page.goto(`${route}/new`);
+  await selectCustomOption(page, "Loại sản phẩm", typeId, { exact: true });
+  await page.getByRole("textbox", { name: "Tên sản phẩm", exact: true }).fill("Ấm mới");
+  await page.getByLabel("Chọn ảnh sản phẩm từ máy").setInputFiles(
+    ["a.png", "b.png", "c.png"].map(name => ({ name, mimeType: "image/png", buffer: png })));
+  const rows = page.locator("#section-media ol > li");
+  await expect(rows).toHaveCount(3);
+  await button(page, "Đưa ảnh 3 lên").click();
+  await rows.nth(2).getByRole("button", { name: "Đặt bìa", exact: true }).click();
+  await expect(rows.nth(2).getByText("Ảnh bìa", { exact: true })).toBeVisible();
+  await button(page, "Tạo sản phẩm").first().click();
+
+  await expect(page.getByText("Đã tạo sản phẩm, còn thiếu ảnh")).toBeVisible();
+  await expect(page.getByText(/^1 ảnh chưa lưu được/)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${productId}$`));
+  expect(uploads.map(upload => upload.fileName)).toEqual(["a.png", "c.png", "b.png"]);
+  expect(new Set(uploads.map(upload => upload.productId))).toEqual(new Set([productId]));
+  expect(api.writes().map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+    { method: "POST", path: "products", body: { name: "Ấm mới", productTypeId: typeId } },
+    { method: "POST", path: `${productPath}/media`, body: { rowVersion: "product-1", assetId: photo, altText: "Ấm mới – ảnh 2", variantId: null } },
+    { method: "POST", path: `${productPath}/media`, body: { rowVersion: "product-2", assetId: otherPhoto, altText: "Ấm mới – ảnh 3", variantId: null } },
+    { method: "POST", path: `${productPath}/media/${altMediaId}/cover`, body: { rowVersion: "product-3" } }
+  ]);
+});
+
+test("leaving the create page asks first when only the one-of-a-kind switch or the parcel size was filled in", async ({ page }) => {
+  await fixture(page);
+  await page.goto(`${route}/new`);
+  const leave = page.getByRole("dialog", { name: "Rời trang và bỏ thay đổi chưa lưu?" });
+  const back = page.getByRole("link", { name: "Danh sách sản phẩm" }).first();
+  const unique = page.getByRole("switch", { name: "Hàng độc bản" });
+  await unique.click();
+  await back.click();
+  await leave.getByRole("button", { name: "Ở lại" }).click();
+  await expect(leave).toHaveCount(0);
+  await unique.click();
+  await button(page, "Nhập kích thước gói").click();
+  await page.getByRole("group", { name: "Kích thước gói (cm)" }).getByRole("textbox").first().fill("12");
+  await back.click();
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", { name: "Rời trang" }).click();
+  await expect(page).toHaveURL(new RegExp(`${route}$`));
+});
+
+test("a link to the SEO section opens the product at that section", async ({ page }) => {
+  await fixture(page);
+  await page.goto(`${editPage}#section-seo`);
+  await expect(page.locator("#section-seo")).toBeInViewport();
+  await page.goto(route);
+  await page.goto(editPage);
+  await expect(page.locator("#section-seo")).toBeVisible();
+  await expect(page.locator("#section-seo")).not.toBeInViewport();
+});
+
+test("a badly written slug is explained before anything is sent, on create and on edit", async ({ page }) => {
+  const api = await fixture(page);
+  const slugInput = page.getByRole("textbox", { name: "Slug", exact: true });
+  const reason = page.getByText(/Đường dẫn chỉ gồm chữ thường không dấu/);
+  await page.goto(`${route}/new`);
+  await selectCustomOption(page, "Loại sản phẩm", typeId, { exact: true });
+  await page.getByRole("textbox", { name: "Tên sản phẩm", exact: true }).fill("Ấm mới");
+  await slugInput.fill("Am Tra Ngon");
+  await button(page, "Tạo sản phẩm").first().click();
+  await expect(reason.first()).toBeVisible();
+  await expect(slugInput).toHaveAttribute("aria-invalid", "true");
+
+  await slugInput.fill("");
+  await page.goto(editPage);
+  await slugInput.fill("Am Tra Ngon");
+  await button(page, "Lưu thay đổi").first().click();
+  await expect(reason.first()).toBeVisible();
+  await expect(slugInput).toHaveAttribute("aria-invalid", "true");
+  expect(api.writes()).toHaveLength(0);
+  await expect(page.getByText("validation_failed")).toHaveCount(0);
 });
 
 test("P1-12 edit type confirmation, rich content, references and typed attributes", async ({ page }) => {
@@ -440,7 +573,7 @@ test("P1-12 edit type confirmation, rich content, references and typed attribute
 test("P1-12 variant create, price range, inactive NULL, stable SKU and child version", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   const variantsSection = page.locator("#section-variants");
   const defaultRow = variantsSection.locator(`#variant-${defaultId}`);
   await expect(defaultRow).toContainText("AM-XX-0001");
@@ -470,20 +603,65 @@ test("P1-12 variant create, price range, inactive NULL, stable SKU and child ver
   expect(api.writes().at(-1)?.body).toMatchObject({ rowVersion: "variant-1", priceVnd: null, status: "inactive" });
 });
 
+const priced: Partial<Product> = { variants: [{ ...base.variants![0], priceVnd: 2_000_000 }] };
+
+test("FR-PRC-02 a sale price can be typed as a percent, and the product table shows it at once", async ({ page }) => {
+  const api = await fixture(page, { product: priced });
+  const insightReads = () => api.calls.filter(call => call.path === "products/insights").length;
+  await page.goto(route);
+  await page.getByRole("link", { name: base.name, exact: true }).first().click();
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Giá khuyến mãi của AM-XX-0001").click();
+  const modal = getModal(page, /^Giá khuyến mãi:/);
+  const percent = modal.getByLabel("Giảm (%)");
+  const price = modal.getByLabel(/Giá khuyến mãi \(đồng\)/);
+  await percent.fill("10");
+  await expect(price).toHaveValue("1.800.000");
+  // Typing a price by hand wins over the percent.
+  await price.fill("1.750.000");
+  await expect(percent).toHaveValue("");
+  await percent.fill("10");
+  await modal.getByRole("combobox", { name: "Kết thúc" }).click();
+  const picker = page.getByRole("dialog", { name: "Chọn Kết thúc" });
+  await picker.getByRole("button", { name: "Tháng sau" }).click();
+  await picker.getByRole("button", { name: /^15\/\d{2}\/\d{4}$/ }).click();
+  await picker.getByRole("button", { name: "Xong", exact: true }).click();
+  await modal.getByRole("button", { name: "Thêm khuyến mãi" }).click();
+  await expect(modal.getByText("Đang áp dụng", { exact: true })).toBeVisible();
+  await expect(modal.getByText("−10%")).toBeVisible();
+  expect(api.writes().at(-1)?.body).toMatchObject({ rowVersion: "variant-sale", salePriceVnd: 1_800_000 });
+  await modal.getByRole("button", { name: "Đóng", exact: true }).click();
+  const before = insightReads();
+  await page.goBack();
+  await expect.poll(insightReads).toBeGreaterThan(before);
+});
+
+test("a variant row has one sale price button, only for staff who set prices", async ({ page }) => {
+  await fixture(page, { product: priced });
+  await page.goto(editPage);
+  const row = page.locator(`#section-variants #variant-${defaultId}`);
+  await expect(row.getByRole("button", { name: /khuyến mãi|giá giảm/i })).toHaveCount(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await fixture(page, { product: priced, user: { permissions: ["catalog.read", "catalog.write"], roles: ["staff"] } });
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: /khuyến mãi|giá giảm/i })).toHaveCount(0);
+});
+
 test("P1-12 catalog writer omits price and SKU from the write payload", async ({ page }) => {
   const api = await fixture(page, { user: { permissions: ["catalog.read", "catalog.write"], roles: ["content"] } });
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const editModal = getModal(page, "Chỉnh sửa biến thể");
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const editModal = getModal(page, "Sửa giá và mã");
   await expect(editModal.getByLabel("Giá niêm yết (VND)", { exact: true })).toHaveCount(0);
-  await expect(editModal.getByLabel("SKU biến thể", { exact: true })).toBeDisabled();
-  await editModal.getByLabel("Tên biến thể").fill("Tên không sửa giá");
-  await editModal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await expect(editModal.getByLabel("Mã hàng (SKU)", { exact: true })).toBeDisabled();
+  await editModal.getByLabel("Tên phân loại (không bắt buộc)").fill("Tên không sửa giá");
+  await editModal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(editModal).toBeHidden();
   await expect(page.locator("#section-variants").getByText("Tên không sửa giá", { exact: true })).toBeVisible();
   expect(api.writes().at(-1)?.body).toEqual({ name: "Tên không sửa giá", rowVersion: childVersion });
-  await expect(button(page, "Công khai")).toHaveCount(0);
+  await expect(button(page, "Mở bán")).toHaveCount(0);
 });
 
 test("G4-F1 restricted staff can edit other fields, reverse classification and create unique variants", async ({ page }) => {
@@ -532,14 +710,14 @@ test("G4-F1 staff with catalog and inventory permissions can classify an existin
   const permissions = ["catalog.read", "catalog.write", "inventory.read", "inventory.write"];
   const api = await fixture(page, { user: { permissions, roles: ["content", "sales"] } });
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const modal = getModal(page, "Chỉnh sửa biến thể");
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const modal = getModal(page, "Sửa giá và mã");
   const unique = modal.getByRole("switch", { name: "Hàng độc bản", exact: true });
   await expect(unique).toBeEnabled();
   await unique.click();
   await expect(unique).toBeChecked();
-  await modal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await modal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(modal).toBeHidden();
   expect(api.writes().at(-1)?.body).toEqual({ isUniquePiece: true, rowVersion: childVersion });
 });
@@ -548,13 +726,13 @@ test("a switch inside a dialog is easy to tap on a phone and stays level with it
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page, { user: { permissions: ["catalog.read", "catalog.write", "inventory.read", "inventory.write"], roles: ["content", "sales"] } });
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const unique = getModal(page, "Chỉnh sửa biến thể").getByRole("switch", { name: "Hàng độc bản", exact: true });
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const unique = getModal(page, "Sửa giá và mã").getByRole("switch", { name: "Hàng độc bản", exact: true });
   await unique.scrollIntoViewIfNeeded();
   const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
   const track = unique.locator("[data-switch-track]");
-  const label = getModal(page, "Chỉnh sửa biến thể").locator("label", { hasText: /^Hàng độc bản$/ });
+  const label = getModal(page, "Sửa giá và mã").locator("label", { hasText: /^Hàng độc bản$/ });
   await expect.poll(async () => (await unique.boundingBox())?.height).toBe(44);
   expect(await track.boundingBox()).toMatchObject({ width: 36, height: 20 });
   expect(Math.abs(middle(await track.boundingBox()) - middle(await label.boundingBox()))).toBeLessThanOrEqual(2.5);
@@ -566,9 +744,9 @@ test("P1-12 read-only list/editor and direct create or denied routes do not star
   await expect(page.getByRole("link", { name: "Thêm sản phẩm" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Tạo sản phẩm" })).toHaveCount(0);
   await page.getByRole("link", { name: "Ấm tử sa", exact: true }).click();
-  await clickSectionAnchor(page, /^Biến thể & giá/);
+  await clickSectionAnchor(page, /^Giá và mã/);
   await expect(button(page, "Thêm biến thể")).toHaveCount(0);
-  await expect(button(page, "Công khai")).toHaveCount(0);
+  await expect(button(page, "Mở bán")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toHaveCount(0);
   await page.goto(`${route}/new`);
   await expect(page.getByRole("heading", { name: "Bạn chưa có quyền tạo sản phẩm" })).toBeVisible();
@@ -636,12 +814,12 @@ test("P1-12 upload retry, complete and attach before cover, ALT, variant, reorde
   checkPolicy();
 });
 
-test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 1200px, > 125 ALT, duplicate ALT) and allows saving <= 200 chars", async ({ page }) => {
+test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 500px, > 125 ALT, duplicate ALT) and allows saving <= 200 chars", async ({ page }) => {
   const longAlt = "Ấm tử sa Chu Nê chế tác thủ công tại Nghi Hưng với dáng Văn Lộ cổ điển lọc hoa mai chín lỗ dung tích chuẩn một trăm tám mươi ml góc chụp chính diện";
   await fixture(page, {
     product: {
       media: [
-        { id: mediaId, assetId: photo, altText: "Ảnh bìa nhỏ", sortOrder: 0, isCover: true, width: 1600, height: 900 },
+        { id: mediaId, assetId: photo, altText: "Ảnh bìa nhỏ", sortOrder: 0, isCover: true, width: 800, height: 450 },
         { id: altMediaId, assetId: otherPhoto, altText: "Ảnh bìa nhỏ", sortOrder: 1, isCover: false, width: 1200, height: 1200 }
       ]
     }
@@ -651,13 +829,13 @@ test("P3-16 BR-SEO-83 & BR-SEO-84 displays image dimensions, soft warnings (< 12
 
   const mediaSection = page.locator("#section-media");
   const coverRow = mediaSection.locator("ol > li").first();
-  await expect(coverRow).toContainText("1600×900");
-  await expect(coverRow).toContainText("< 1200 px");
+  await expect(coverRow).toContainText("800×450");
+  await expect(coverRow).toContainText("< 500 px");
   await expect(coverRow).toContainText("ALT trùng với ảnh khác");
 
   await coverRow.getByRole("button", { name: /^Sửa ảnh/ }).click();
   const editModal = getModal(page, "Sửa ảnh sản phẩm");
-  await expect(editModal.getByText("Kích thước: 1600 × 900 px")).toBeVisible();
+  await expect(editModal.getByText("Kích thước: 800 × 450 px")).toBeVisible();
   await editModal.getByRole("button", { name: "Điền mẫu ALT gợi ý", exact: true }).click();
   const altField = editModal.getByRole("textbox", { name: "Văn bản thay thế (ALT)", exact: true });
   await expect(altField).toHaveValue(/Ấm tử sa – .* – \{góc nhìn\}/);
@@ -675,8 +853,8 @@ test("P1-12 all publish errors, explicit SEO fill, thin warning, archive and res
   await page.goto(editPage);
   api.reject({ status: 422, code: "publish_requirements_not_met", errors: { "media.cover.altText": ["cover_alt_missing"],
     [`attributes[${volume}]`]: ["required_attribute_missing"], variants: ["variant_axis_duplicate"], new_rule: ["unsupported_code"] } });
-  await button(page, "Công khai").click();
-  const error = page.getByRole("alert").filter({ hasText: "Chưa đủ điều kiện công khai" });
+  await button(page, "Mở bán").click();
+  const error = page.getByRole("alert").filter({ hasText: "Chưa đủ điều kiện mở bán" });
   await expect(error).toContainText("Thiếu ảnh bìa có ALT hợp lệ");
   await expect(error).toContainText("Thiếu giá trị thuộc tính bắt buộc");
   await expect(error).toContainText("tổ hợp trục trùng nhau");
@@ -689,27 +867,27 @@ test("P1-12 all publish errors, explicit SEO fill, thin warning, archive and res
   await expect(page.getByLabel("Tiêu đề SEO", { exact: true })).toHaveValue("Ấm tử sa");
   await page.getByLabel("Từ khóa trọng tâm", { exact: true }).fill("ấm tử sa");
   await save(page).click();
-  await expect(button(page, "Công khai")).toBeEnabled();
+  await expect(button(page, "Mở bán")).toBeEnabled();
   expect(api.writes().at(-1)?.body).not.toHaveProperty("robotsNoindex");
-  await button(page, "Công khai").click();
+  await button(page, "Mở bán").click();
   await expect(page.getByText("Đang bán", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(/Mô tả đã lưu có 149 từ/).first()).toBeVisible();
+  await expect(page.getByText(/Mô tả chi tiết có 149 từ/).first()).toBeVisible();
   await expect(page.getByRole("switch", { name: "Noindex thủ công" })).not.toBeChecked();
-  await button(page, "Lưu trữ").click();
-  const archiveModal = getModal(page, "Lưu trữ sản phẩm");
+  await button(page, "Ngừng bán").click();
+  const archiveModal = getModal(page, "Ngừng bán sản phẩm");
   const redirectInput = archiveModal.getByLabel("Đường dẫn chuyển hướng 301 (tùy chọn)", { exact: true });
   await redirectInput.fill("/khong-hop-le");
   api.reject({ status: 400, code: "validation_failed", errors: { redirectTo: ["Đích chưa công khai."] } });
-  await archiveModal.getByRole("button", { name: "Xác nhận lưu trữ", exact: true }).click();
+  await archiveModal.getByRole("button", { name: "Xác nhận ngừng bán", exact: true }).click();
   await expect(archiveModal.getByRole("alert").filter({ hasText: "Đích chưa công khai." }).first()).toBeVisible();
   await redirectInput.fill("");
-  await archiveModal.getByRole("button", { name: "Xác nhận lưu trữ", exact: true }).click();
+  await archiveModal.getByRole("button", { name: "Xác nhận ngừng bán", exact: true }).click();
   await expect(archiveModal).toBeHidden();
   await expect(page.getByText("301 → /danh-muc/tra-cu")).toBeVisible();
   expect(api.writes().at(-1)?.body).not.toHaveProperty("redirectTo");
-  await button(page, "Khôi phục bản nháp").click();
-  await confirmDialog(page, "Khôi phục bản nháp", "Khôi phục sản phẩm về bản nháp?", { exact: true });
-  await expect(page.getByText("Nháp", { exact: true }).first()).toBeVisible();
+  await button(page, "Đưa về Chưa bán").click();
+  await confirmDialog(page, "Đưa về Chưa bán", "Đưa sản phẩm về Chưa bán?", { exact: true });
+  await expect(page.getByText("Chưa bán", { exact: true }).first()).toBeVisible();
 });
 
 test("P1-12 slow and stale save preserves dirty form, blocks tab, link and repeat, then reloads explicitly", async ({ page }) => {
@@ -717,7 +895,7 @@ test("P1-12 slow and stale save preserves dirty form, blocks tab, link and repea
   await page.goto(editPage);
   const field = page.getByLabel("Tên phụ", { exact: true });
   await field.fill("Đang sửa");
-  await expect(button(page, "Công khai")).toBeDisabled();
+  await expect(button(page, "Mở bán")).toBeDisabled();
   await page.getByRole("link", { name: /Danh sách sản phẩm/ }).click();
   const leaveDialog = getModal(page, "Rời trang và bỏ thay đổi chưa lưu?");
   await expect(leaveDialog).toBeVisible();
@@ -747,20 +925,20 @@ test("P1-12 slow and stale save preserves dirty form, blocks tab, link and repea
 test("P1-12 SKU conflict and permission failure keep the edit usable and missing product is explicit", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(editPage);
-  await clickSectionAnchor(page, /^Biến thể & giá/);
-  await button(page, "Chỉnh sửa biến thể AM-XX-0001").click();
-  const modal = getModal(page, "Chỉnh sửa biến thể");
-  await modal.getByLabel("SKU biến thể", { exact: true }).fill("MANUAL-01");
+  await clickSectionAnchor(page, /^Giá và mã/);
+  await button(page, "Sửa giá và mã AM-XX-0001").click();
+  const modal = getModal(page, "Sửa giá và mã");
+  await modal.getByLabel("Mã hàng (SKU)", { exact: true }).fill("MANUAL-01");
   api.reject({ status: 409, code: "sku_exists" });
-  await modal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await modal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(modal.getByRole("alert").filter({ hasText: "SKU này đã tồn tại" }).first()).toBeVisible();
-  await expect(modal.getByLabel("SKU biến thể", { exact: true })).toHaveValue("MANUAL-01");
-  await expect(modal.getByRole("button", { name: "Lưu biến thể", exact: true })).toBeEnabled();
+  await expect(modal.getByLabel("Mã hàng (SKU)", { exact: true })).toHaveValue("MANUAL-01");
+  await expect(modal.getByRole("button", { name: "Lưu giá và mã", exact: true })).toBeEnabled();
   api.reject({ status: 403, code: "forbidden" });
-  await modal.getByRole("button", { name: "Lưu biến thể", exact: true }).click();
+  await modal.getByRole("button", { name: "Lưu giá và mã", exact: true }).click();
   await expect(modal.getByRole("alert")).toContainText("Bạn chưa được cấp quyền");
   expect(api.writes()).toHaveLength(2);
-  await expect(modal.getByLabel("SKU biến thể", { exact: true })).toHaveValue("MANUAL-01");
+  await expect(modal.getByLabel("Mã hàng (SKU)", { exact: true })).toHaveValue("MANUAL-01");
   await modal.getByRole("button", { name: "Hủy", exact: true }).click();
   await expect(modal).toBeHidden();
   await page.goto(`${route}/${uid(999)}`);
@@ -963,10 +1141,10 @@ test("Product Import: dry-run preview with warning and row errors then confirm a
   await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
     name: "san-pham-dot-1.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("name,product_type_code\nẤm Tây Thi Nhập,am_tra\n", "utf-8")
+    buffer: Buffer.from("name,product_type_code\nẤm Tây Thi Nhập,teapot\n", "utf-8")
   });
 
-  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
 
   await expect(page.getByText("Cảnh báo nguy cơ tạo trùng sản phẩm khi chạy lại tệp")).toBeVisible();
   await expect(page.getByText("reimport_can_create_duplicate").first()).toBeVisible();
@@ -1197,7 +1375,7 @@ test("Product Import: 0 ready groups disables Apply and unknown/notProcessed app
     mimeType: "text/csv",
     buffer: Buffer.from("name,product_type_code\nẤm lỗi,bad_type\n", "utf-8")
   });
-  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
 
   await expect(page.getByText("Không có nhóm sản phẩm hợp lệ để nhập")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nhập chính thức" })).toBeDisabled();
@@ -1206,15 +1384,49 @@ test("Product Import: 0 ready groups disables Apply and unknown/notProcessed app
   await fileInput.setInputFiles({
     name: "hai-nhom.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("name,product_type_code\nẤm Một,am_tra\nẤm Hai,am_tra\n", "utf-8")
+    buffer: Buffer.from("name,product_type_code\nẤm Một,teapot\nẤm Hai,teapot\n", "utf-8")
   });
-  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
   await page.getByRole("button", { name: "Nhập chính thức" }).click();
   await confirmDialog(page, "Nhập chính thức", "Xác nhận nhập sản phẩm chính thức?", { exact: true });
 
   const alert = page.getByRole("alert").filter({ hasText: "Cần đối chiếu sản phẩm trước khi chạy lại import" });
   await expect(alert).toBeVisible();
   await expect(alert.getByRole("link", { name: "Mở danh sách sản phẩm" })).toHaveAttribute("href", route);
+});
+
+test("Product Import: a real import without an answer warns about partly created products through the next dry run", async ({ page }) => {
+  await fixture(page);
+  const preview: ProductImportResult = {
+    summary: { groups: 1, rows: 1, ready: 1, committed: 0, failed: 0, unknown: 0, notProcessed: 0 },
+    groups: [{ operation: "createDraft", status: "ready", slug: null, productId: null, name: "Ấm Một", warnings: ["reimport_can_create_duplicate"], rows: [] }],
+    rows: []
+  };
+  let applies = 0;
+  await page.route("**/api/v1/admin/products/import*", async (request) => {
+    if (new URL(request.request().url()).searchParams.get("dryRun") === "true") return request.fulfill({ json: preview });
+    applies++;
+    return request.abort("connectionreset");
+  });
+  await page.goto(`${route}/import`);
+  await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
+    name: "dut-mang.csv", mimeType: "text/csv", buffer: Buffer.from("name,product_type_code\nẤm Một,teapot\n", "utf-8")
+  });
+  const dryRun = page.getByRole("button", { name: "Chạy thử", exact: true });
+  const apply = page.getByRole("button", { name: "Nhập chính thức" });
+  await dryRun.click();
+  await apply.click();
+  await confirmDialog(page, "Nhập chính thức", "Xác nhận nhập sản phẩm chính thức?", { exact: true });
+
+  const warning = page.getByRole("alert").filter({ hasText: "có thể đã tạo một phần sản phẩm" });
+  await expect(warning).toContainText("dut-mang.csv");
+  await expect(warning.getByRole("link", { name: "Mở danh sách sản phẩm" })).toHaveAttribute("href", route);
+  await expect(page.getByText(/Failed to fetch/i)).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+  await dryRun.click();
+  await expect(apply).toBeEnabled();
+  await expect(warning).toBeVisible();
+  expect(applies).toBe(1);
 });
 
 test("Product Import: read-only catalog user hides Import Excel and sees 403 on /catalog/products/import", async ({ page }) => {
@@ -1276,12 +1488,185 @@ test("Product Import: passes WCAG 2.1 AA axe-core scan and has zero horizontal o
   await page.getByLabel("Chọn tệp sản phẩm (.csv, .xlsx)").setInputFiles({
     name: "mobile.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("name,product_type_code\nẤm tử sa,am_tra\n", "utf-8")
+    buffer: Buffer.from("name,product_type_code\nẤm tử sa,teapot\n", "utf-8")
   });
-  await page.getByRole("button", { name: "Chạy thử (Dry-run)" }).click();
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
   await expect(page.getByText("Ấm tử sa kiểm thử di động").first()).toBeVisible();
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const scan = await new AxeBuilder({ page }).include("main").analyze();
   expect(scan.violations).toEqual([]);
+});
+
+test("the list asks the stock of the products on screen only and shows it on every page", async ({ page }) => {
+  const api = await fixture(page, { user: { permissions: [...perms, "inventory.read", "inventory.write"] } });
+  await page.goto(route);
+  const first = page.getByRole("row").filter({ hasText: "AM-XX-0001" });
+  await expect(first.getByTitle("Sắp hết · bán được 3 · đang giữ cho đơn 2 · báo sắp hết khi còn 4")).toHaveText("3, Sắp hết");
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "AM-XX-12" }).getByTitle(/^Còn hàng · bán được 4\d/)).toBeVisible();
+  const asked = api.calls.filter(call => call.path === "products/insights").map(call => call.query.getAll("ids").length);
+  expect(asked).toEqual([10, 10]);
+  expect(api.calls.some(call => call.path === "inventory")).toBe(false);
+});
+
+test("opening the product list never scores SEO by itself, only the button does", async ({ page }) => {
+  const runs: string[] = [];
+  await fixture(page, { product: { status: "active" } });
+  await page.route("**/api/v1/admin/seo/audit/run", request => {
+    runs.push(request.request().method());
+    return request.fulfill({ json: {} });
+  });
+  let scored = false;
+  await page.route("**/api/v1/admin/products/insights?*", request => {
+    const ids = new URL(request.request().url()).searchParams.getAll("ids");
+    // Right after a server restart nothing has a score; later the scores are out of date.
+    return request.fulfill({ json: {
+      items: ids.map(id => ({ productId: id, price: null, stock: null, seo: scored ? { score: 72, grade: "needs_improvement", stale: true, issues: [] } : null })),
+      seo: scored ? { average: 72, good: 0, needsImprovement: 1, poor: 0, scored: 1, ranAt: stamp } : null
+    } });
+  });
+  await page.goto(route);
+  const row = page.getByRole("row").filter({ hasText: "AM-XX-0001" });
+  await expect(row.getByText("Chưa chấm", { exact: true })).toBeVisible();
+  scored = true;
+  await page.reload();
+  await expect(button(page, "Chấm lại (có sửa mới)")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(runs).toEqual([]);
+  await button(page, "Chấm lại (có sửa mới)").click();
+  await expect.poll(() => runs).toEqual(["POST"]);
+});
+
+test("the editor finds the stock by product, also when the variant code was typed by hand", async ({ page }) => {
+  await fixture(page, {
+    user: { permissions: [...perms, "inventory.read", "inventory.write"] },
+    product: { variants: [{ ...base.variants![0]!, sku: "MANUAL-01" }] }
+  });
+  // Same rule as the server: a text search compares variant codes, so the product code finds nothing here.
+  await page.route("**/api/v1/admin/inventory?*", request => {
+    const found = new URL(request.request().url()).searchParams.get("productId") === productId;
+    return request.fulfill({ json: { page: 1, pageSize: 100, totalItems: found ? 1 : 0, items: found ? [{
+      variantId: defaultId, productId, productTypeId: typeId, productName: "Ấm tử sa", variantName: null, sku: "MANUAL-01",
+      availability: "in_stock", onHand: 5, reserved: 0, available: 5, lowStock: false
+    }] : [] } });
+  });
+  await page.goto(editPage);
+  await expect(page.locator(`#variant-${defaultId}`).getByTitle("Tồn khả dụng: 5 · Thực tế: 5")).toHaveText("5");
+});
+
+test("a product with one variant speaks of price and code, and of variants only once there are two", async ({ page }) => {
+  await fixture(page);
+  await page.goto(editPage);
+  const section = page.locator("#section-variants");
+  await expect(section.getByRole("heading", { name: "Giá và mã", exact: true })).toBeVisible();
+  await expect(section.getByText("Biến thể mặc định")).toHaveCount(0);
+  await expect(section.locator(`#variant-${defaultId}`)).toContainText("Ấm tử sa");
+  await expect(section.getByText("Biến thể / SKU")).toHaveCount(0);
+  await expect(section.getByRole("button", { name: /biến thể/i })).toHaveText(["Thêm biến thể"]);
+  await button(page, "Thêm biến thể").click();
+  await getModal(page, "Thêm biến thể mới").getByRole("button", { name: "Tạo biến thể", exact: true }).click();
+  await expect(section.getByRole("heading", { name: "Biến thể & giá niêm yết", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Điều hướng nhanh các mục" }).getByRole("button", { name: /^Biến thể & giá/ })).toBeVisible();
+});
+
+test("the product list keeps its search, filters and page in the address through F5, Back and the menu link", async ({ page }) => {
+  const api = await fixture(page, { product: priced });
+  const listed = () => api.calls.filter(call => call.path === "products" && call.query.get("pageSize") !== "1").at(-1)!.query;
+  await page.goto(route);
+  await button(page, "Trang sau").click();
+  await expect(page).toHaveURL(/\/catalog\/products\?page=2$/);
+  await page.getByRole("button", { name: "Trạng thái", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Chưa bán", exact: true }).click();
+  // A new filter starts again at page 1.
+  await expect(page).toHaveURL(/\/catalog\/products\?status=draft$/);
+  const search = page.getByRole("searchbox", { name: "Tìm tên sản phẩm, SKU hoặc slug" });
+  await search.fill("ấm tử sa");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("ấm tử sa");
+  await expect(search).toHaveValue("ấm tử sa");
+
+  await page.reload();
+  await expect(search).toHaveValue("ấm tử sa");
+  await expect.poll(() => Object.fromEntries(listed())).toMatchObject({ q: "ấm tử sa", status: "draft", page: "1", pageSize: "10" });
+
+  await page.getByRole("link", { name: base.name, exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`${productId}$`));
+  await page.goBack();
+  await expect(search).toHaveValue("ấm tử sa");
+  expect(new URL(page.url()).searchParams.get("status")).toBe("draft");
+
+  await button(page, "Xóa lọc").click();
+  await expect(page).toHaveURL(/\/catalog\/products$/);
+  await expect(search).toHaveValue("");
+});
+
+test("leaving the list while a search is still being typed opens the page that was clicked", async ({ page }) => {
+  await fixture(page, { product: priced });
+  await page.goto(route);
+  const link = page.getByRole("link", { name: base.name, exact: true }).first();
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox", { name: "Tìm tên sản phẩm, SKU hoặc slug" }).fill("ấm");
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`${productId}$`));
+  await expect(page.locator("#section-variants")).toBeVisible();
+});
+
+test("opening a product in a new tab while typing still applies the search", async ({ page }) => {
+  await fixture(page, { product: priced });
+  await page.goto(route);
+  const link = page.getByRole("link", { name: base.name, exact: true }).first();
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox", { name: "Tìm tên sản phẩm, SKU hoặc slug" }).fill("ấm");
+  const opened = page.context().waitForEvent("page");
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  await (await opened).close();
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("ấm");
+});
+
+test("a page number past the end of the product list shows the last page", async ({ page }) => {
+  await fixture(page, { product: priced });
+  await page.goto(`${route}?page=2`);
+  await expect(page.getByRole("button", { name: "Trang trước" })).toBeEnabled();
+  await expect(page).toHaveURL(/\/catalog\/products\?page=2$/);
+  await page.goto(`${route}?page=9`);
+  await expect(page).toHaveURL(/\/catalog\/products\?page=3$/);
+  await expect(page.getByText("Trang 3 / 3", { exact: true })).toBeVisible();
+});
+
+test("the product list has no button or tick box without a use, and offers low stock only to stock keepers", async ({ page }) => {
+  const api = await fixture(page);
+  await page.goto(`${route}?stock=low`);
+  const table = page.getByRole("table", { name: "Danh sách sản phẩm" });
+  await expect(table.getByText("AM-XX-0001", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xuất file" })).toHaveCount(0);
+  await expect(table.getByRole("checkbox")).toHaveCount(0);
+  // The server refuses this filter without inventory.write, so it is never asked, not even from a shared link.
+  expect(api.calls.filter(call => call.query.get("stock") === "low")).toEqual([]);
+  await page.getByRole("button", { name: /Lọc thêm/ }).click();
+  await getModal(page, "Bộ lọc nâng cao").getByRole("combobox", { name: "Tồn kho" }).click();
+  await expect(page.getByRole("option")).toHaveText(["Tất cả tồn kho", "Còn hàng", "Hết hàng"]);
+});
+
+test("a stock keeper filters low stock and opens the stock of the chosen product", async ({ page }) => {
+  const api = await fixture(page, { user: { permissions: [...perms, "inventory.read", "inventory.write"] } });
+  await page.goto(`${route}?stock=low`);
+  await expect.poll(() => api.calls.some(call => call.path === "products" && call.query.get("stock") === "low" && call.query.get("pageSize") === "10")).toBe(true);
+  await page.getByRole("button", { name: `Thao tác cho ${base.name}` }).first().click();
+  await expect(page.getByRole("menuitem", { name: "Xem tồn kho" })).toHaveAttribute("href", `/inventory?productId=${productId}`);
+});
+
+test("saving on the edit page refreshes the price and stock columns of the list", async ({ page }) => {
+  const api = await fixture(page, { product: priced });
+  const insightReads = () => api.calls.filter(call => call.path === "products/insights").length;
+  await page.goto(route);
+  await expect.poll(insightReads).toBe(1);
+  await page.getByRole("link", { name: base.name, exact: true }).first().click();
+  await page.getByLabel(/^Tên sản phẩm/).first().fill("Ấm tử sa đổi tên");
+  const saved = api.waitForWrite(`products/${productId}`);
+  await page.getByRole("button", { name: /^Lưu/ }).first().click();
+  await saved;
+  await expect(page.getByText(/Đã lưu/).first()).toBeVisible();
+  const before = insightReads();
+  await page.goBack();
+  await expect.poll(insightReads).toBeGreaterThan(before);
 });

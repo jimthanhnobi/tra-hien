@@ -551,6 +551,7 @@ public sealed class EfCustomerAccountStore(
         string passwordHash,
         string? normalizedEmail,
         string securityStamp,
+        string acquisitionSource,
         DateTime nowUtc,
         CancellationToken ct)
     {
@@ -566,7 +567,7 @@ public sealed class EfCustomerAccountStore(
             return Result.Failure<AccountProfileView>(EmailExistsError());
         }
 
-        var customerResult = await ResolveOrCreateCustomerForRegistrationAsync(phoneE164, fullName, normalizedEmail, nowUtc, ct);
+        var customerResult = await ResolveOrCreateCustomerForRegistrationAsync(phoneE164, fullName, normalizedEmail, acquisitionSource, nowUtc, ct);
         if (!customerResult.IsSuccess)
         {
             return Result.Failure<AccountProfileView>(customerResult.Error);
@@ -631,6 +632,7 @@ public sealed class EfCustomerAccountStore(
         string phoneE164,
         string fullName,
         string securityStamp,
+        string acquisitionSource,
         DateTime nowUtc,
         CancellationToken ct)
     {
@@ -652,7 +654,7 @@ public sealed class EfCustomerAccountStore(
             return Result.Failure<AccountProfileView>(EmailExistsError());
         }
 
-        var customerResult = await ResolveOrCreateCustomerForRegistrationAsync(phoneE164, fullName, googleEmail, nowUtc, ct);
+        var customerResult = await ResolveOrCreateCustomerForRegistrationAsync(phoneE164, fullName, googleEmail, acquisitionSource, nowUtc, ct);
         if (!customerResult.IsSuccess)
         {
             return Result.Failure<AccountProfileView>(customerResult.Error);
@@ -1318,6 +1320,7 @@ public sealed class EfCustomerAccountStore(
         string phoneE164,
         string fullName,
         string? normalizedEmail,
+        string acquisitionSource,
         DateTime nowUtc,
         CancellationToken ct)
     {
@@ -1362,7 +1365,7 @@ public sealed class EfCustomerAccountStore(
             CustomerGroup = "retail",
             IsVip = false,
             Origin = "web",
-            AcquisitionSource = "direct",
+            AcquisitionSource = acquisitionSource,
             ReferredByCustomerId = null,
             ContactStatus = "active",
             NoteSummary = null,

@@ -17,6 +17,7 @@ const Gift = mkIcon("M20 12v10H4V12M2 7h20v5H2zM12 22V7m0 0H7.5a2.5 2.5 0 1 1 0-
 const LogOut = mkIcon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9");
 const ShieldAlert = mkIcon("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1ZM12 8v4m0 4h.01");
 const Trash2 = mkIcon("M3 6h18M8 6V4h8v2m1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6h10ZM10 11v6M14 11v6");
+import { PanelSkeleton } from "@/components/ui/skeleton";
 import {
   StoreApiError,
   storeApi,
@@ -65,6 +66,9 @@ type AccountSection = "addresses" | "orders" | "provinces" | "privacy" | "referr
 
 export type AccountTab = "profile" | "addresses" | "orders" | "referral" | "privacy" | "security";
 
+const ORDERS_PAGE_SIZE = 20;
+const COPIED_MESSAGE = "Đã sao chép mã";
+
 export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?: AccountTab }) {
   const { refreshCartCount } = useStoreCart();
   const [loading, setLoading] = useState(true);
@@ -72,9 +76,13 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   const [tab, setTab] = useState<AccountTab>(initialTab);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [failedSections, setFailedSections] = useState<ReadonlySet<AccountSection>>(new Set());
   const [reloadKey, setReloadKey] = useState(0);
+
+  // One write at a time: a second press on a slow network must not send it twice.
+  const [saving, setSaving] = useState<"profile" | "address" | "delete-address" | "password" | null>(null);
 
   // Profile form
   const [fullName, setFullName] = useState("");
@@ -95,6 +103,9 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
   // Orders
   const [orders, setOrders] = useState<AccountOrderSummaryView[]>([]);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersTotal, setOrdersTotal] = useState(0);
+  const [loadingOlderOrders, setLoadingOlderOrders] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<AccountOrderDetailView | null>(null);
   const [cancelCode, setCancelCode] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -131,7 +142,12 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           } while (writes !== addressWritesRef.current);
           setAddresses(list);
         }
-        else if (section === "orders") setOrders((await storeApi.getAccountOrders(1, 20)).items);
+        else if (section === "orders") {
+          const first = await storeApi.getAccountOrders(1, ORDERS_PAGE_SIZE);
+          setOrders(first.items);
+          setOrdersPage(1);
+          setOrdersTotal(Number(first.totalItems));
+        }
         else if (section === "provinces") setProvinces((await storeApi.getProvinces()).items);
         else if (section === "referral") setReferral(await storeApi.getAccountReferral());
         else {
@@ -190,10 +206,18 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     setReloadKey((n) => n + 1);
   }
 
+  // The buttons sit far below the message on a phone. Copying a code already says so on its own button.
+  useEffect(() => {
+    if (errorMessage || (statusMessage && !statusMessage.startsWith(COPIED_MESSAGE))) {
+      messagesRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [statusMessage, errorMessage]);
+
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("profile");
     try {
       const updated = await storeApi.patchAccountProfile(
         profile?.profileLocked ? null : fullName.trim(),
@@ -203,6 +227,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đã cập nhật thông tin hồ sơ.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể cập nhật hồ sơ.");
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -237,6 +263,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("address");
     try {
       const created = await storeApi.createAccountAddress({
         label: addrLabel.trim() || null,
@@ -256,12 +283,15 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đã thêm địa chỉ mới vào sổ địa chỉ.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể thêm địa chỉ.");
+    } finally {
+      setSaving(null);
     }
   }
 
   async function handleDeleteAddress(id: string) {
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("delete-address");
     try {
       await storeApi.deleteAccountAddress(id);
       addressWritesRef.current += 1;
@@ -269,6 +299,24 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đã xóa địa chỉ.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể xóa địa chỉ.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function handleLoadOlderOrders() {
+    setErrorMessage(null);
+    setLoadingOlderOrders(true);
+    try {
+      const next = await storeApi.getAccountOrders(ordersPage + 1, ORDERS_PAGE_SIZE);
+      // An order placed meanwhile moves the pages by one, so an order already shown can come again.
+      setOrders((prev) => [...prev, ...next.items.filter((o) => !prev.some((p) => p.orderCode === o.orderCode))]);
+      setOrdersPage(ordersPage + 1);
+      setOrdersTotal(Number(next.totalItems));
+    } catch (err) {
+      setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể tải thêm đơn cũ. Vui lòng thử lại.");
+    } finally {
+      setLoadingOlderOrders(false);
     }
   }
 
@@ -333,6 +381,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
     event.preventDefault();
     setStatusMessage(null);
     setErrorMessage(null);
+    setSaving("password");
     try {
       await storeApi.changePassword(currentPassword, newPassword);
       setCurrentPassword("");
@@ -340,6 +389,8 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
       setStatusMessage("Đổi mật khẩu thành công. Các phiên đăng nhập cũ đã bị thu hồi.");
     } catch (err) {
       setErrorMessage(err instanceof StoreApiError ? err.message : "Không thể đổi mật khẩu.");
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -349,7 +400,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         await navigator.clipboard.writeText(code);
       }
       setCopiedCode(code);
-      setStatusMessage(`Đã sao chép mã ${code}.`);
+      setStatusMessage(`${COPIED_MESSAGE} ${code}.`);
       setTimeout(() => {
         setCopiedCode((prev) => (prev === code ? null : prev));
       }, 2000);
@@ -375,11 +426,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
   }
 
   if (loading) {
-    return (
-      <div className="rounded-none border border-[#EAEAEA] bg-white p-8 text-center text-sm text-[#474747]">
-        Đang tải thông tin tài khoản...
-      </div>
-    );
+    return <PanelSkeleton label="Đang tải thông tin tài khoản..." />;
   }
 
   if (loadError) {
@@ -439,6 +486,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
         </div>
       ) : null}
 
+      <div ref={messagesRef} className="scroll-mt-28 space-y-6 empty:hidden" data-testid="account-messages">
       {statusMessage ? (
         <div role="status" className="rounded-[2px] border border-[var(--ok-fg)]/30 bg-[var(--ok-bg)] p-4 text-sm text-[var(--ok-fg)]">
           {statusMessage}
@@ -449,13 +497,14 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           {errorMessage}
         </div>
       ) : null}
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-none border border-[#EAEAEA] bg-white p-4">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Mục tài khoản">
           {(
             [
               ["profile", "Hồ sơ"],
-              ["orders", failedSections.has("orders") ? "Đơn hàng" : `Đơn hàng (${orders.length})`],
+              ["orders", failedSections.has("orders") ? "Đơn hàng" : `Đơn hàng (${ordersTotal})`],
               ["addresses", failedSections.has("addresses") ? "Sổ địa chỉ" : `Sổ địa chỉ (${addresses.length})`],
               ["referral", "Giới thiệu bạn bè"],
               ["privacy", "Quyền riêng tư & Nhận tin"],
@@ -518,6 +567,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="profile-fullname"
+                  autoComplete="name"
                   type="text"
                   required
                   value={fullName}
@@ -538,6 +588,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               </label>
               <input
                 id="profile-email"
+                autoComplete="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -564,9 +615,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
 
           <button
             type="submit"
-            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+            disabled={saving !== null}
+            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
           >
-            Lưu thay đổi
+            {saving === "profile" ? "Đang lưu..." : "Lưu thay đổi"}
           </button>
         </form>
       ) : null}
@@ -607,9 +659,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                   </div>
                   <button
                     type="button"
+                    disabled={saving !== null}
                     onClick={() => handleDeleteAddress(addr.id)}
                     aria-label={`Xóa địa chỉ ${addr.addressLine}`}
-                    className="shrink-0 rounded-[2px] border border-[#CCCCCC] bg-white p-1.5 text-[#474747] transition-colors hover:border-[var(--bad-fg)] hover:text-[var(--bad-fg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+                    className="shrink-0 rounded-[2px] border border-[#CCCCCC] bg-white p-1.5 text-[#474747] transition-colors hover:border-[var(--bad-fg)] hover:text-[var(--bad-fg)] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-50"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -642,6 +695,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="addr-receiver"
+                  autoComplete="name"
                   type="text"
                   required
                   value={addrReceiver}
@@ -655,6 +709,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="addr-phone"
+                  autoComplete="tel"
                   type="tel"
                   required
                   value={addrPhone}
@@ -715,6 +770,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
                 </label>
                 <input
                   id="addr-line"
+                  autoComplete="address-line1"
                   type="text"
                   required
                   value={addrLine}
@@ -734,9 +790,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </label>
             <button
               type="submit"
-              className="rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+              disabled={saving !== null}
+              className="rounded-[2px] bg-[#3B1F11] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
             >
-              Lưu địa chỉ
+              {saving === "address" ? "Đang lưu..." : "Lưu địa chỉ"}
             </button>
           </form>
         </div>
@@ -787,6 +844,17 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
               ))}
             </div>
           )}
+          {!failedSections.has("orders") && ordersPage * ORDERS_PAGE_SIZE < ordersTotal ? (
+            <button
+              type="button"
+              disabled={loadingOlderOrders}
+              onClick={() => void handleLoadOlderOrders()}
+              data-testid="account-orders-more"
+              className="rounded-[2px] border border-[#3B1F11] bg-white px-4 py-2 text-sm font-semibold text-[#3B1F11] transition-colors hover:bg-[#3B1F11] hover:text-white focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
+            >
+              {loadingOlderOrders ? "Đang tải..." : "Xem thêm đơn cũ"}
+            </button>
+          ) : null}
 
           {selectedOrder ? (
             <section className="space-y-4 rounded-none border border-[#3B1F11]/40 bg-white p-6">
@@ -1234,6 +1302,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </label>
             <input
               id="sec-current-pw"
+              autoComplete="current-password"
               type="password"
               required
               value={currentPassword}
@@ -1247,6 +1316,7 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
             </label>
             <input
               id="sec-new-pw"
+              autoComplete="new-password"
               type="password"
               required
               minLength={8}
@@ -1257,9 +1327,10 @@ export function AccountDashboardClient({ initialTab = "profile" }: { initialTab?
           </div>
           <button
             type="submit"
-            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)]"
+            disabled={saving !== null}
+            className="rounded-[2px] bg-[#3B1F11] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-[var(--tea-btn)] disabled:opacity-60"
           >
-            Cập nhật mật khẩu
+            {saving === "password" ? "Đang lưu..." : "Cập nhật mật khẩu"}
           </button>
         </form>
       ) : null}

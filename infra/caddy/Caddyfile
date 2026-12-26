@@ -1,6 +1,20 @@
 {
 	admin off
 	import /etc/caddy/servers.caddy
+
+	# NFR-04. Caddy logs the whole request when an upstream fails. Search terms can hold a phone number,
+	# and the query or path can hold a password reset, email or review token that still works.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri regexp "(?i)(/danh-gia/|/reviews/request/)[^?]+|\?.*" "$1***"
+				request>remote_ip ip_mask 24 48
+				request>client_ip ip_mask 24 48
+			}
+		}
+	}
 }
 
 (security) {
@@ -13,8 +27,16 @@
 	encode zstd gzip
 }
 
+# A release replaces the containers in place. Wait for the new one instead of answering 502. A
+# failed connection is tried again for every method, a lost answer only for GET, so no order is sent twice.
+(wait_for_release) {
+	lb_try_duration 30s
+	lb_try_interval 250ms
+}
+
 (api) {
 	reverse_proxy api:8080 {
+		import wait_for_release
 		header_up X-Forwarded-For {client_ip}
 		header_up -X-Store-Internal-Secret
 	}
@@ -38,6 +60,7 @@ https://{$TP_SHOP_HOST} {
 		}
 		handle {
 			reverse_proxy store:3000 {
+				import wait_for_release
 				header_up X-Forwarded-For {client_ip}
 				header_up -X-Store-Internal-Secret
 			}
@@ -58,9 +81,11 @@ https://{$TP_ADMIN_HOST} {
 	header {
 		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
 		X-Frame-Options "DENY"
-		Cache-Control "no-store"
 		X-Robots-Tag "noindex, nofollow"
 	}
+	# The admin app marks its hashed files as cacheable. Everything else must never be stored.
+	@adminNotStatic not path /_next/static/*
+	header @adminNotStatic Cache-Control "no-store"
 	@adminApi path_regexp (?i)^/api/v1/admin(/|$)
 	route {
 		handle @adminApi {
@@ -70,7 +95,9 @@ https://{$TP_ADMIN_HOST} {
 			respond 404
 		}
 		handle {
-			reverse_proxy admin:3001
+			reverse_proxy admin:3001 {
+				import wait_for_release
+			}
 		}
 	}
 }

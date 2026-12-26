@@ -186,7 +186,7 @@ export function AnalyticsConsentProvider({
       {hydrated && consentState === "unknown" && !prefsOpen ? (
         <aside role="region" aria-labelledby="tp-cookie-banner-title" data-testid="cookie-consent-banner" className="th-cookie-banner">
           {bannerBody}
-          <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+          <div className="mt-2.5 flex gap-2.5 sm:mt-4">
             <button type="button" onClick={() => setDecision("denied")} data-testid="cookie-banner-reject" className="th-cookie-btn th-cookie-btn-reject">Từ chối</button>
             <button type="button" onClick={() => setDecision("granted")} data-testid="cookie-banner-accept" className="th-cookie-btn th-cookie-btn-accept">Đồng ý</button>
           </div>

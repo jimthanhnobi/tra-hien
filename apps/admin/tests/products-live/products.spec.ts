@@ -90,7 +90,7 @@ test("real P1-12 PG17, Production IAM and trusted HTTPS, product/attributes/vari
   await page.goto(`${route}/new`);
   await page.getByLabel("Loại sản phẩm", { exact: true }).selectOption(type.data.id);
   await page.getByLabel("Tên sản phẩm").fill(`Ấm kiểm ${suffix}`);
-  await button(page, "Tạo bản nháp").click();
+  await button(page, "Tạo sản phẩm").click();
   await expect(page).toHaveURL(/\/catalog\/products\/[0-9a-f-]{36}$/);
   const productId = new URL(page.url()).pathname.split("/").at(-1)!;
   const productPath = `products/${productId}`;
@@ -145,7 +145,7 @@ test("real P1-12 PG17, Production IAM and trusted HTTPS, product/attributes/vari
   expect((await api(page, productPath)).data).toMatchObject({ rowVersion: persisted.rowVersion, media: [] });
 
   const publishResponse = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith(`${productPath}/publish`));
-  await button(page, "Công khai").click();
+  await button(page, "Mở bán").click();
   expect((await publishResponse).status()).toBe(422);
   const publishErrors = page.getByRole("alert").filter({ hasText: /Sản phẩm chưa đủ điều kiện/ });
   await expect(publishErrors).toContainText("Thiếu ảnh bìa có ALT hợp lệ");

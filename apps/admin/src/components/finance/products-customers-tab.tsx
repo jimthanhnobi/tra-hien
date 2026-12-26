@@ -21,6 +21,7 @@ import {
   type FinancePeriod,
   type FinancePermissions
 } from "../../lib/finance-utils";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Alert,
   Badge,
@@ -62,7 +63,7 @@ const GROUP_BY_TABS: readonly SegmentedTabItem[] = [
 ] as const;
 
 const SORT_BY_OPTIONS: readonly SelectOption[] = [
-  { value: "revenue", label: "Doanh thu dòng (R1)" },
+  { value: "revenue", label: "Tiền bán hàng" },
   { value: "quantity", label: "Số lượng bán" },
   { value: "profit", label: "Lãi gộp cấp dòng" }
 ] as const;
@@ -124,6 +125,7 @@ export function ProductsCustomersTab({
       ),
     enabled: permissions.canViewCostReports,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
@@ -141,6 +143,7 @@ export function ProductsCustomersTab({
       ),
     enabled: permissions.canViewCostReports,
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });
@@ -150,6 +153,7 @@ export function ProductsCustomersTab({
     queryFn: ({ signal }) =>
       api.getCustomers({ from: period.from, to: period.to, includeBackfilled }, signal),
     enabled: permissions.canViewReadReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -212,7 +216,7 @@ export function ProductsCustomersTab({
       },
       {
         accessorKey: "lineNetRevenueVnd",
-        header: "DT dòng (R1)",
+        header: "Tiền bán hàng",
         meta: { align: "right", cellClassName: "tabular-nums whitespace-nowrap font-medium" },
         cell: ({ row }) => formatVnd(row.original.lineNetRevenueVnd)
       },
@@ -264,10 +268,10 @@ export function ProductsCustomersTab({
       items.push(
         {
           id: "copy-revenue",
-          label: "Sao chép DT dòng (R1)",
+          label: "Sao chép Tiền bán hàng",
           hint: formatVnd(row.lineNetRevenueVnd),
           copyValue: formatVnd(row.lineNetRevenueVnd),
-          copyLabel: "doanh thu dòng (R1)",
+          copyLabel: "tiền bán hàng",
           dividerBefore: true
         },
         {
@@ -424,11 +428,10 @@ export function ProductsCustomersTab({
       <section className="min-w-0 space-y-4" aria-labelledby="finance-products-heading">
         <div className="min-w-0">
           <h2 id="finance-products-heading" className="text-[16px] font-semibold text-[var(--fg)]">
-            Phân tích Sản phẩm / Loại / Chất liệu / Nghệ nhân (BR-FIN-07)
+            Phân tích Sản phẩm / Loại / Chất liệu / Nghệ nhân
           </h2>
           <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-            Phân bổ giảm giá đơn theo phương pháp Largest Remainder; tổng 4 chiều khớp 100% P&amp;L.R1
-            và P&amp;L.C1.
+            Giảm giá của đơn được chia theo tỷ lệ tiền từng món, nên tổng ở đây khớp với báo cáo Lãi / Lỗ.
           </p>
         </div>
 
@@ -436,7 +439,7 @@ export function ProductsCustomersTab({
           <PermissionGateNotice
             title="Báo cáo Sản phẩm yêu cầu quyền xem giá vốn"
             requiredPermissions={["finance.read", "costs.read"]}
-            detail="Báo cáo hiệu quả sản phẩm chứa giá vốn hàng bán (C1) và lãi gộp cấp dòng nên yêu cầu đồng thời finance.read và costs.read (GAP-P4-07)."
+            detail="Báo cáo này có giá vốn và lãi gộp nên cần cả quyền xem báo cáo tài chính và quyền xem giá vốn."
           />
         ) : (
           <div className="min-w-0 space-y-4">
@@ -446,7 +449,7 @@ export function ProductsCustomersTab({
               <>
                 <Alert tone="info">
                   {products.metricDefinitionNote ||
-                    "Lãi gộp cấp dòng = Doanh thu dòng (R1) − Giá vốn dòng (C1), chưa trừ phí ship, hoàn tiền, hàng trả kho và chi phí khác."}
+                    "Lãi gộp = tiền bán hàng − giá vốn, chưa trừ phí ship, hoàn tiền, hàng trả kho và chi phí khác."}
                 </Alert>
                 <div
                   className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -457,7 +460,7 @@ export function ProductsCustomersTab({
                     value={formatCount(products.totals.quantitySold)}
                   />
                   <FinanceKpiCard
-                    label="Tổng doanh thu dòng (R1)"
+                    label="Tổng tiền bán hàng"
                     value={formatVnd(products.totals.lineNetRevenueVnd)}
                   />
                   <FinanceKpiCard
@@ -553,7 +556,7 @@ export function ProductsCustomersTab({
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[var(--muted)]">DT dòng (R1)</dt>
+                      <dt className="text-[var(--muted)]">Tiền bán hàng</dt>
                       <dd className="font-semibold tabular-nums text-[var(--fg)]">
                         {formatVnd(row.lineNetRevenueVnd)}
                       </dd>
@@ -589,11 +592,10 @@ export function ProductsCustomersTab({
       <section className="min-w-0 space-y-4" aria-labelledby="finance-slow-stock-heading">
         <div className="min-w-0">
           <h2 id="finance-slow-stock-heading" className="text-[16px] font-semibold text-[var(--fg)]">
-            Hàng tồn chậm (BR-FIN-07)
+            Hàng tồn chậm
           </h2>
           <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-            Lọc biến thể còn tồn (on_hand &gt; 0) không bán trong số ngày chọn, bao gồm cả biến thể
-            ngừng bán còn giam vốn.
+            Hàng còn trong kho nhưng không bán được trong số ngày đã chọn, tính cả hàng đã ngừng bán.
           </p>
         </div>
 
@@ -601,7 +603,7 @@ export function ProductsCustomersTab({
           <PermissionGateNotice
             title="Báo cáo Hàng tồn chậm yêu cầu quyền xem giá vốn"
             requiredPermissions={["finance.read", "costs.read"]}
-            detail="Báo cáo hàng tồn chậm hiển thị giá vốn bình quân và tổng giá trị tồn giam vốn nên yêu cầu finance.read và costs.read."
+            detail="Báo cáo này có giá vốn nên cần cả quyền xem báo cáo tài chính và quyền xem giá vốn."
           />
         ) : (
           <div className="min-w-0 space-y-4">
@@ -811,12 +813,11 @@ export function ProductsCustomersTab({
               id="finance-customers-heading"
               className="text-[16px] font-semibold text-[var(--fg)]"
             >
-              Phân tích Khách hàng (BR-FIN-06 · 0 PII)
+              Phân tích Khách hàng
             </h2>
             <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
               Kỳ {period.label} ({formatVietnamDate(period.from)} –{" "}
-              {formatVietnamDate(period.endInclusive)}). Chỉ yêu cầu quyền finance.read, không chứa
-              dữ liệu định danh cá nhân hay giá vốn.
+              {formatVietnamDate(period.endInclusive)}). Không có thông tin cá nhân của khách và không có giá vốn.
             </p>
           </div>
 
@@ -841,9 +842,9 @@ export function ProductsCustomersTab({
 
         {!permissions.canViewReadReports ? (
           <PermissionGateNotice
-            title="Báo cáo Khách hàng yêu cầu quyền finance.read"
+            title="Báo cáo Khách hàng yêu cầu quyền xem báo cáo tài chính"
             requiredPermissions={["finance.read"]}
-            detail="Tài khoản hiện tại không có quyền finance.read."
+            detail="Tài khoản này chưa có quyền xem báo cáo tài chính."
           />
         ) : customersQuery.isPending && !customers ? (
           <FinanceSectionSkeleton kpiCount={4} rows={2} label="Đang tải phân tích khách hàng…" />

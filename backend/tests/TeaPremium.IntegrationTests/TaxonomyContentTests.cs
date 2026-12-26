@@ -36,6 +36,12 @@ public sealed class TaxonomyContentTests
         Assert.Contains("noopener nofollow", result.Html, StringComparison.Ordinal); Assert.Contains("media.example.invalid", result.Html, StringComparison.Ordinal);
     }
     [Fact]
+    public void BrCnt02OnlyExternalLinksAreMarkedNofollow()
+    {
+        Assert.Equal("<a href=\"/san-pham/am-tay-thi\">ấm</a>", Content().Sanitize(null, "<a href='/san-pham/am-tay-thi' rel='nofollow'>ấm</a>").Html);
+        Assert.Equal("<a href=\"https://example.invalid/\" rel=\"noopener nofollow\">ngoài</a>", Content().Sanitize(null, "<a href='https://example.invalid/'>ngoài</a>").Html);
+    }
+    [Fact]
     public void BrCnt02TiptapSourceIsRenderedOnServerAndUntrustedHtmlCannotOverrideIt()
     {
         var json = JsonSerializer.Serialize(new { type = "doc", content = new[] { new { type = "paragraph", content = new[] { new { type = "text", text = "A & B" } } } } });

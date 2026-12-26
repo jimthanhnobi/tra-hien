@@ -11,6 +11,7 @@ import type {
   ReceiptSummary,
   ReceiptView,
   StockRow,
+  StockSummary,
   StocktakeSummary,
   StocktakeView
 } from "../../src/lib/inventory-api";
@@ -313,7 +314,15 @@ async function setupFixture(
     if (method !== "GET" && (headers["content-type"] ?? "").includes("application/json")) {
       try { body = req.postDataJSON() as Record<string, unknown>; } catch { body = null; }
     }
-    const fulfill = (json: unknown, status = 200) => route.fulfill({ status, json });
+    // Like the server, every receipt, stocktake and ledger line names its goods.
+    const named = <T extends object>(row: T, id: string) => {
+      const stock = stockRows.find(item => item.variantId === id);
+      return stock ? { ...row, sku: stock.sku, productName: stock.productName, variantName: stock.variantName } : row;
+    };
+    const fulfill = (json: unknown, status = 200) => {
+      const view = json as Partial<ReceiptView>;
+      return route.fulfill({ status, json: view.document && view.lines ? { ...view, lines: view.lines.map(line => named(line, line.variantId)) } : json });
+    };
     calls.push({ method, path, query: url.searchParams, headers, body });
 
     if (path === "auth/me") {
@@ -370,7 +379,7 @@ async function setupFixture(
       });
     }
 
-    if (path === "inventory" && method === "GET") {
+    if ((path === "inventory" || path === "inventory/summary") && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const status = url.searchParams.get("status") ?? "";
       const type = url.searchParams.get("type") ?? "";
@@ -380,6 +389,8 @@ async function setupFixture(
       const filtered = stockRows
         .filter(row => !q || `${row.sku} ${row.productName} ${row.variantName ?? ""}`.toLowerCase().includes(q))
         .filter(row => !type || row.productTypeId === type)
+        .filter(row => !url.searchParams.has("productId") || row.productId === url.searchParams.get("productId"))
+        .filter(row => !url.searchParams.has("variantId") || row.variantId === url.searchParams.get("variantId"))
         .filter(row => {
           if (!status) return true;
           if (status === "in") return row.availability === "in_stock";
@@ -409,6 +420,25 @@ async function setupFixture(
           return out;
         });
 
+      if (path === "inventory/summary") {
+        expect(canWrite).toBe(true);
+        const stocked = filtered.filter(row => Number(row.onHand) > 0);
+        const sum = (value: (row: StockRow) => number) => stocked.reduce((total, row) => total + value(row), 0);
+        const summary: StockSummary = {
+          stockedVariantCount: stocked.length,
+          onHand: sum(row => Number(row.onHand)),
+          reserved: sum(row => Number(row.reserved)),
+          available: sum(row => Number(row.available)),
+          ...(canReadCosts ? {
+            costValueVnd: sum(row => Number(row.onHand) * Number(row.avgCostVnd ?? 0)),
+            missingCostVariantCount: stocked.filter(row => row.avgCostVnd == null).length,
+            listValueVnd: sum(row => Number(row.onHand) * 1_000_000),
+            missingPriceVariantCount: 0
+          } : {})
+        };
+        return fulfill(summary);
+      }
+
       return fulfill({
         items: filtered.slice((pageNum - 1) * pageSize, pageNum * pageSize),
         page: pageNum,
@@ -431,7 +461,7 @@ async function setupFixture(
       const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
       const filtered = list
         .filter(row => !mType || row.movementType === mType)
-        .map(row => canReadCosts ? row : { ...row, unitCostVnd: undefined });
+        .map(row => named(canReadCosts ? row : { ...row, unitCostVnd: undefined }, vid));
       return fulfill({
         items: filtered.slice((pageNum - 1) * pageSize, pageNum * pageSize),
         page: pageNum,
@@ -698,6 +728,7 @@ test("P1-13-B01 inventory.read-only staff sees binary availability only and fire
   const forbiddenPaths = fx.calls.filter(c =>
     c.path === "product-types"
     || c.path === "inventory/alerts"
+    || c.path === "inventory/summary"
     || c.path.includes("/movements")
     || c.path.startsWith("receipts")
     || c.path.startsWith("stocktakes")
@@ -735,6 +766,36 @@ test("P1-13-B02 sales staff sees quantities and alerts without costs or approve 
   await expect(page.getByRole("heading", { name: "Bạn chưa có quyền truy cập" })).toBeVisible();
 });
 
+test("tổng hàng tồn theo bộ lọc, chỉ hiện tiền khi có quyền xem giá vốn", async ({ page }) => {
+  const rows = baseStockRows();
+  rows.push({ ...rows[1], variantId: uid(104), sku: "CH-MT-0004", onHand: 7, available: 7, avgCostVnd: null });
+  await setupFixture(page, { stockRows: rows });
+  await page.goto("/inventory");
+
+  const totals = page.getByRole("region", { name: "Tổng hàng tồn" });
+  await expect(totals.getByText("Tính cho toàn kho")).toBeVisible();
+  await expect(totals.getByText("14 cái", { exact: true })).toBeVisible();
+  await expect(totals.getByText("3 biến thể · đang giữ 1 · bán được 13")).toBeVisible();
+  await expect(totals.getByText("4.250.000 đ", { exact: true })).toBeVisible();
+  await expect(totals.getByText("14.000.000 đ", { exact: true })).toBeVisible();
+  await expect(totals.getByText("Chưa tính 1 biến thể có hàng nhưng chưa có giá vốn")).toBeVisible();
+  await expect(page.getByRole("row", { name: /AM-TD-0001/ }).getByText("Tổng 4.250.000 đ")).toBeVisible();
+
+  await selectCustomOption(page, "Loại sản phẩm", { value: typeCup });
+  await expect(totals.getByText("Tính theo bộ lọc đang chọn")).toBeVisible();
+  await expect(totals.getByText("9 cái", { exact: true })).toBeVisible();
+  await expect(totals.getByText("0 đ", { exact: true })).toBeVisible();
+});
+
+test("nhân viên không có quyền giá vốn chỉ thấy số lượng tồn", async ({ page }) => {
+  await setupFixture(page, { permissions: salesPerms, roles: ["sales"] });
+  await page.goto("/inventory");
+  const totals = page.getByRole("region", { name: "Tổng hàng tồn" });
+  await expect(totals.getByText("7 cái", { exact: true })).toBeVisible();
+  await expect(totals.getByText(/giá vốn|giá niêm yết|đ$/)).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Giá vốn BQ" })).toHaveCount(0);
+});
+
 test("P1-13-B03 stock list filters, pagination, and P1 alerts panel with dead outbox and mismatch", async ({ page }) => {
   const extraStock = Array.from({ length: 22 }, (_, i) => ({
     variantId: uid(800 + i),
@@ -754,7 +815,7 @@ test("P1-13-B03 stock list filters, pagination, and P1 alerts panel with dead ou
   await page.goto("/inventory");
 
   // Alerts panel verifies low stock, missing stock level mismatch, and deadAlertOutboxCount warning.
-  await expect(page.getByText(/Có 2 thông điệp cảnh báo kho trong hàng đợi gặp lỗi/)).toBeVisible();
+  await expect(page.getByText(/Có 2 cảnh báo kho chưa gửi được/)).toBeVisible();
   await expect(page.getByRole("table", { name: /lệch đối soát sổ kho/i }).getByText("Thiếu dòng tồn kho")).toBeVisible();
   await page.getByRole("button", { name: "Làm mới cảnh báo" }).click();
   expect(fx.calls.filter(c => c.path === "inventory/alerts").length).toBeGreaterThanOrEqual(2);
@@ -852,7 +913,7 @@ test("P1-13-B05 opening-import dry-run -> apply, file switch invalidation, commi
   const fx = await setupFixture(page);
   await page.goto("/inventory/opening-import");
   const fileInput = page.getByLabel("Tệp tồn đầu kỳ (.csv, .xlsx)");
-  const dryRunBtn = page.getByRole("button", { name: "Chạy thử (Dry-run)" });
+  const dryRunBtn = page.getByRole("button", { name: "Chạy thử", exact: true });
   const applyBtn = page.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" });
 
   const resultRegion = page.getByRole("region", { name: "Chi tiết từng dòng nhập tồn đầu kỳ" });
@@ -1498,7 +1559,7 @@ test("P1-13-B15 F1 VariantPicker resets selections/search on close and confirm w
   expect(patchCall!.body?.lines).toEqual([{ variantId: varC, quantity: 1, unitCostVnd: 120_000 }]);
 });
 
-test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to short variantId + working copy button beyond 500 variants", async ({ page }) => {
+test("P1-13-B16 F3 receipt, stocktake and ledger name their goods beyond 500 variants without reading the stock list", async ({ page }) => {
   const bigCatalog: StockRow[] = Array.from({ length: 600 }, (_, i) => ({
     variantId: uid(2000 + i + 1),
     productId: prodA,
@@ -1513,10 +1574,11 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
     lowStock: false,
     avgCostVnd: 100_000
   }));
-  const page2VarId = uid(2150); // index 149 -> page 2 (items 101..200)
-  const beyond500VarId = uid(2550); // index 549 -> page 6 (outside 5x100 hydration cap)
-  const earlyReceiptId = uid(481);
+  const beyond500VarId = uid(2550);
+  const unknownVarId = uid(3999); // not in the catalog: an answer without names
+  const receiptId = uid(481);
   const fallbackReceiptId = uid(482);
+  const countId = uid(483);
 
   await page.addInitScript(() => {
     (window as unknown as { __copiedTexts?: string[] }).__copiedTexts = [];
@@ -1533,9 +1595,9 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
   const fx = await setupFixture(page, {
     stockRows: bigCatalog,
     receipts: {
-      [earlyReceiptId]: {
+      [receiptId]: {
         document: {
-          id: earlyReceiptId,
+          id: receiptId,
           code: "PN-261123-81",
           status: "draft",
           supplierName: "Xưởng thử trang 2",
@@ -1547,7 +1609,7 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
           postedBy: null,
           rowVersion: "early-v1"
         },
-        lines: [{ variantId: page2VarId, quantity: 2, unitCostVnd: 100_000 }]
+        lines: [{ variantId: beyond500VarId, quantity: 2, unitCostVnd: 100_000 }]
       },
       [fallbackReceiptId]: {
         document: {
@@ -1563,33 +1625,97 @@ test("P1-13-B16 F3 direct-URL hydration stops early on page 2 and falls back to 
           postedBy: null,
           rowVersion: "fb-v1"
         },
-        lines: [{ variantId: beyond500VarId, quantity: 1, unitCostVnd: 100_000 }]
+        lines: [{ variantId: unknownVarId, quantity: 1, unitCostVnd: 100_000 }]
       }
-    }
+    },
+    stocktakes: {
+      [countId]: {
+        document: { id: countId, code: "KK-261123-83", status: "counting", note: null, createdAt: stamp, createdBy: actorId, submittedAt: null, approvedAt: null, approvedBy: null, rowVersion: "count-v1" },
+        lines: [{ variantId: beyond500VarId, countedQty: 5, systemQtyAtCount: 5, countedAt: stamp, countedBy: actorId }]
+      }
+    },
+    movements: { [beyond500VarId]: [] }
   });
 
-  // 1) Direct URL with variant on page 2 stops early after 2 pages (not 5) and renders real SKU.
-  await page.goto(`/inventory/receipts/${earlyReceiptId}`);
-  await expect(page.getByText("SKU-CAT-0150")).toBeVisible();
-  const earlyHydrateCalls = fx.calls.filter(c => c.method === "GET" && c.path === "inventory");
-  expect(earlyHydrateCalls).toHaveLength(2);
-  expect(earlyHydrateCalls.map(c => c.query.get("page"))).toEqual(["1", "2"]);
+  const stockCalls = () => fx.calls.filter(c => c.method === "GET" && c.path === "inventory");
+  for (const url of [`/inventory/receipts/${receiptId}`, `/inventory/stocktakes/${countId}`]) {
+    await page.goto(url);
+    await expect(page.getByText("SKU-CAT-0550").first()).toBeVisible();
+    await expect(page.getByText("Sản phẩm kho 550").first()).toBeVisible();
+  }
+  expect(stockCalls()).toHaveLength(0);
 
-  // 2) Direct URL with variant beyond 500 caps at 5 pages, shows short UUID (no fabricated SKU), and Copy works.
-  const callsBeforeFallback = fx.calls.filter(c => c.method === "GET" && c.path === "inventory").length;
+  // An empty ledger has no row to name the goods, so it asks for that one variant.
+  await page.goto(`/inventory/${beyond500VarId}/movements`);
+  await expect(page.getByText("SKU-CAT-0550").first()).toBeVisible();
+  expect(stockCalls().map(c => c.query.get("variantId"))).toEqual([beyond500VarId]);
+
+  // Without names from the server the short id stays readable and copyable.
   await page.goto(`/inventory/receipts/${fallbackReceiptId}`);
-  const shortId = `${beyond500VarId.slice(0, 8)}…${beyond500VarId.slice(-4)}`;
+  const shortId = `${unknownVarId.slice(0, 8)}…${unknownVarId.slice(-4)}`;
   const copyBtn = page.getByRole("button", { name: `Sao chép mã biến thể ${shortId}` });
-  await expect(copyBtn).toBeVisible();
-  await expect(copyBtn).toContainText(shortId);
-  await expect(page.getByText("SKU-CAT-0550")).toHaveCount(0);
-
-  await expect.poll(() => fx.calls.filter(c => c.method === "GET" && c.path === "inventory").length - callsBeforeFallback).toBe(5);
   await copyBtn.click();
   await expect(copyBtn).toHaveAttribute("data-copied", "true");
   await expect(page.getByText("Đã sao chép mã biến thể", { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts);
-  expect(copied).toEqual([beyond500VarId]);
+  expect(copied).toEqual([unknownVarId]);
+});
+
+const summary = { note: null, createdAt: stamp, createdBy: actorId };
+function manyGoods(): StockRow[] {
+  return Array.from({ length: 502 }, (_, i) => ({
+    variantId: uid(5000 + i), productId: prodA, productTypeId: typeTeapot, sku: `SKU-MAX-${String(i).padStart(4, "0")}`,
+    productName: `Ấm số ${i}`, variantName: null, availability: "in_stock", onHand: 1, reserved: 0, available: 1, lowStock: false, avgCostVnd: 1000
+  }));
+}
+
+test("a receipt tells how many of its 500 lines are left and stops at the limit", async ({ page }) => {
+  const goods = manyGoods();
+  const nearlyFullId = uid(484);
+  await setupFixture(page, {
+    stockRows: goods,
+    receipts: { [nearlyFullId]: {
+      document: { ...summary, id: nearlyFullId, code: "PN-261123-84", status: "draft", supplierName: null, receivedAt: null, postedAt: null, postedBy: null, rowVersion: "max-v1" },
+      lines: goods.slice(2, 501).map(row => ({ variantId: row.variantId, quantity: 1, unitCostVnd: 1000 }))
+    } }
+  });
+  await page.goto(`/inventory/receipts/${nearlyFullId}`);
+  await expect(page.getByText("Đã dùng 499/500 dòng")).toBeVisible();
+  await expect(page.getByText(/chỉ còn thêm được 1 dòng/)).toBeVisible();
+  await page.getByRole("button", { name: "Thêm biến thể" }).click();
+  const picker = getModal(page, "Thêm biến thể vào phiếu nhập");
+  await picker.getByRole("checkbox", { name: /SKU-MAX-0000/ }).check();
+  await expect(picker.getByText(/Đã chọn đủ 1 dòng còn trống/)).toBeVisible();
+  await expect(picker.getByRole("checkbox", { name: /SKU-MAX-0001/ })).toBeDisabled();
+  await picker.getByRole("button", { name: "Thêm 1 biến thể" }).click();
+  await expect(page.getByText(/Phiếu nhập đã đủ 500 dòng/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thêm biến thể" })).toBeDisabled();
+});
+
+test("a full stocktake refuses new goods with the reason and still recounts its own lines", async ({ page }) => {
+  const goods = manyGoods();
+  const fullCountId = uid(485);
+  const fx = await setupFixture(page, {
+    stockRows: goods,
+    stocktakes: { [fullCountId]: {
+      document: { ...summary, id: fullCountId, code: "KK-261123-85", status: "counting", submittedAt: null, approvedAt: null, approvedBy: null, rowVersion: "max-c1" },
+      lines: goods.slice(2).map(row => ({ variantId: row.variantId, countedQty: 1, systemQtyAtCount: 1, countedAt: stamp, countedBy: actorId }))
+    } }
+  });
+  await page.goto(`/inventory/stocktakes/${fullCountId}`);
+  await expect(page.getByText(/Phiên kiểm kê đã đủ 500 dòng/)).toBeVisible();
+  const count = async (sku: string) => {
+    await page.getByRole("button", { name: /^(Chọn|Đổi) biến thể$/ }).click();
+    await getModal(page, "Chọn biến thể kiểm kê").getByRole("listitem").filter({ hasText: sku }).getByRole("button", { name: "Chọn", exact: true }).click();
+    await page.getByLabel(/Số đếm thực tế/).fill("2");
+    await page.getByRole("button", { name: "Lưu số đếm" }).click();
+  };
+  await count("SKU-MAX-0000");
+  await expect(page.getByText(/Phiên kiểm kê đã đủ 500 dòng/)).toHaveCount(2);
+  expect(fx.calls.filter(c => c.method === "PUT")).toHaveLength(0);
+  // A line that is already there can still be counted again.
+  await count("SKU-MAX-0002");
+  await expect.poll(() => fx.calls.filter(c => c.method === "PUT").length).toBe(1);
 });
 
 const postedMovementId = uid(611);
@@ -1737,4 +1863,41 @@ test("nhân viên thiếu quyền không thấy nút sửa giá vốn; hộp tho
   const overflow = await dialog.evaluate(root => [...root.querySelectorAll("*")].filter(el => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map(el => el.className));
   expect(overflow).toEqual([]);
   await phone.close();
+});
+
+test("stock opened from one product shows that product only, and the whole stock on request", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto(`/inventory?productId=${prodA}`);
+  await expect(page.getByRole("status").filter({ hasText: /Đang xem tồn kho của: / })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /AM-TD-0001/ }).first()).toBeVisible();
+  await expect(page.getByRole("table", { name: "Danh sách tồn kho theo biến thể" }).getByRole("cell", { name: /CH-MT-0002/ })).toHaveCount(0);
+  // The totals cannot be narrowed to one product, so they are not shown beside it.
+  await expect(page.getByRole("heading", { name: "Tổng hàng tồn" })).toHaveCount(0);
+  expect(fx.calls.filter(c => c.path === "inventory" && c.query.get("pageSize") === "20").every(c => c.query.get("productId") === prodA)).toBe(true);
+  await page.getByRole("button", { name: "Xem cả kho" }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+  await expect(page.getByRole("table", { name: "Danh sách tồn kho theo biến thể" }).getByRole("cell", { name: /CH-MT-0002/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tổng hàng tồn" })).toBeVisible();
+});
+
+test("an opening import that lost its answer points to the stock ledger instead of calling it a failure", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto("/inventory/opening-import");
+  await page.getByLabel("Tệp tồn đầu kỳ (.csv, .xlsx)").setInputFiles({ name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("sku,quantity,unit_cost_vnd\nAM-TD-0001,5,100000\n") });
+  await page.getByRole("button", { name: "Chạy thử", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" })).toBeEnabled();
+  const apply = async () => {
+    await page.getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Áp dụng nhập tồn đầu kỳ" }).click();
+  };
+  fx.setOpeningNext(() => ({ status: 502, json: {} }));
+  await apply();
+  await expect(page.getByText("Chưa rõ kết quả", { exact: true })).toBeVisible();
+  fx.setOpeningNext(() => ({
+    status: 200,
+    json: { dryRun: false, committed: false, validRows: 0, invalidRows: 1, rows: [{ row: 2, sku: "AM-TD-0001", variantId: varA, errors: [{ column: "sku", code: "opening_already_recorded", message: "Đã có biến động kho" }] }] }
+  }));
+  await apply();
+  await expect(page.getByRole("alert").filter({ hasText: "Có thể lần trước đã ghi xong" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Chưa thể ghi tồn đầu kỳ" })).toHaveCount(0);
 });

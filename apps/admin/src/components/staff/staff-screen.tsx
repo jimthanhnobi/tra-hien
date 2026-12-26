@@ -21,6 +21,7 @@ import {
   staffRootKey,
   type StaffView
 } from "../../lib/staff-api";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import { StatusPage } from "../shell/status-page";
 import {
@@ -128,7 +129,7 @@ const StaffHeader = memo(function StaffHeader({
 
 const StaffSecurityNotice = memo(function StaffSecurityNotice() {
   return (
-    <Alert tone="info" title="Lưu ý bảo mật tài khoản (BR-IAM-07)">
+    <Alert tone="info" title="Lưu ý bảo mật tài khoản">
       <p>
         Hệ thống không hỗ trợ đặt lại xác thực hai lớp (TOTP) qua giao diện web; khi nhân viên
         mất thiết bị TOTP, cần xử lý khôi phục ngoại tuyến có kiểm soát theo quy trình vận hành.
@@ -176,6 +177,7 @@ function StaffWorkspace({ user }: { user: Auth["user"] }) {
     queryKey: staffListKey(page, pageSize),
     queryFn: ({ signal }) => api.list(page, pageSize, signal),
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false
   });

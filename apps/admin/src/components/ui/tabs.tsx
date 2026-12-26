@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import Link from "next/link";
 import { cn } from "../../lib/cn";
 
@@ -11,6 +11,18 @@ const DOT_TONE_CLASSES: Record<TabAlertTone, string> = {
   warn: "bg-[var(--warn)]",
   bad: "bg-[var(--bad)]"
 };
+
+/** On narrow screens the bar scrolls sideways, so bring the active tab into view without moving the page. */
+function useActiveTabInView(bar: RefObject<HTMLElement | null>, active: string | undefined) {
+  useEffect(() => {
+    const element = bar.current;
+    const tab = element?.querySelector<HTMLElement>("[aria-current], [aria-selected=true]");
+    if (!element || !tab || element.scrollWidth <= element.clientWidth) return;
+    const barBox = element.getBoundingClientRect();
+    const tabBox = tab.getBoundingClientRect();
+    element.scrollBy({ left: tabBox.left - barBox.left - (barBox.width - tabBox.width) / 2 });
+  }, [bar, active]);
+}
 
 export interface SegmentedTabItem {
   readonly value: string;
@@ -37,19 +49,9 @@ export function SegmentedTabs({
   className
 }: SegmentedTabsProps) {
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const listRef = useRef<HTMLElement | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  useActiveTabInView(barRef, value);
   const isLinkMode = items.some((item) => Boolean(item.href));
-
-  // On a narrow screen the strip scrolls sideways; keep the current tab in sight without moving the page.
-  useEffect(() => {
-    const list = listRef.current;
-    const current = list?.querySelector<HTMLElement>('[aria-current="page"], [aria-selected="true"]');
-    if (!list || !current) return;
-    const left = current.offsetLeft - list.offsetLeft;
-    if (left < list.scrollLeft) list.scrollLeft = left - 4;
-    else if (left + current.offsetWidth > list.scrollLeft + list.clientWidth)
-      list.scrollLeft = left + current.offsetWidth - list.clientWidth + 4;
-  }, [value]);
 
   const firstEnabledIndex = items.findIndex((item) => !item.disabled);
   const activeIndex = items.findIndex(
@@ -122,7 +124,7 @@ export function SegmentedTabs({
 
   const tabItemClass = (isActive: boolean, disabled?: boolean) =>
     cn(
-      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] px-3 text-[13px] whitespace-nowrap transition-colors",
+      "inline-flex h-8 max-md:h-10 shrink-0 items-center gap-1.5 rounded-[8px] px-3 text-[13px] whitespace-nowrap transition-colors",
       isActive
         ? "bg-[var(--bg)] font-medium text-[var(--fg)] shadow-[0_1px_2px_rgba(26,33,30,0.06)]"
         : "font-normal text-[var(--muted)] hover:text-[var(--fg)]",
@@ -132,7 +134,7 @@ export function SegmentedTabs({
   if (isLinkMode) {
     return (
       <nav
-        ref={listRef}
+        ref={barRef}
         aria-label={ariaLabel}
         className={cn(
           "inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[10px] bg-[var(--accent)] p-1",
@@ -175,8 +177,8 @@ export function SegmentedTabs({
 
   return (
     <div
-      ref={(el) => {
-        listRef.current = el;
+      ref={(element) => {
+        barRef.current = element;
       }}
       role="tablist"
       aria-label={ariaLabel}
@@ -234,8 +236,11 @@ export function SectionAnchorBar({
   ariaLabel = "Điều hướng nhanh các mục",
   className
 }: SectionAnchorBarProps) {
+  const barRef = useRef<HTMLElement | null>(null);
+  useActiveTabInView(barRef, activeId);
   return (
     <nav
+      ref={barRef}
       aria-label={ariaLabel}
       className={cn(
         "sticky top-[var(--topbar-height)] z-20 -mx-1 overflow-x-auto bg-[var(--canvas)]/95 px-1 py-2 backdrop-blur-[2px]",
@@ -252,7 +257,7 @@ export function SectionAnchorBar({
               aria-current={isActive ? "location" : undefined}
               onClick={() => onSelect(item.id)}
               className={cn(
-                "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] px-3 text-[13px] whitespace-nowrap transition-colors",
+                "inline-flex h-8 max-md:h-10 shrink-0 items-center gap-1.5 rounded-[8px] px-3 text-[13px] whitespace-nowrap transition-colors",
                 isActive
                   ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary-ink)]"
                   : "font-medium text-[var(--muted)] hover:bg-[var(--accent)] hover:text-[var(--fg)]"

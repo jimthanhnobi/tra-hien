@@ -63,7 +63,7 @@ public sealed class ProductPublicationTests(PlatformDatabaseFixture fixture) : I
         h.App.Configuration["SITE_INDEXABLE"] = "false"; Assert.False((await h.Get(p.Id)).Indexable);
         await using var db = h.App.OwnerContext(); var logs = await db.AuditLogs.Where(x => x.EntityId == p.Id).ToArrayAsync();
         Assert.Contains(logs, x => x.Changes.Contains("thin_description", StringComparison.Ordinal)); Assert.All(logs, x => Assert.DoesNotContain("private@example.test", x.Changes));
-        Assert.True(await db.OutboxMessages.CountAsync(x => x.Type == "StorefrontInvalidate") >= 6);
+        Assert.Equal(5, await db.OutboxMessages.CountAsync(x => x.Type == "StorefrontInvalidate")); // the publish and the four edits after it
     }
     [Fact]
     public async Task RenameArchiveRestoreAndReclaimFlattenTheSharedGraphAndKeepHistory()

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using TeaPremium.Application.Marketing;
 using TeaPremium.Application.Results;
 using TeaPremium.Application.UseCases;
 
@@ -155,7 +156,8 @@ public sealed record RegisterCustomerAccount(
     string FullName,
     string Password,
     string? Email,
-    string? GuestCartToken) : ICommand<AccountAuthOutcome>;
+    string? GuestCartToken,
+    AttributionCookies? Attribution = null) : ICommand<AccountAuthOutcome>;
 
 public sealed record LoginCustomerAccount(
     string Phone,
@@ -184,7 +186,8 @@ public sealed record CompleteGoogleProfile(
     GooglePendingProfilePayload Pending,
     string Phone,
     string FullName,
-    string? GuestCartToken) : ICommand<AccountAuthOutcome>;
+    string? GuestCartToken,
+    AttributionCookies? Attribution = null) : ICommand<AccountAuthOutcome>;
 
 public sealed record GetAccountProfile(Guid AccountId) : IQuery<AccountProfileView>;
 
@@ -274,6 +277,7 @@ public interface ICustomerAccountStore
         string passwordHash,
         string? normalizedEmail,
         string securityStamp,
+        string acquisitionSource,
         DateTime nowUtc,
         CancellationToken ct);
 
@@ -284,6 +288,7 @@ public interface ICustomerAccountStore
         string phoneE164,
         string fullName,
         string securityStamp,
+        string acquisitionSource,
         DateTime nowUtc,
         CancellationToken ct);
 

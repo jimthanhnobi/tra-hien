@@ -30,12 +30,17 @@ import {
   type SelectOption,
   type SummarySegment
 } from "../ui/index";
+import { keepListWarm } from "../../lib/query-cache";
 
 type Schema = components["schemas"];
 type SeoAuditReport = Schema["SeoAuditReport"];
 type SeoAuditIssue = Schema["SeoAuditIssue"];
 type NotFoundLogEntry = Schema["NotFoundLogEntry"];
 type NotFoundLogList = Schema["NotFoundLogList"];
+
+/** One page can have the same problem several times, for example near copies of two other products. */
+export const seoIssueKey = (item: Pick<SeoAuditIssue, "code" | "entityType" | "path" | "detail">) =>
+  `${item.code}-${item.entityType}-${item.path}-${item.detail}`;
 
 const numberFormat = new Intl.NumberFormat("vi-VN");
 
@@ -119,6 +124,7 @@ function SeoAuditTab() {
 
   const auditQuery = useQuery<SeoAuditReport>({
     queryKey: ["seo", "audit", level, type],
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
@@ -310,9 +316,7 @@ function SeoAuditTab() {
         value={auditedPages !== null ? `${numberFormat.format(auditedPages)} trang` : "0 trang"}
         note={
           report
-            ? `Lần chạy gần nhất: ${formatDateTime(report.ranAt)} · SITE_INDEXABLE: ${
-                report.siteIndexable ? "Bật (true)" : "Tắt (false)"
-              }`
+            ? `Lần chạy gần nhất: ${formatDateTime(report.ranAt)} · ${report.siteIndexable ? "Google được phép tìm thấy web" : "Web đang chặn Google"}`
             : undefined
         }
         segments={summarySegments}
@@ -337,7 +341,7 @@ function SeoAuditTab() {
         onRefresh={() => {
           void auditQuery.refetch();
         }}
-        getRowId={(item) => `${item.code}-${item.entityType}-${item.path}`}
+        getRowId={seoIssueKey}
         getRowContextMenu={getRowContextMenu}
         itemUnitLabel="vấn đề"
         emptyMessage="Không phát hiện lỗi hay cảnh báo SEO nào trong bộ lọc hiện tại."
@@ -455,6 +459,7 @@ function NotFoundLogsTab() {
 
   const listQuery = useQuery<NotFoundLogList>({
     queryKey: ["seo", "not-found", resolved, pagination],
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,

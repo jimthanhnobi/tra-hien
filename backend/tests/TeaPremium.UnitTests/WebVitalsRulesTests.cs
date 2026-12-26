@@ -11,6 +11,8 @@ public sealed class WebVitalsRulesTests
     [InlineData("/danh-muc/am-tu-sa", "category")]
     [InlineData("/danh-muc/am-tu-sa?trang=2", "category")]
     [InlineData("/bo-suu-tap/qua-tang-cao-cap", "category")]
+    [InlineData("/cua-hang", "category")]
+    [InlineData("/cua-hang?trang=2", "category")]
     [InlineData("/san-pham/am-van-lo-chu-ne", "product")]
     [InlineData("/SAN-PHAM/Am-Van-Lo-Chu-Ne/?bien-the=SKU-1#specs", "product")]
     [InlineData("/kien-thuc", "article")]

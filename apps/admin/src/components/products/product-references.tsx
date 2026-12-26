@@ -87,12 +87,13 @@ export function useTaxonomy(resource: Exclude<CatalogResource, "collections">) {
   });
 }
 
-export function useProductStockMap(enabled: boolean) {
+/** Stock of one product, asked by id: a variant code may differ from the product code. */
+export function useProductStockMap(enabled: boolean, productId: string) {
   const { api } = useAdmin();
   const inventory = useMemo(() => new InventoryApi(api), [api]);
 
   return useQuery({
-    queryKey: [...inventoryKey, "product-stock-map"],
+    queryKey: [...inventoryKey, "product-stock-map", productId],
     enabled,
     ...STOCK_MAP_CACHE,
     queryFn: async ({ signal }) => {
@@ -112,7 +113,7 @@ export function useProductStockMap(enabled: boolean) {
       for (let page = 1; page <= MAX_VARIANT_HYDRATE_PAGES; page++) {
         if (signal?.aborted) break;
         const batch = await inventory.listStock(
-          { page, pageSize: VARIANT_HYDRATE_PAGE_SIZE },
+          { page, pageSize: VARIANT_HYDRATE_PAGE_SIZE, productId },
           signal
         );
         for (const row of batch.items) {

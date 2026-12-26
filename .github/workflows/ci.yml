@@ -44,6 +44,9 @@ jobs:
           persist-credentials: false
       - name: Test fail-closed scope classifier
         run: python3 scripts/test-ci-fastpath.py
+      # Here rather than with the release scripts: documentation or a migration alone can break this gate too.
+      - name: Check the go-live repository gate
+        run: sh infra/release/check-golive-repo.sh
       - name: Classify changes and check docs if docs-only
         id: classify
         env:
@@ -292,6 +295,7 @@ jobs:
         run: |
           sh infra/release/test-deploy.sh
           sh infra/release/test-remote-release.sh
+          sh infra/release/test-caddy-log.sh
           # Backups and restores run as root on the server, so the same tests run once more as root.
           sudo sh infra/release/test-deploy.sh
           sudo sh infra/release/test-remote-release.sh

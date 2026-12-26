@@ -306,11 +306,11 @@ public sealed class OpenApiStoreContractTests
         {
             "id", "itemGroupId", "productSlug", "title", "description", "path", "imageLink",
             "additionalImageLinks", "priceVnd", "salePriceVnd", "salePriceStartsAt", "salePriceEndsAt",
-            "brand", "identifierExists", "googleProductCategory", "productType", "shippingFeeVnd",
+            "identifierExists", "googleProductCategory", "productType", "shippingFeeVnd",
             "weightG", "material", "size"
         })
             Assert.True(merchantItemProps.TryGetProperty(field, out _));
-        foreach (var forbidden in new[] { "avgCostVnd", "onHand", "reserved", "available", "lowStockThreshold", "costVnd", "soldOutAt" })
+        foreach (var forbidden in new[] { "brand", "avgCostVnd", "onHand", "reserved", "available", "lowStockThreshold", "costVnd", "soldOutAt" })
             Assert.False(merchantItemProps.TryGetProperty(forbidden, out _));
 
         // P3-16: Web Vitals ingestion contract (strict enums, additionalProperties=false, 204/400/413/415/429) & ProductImage width/height.

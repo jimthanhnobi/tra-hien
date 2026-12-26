@@ -548,10 +548,10 @@ export function ManualSendPanel({
               className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--fg)]"
             >
               <Send size={16} aria-hidden="true" className="shrink-0 text-[var(--primary)]" />
-              <span>Màn hình gửi tay chiến dịch (DEC-17) &amp; Danh sách người nhận</span>
+              <span>Màn hình gửi tay chiến dịch &amp; Danh sách người nhận</span>
             </h4>
             <p className="text-xs leading-relaxed text-[var(--muted)]">
-              Gửi tay an toàn 100% qua Zalo cá nhân (0 gửi tự động): sao chép tin nhắn đã ghép sẵn
+              Bạn tự gửi qua Zalo cá nhân, hệ thống không tự gửi: sao chép tin nhắn đã ghép sẵn
               biến{" "}
               <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px]">
                 &#123;ten&#125;
@@ -635,7 +635,7 @@ export function ManualSendPanel({
         emptyMessage={
           statusFilter
             ? "Không có người nhận nào khớp trạng thái đang lọc."
-            : "Chưa có người nhận nào. Hãy dùng bộ lọc Consent Gate ở trên để sinh danh sách người nhận."
+            : "Chưa có người nhận nào. Hãy dùng phần Chọn khách nhận tin ở trên để tạo danh sách."
         }
         getRowContextMenu={getRowContextMenu}
         toolbarFilters={

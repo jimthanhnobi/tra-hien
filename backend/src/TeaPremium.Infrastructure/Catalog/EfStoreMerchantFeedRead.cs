@@ -380,7 +380,6 @@ public sealed class EfStoreMerchantFeedRead(
                     SalePriceStartsAt: activePromo?.StartsAt,
                     SalePriceEndsAt: activePromo?.EndsAt,
                     Condition: "new",
-                    Brand: brandName,
                     IdentifierExists: false,
                     GoogleProductCategory: googleCategory,
                     ProductType: productTypePath,

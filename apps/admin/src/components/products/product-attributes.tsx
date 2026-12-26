@@ -19,7 +19,7 @@ import {
   ConfirmDialog,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   SectionCard,
   SectionCardBody,
@@ -66,6 +66,7 @@ export function DimensionFields({
 }) {
   return (
     <fieldset
+      aria-label={label}
       disabled={disabled}
       className="min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)]/60 p-3 disabled:opacity-75"
     >
@@ -536,7 +537,7 @@ export const ProductAttributesSection = memo(function ProductAttributesSection({
         )}
 
         {!definitionsReady && definitionsPending ? (
-          <InlineLoading label="Đang tải định nghĩa thuộc tính…" />
+          <PanelLoading label="Đang tải định nghĩa thuộc tính…" />
         ) : (
           definitionsReady && (
             <AttributeFields

@@ -26,13 +26,29 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         var attributes = await db.Set<AttributeDefinition>().AsNoTracking().Where(x => x.ProductTypeId == type).ToArrayAsync(ct);
         var ids = attributes.Select(x => x.Id).ToArray();
         var options = await db.Set<AttributeOption>().AsNoTracking().Where(x => ids.Contains(x.AttributeId)).Select(x => new TypedAttributeOption(x.Id, x.AttributeId, x.IsActive)).ToArrayAsync(ct);
-        var code = material is null ? null : await db.Set<Material>().Where(x => x.Id == material).Select(x => x.SkuCode).SingleOrDefaultAsync(ct);
-        return new(type, t.SkuPrefix, t.IsActive, code, attributes.Select(EfCatalogReference.View).ToArray(), options);
+        var clay = material is null ? null : await db.Set<Material>().Where(x => x.Id == material).Select(x => new { x.SkuCode, x.Name }).SingleOrDefaultAsync(ct);
+        return new(type, t.SkuPrefix, t.IsActive, clay?.SkuCode, attributes.Select(EfCatalogReference.View).ToArray(), options, t.Name, clay?.Name);
     }
-    public async Task<string> AllocateBaseAsync(ProductReference reference, bool hasMaterial, CancellationToken ct)
+    public async Task<string> AllocateBaseAsync(ProductReference reference, ProductData product, IReadOnlySet<string>? reservedSkus, CancellationToken ct)
     {
-        var number = await db.Database.SqlQueryRaw<long>("SELECT nextval('catalog.sku_number_seq') AS \"Value\"").SingleAsync(ct);
-        return reference.Prefix + "-" + (hasMaterial ? reference.MaterialCode : "XX") + "-" + number.ToString("D4", CultureInfo.InvariantCulture);
+        var stem = ProductSkuName.Stem(reference, product);
+        if (stem is null)
+        {
+            var number = await db.Database.SqlQueryRaw<long>("SELECT nextval('catalog.sku_number_seq') AS \"Value\"").SingleAsync(ct);
+            stem = reference.Prefix + "-" + number.ToString("D4", CultureInfo.InvariantCulture) + ProductSkuName.Tail(reference, product);
+        }
+        // Names repeat, so choosing the next free number must be serialized until this product commits.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8104, 102)", ct);
+        const int batch = 50;
+        for (var first = 1; first <= ProductSkuName.MaxClashNumber; first += batch)
+        {
+            var candidates = Enumerable.Range(first, Math.Min(batch, ProductSkuName.MaxClashNumber - first + 1))
+                .Select(x => ProductSkuName.Numbered(stem, x)).ToArray();
+            var taken = (await db.Set<Product>().Where(x => candidates.Contains(x.SkuBase)).Select(x => x.SkuBase)
+                .Union(db.Set<Variant>().Where(x => candidates.Contains(x.Sku)).Select(x => x.Sku)).ToArrayAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            if (candidates.FirstOrDefault(x => !taken.Contains(x) && reservedSkus?.Contains(x) != true) is { } free) return free;
+        }
+        throw Rejected("sku_allocation_exhausted");
     }
     public Task<bool> SlugExistsAsync(string slug, Guid id, CancellationToken ct) => db.Set<Product>().AnyAsync(x => x.Slug == slug && x.Id != id, ct);
     public async Task<bool> ReferencesExistAsync(ProductData p, CancellationToken ct)
@@ -84,12 +100,49 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         var row = update ? await LockProductAsync(db, id, ct)
             : await db.Set<Product>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (row is null) return null;
-        var p = ToData(row);
         var variants = update ? await db.Set<Variant>().FromSqlInterpolated($"SELECT *, xmin FROM catalog.variants WHERE product_id={id} ORDER BY id FOR UPDATE").ToArrayAsync(ct)
             : await db.Set<Variant>().AsNoTracking().Where(x => x.ProductId == id).ToArrayAsync(ct);
-        var variantIds = variants.Select(x => x.Id).ToArray();
-        var values = await db.Set<VariantAttributeValue>().AsNoTracking().Where(x => variantIds.Contains(x.VariantId)).ToArrayAsync(ct);
-        p.Variants = variants.OrderBy(x => x.Position).ThenBy(x => x.Id).Select(x => new VariantData
+        return (await ReadDetailsAsync([row], variants, ct))[0];
+    }
+    // One query per related table for the whole set, however many products it holds.
+    private async Task<ProductData[]> ReadDetailsAsync(IReadOnlyList<Product> rows, Variant[] allVariants, CancellationToken ct)
+    {
+        var ids = rows.Select(x => x.Id).ToArray();
+        var variantIds = allVariants.Select(x => x.Id).ToArray();
+        var variants = allVariants.ToLookup(x => x.ProductId);
+        var variantValues = (await db.Set<VariantAttributeValue>().AsNoTracking().Where(x => variantIds.Contains(x.VariantId)).ToArrayAsync(ct)).ToLookup(x => x.VariantId);
+        var productValues = (await db.Set<ProductAttributeValue>().AsNoTracking().Where(x => ids.Contains(x.ProductId)).ToArrayAsync(ct)).ToLookup(x => x.ProductId);
+        var categories = (await db.Set<ProductCategory>().Where(x => ids.Contains(x.ProductId)).OrderBy(x => x.CategoryId)
+            .Select(x => new { x.ProductId, x.CategoryId }).ToArrayAsync(ct)).ToLookup(x => x.ProductId, x => x.CategoryId);
+        var related = (await db.Set<ProductRelation>().Where(x => ids.Contains(x.ProductId)).OrderBy(x => x.SortOrder).ThenBy(x => x.RelatedProductId)
+            .Select(x => new { x.ProductId, x.RelatedProductId }).ToArrayAsync(ct)).ToLookup(x => x.ProductId, x => x.RelatedProductId);
+        var media = (await db.Set<ProductMedia>().AsNoTracking().Where(x => ids.Contains(x.ProductId)).OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
+            .ToArrayAsync(ct)).ToLookup(x => x.ProductId);
+        var mediaMetadata = await assets.MetadataByIdAsync(media.SelectMany(x => x).Select(x => x.AssetId), ct);
+        return rows.Select(row =>
+        {
+            var p = ToData(row);
+            p.Variants = VariantRows(variants[row.Id], variantValues);
+            p.Attributes = productValues[row.Id].Select(v => Value(v.AttributeId, v.ValueText, v.ValueNumber, v.OptionId, v.ValueBool, v.ValueJson)).ToList();
+            p.CategoryIds = categories[row.Id].ToList();
+            p.RelatedProductIds = related[row.Id].ToList();
+            p.Media = media[row.Id].Select(x => new ProductImage { Id = x.Id, AssetId = x.AssetId, VariantId = x.VariantId, AltText = x.AltText, SortOrder = x.SortOrder, IsCover = x.IsCover }).ToList();
+            foreach (var image in p.Media)
+            {
+                if (mediaMetadata.TryGetValue(image.AssetId, out var meta))
+                {
+                    image.Url = meta.Url;
+                    image.Width = meta.Width;
+                    image.Height = meta.Height;
+                }
+            }
+            p.Indexable = p.Status == "active" && !p.RobotsNoindex && !p.ThinDescription && string.Equals(configuration["SITE_INDEXABLE"], "true", StringComparison.OrdinalIgnoreCase);
+            if (p.ThinDescription) p.Warnings.Add(new("thin_description_noindex", "descriptionHtml", p.DescriptionWordCount, 150));
+            return p;
+        }).ToArray();
+    }
+    private static List<VariantData> VariantRows(IEnumerable<Variant> variants, ILookup<Guid, VariantAttributeValue> values) =>
+        variants.OrderBy(x => x.Position).ThenBy(x => x.Id).Select(x => new VariantData
         {
             Id = x.Id,
             Sku = x.Sku,
@@ -103,27 +156,8 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
             LowStockThreshold = x.LowStockThreshold,
             Status = x.Status,
             Version = x.Version,
-            Attributes = values.Where(v => v.VariantId == x.Id).Select(v => Value(v.AttributeId, v.ValueText, v.ValueNumber, v.OptionId, v.ValueBool, v.ValueJson)).ToList()
+            Attributes = values[x.Id].Select(v => Value(v.AttributeId, v.ValueText, v.ValueNumber, v.OptionId, v.ValueBool, v.ValueJson)).ToList()
         }).ToList();
-        p.Attributes = (await db.Set<ProductAttributeValue>().AsNoTracking().Where(x => x.ProductId == id).ToArrayAsync(ct)).Select(v => Value(v.AttributeId, v.ValueText, v.ValueNumber, v.OptionId, v.ValueBool, v.ValueJson)).ToList();
-        p.CategoryIds = await db.Set<ProductCategory>().Where(x => x.ProductId == id).OrderBy(x => x.CategoryId).Select(x => x.CategoryId).ToListAsync(ct);
-        p.RelatedProductIds = await db.Set<ProductRelation>().Where(x => x.ProductId == id).OrderBy(x => x.SortOrder).ThenBy(x => x.RelatedProductId).Select(x => x.RelatedProductId).ToListAsync(ct);
-        p.Media = await db.Set<ProductMedia>().AsNoTracking().Where(x => x.ProductId == id).OrderBy(x => x.SortOrder).ThenBy(x => x.Id)
-            .Select(x => new ProductImage { Id = x.Id, AssetId = x.AssetId, VariantId = x.VariantId, AltText = x.AltText, SortOrder = x.SortOrder, IsCover = x.IsCover }).ToListAsync(ct);
-        var mediaMetadata = await assets.MetadataByIdAsync(p.Media.Select(x => x.AssetId), ct);
-        foreach (var image in p.Media)
-        {
-            if (mediaMetadata.TryGetValue(image.AssetId, out var meta))
-            {
-                image.Url = meta.Url;
-                image.Width = meta.Width;
-                image.Height = meta.Height;
-            }
-        }
-        p.Indexable = p.Status == "active" && !p.RobotsNoindex && !p.ThinDescription && string.Equals(configuration["SITE_INDEXABLE"], "true", StringComparison.OrdinalIgnoreCase);
-        if (p.ThinDescription) p.Warnings.Add(new("thin_description_noindex", "descriptionHtml", p.DescriptionWordCount, 150));
-        return p;
-    }
     public async Task<CatalogPage<ProductData>> ListAsync(ListProducts query, CancellationToken ct)
     {
         var rows = db.Set<Product>().AsNoTracking();
@@ -137,21 +171,33 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         }
         if (query.Status is not null) rows = rows.Where(x => x.Status == query.Status);
         if (query.Type is { } type) rows = rows.Where(x => x.ProductTypeId == type);
-        if (query.Category is { } category) rows = rows.Where(x => db.Set<ProductCategory>().Any(c => c.ProductId == x.Id && c.CategoryId == category));
+        if (query.Category is { } category)
+        {
+            // Like the storefront, a category includes its descendants. BR-CAT-09 allows three levels at most.
+            var categories = db.Set<Category>();
+            var branch = categories.Where(c => c.Id == category || c.ParentId == category
+                || categories.Any(parent => parent.Id == c.ParentId && parent.ParentId == category)).Select(c => c.Id);
+            rows = rows.Where(x => db.Set<ProductCategory>().Any(c => c.ProductId == x.Id && branch.Contains(c.CategoryId)));
+        }
         if (query.Material is { } material) rows = rows.Where(x => x.MaterialId == material);
         if (query.Artisan is { } artisan) rows = rows.Where(x => x.ArtisanId == artisan);
-        if (query.Stock is not null)
+        // Same rule as the stock column (EfProductInsightRead): only active variants count, a product is out when none
+        // of them can be sold, and BR-INV-11 low stock is per variant and includes zero.
+        var active = db.Set<Variant>().Where(v => v.Status == "active");
+        var levels = db.Set<StockLevel>();
+        rows = query.Stock switch
         {
-            var variants = await db.Set<Variant>().Select(v => new { v.Id, v.ProductId, v.LowStockThreshold }).ToArrayAsync(ct);
-            var available = await inventory.AvailableAsync(variants.Select(x => x.Id).ToArray(), ct);
-            var matching = variants.Where(v => query.Stock == "out" ? available.GetValueOrDefault(v.Id) <= 0
-                : available.GetValueOrDefault(v.Id) > 0 && (query.Stock != "low" || available.GetValueOrDefault(v.Id) <= v.LowStockThreshold)).Select(x => x.ProductId).Distinct().ToArray();
-            rows = rows.Where(x => matching.Contains(x.Id));
-        }
+            "in" => rows.Where(x => active.Any(v => v.ProductId == x.Id && levels.Any(s => s.VariantId == v.Id && s.OnHand > s.Reserved))),
+            "out" => rows.Where(x => !active.Any(v => v.ProductId == x.Id && levels.Any(s => s.VariantId == v.Id && s.OnHand > s.Reserved))),
+            "low" => rows.Where(x => active.Any(v => v.ProductId == x.Id && v.LowStockThreshold > 0
+                && !levels.Any(s => s.VariantId == v.Id && s.OnHand - s.Reserved > v.LowStockThreshold))),
+            _ => rows
+        };
         var total = await rows.LongCountAsync(ct);
-        var ids = await rows.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).Select(x => x.Id).ToArrayAsync(ct);
-        var result = new List<ProductData>(); foreach (var id in ids) result.Add((await LoadAsync(id, false, ct))!);
-        return new(result, query.Page, query.PageSize, total);
+        var page = await rows.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
+        var ids = page.Select(x => x.Id).ToArray();
+        var pageVariants = await db.Set<Variant>().AsNoTracking().Where(x => ids.Contains(x.ProductId)).ToArrayAsync(ct);
+        return new(await ReadDetailsAsync(page, pageVariants, ct), query.Page, query.PageSize, total);
     }
     private static ProductValue Value(Guid id, string? text, decimal? number, Guid? option, bool? boolean, string? json)
         => new(id, text, number, option, boolean, json is null ? null : JsonSerializer.Deserialize<JsonElement>(json));

@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
-import { Eye, Pencil, Plus, Send, UserRound, X } from "lucide-react";
+import { Eye, Pencil, Plus, Send, Trash2, UserRound, X } from "lucide-react";
 import { CatalogApi, type CatalogResource, type CatalogRow } from "../../lib/catalog-api";
 import {
   categoryPath,
@@ -30,7 +30,9 @@ import {
   CopyableText,
   DataTable,
   FormErrorBanner,
-  InlineLoading,
+  FormField,
+  PanelLoading,
+  Input,
   Modal,
   PageHeader,
   RowContextMenuButton,
@@ -55,6 +57,7 @@ import {
   type CatalogMediaThumb
 } from "./catalog-media-map";
 import { CategoryTreeView } from "./category-tree-view";
+import { TaxonomyDeleteDialog, type DeletedTaxonomy } from "./taxonomy-delete";
 import { MediaPicker, type MediaAsset } from "./media-picker";
 import { CollectionProducts, collectionProductsKey, type Relations } from "./collection-products";
 import { SeoPageCheckPanel, type SeoPageEntityType } from "../seo/seo-page-check-panel";
@@ -198,6 +201,7 @@ export function TaxonomyPanel({
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState<EditingTarget | null>(null);
+  const [deleting, setDeleting] = useState<CatalogRow | null>(null);
   const [forceExpandedIds, setForceExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const writable = permissions.includes("catalog.write");
@@ -216,9 +220,6 @@ export function TaxonomyPanel({
     );
     return () => window.clearTimeout(timer);
   }, [search, searchPending]);
-
-  const mediaMapQuery = useCatalogMediaMap(true);
-  const mediaMap = mediaMapQuery.data;
 
   const query = useQuery({
     queryKey: ["catalog", resource, pagination, q, status],
@@ -247,6 +248,9 @@ export function TaxonomyPanel({
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
+
+  // Asked for together with the rows, so the pictures do not wait for the list to arrive first.
+  const mediaMap = useCatalogMediaMap().data;
 
   const handleRefresh = useCallback(() => {
     if (isCategories) {
@@ -329,11 +333,50 @@ export function TaxonomyPanel({
           ),
           dividerBefore: true,
           onSelect: () => openEditor(row.id)
-        }
+        },
+        ...(writable && resource !== "collections"
+          ? [
+              {
+                id: "delete",
+                label: `Xóa ${meta.singular}`,
+                icon: <Trash2 size={14} aria-hidden="true" />,
+                onSelect: () => setDeleting(row)
+              }
+            ]
+          : [])
       ]
     }),
-    [meta.seoPrefix, meta.singular, openEditor, writable]
+    [meta.seoPrefix, meta.singular, openEditor, resource, writable]
   );
+
+  const refreshCatalog = useCallback(
+    () =>
+      Promise.all([
+        runtime.queries.invalidateQueries({ queryKey: ["catalog", resource] }),
+        ...(isCategories
+          ? [runtime.queries.invalidateQueries({ queryKey: ["catalog", "category-tree"] })]
+          : []),
+        runtime.queries.invalidateQueries({ queryKey: ["product-references", resource] })
+      ]),
+    [isCategories, resource, runtime.queries]
+  );
+
+  async function handleDeleted(result: DeletedTaxonomy) {
+    setDeleting(null);
+    await Promise.all([
+      refreshCatalog(),
+      ...(result.movedProducts > 0
+        ? [runtime.queries.invalidateQueries({ queryKey: ["catalog", "products"] })]
+        : [])
+    ]);
+    toast.success(
+      `Đã xóa ${meta.singular} “${result.name}”`,
+      [
+        result.movedProducts > 0 && `Đã chuyển ${result.movedProducts} sản phẩm.`,
+        result.redirectTo && `Đường dẫn cũ chuyển sang ${result.redirectTo}.`
+      ].filter(Boolean).join(" ") || undefined
+    );
+  }
 
   const hasFilters = Boolean(q || status);
   const clearFilters = useCallback(() => {
@@ -457,6 +500,7 @@ export function TaxonomyPanel({
       header: "Thao tác",
       meta: { align: "right" as const },
       cell: ({ row: { original: row } }) => (
+        <div className="flex items-center justify-end gap-1.5">
         <Button
           variant="outline"
           size="sm"
@@ -470,6 +514,19 @@ export function TaxonomyPanel({
           )}
           <span>{writable ? "Chỉnh sửa" : "Xem"}</span>
         </Button>
+        {writable && resource !== "collections" && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Xóa ${row.name}`}
+            title={`Xóa ${meta.singular}`}
+            onClick={() => setDeleting(row)}
+            className="text-[var(--muted)] hover:text-[var(--bad-fg)]"
+          >
+            <Trash2 size={14} aria-hidden="true" />
+          </Button>
+        )}
+        </div>
       )
     });
 
@@ -507,6 +564,7 @@ export function TaxonomyPanel({
           onRetry={handleRetryTree}
           onEdit={openEditor}
           onAddChild={openAddChild}
+          onDelete={setDeleting}
           onCreateRoot={openCreateRoot}
         />
       ) : (
@@ -657,6 +715,18 @@ export function TaxonomyPanel({
         />
       )}
 
+      {deleting && resource !== "collections" && (
+        <TaxonomyDeleteDialog
+          key={deleting.id}
+          resource={resource}
+          singular={meta.singular}
+          row={deleting}
+          tree={tree.data}
+          onClose={() => setDeleting(null)}
+          onDeleted={(result) => void handleDeleted(result)}
+        />
+      )}
+
       {editing && (
         <TaxonomyEditorDrawer
           key={`${resource}-${editing.id}-${editing.defaultParentId ?? "root"}`}
@@ -705,13 +775,7 @@ export function TaxonomyPanel({
             }
 
             const isNew = editing.id === "new";
-            await Promise.all([
-              runtime.queries.invalidateQueries({ queryKey: ["catalog", resource] }),
-              ...(isCategories
-                ? [runtime.queries.invalidateQueries({ queryKey: ["catalog", "category-tree"] })]
-                : []),
-              runtime.queries.invalidateQueries({ queryKey: ["product-references", resource] })
-            ]);
+            await refreshCatalog();
             setEditing(null);
             toast.success(
               isNew
@@ -865,7 +929,7 @@ function TaxonomyEditorDrawer({
 
   const renderBody = () => {
     if (id !== "new" && query.isPending) {
-      return <InlineLoading label="Đang tải thông tin…" />;
+      return <PanelLoading label="Đang tải thông tin…" rows={5} />;
     }
 
     if (id !== "new" && query.isError && !query.data) {
@@ -897,7 +961,7 @@ function TaxonomyEditorDrawer({
               reloadLabel="Thử tải cây lại"
             />
           ) : (
-            <InlineLoading label="Đang tải cây danh mục đầy đủ…" />
+            <PanelLoading label="Đang tải cây danh mục đầy đủ…" rows={5} />
           )}
           <Button variant="outline" size="md" onClick={onClose}>
             Đóng
@@ -988,6 +1052,18 @@ function TaxonomyEditorDrawer({
               ...(values.noindexReason ? { noindexReason: String(values.noindexReason) } : {})
             };
 
+            // The picture's description belongs to the image itself, so it is saved first; saving the item refreshes the shop.
+            const mediaId = optional("mediaId");
+            let picked = pickedMedia;
+            if (mediaId && typeof values.mediaAlt === "string") {
+              const described = await api.describeMedia(mediaId, values.mediaAlt.trim() || null);
+              if (picked?.id === mediaId) picked = { ...picked, defaultAlt: described.defaultAlt };
+              runtime.queries.setQueryData<ReadonlyMap<string, CatalogMediaThumb>>(CATALOG_MEDIA_MAP_KEY, (prev) => {
+                const current = prev?.get(mediaId);
+                return current ? new Map(prev).set(mediaId, { ...current, alt: described.defaultAlt ?? "" }) : prev;
+              });
+            }
+
             const changed = String(values.content) !== String(initial.content);
             const bodyChanged = String(values.body) !== String(initial.body);
             let savedParentId: string | null | undefined;
@@ -1066,7 +1142,7 @@ function TaxonomyEditorDrawer({
               }
             }
 
-            await onSaved({ parentId: savedParentId, pickedMedia });
+            await onSaved({ parentId: savedParentId, pickedMedia: picked });
           }}
           seoExtra={(form) => (
             <TaxonomySeoBlock
@@ -1311,22 +1387,47 @@ function FormMediaField({
   const mediaId = String(useWatch({ control: form.control, name: "mediaId" }) ?? "");
   const matched = pickedMedia && pickedMedia.id === mediaId ? pickedMedia : null;
   const mapped = !matched && mediaId ? mediaMap?.get(mediaId) : undefined;
+  const storedAlt = matched?.defaultAlt ?? mapped?.alt ?? "";
+  // Undefined until somebody types, so an untouched description is never written.
+  const typedAlt = useWatch({ control: form.control, name: "mediaAlt" });
+  const alt = typeof typedAlt === "string" ? typedAlt : storedAlt;
 
   return (
-    <MediaPicker
-      label={label}
-      value={mediaId}
-      disabled={disabled}
-      selectedUrl={matched?.url ?? mapped?.url}
-      selectedLabel={matched?.defaultAlt ?? (mapped?.alt || undefined)}
-      onPick={(asset) => onPick(asset)}
-      onChange={(nextId) => {
-        if (!nextId) onPick(null);
-        if (canMutate()) {
-          form.setValue("mediaId", nextId, { shouldDirty: true });
-        }
-      }}
-    />
+    <div className="space-y-2.5">
+      <MediaPicker
+        label={label}
+        value={mediaId}
+        disabled={disabled}
+        selectedUrl={matched?.url ?? mapped?.url}
+        selectedLabel={storedAlt || undefined}
+        onPick={(asset) => onPick(asset)}
+        onChange={(nextId) => {
+          if (!nextId) onPick(null);
+          if (canMutate()) {
+            form.setValue("mediaId", nextId, { shouldDirty: true });
+            form.unregister("mediaAlt");
+          }
+        }}
+      />
+      {mediaId && (
+        <FormField
+          id="mediaAlt"
+          label="Mô tả ảnh (ALT)"
+          hint={`${Array.from(alt).length}/125 ký tự. Tả đúng thứ nhìn thấy trong ảnh, để Google và người khiếm thị hiểu.`}
+        >
+          <Input
+            id="mediaAlt"
+            maxLength={125}
+            disabled={disabled}
+            value={alt}
+            placeholder="Ví dụ: Ấm tử sa dáng Tây Thi, đất tử nê, nhìn từ bên trái"
+            onChange={(event) => {
+              if (canMutate()) form.setValue("mediaAlt", event.target.value, { shouldDirty: true });
+            }}
+          />
+        </FormField>
+      )}
+    </div>
   );
 }
 
@@ -1410,7 +1511,7 @@ function TaxonomySeoBlock({
       </div>
 
       <p className="text-[12px] text-[var(--muted)]">
-        Lưu bản ghi để hệ thống chấm điểm SEO đầy đủ (BR-SEO-61).
+        Lưu bản ghi để hệ thống chấm điểm SEO đầy đủ.
       </p>
     </section>
   );

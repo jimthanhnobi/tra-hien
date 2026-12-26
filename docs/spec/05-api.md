@@ -132,7 +132,10 @@ Tạo thêm owner (không bắt buộc) dùng POST `admin/staff` với `roles=["
 | GET/POST/PATCH | `admin/product-types[/{id}]`, `.../{id}/attributes[/{attrId}]`, `.../attributes/{attrId}/options[/{optId}]` | read: `catalog.read`; ghi: `catalog.write` |
 | GET/POST/PATCH | `admin/categories[/{id}]`, `admin/collections[/{id}]`, `.../{id}/products` (PUT danh sách + thứ tự) | như trên |
 | GET/POST/PATCH | `admin/materials[/{id}]`, `admin/artisans[/{id}]`; POST `.../{id}/publish` | read: `catalog.read`; ghi: `catalog.write`; publish: `catalog.publish` |
+| GET | `admin/categories\|materials\|artisans/{id}/usage` (số mục con, số sản phẩm, lý do chặn xóa) | `catalog.read` |
+| DELETE | `admin/categories\|materials\|artisans/{id}` `{rowVersion, replacementId?, confirmName?}` → 200 kèm số sản phẩm đã chuyển và đường dẫn redirect; `409 catalog_has_children\|catalog_has_products\|catalog_used_by_landing_page` (BR-CAT-06) | `catalog.write`; danh mục còn sản phẩm: `owner` |
 | GET | `admin/products?q=&status=&type=&category=&material=&artisan=&stock=low\|out\|in` | `catalog.read` |
+| GET | `admin/products/insights?ids=` (tối đa 100: giá sau giảm, tồn kho theo quyền kho, điểm SEO từ lần chấm gần nhất, tổng số theo mức) | `catalog.read` |
 | POST | `admin/products` `{productTypeId, name, ...}` → tạo draft + 1 variant mặc định | `catalog.write` |
 | GET/PATCH | `admin/products/{id}` (thông tin, thuộc tính, danh mục, SEO, quan hệ) | `catalog.read`/`write` |
 | POST | `admin/products/{id}/publish` → 200 kèm warnings[] (thin_description_noindex) hoặc 422 publish_requirements_not_met kèm **toàn bộ** lỗi BR-CAT-04; metadata không nới | `catalog.publish` |
@@ -141,9 +144,10 @@ Tạo thêm owner (không bắt buộc) dùng POST `admin/staff` với `roles=["
 | POST/PATCH/DELETE | `admin/products/{id}/media[/{mediaId}]`, POST `.../media/{mediaId}/cover`, PUT `.../media/order` | `catalog.write` |
 | POST | `admin/products/import?dryRun=true\|false` (multipart xlsx/csv) | `catalog.write` |
 | GET/POST/DELETE | `admin/variants/{id}/sale-prices[/{id}]` | `pricing.write` |
-| POST | `admin/media/upload-intents` `{fileName, mimeType, byteSize, purpose, slugHint?}` → `{uploadId, putUrl, headers, expiresAt}` | `catalog.write` hoặc `content.write` hoặc `returns.write` (purpose=evidence) |
+| POST | `admin/media/upload-intents` `{fileName, mimeType, byteSize, purpose, slugHint?, folder?, productId?}` → `{uploadId, putUrl, headers, expiresAt}` | `catalog.write` hoặc `content.write` hoặc `returns.write` (purpose=evidence) |
 | POST | `admin/media/upload-intents/{id}/complete` → asset | như trên |
-| GET | `admin/media?q=&purpose=` | `catalog.read` |
+| PATCH | `admin/media/{id}` `{defaultAlt}` (ALT mặc định ≤ 125 ký tự, BR-SEO-83; ảnh evidence/review trả 404) | `catalog.write` hoặc `content.write` theo purpose của ảnh |
+| GET | `admin/media?q=&purpose=&covers=` (`covers=true`: chỉ ảnh đang là ảnh bìa/chân dung của danh mục, bộ sưu tập, chất liệu, nghệ nhân) | `catalog.read` |
 
 PATCH `admin/products/{id}/variants/{variantId}` chuyển biến thể hiện hữu từ thường sang độc bản (`isUniquePiece: false → true`) cần `catalog.write`, `inventory.read` và `inventory.write`. Thiếu quyền trả 403 trước khi kiểm tồn (BR-INV-09, §4.3). Tạo biến thể độc bản, giữ nguyên phân loại và chuyển độc bản về thường dùng quyền Catalog hiện hành. Quyền `costs.read` không cần cho thay đổi phân loại.
 
@@ -151,7 +155,7 @@ P1-07 (FR-CAT-09, BR-CAT-13): bắt buộc dryRun=true hoặc false và đúng m
 
 P1-05 clarification owner-approved 20/11/2026: Admin product `q` dùng token-AND literal theo 03 §3.7/AC-P1-07. Archive `redirectTo` omitted/null dùng fallback BR-SEO-22; explicit target phải resolve đến một trong năm public Catalog route được BR-SEO-22 cho phép. Invalid/nonpublic leaf trả `400 validation_failed` (`errors.redirectTo`); self/cycle trả `409 redirect_conflict`; destination contention/discovery thay đổi trả `409 concurrency_conflict` để client tải lại/retry. Mọi failure rollback status/history/rowVersion/redirect/audit/outbox. Quyền và opaque rowVersion hiện hành không đổi.
 
-P1-04 (FR-CAT-02/03/08): GET categories/collections/materials/artisans dùng `catalog.read`; ghi CRUD và PUT danh sách sản phẩm của collection dùng `catalog.write`. Material/artisan từ `draft` hoặc `archived` sang `published` chỉ qua POST `.../{id}/publish` với `catalog.publish`; POST tạo mới/PATCH bằng `catalog.write` không được đưa entity sang published để vượt quyền. Kiểm name/slug, kind của material và schema constraints; rich HTML sanitize ở server, media nếu có phải là ảnh hợp lệ dùng công khai. Điều kiện product BR-CAT-04 không áp sang material/artisan. SEO trống theo fallback BR-SEO-31/32; nội dung dưới 400 từ plain text đã sanitize trả cảnh báo chất lượng nội dung, không chặn publish và không tự set `robots_noindex` (BR-SEO-35). Category/collection dùng hidden/visible qua `catalog.write`, không thêm endpoint /publish. Mọi public transition giữ `first_published_at` theo BR-CAT-08; không tự thêm redirect khi archive ngoài luật đã có.
+P1-04 (FR-CAT-02/03/08): GET categories/collections/materials/artisans dùng `catalog.read`; ghi CRUD và PUT danh sách sản phẩm của collection dùng `catalog.write`. Material/artisan từ `draft` hoặc `archived` sang `published` chỉ qua POST `.../{id}/publish` với `catalog.publish`; POST tạo mới/PATCH bằng `catalog.write` không được đưa entity sang published để vượt quyền. Kiểm name/slug, kind của material và schema constraints; rich HTML sanitize ở server, media nếu có phải là ảnh hợp lệ dùng công khai. Điều kiện product BR-CAT-04 không áp sang material/artisan. SEO trống theo fallback BR-SEO-31/32; nội dung dưới 400 từ plain text đã sanitize trả cảnh báo chất lượng nội dung, không chặn publish và không tự set `robots_noindex` (BR-SEO-35). Category/collection dùng hidden/visible qua `catalog.write`, không thêm endpoint /publish. Mọi public transition giữ `first_published_at` theo BR-CAT-08; khi archive chỉ tự thêm redirect cho material/artisan theo BR-CAT-08 mục 5 (Owner-approved 25/12/2026).
 
 **P1-04 — response publish material/artisan.** Hai endpoint POST `admin/materials/{id}/publish` và `admin/artisans/{id}/publish` trả HTTP **200** sau public transition thành công. Các field nghiệp vụ bắt buộc là `id`, `status`, `warnings`; quy ước `rowVersion` opaque của aggregate vẫn theo §1. Ví dụ phần nghiệp vụ khi đạt mục tiêu nội dung:
 
@@ -284,7 +288,7 @@ Với `POST admin/orders/search` và `POST admin/customers/search`, `q` bắt bu
 | GET | `admin/seo/audit?level=error\|warning&type=` · POST `admin/seo/audit/run` | `catalog.read` hoặc `content.write` |
 | GET | `admin/seo/page-check?type=&id=` (Điểm SEO một trang, BR-SEO-61) | như trên |
 | GET | `admin/seo/not-found?resolved=false` · POST `admin/seo/not-found/resolve` `{path, targetPath?}` | `content.write` |
-| GET/PUT | `admin/settings/{group}` (`site`, `shipping`, `payment`, `orders`, `referral`, `notify`, `retention`, `marketing`, `seo`) | `settings.write` (GET `site`: `content.write`) |
+| GET/PUT | `admin/settings/{group}` (`site`, `shipping`, `payment`, `orders`, `referral`, `notify`, `retention`, `marketing`, `seo`, `admin`) | `settings.write` (GET `site`: `content.write`; GET `admin`: `catalog.read`) |
 
 > **Ghi chú §4.7 P3-14 (owner-approved):** `POST admin/landing-pages/{id}/publish` trả `422 publish_requirements_not_met` nếu `intro_html < 150` từ hoặc `filter` rỗng; khi `< 4` sản phẩm khớp vẫn trả `200` kèm `warnings[]` (`landing_below_minimum_products`) và không tự sửa `robots_noindex`. `PATCH` bản `published` của landing/author cần `content.publish`. `POST`/`PATCH admin/authors` kiểm quyền `staff.manage` trước khi truy vấn `staff_id` và trả `409 author_staff_already_linked` khi đụng `ux_authors_staff_id`. Sự kiện `StorefrontInvalidate` trong module Content chia lô tối đa `200` tags mỗi message.
 >

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QueryClient } from "@tanstack/react-query";
 import { AdminApi, ApiError, isConcurrencyConflict } from "../src/lib/api";
 import {
   InventoryApi,
-  MAX_VARIANT_HYDRATE_PAGES,
-  hydrateVariantLabels
+  lineVariantNames
 } from "../src/lib/inventory-api";
 import {
   buildAdjustmentPayload,
@@ -13,6 +11,7 @@ import {
   buildEditReceiptPayload,
   canApplyOpeningImport,
   countUnicodeRunes,
+  documentLineLimit,
   extractLineErrors,
   formatCostVnd,
   hasStaleStocktakeError,
@@ -24,12 +23,14 @@ import {
   openingApplyResult,
   openingDryRunSuccess,
   openingImportInitialState,
+  openingLikelyRecorded,
   openingSelectFile,
   parseCostVnd,
   parseCountedQty,
   resolvePostIdempotencyKey,
   stocktakeDelta,
   validateMovementDateRange,
+  stockCostVnd,
   writeUnsettled
 } from "../src/lib/inventory-forms";
 
@@ -99,6 +100,11 @@ test("P1-13-U02 parses non-negative integer VND cost and formats zero vs missing
   assert.equal(formatCostVnd(150_000), "150.000 đ");
   assert.equal(formatCostVnd(null), "—");
   assert.equal(formatCostVnd(undefined), "—");
+  assert.equal(stockCostVnd(3, 850_000), 2_550_000);
+  assert.equal(stockCostVnd(0, 850_000), 0);
+  assert.equal(stockCostVnd(3, 0), 0);
+  assert.equal(stockCostVnd(3, null), null);
+  assert.equal(stockCostVnd(undefined, 850_000), null);
 });
 
 test("P1-13-U03 builds receipt PATCH payload omitting hidden existing cost and requiring new line cost", () => {
@@ -235,7 +241,7 @@ test("P1-13-U06 enforces opening-import dry-run -> apply state machine (BR-INV-0
   let state = openingImportInitialState();
   assert.equal(canApplyOpeningImport(state, now), false);
 
-  state = openingSelectFile(file1);
+  state = openingSelectFile(state, file1);
   // Dry-run with invalid rows keeps apply locked.
   state = openingDryRunSuccess(state, {
     dryRun: true,
@@ -261,7 +267,7 @@ test("P1-13-U06 enforces opening-import dry-run -> apply state machine (BR-INV-0
   assert.equal(canApplyOpeningImport(state, now + 30 * 60_000), false);
 
   // Selecting another file immediately discards previewToken and locks apply.
-  const switched = openingSelectFile(file2);
+  const switched = openingSelectFile(state, file2);
   assert.equal(switched.previewToken, null);
   assert.equal(canApplyOpeningImport(switched, now), false);
 
@@ -283,7 +289,7 @@ test("P1-13-U06 enforces opening-import dry-run -> apply state machine (BR-INV-0
   assert.equal(expired.previewToken, null);
 });
 
-test("P1-13-U07 InventoryApi sends CSRF, multipart preview token, Idempotency-Key and bounds variant hydration", async () => {
+test("P1-13-U07 InventoryApi sends CSRF, multipart preview token, Idempotency-Key and one-variant look-ups", async () => {
   let csrf = 0;
   const calls: Array<{ method: string; url: string; csrf: string | null; preview: string | null; idem: string | null; contentType: string | null }> = [];
   const api = new InventoryApi(new AdminApi((async (request: Request) => {
@@ -341,31 +347,8 @@ test("P1-13-U07 InventoryApi sends CSRF, multipart preview token, Idempotency-Ke
   assert.equal(calls[3].method, "PUT");
   assert.equal(calls[3].csrf, "csrf-4");
 
-  // GAP-P1-13-01 Option A: direct-URL hydration stops early once all requested variantIds are found,
-  // and caps at MAX_VARIANT_HYDRATE_PAGES (5) without fabricating labels when a variant is missing.
-  const queries = new QueryClient();
-  try {
-    const page1Id = "00000000-0000-7000-8000-000000000001";
-    const page2Id = "00000000-0000-7000-8000-000000000002";
-    const beforeEarly = calls.length;
-    const earlyResolved = await hydrateVariantLabels(api, queries, [page1Id, page2Id]);
-    assert.equal(calls.length - beforeEarly, 2);
-    assert.equal(earlyResolved[page1Id]?.sku, "SKU-1");
-    assert.equal(earlyResolved[page2Id]?.sku, "SKU-2");
-
-    // Second call for already-cached IDs fires 0 requests.
-    const beforeCached = calls.length;
-    const cachedResolved = await hydrateVariantLabels(api, queries, [page1Id, page2Id]);
-    assert.equal(calls.length - beforeCached, 0);
-    assert.equal(cachedResolved[page2Id]?.sku, "SKU-2");
-
-    const beforeMissing = calls.length;
-    const resolved = await hydrateVariantLabels(api, queries, [variantB]);
-    assert.equal(calls.length - beforeMissing, MAX_VARIANT_HYDRATE_PAGES);
-    assert.equal(resolved[variantB], undefined);
-  } finally {
-    queries.clear();
-  }
+  await api.listStock({ variantId: variantA, page: 1, pageSize: 1 });
+  assert.equal(calls[4].url, `/api/v1/admin/inventory?variantId=${variantA}&page=1&pageSize=1`);
 });
 
 test("P1-13-U08 preserves Idempotency-Key for same (receiptId, rowVersion) and rotates on version change", () => {
@@ -433,4 +416,53 @@ test("an unanswered write stays unsettled until the operation itself answers", (
     assert.equal(writeUnsettled(new ApiError(status, {}), true), true);
   }
   assert.equal(writeUnsettled(new ApiError(400, { code: "csrf_invalid" }), true), true);
+});
+
+test("document lines name their goods, and a line without names stays unnamed", () => {
+  const names = lineVariantNames([
+    { variantId: variantA.toUpperCase(), sku: "AM-1", productName: "Ấm" },
+    { variantId: variantB }
+  ]);
+  assert.deepEqual(names, { [variantA.toLowerCase()]: { sku: "AM-1", productName: "Ấm", variantName: null } });
+});
+
+test("the 500-line limit is announced from 450 lines and closes the document at 500", () => {
+  assert.equal(documentLineLimit(449, "receipt").warning, null);
+  assert.equal(documentLineLimit(449, "receipt").usage, "Đã dùng 449/500 dòng");
+  assert.match(documentLineLimit(450, "receipt").warning ?? "", /còn thêm được 50 dòng/);
+  const full = documentLineLimit(500, "stocktake");
+  assert.equal(full.full, true);
+  assert.equal(full.remaining, 0);
+  assert.match(full.warning ?? "", /đã đủ 500 dòng/);
+});
+
+test("an opening import that lost its answer is recognised when every row turns out to be recorded", () => {
+  const recorded = { row: 2, sku: "A", variantId: variantA, errors: [{ column: "sku", code: "opening_already_recorded", message: "Đã có" }] };
+  const refused = { dryRun: false, committed: false, validRows: 0, invalidRows: 1, rows: [recorded] };
+  const ready = openingDryRunSuccess(openingSelectFile(openingImportInitialState(), new File(["x"], "a.csv")), {
+    dryRun: true, committed: false, validRows: 1, invalidRows: 0, previewToken: "tok", rows: [{ ...recorded, errors: [] }]
+  });
+
+  // Never sent before: the stock really was recorded by someone else.
+  assert.equal(openingLikelyRecorded(openingApplyResult(ready, refused)), false);
+  // A refusal is an answer, a dropped connection or a failing server is not.
+  assert.equal(openingApplyError(ready, new ApiError(422, { code: "file_limit_exceeded" })).unanswered, false);
+  for (const lost of [new TypeError("Failed to fetch"), new ApiError(502, {})]) {
+    const waiting = openingApplyError(ready, lost);
+    assert.equal(waiting.previewToken, "tok");
+    assert.equal(openingLikelyRecorded(waiting), false);
+    assert.equal(openingLikelyRecorded(openingApplyResult(waiting, refused)), true);
+    // One row with another problem means the file was not simply recorded before.
+    assert.equal(openingLikelyRecorded(openingApplyResult(waiting, { ...refused, rows: [recorded, { ...recorded, errors: [] }] })), false);
+    // The preview ran out in the meantime and the file is checked again.
+    const expired = openingApplyError(waiting, new ApiError(400, { code: "opening_preview_invalid" }));
+    assert.equal(openingLikelyRecorded(openingDryRunSuccess(expired, { ...refused, dryRun: true })), true);
+    // Choosing the file again is no answer either, and the refused rows still explain themselves.
+    const again = openingSelectFile(openingSelectFile(waiting, null), new File(["x"], "a.csv"));
+    assert.equal(again.previewToken, null);
+    assert.equal(openingLikelyRecorded(again), false);
+    assert.equal(openingLikelyRecorded(openingDryRunSuccess(again, { ...refused, dryRun: true })), true);
+    // Rows that can still be recorded settle it: nothing was written.
+    assert.equal(openingDryRunSuccess(expired, { dryRun: true, committed: false, validRows: 1, invalidRows: 0, previewToken: "t2", rows: [] }).unanswered, false);
+  }
 });

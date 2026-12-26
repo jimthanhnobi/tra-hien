@@ -56,12 +56,20 @@ function isId(value: string) {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value.trim());
 }
 
-function useUpload(onSuccess: (asset: Asset) => void) {
+/** Mục và đường dẫn của nội dung đang soạn, để ảnh tải lên nằm đúng thư mục trên kho. */
+export type UploadPlace = { folder: "bai-viet" | "trang" | "tac-gia" | "chu-de"; slug: string };
+
+function uploadTarget(place?: UploadPlace) {
+  const slug = place?.slug.trim() ?? "";
+  return place && slug.length <= 80 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ? { folder: place.folder, slugHint: slug } : {};
+}
+
+function useUpload(onSuccess: (asset: Asset) => void, place?: UploadPlace) {
   const { api } = useAdmin();
   const toast = useToast();
   return useMutation({
     mutationFn: (file: File) =>
-      new ProductsApi(api).upload(file, undefined, fetch, "content"),
+      new ProductsApi(api).upload(file, uploadTarget(place), fetch, "content"),
     onSuccess: (asset) => {
       toast.success("Đã tải ảnh lên thư viện.");
       onSuccess(asset);
@@ -74,6 +82,7 @@ export function AssetField({
   value,
   onChange,
   canReadCatalog,
+  uploadTo,
   disabled = false,
   removable = true
 }: {
@@ -81,11 +90,12 @@ export function AssetField({
   value: string;
   onChange: (id: string, alt?: string) => void;
   canReadCatalog: boolean;
+  uploadTo?: UploadPlace;
   disabled?: boolean;
   removable?: boolean;
 }) {
   const inputId = useId();
-  const upload = useUpload((asset) => onChange(asset.id, asset.defaultAlt ?? undefined));
+  const upload = useUpload((asset) => onChange(asset.id, asset.defaultAlt ?? undefined), uploadTo);
 
   return (
     <section aria-label={title} className="min-w-0 space-y-2.5">
@@ -160,11 +170,13 @@ export function AssetField({
 export function RichTools({
   editor,
   cards,
-  canReadCatalog
+  canReadCatalog,
+  uploadTo
 }: {
   editor: Editor;
   cards: boolean;
   canReadCatalog: boolean;
+  uploadTo?: UploadPlace;
 }) {
   const { api } = useAdmin();
   const toast = useToast();
@@ -174,7 +186,7 @@ export function RichTools({
   const [href, setHref] = useState("");
   const [alt, setAlt] = useState("");
   const [media, setMedia] = useState<Asset>();
-  const upload = useUpload(setMedia);
+  const upload = useUpload(setMedia, uploadTo);
 
   const products = useQuery({
     queryKey: ["content", "product-options", search],
@@ -358,13 +370,13 @@ export function RichTools({
 
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-[220px] flex-1">
-              <FormField id={`${uploadInputId}-product`} label="ID sản phẩm">
+              <FormField id={`${uploadInputId}-product`} label="Mã sản phẩm">
                 <Input
                   id={`${uploadInputId}-product`}
                   size="sm"
                   value={product}
                   onChange={(event) => setProduct(event.target.value)}
-                  placeholder="UUID sản phẩm"
+                  placeholder="Dán mã sản phẩm hoặc bấm chọn"
                   className="font-mono"
                 />
               </FormField>
@@ -489,13 +501,13 @@ export function ReferenceFields({
           />
         </FormField>
 
-        <FormField id={`${fieldId}-id`} label="ID mục liên kết">
+        <FormField id={`${fieldId}-id`} label="Mã mục liên kết">
           <Input
             id={`${fieldId}-id`}
             value={id}
             disabled={disabled}
             onChange={(event) => setId(event.target.value)}
-            placeholder="UUID mục cần liên kết"
+            placeholder="Dán mã mục cần liên kết hoặc bấm chọn"
             className="font-mono"
           />
         </FormField>

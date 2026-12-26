@@ -1,6 +1,7 @@
 import {
   getPublicSettings,
   getStoreSitemapData,
+  hasVisibleStoreProducts,
   SITEMAP_TYPES,
   type StoreSitemapEntry,
   type StoreSitemapType
@@ -119,8 +120,11 @@ export async function renderChildSitemapResponse(type: StoreSitemapType): Promis
   const settings = await getPublicSettings();
   if (isSiteIndexableUnknown(settings)) return sitemapUnavailable();
   const siteIndexable = isSiteIndexable(settings);
-  const entries = siteIndexable ? (await getStoreSitemapData(type)).data : [];
+  let entries = siteIndexable ? (await getStoreSitemapData(type)).data : [];
   if (!entries) return sitemapUnavailable();
+  if (siteIndexable && type === "pages" && (await hasVisibleStoreProducts())) {
+    entries = [{ path: "/cua-hang", lastModified: "", images: [] }, ...entries];
+  }
   const xml = renderChildSitemapXml(resolveSiteUrl(), type, entries, siteIndexable);
   return new Response(xml, {
     status: 200,

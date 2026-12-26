@@ -37,6 +37,53 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
     }
 
     [Fact]
+    public async Task BR_SEO_34_DescriptionSimilarityMatchesPostgresTrigramSimilarity()
+    {
+        string[] words = ["ấm", "tử", "sa", "chu", "nê", "nghi", "hưng", "dung", "tích", "Thủ", "CÔNG", "nghệ", "nhân", "quai", "vòi", "200ml", "宜兴", "trà"];
+        // Fixed, varied word order without a random source.
+        var texts = Enumerable.Range(0, 60)
+            .Select(i => string.Join(' ', Enumerable.Range(0, 6 + (i % 14)).Select(j => words[((i * 7) + (j * (1 + (i % 5)))) % words.Length])))
+            .ToList();
+        texts.AddRange(texts.Take(15).Select(text => text + " mới").ToArray());
+        texts.AddRange([texts[0], "", "!!!"]);
+        var ids = texts.Select(_ => Guid.NewGuid()).ToArray();
+
+        var dbName = "teapremium_seo34_" + Guid.NewGuid().ToString("N");
+        var ownerConn = await fixture.CreateDatabaseAsync(dbName);
+        await using var source = NpgsqlDataSource.Create(ownerConn);
+        await using var connection = await source.OpenConnectionAsync();
+        var documents = new List<(Guid Id, string[] Trigrams)>();
+        await using (var command = new NpgsqlCommand("SELECT t.id, show_trgm(t.body) FROM unnest(@ids, @texts) AS t(id, body)", connection))
+        {
+            command.Parameters.AddWithValue("ids", ids);
+            command.Parameters.AddWithValue("texts", texts.ToArray());
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) documents.Add((reader.GetGuid(0), reader.GetFieldValue<string[]>(1)));
+        }
+
+        foreach (var threshold in new[] { 0.3, 0.8 })
+        {
+            var expected = new HashSet<(Guid, Guid, float)>();
+            await using var command = new NpgsqlCommand(
+                """
+                WITH docs AS (SELECT * FROM unnest(@ids, @texts) AS t(id, body))
+                SELECT a.id, b.id, similarity(a.body, b.body) FROM docs a JOIN docs b ON a.id < b.id
+                WHERE similarity(a.body, b.body) > @threshold
+                """, connection);
+            command.Parameters.AddWithValue("ids", ids);
+            command.Parameters.AddWithValue("texts", texts.ToArray());
+            command.Parameters.AddWithValue("threshold", threshold);
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) expected.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetFloat(2)));
+
+            Assert.NotEmpty(expected);
+            var actual = DescriptionSimilarity.FindPairs(documents, threshold, CancellationToken.None)
+                .Select(pair => (pair.FirstId, pair.SecondId, pair.Score));
+            Assert.True(expected.SetEquals(actual));
+        }
+    }
+
+    [Fact]
     public async Task Migration13_NotFoundLogs_UpDownIdempotentAndLeastPrivilegeGrants()
     {
         var dbName = "teapremium_p317_mig_" + Guid.NewGuid().ToString("N");
@@ -331,7 +378,7 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
             VALUES ('{{typeId}}', 'teapot', 'Ấm trà', 1, true);
 
             INSERT INTO media.assets(id, storage_key, mime_type, byte_size, width, height, default_alt, purpose)
-            VALUES ('{{assetSmallNoAltId}}', 'catalog/am-a/am-a-111111.webp', 'image/webp', 50000, 800, 600, NULL, 'catalog'),
+            VALUES ('{{assetSmallNoAltId}}', 'catalog/am-a/am-a-111111.webp', 'image/webp', 50000, 800, 499, NULL, 'catalog'),
                    ('{{assetLargeWithAltId}}', 'catalog/am-b/am-b-222222.webp', 'image/webp', 120000, 1600, 1200, 'Ấm tử sa chu nê góc chính', 'catalog');
 
             INSERT INTO catalog.categories(id, slug, name, description_html, cover_media_id, status, sort_order, seo_title, seo_description, robots_noindex)
@@ -353,6 +400,10 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
                    ('{{Guid.CreateVersion7()}}', '{{prodThinId}}', '{{assetLargeWithAltId}}', 'Ấm mỏng góc chính', 0, true),
                    ('{{Guid.CreateVersion7()}}', '{{prodSoldExpiringId}}', '{{assetLargeWithAltId}}', 'Ấm độc bản góc chính', 0, true);
 
+            INSERT INTO catalog.variants(id, product_id, sku, price_vnd, status, position)
+            VALUES ('{{Guid.CreateVersion7()}}', '{{prodAId}}', 'AM-CN-0001', 1000000, 'active', 1);
+            INSERT INTO catalog.product_categories(product_id, category_id) VALUES ('{{prodAId}}', '{{catVisibleId}}');
+
             INSERT INTO content.landing_pages(id, slug, title, h1, intro_json, intro_html, filter, status, published_at, seo_title, seo_description, robots_noindex)
             VALUES ('{{landingFewId}}', 'chu-de-it-san-pham', 'Chủ đề ít sản phẩm', 'Chủ đề ít sản phẩm', '{"type":"doc"}'::jsonb, '<p>Giới thiệu trang chủ đề thử nghiệm có dưới 4 sản phẩm khớp bộ lọc.</p>', '{"inStockOnly":true}'::jsonb, 'published', now(), 'Chủ Đề Ít Sản Phẩm Thử Nghiệm', 'Trang chủ đề thử nghiệm chỉ có dưới bốn sản phẩm khớp bộ lọc nên cần hiển thị cảnh báo SEO.', false);
 
@@ -362,7 +413,10 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
                    ('/cu-buoc-2', '/danh-muc/am-tu-sa'),
                    ('/vong-1', '/vong-2'),
                    ('/vong-2', '/vong-1'),
-                   ('/san-pham/am-van-lo-b', '/danh-muc/am-tu-sa');
+                   ('/san-pham/am-van-lo-b', '/danh-muc/am-tu-sa'),
+                   ('/cu-cua-hang', '/cua-hang'),
+                   ('/cu-am-a', '/san-pham/am-van-lo-a'),
+                   ('/cu-nghe-nhan', '/nghe-nhan/da-luu-tru');
             """);
 
         using var runRes = await app.MutateAsync(HttpMethod.Post, "/api/v1/admin/seo/audit/run", new { });
@@ -375,13 +429,14 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.DuplicateTitle && i.EntityId == prodAId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.DuplicateTitle && i.EntityId == prodBId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.MissingCoverAlt && i.EntityId == catVisibleId
-            && i.Detail!.Contains("chưa có ô nhập ALT", StringComparison.Ordinal));
+            && i.Detail!.Contains("Mô tả ảnh (ALT)", StringComparison.Ordinal));
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.RedirectChain && i.Path == "/cu-buoc-1");
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.RedirectLoop && i.Path == "/vong-1");
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.SitemapStatusConflict && i.EntityId == prodBId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Error && i.Code == SeoAuditCodes.CorePageUnexpectedNoindex && i.EntityId == catCoreNoindexId);
 
         // BR-SEO-60 warning assertions
+        Assert.Equal("/cu-nghe-nhan", Assert.Single(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.RedirectTargetNotPublic).Path);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.OrphanPage && i.EntityId == prodOrphanId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.CoverImageTooSmall && i.EntityId == prodAId);
         Assert.Contains(report.Items, i => i.Level == SeoAuditLevels.Warning && i.Code == SeoAuditCodes.FewProductImages && i.EntityId == prodAId);
@@ -570,6 +625,7 @@ public sealed class SeoAuditAndNotFoundTests(PlatformDatabaseFixture fixture) : 
               ('{{activeVarId}}', '{{prodFullId}}', 'AM-RM-0001-180', 3500000, 'active', 1),
               ('{{inactiveVarId}}', '{{prodFullId}}', 'AM-RM-0001-OLD', 3000000, 'inactive', 0),
               ('{{draftVarId}}', '{{prodDraftTargetId}}', 'AM-RM-0004-200', NULL, 'active', 1);
+            INSERT INTO catalog.product_categories(product_id, category_id) VALUES ('{{prodFullId}}', '{{catId}}');
 
             INSERT INTO catalog.variant_attribute_values(variant_id, attribute_id, value_number) VALUES
               ('{{activeVarId}}', '{{capAttrId}}', 180),

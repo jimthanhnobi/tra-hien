@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 
 test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
-  test("PDP renders server-side approved reviews, verified badge, next/image photo, and matching JSON-LD aggregateRating", async ({
+  test("PDP renders server-side approved reviews, verified badge, the original photo, and matching JSON-LD aggregateRating", async ({
     page
   }) => {
     await page.goto("/san-pham/am-van-lo-chu-ne");
@@ -19,8 +19,9 @@ test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
 
     const reviewImg = reviewItem.locator("img").first();
     await expect(reviewImg).toBeVisible();
-    const imgSrc = await reviewImg.getAttribute("src");
-    expect(imgSrc).toContain("/_next/image");
+    // A photo erased on request must not survive as a resized copy (NFR-12).
+    expect(await reviewImg.getAttribute("src")).toBe(await reviewItem.locator("a").first().getAttribute("href"));
+    expect(await reviewItem.innerHTML()).not.toContain("/_next/image");
 
     const productJsonLdRaw = await page.locator("script#jsonld-product").textContent();
     expect(productJsonLdRaw).toBeTruthy();
@@ -90,5 +91,29 @@ test.describe("P5-07 Verified buyer reviews & JSON-LD parity", () => {
 
     await page.goto("/danh-gia/InvalidTokenExpired");
     await expect(page.getByTestId("review-token-error")).toBeVisible();
+  });
+
+  test("a customer photo reaches the R2 address despite the page's content policy", async ({ page }) => {
+    // The same address as MEDIA_UPLOAD_ORIGIN in playwright.config.ts; no request leaves this machine.
+    const r2 = `https://${"0a".repeat(16)}.r2.cloudflarestorage.com`;
+    const uploaded: string[] = [];
+    await page.route(`${r2}/**`, async (route) => {
+      uploaded.push(route.request().method());
+      await route.fulfill({
+        status: 200,
+        headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "*" }
+      });
+    });
+    await page.route("**/api/v1/store/reviews/upload-intents", async (route) => {
+      const intent = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...intent, putUrl: `${r2}/private/staging/photo` } });
+    });
+
+    await page.goto("/danh-gia/ValidReviewTok-CaseSensitive-1");
+    await page
+      .locator('input[type="file"]')
+      .setInputFiles({ name: "am.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgo=", "base64") });
+    await expect(page.locator("main img[src*='teapot-3']")).toBeVisible();
+    expect(uploaded).toContain("PUT");
   });
 });

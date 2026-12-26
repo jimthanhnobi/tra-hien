@@ -831,7 +831,7 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByRole("heading", { name: "Báo cáo tài chính & Quản lý chi phí" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
   await expect(page.getByText(/Vận đơn chưa nhập chi phí vận chuyển/)).toBeVisible();
-  await expect(page.getByText(/Cảnh báo bổ trợ \(G16\)/)).toBeVisible();
+  await expect(page.getByText("Lưu ý thêm:")).toBeVisible();
   await expect(page.getByText(/chưa tính giá vốn của số hàng này/)).toBeVisible();
   await expect(page.getByRole("img", { name: /Biểu đồ thác Lãi \/ Lỗ/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /NP Lãi ròng/ })).toContainText("2.000.000 ₫");
@@ -998,7 +998,7 @@ test("GAP-P4-07 finance.read only (without costs.read or finance.write) fires ze
   await page.goto("/finance");
 
   // Tab 1 P&L gated cleanly, 0 requests fired
-  await expect(page.getByText(/Báo cáo Lãi \/ Lỗ \(P&L\) yêu cầu quyền xem giá vốn/)).toBeVisible();
+  await expect(page.getByText(/Báo cáo Lãi \/ Lỗ yêu cầu quyền xem giá vốn/)).toBeVisible();
 
   // Tab 2 Channels gated, Cashflow works!
   await page.getByRole("tab", { name: "Kênh & Dòng tiền" }).click();
@@ -1043,7 +1043,7 @@ test("GAP-P4-07 finance.write only accesses /finance, defaults to Expenses, fire
 
   await expect(page).toHaveURL(/\/finance$/);
   await expect(page.getByRole("tab", { name: "Chi phí vận hành" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText(/Xem danh sách chi phí yêu cầu quyền finance\.read/)).toBeVisible();
+  await expect(page.getByText(/Xem danh sách chi phí yêu cầu quyền xem báo cáo tài chính/)).toBeVisible();
 
   // Create expense works with finance.write only
   await page.getByRole("button", { name: "Thêm chi phí" }).click();
@@ -1090,7 +1090,7 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   await expect(productsSection.getByRole("status").first()).toContainText("Trang 2 / 2");
   await expect(productsSection.getByText("Ấm Tử Sa Chu Nê 180ml (Trang 2)")).toBeVisible();
 
-  await page.getByLabel("Gồm đơn lịch sử (backfill)").check();
+  await page.getByLabel("Gồm đơn lịch sử").check();
   await expect(productsSection.getByRole("status").first()).toContainText("Trang 1 / 2");
   await expect(productsSection.getByText("Ấm Tử Sa Chu Nê 180ml", { exact: true })).toBeVisible();
   expect(
@@ -1162,7 +1162,7 @@ for (const viewport of [
     await expect(page.getByRole("alert").filter({ hasText: "Lãi chưa chính xác" })).toBeVisible();
 
     for (const tabName of [
-      "Lãi / Lỗ (P&L)",
+      "Lãi / Lỗ",
       "Kênh & Dòng tiền",
       "Sản phẩm & Khách hàng",
       "Chi phí vận hành",

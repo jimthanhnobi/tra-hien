@@ -137,6 +137,17 @@ export function extractPriceChangedQuote(error: unknown): StoreCheckoutQuoteView
   return candidate as StoreCheckoutQuoteView;
 }
 
+/** A stalled connection must end as an error the customer can retry, not as a button that spins forever. */
+export const BROWSER_TIMEOUT_MS = 20_000;
+/** Longer than the server needs even when busy: giving up early leaves the customer unsure whether an order exists. */
+export const ORDER_TIMEOUT_MS = 60_000;
+export const PHOTO_UPLOAD_TIMEOUT_MS = 120_000;
+
+/** Undefined in browsers without AbortSignal.timeout, which then wait as before. */
+export function timeoutSignal(ms: number): AbortSignal | undefined {
+  return AbortSignal.timeout?.(ms);
+}
+
 const ALLOWED_PREFIXES = ["/api/v1/store/", "/api/v1/account/"] as const;
 
 export class StoreBrowserApi {
@@ -148,7 +159,12 @@ export class StoreBrowserApi {
     fetcher: typeof fetch = (...args) => fetch(...args),
     baseUrl = ""
   ) {
-    this.fetcher = fetcher;
+    // Each request gets its own limit here, so waiting for the CSRF token does not eat into the order's time.
+    this.fetcher = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const isOrder = url.endsWith("/api/v1/store/checkout/orders");
+      return fetcher(input, { ...init, signal: timeoutSignal(isOrder ? ORDER_TIMEOUT_MS : BROWSER_TIMEOUT_MS) });
+    };
     this.baseUrl = baseUrl;
     this.client = createClient<paths>({
       baseUrl: this.baseUrl,

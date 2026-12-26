@@ -489,4 +489,22 @@ test.describe("P3-18 GA4 Consent Hard-Gate, 9 Ecommerce Events, tp_utm First-Tou
     expect(googleRequests).toEqual([]);
     expect(await readNormalizedDataLayer(page)).toBeNull();
   });
+
+  test("on a phone the cookie banner takes at most a quarter of the screen and offers both choices equally", async ({
+    page
+  }) => {
+    for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      const banner = (await page.getByTestId("cookie-consent-banner").boundingBox())!;
+      expect(banner.height).toBeLessThanOrEqual(viewport.height / 4);
+      const reject = (await page.getByTestId("cookie-banner-reject").boundingBox())!;
+      const accept = (await page.getByTestId("cookie-banner-accept").boundingBox())!;
+      expect(reject.y).toBe(accept.y);
+      expect(Math.abs(reject.width - accept.width)).toBeLessThanOrEqual(1);
+      expect(reject.height).toBe(accept.height);
+      expect(reject.height).toBeGreaterThanOrEqual(40);
+      await expect(page.getByTestId("cookie-consent-banner").getByRole("link", { name: "Chính sách bảo mật" })).toBeVisible();
+    }
+  });
 });

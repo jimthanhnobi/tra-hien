@@ -24,7 +24,7 @@ export function ThinDescriptionNote({ product }: { product: Product }) {
   if (!thinDescription(product)) return null;
   return (
     <Alert tone="warn" role="status">
-      Mô tả đã lưu có <strong>{product.descriptionWordCount ?? "dưới 150"} từ</strong>. Bạn vẫn
+      Mô tả chi tiết có <strong>{product.descriptionWordCount ?? "dưới 150"} từ</strong>. Bạn vẫn
       có thể công khai nếu đủ điều kiện. Hệ thống tự áp dụng noindex cho đến khi mô tả có ít nhất
       150 từ. Cờ noindex thủ công được giữ riêng.
     </Alert>
@@ -294,7 +294,7 @@ export const ProductSeoSection = memo(function ProductSeoSection({
           <SwitchField
             id="seoKeepAfterSold"
             label="Giữ trang khi độc bản đã bán"
-            description="Theo BR-SEO-21: giữ nguyên trang công khai kèm nhãn đã bán để bảo toàn thứ hạng tìm kiếm thay vì ẩn."
+            description="Giữ nguyên trang công khai kèm nhãn đã bán để bảo toàn thứ hạng tìm kiếm thay vì ẩn."
             checked={seoKeepAfterSold}
             disabled={readOnly || pending}
             onChange={onKeepAfterSoldChange}
@@ -305,7 +305,7 @@ export const ProductSeoSection = memo(function ProductSeoSection({
               id="robotsNoindex"
               tone="warn"
               label="Noindex thủ công"
-              description="Theo BR-SEO-34: gắn thẻ noindex để công cụ tìm kiếm không lập chỉ mục trang sản phẩm này."
+              description="Google sẽ không đưa trang sản phẩm này lên kết quả tìm kiếm."
               checked={robotsNoindex}
               disabled={readOnly || pending}
               onChange={onRobotsNoindexChange}
@@ -328,7 +328,7 @@ export const ProductSeoSection = memo(function ProductSeoSection({
                   value={noindexReason}
                   disabled={readOnly || pending}
                   invalid={Boolean(fieldMessage(error, "noindexReason"))}
-                  placeholder="Ghi rõ lý do bật noindex thủ công (bắt buộc theo BR-SEO-34)…"
+                  placeholder="Ghi rõ lý do bật noindex thủ công (bắt buộc)…"
                   onChange={(event) => onTextChange("noindexReason", event.target.value)}
                 />
               </FormField>

@@ -438,6 +438,31 @@ public sealed class TrackingLinksAndAttributionTests(PlatformDatabaseFixture fix
             Assert.Equal("zalo_personal", order.AcquisitionSource);
             Assert.NotNull(order.Utm);
         }
+
+        // 4. A returning customer keeps the source of the customer record; the order still gets this visit's link and UTM.
+        await h.ExecuteAsync("""
+            INSERT INTO crm.customers(id,code,full_name,phone_e164,origin,acquisition_source,contact_status,had_legacy_purchase)
+            VALUES (gen_random_uuid(),'KH990001','Khách Danh Sách Cũ','+84901112204','legacy_import','legacy','active',true);
+            """);
+        var legacyWithLink = await PlaceWebOrderWithCookiesAsync(
+            h, variantId, "0901112204",
+            extraCookies: $"tp_attr={tpAttrCookie}; tp_utm={tpUtmCookie}; tp_consent={tpConsentGranted}");
+        var legacyDirect = await PlaceWebOrderWithCookiesAsync(h, variantId, "0901112204", extraCookies: "");
+
+        await using (var db = h.OwnerContext())
+        {
+            var order = await db.Set<OrderRow>().SingleAsync(o => o.Code == legacyWithLink);
+            Assert.Equal("legacy", order.AcquisitionSource);
+            Assert.Equal(trackingLinkId, order.TrackingLinkId);
+            Assert.Equal(campaignId, order.CampaignId);
+            Assert.NotNull(order.Utm);
+
+            var direct = await db.Set<OrderRow>().SingleAsync(o => o.Code == legacyDirect);
+            Assert.Equal("legacy", direct.AcquisitionSource);
+            Assert.Null(direct.TrackingLinkId);
+            var customer = await db.Set<Customer>().SingleAsync(c => c.Id == direct.CustomerId);
+            Assert.Equal("legacy", customer.AcquisitionSource);
+        }
     }
 
     [Fact]

@@ -77,7 +77,7 @@ public sealed class SalePriceConcurrencyTests(PlatformDatabaseFixture fixture) :
         Assert.Equal(row, Assert.Single((await h.App.Client.GetFromJsonAsync<SalePriceList>(route))!.Items));
         await using var db = h.App.OwnerContext();
         Assert.Single(await db.AuditLogs.Where(x => x.EntityType == "pricing.sale_prices").ToArrayAsync());
-        Assert.Equal(2, await db.OutboxMessages.CountAsync());
+        Assert.Equal(1, await db.OutboxMessages.CountAsync());
     }
 
     [Theory]
@@ -111,7 +111,7 @@ public sealed class SalePriceConcurrencyTests(PlatformDatabaseFixture fixture) :
         }
         await using var db = h.App.OwnerContext();
         Assert.Equal(1, await db.AuditLogs.CountAsync(x => x.EntityType == "pricing.sale_prices" && x.EntityId == row.Id && x.Action == "delete"));
-        Assert.Equal(replace ? 4 : 3, await db.OutboxMessages.CountAsync());
+        Assert.Equal(replace ? 3 : 2, await db.OutboxMessages.CountAsync());
     }
 
     private Task<ProductHarness> CreateHarness(ParentGate gate) =>

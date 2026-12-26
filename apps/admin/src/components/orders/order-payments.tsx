@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Banknote, Ban, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import type { Order, OrderSchemas } from "../../lib/orders-api";
 import {
@@ -26,6 +27,7 @@ import {
   SectionCard,
   SectionCardBody,
   SectionCardHeader,
+  buttonClassName,
   useToast
 } from "../ui/index";
 import type { OrderPanelProps } from "./order-detail";
@@ -82,6 +84,10 @@ export function Payments(props: OrderPanelProps) {
     !order.isBackfilled &&
     user.permissions.includes("refunds.write") &&
     order.netPaidVnd > 0;
+  // The carrier's money for this order arrives through reconciliation; typing it in here as well counts it twice.
+  const awaitingCodVnd = order.payments
+    .filter(payment => payment.method === "cod" && payment.status === "awaiting_settlement")
+    .reduce((total, payment) => total + payment.amountVnd, 0);
   const terminalFailure =
     order.status === "cancelled" || order.status === "delivery_failed";
   const kinds: Partial<typeof refundKinds> = terminalFailure
@@ -378,6 +384,23 @@ export function Payments(props: OrderPanelProps) {
             </Button>
           )}
 
+          {awaitingCodVnd > 0 && (
+            <Alert
+              tone="warn"
+              role="alert"
+              title={`Đơn này đang chờ hãng vận chuyển trả ${vnd(awaitingCodVnd)} tiền COD`}
+              description="Hãng đã trả tiền thì ghi ở màn Đối soát, đừng ghi ở đây kẻo tính hai lần. Chỉ ghi ở đây khi khách trả thẳng cho shop, rồi nhờ chủ shop hủy khoản COD đang chờ."
+              action={
+                <Link
+                  href="/orders/settlements?type=cod"
+                  className={buttonClassName({ variant: "outline", size: "sm" })}
+                >
+                  Mở màn Đối soát
+                </Link>
+              }
+            />
+          )}
+
           <PersistentOrderForm
             key={paymentRevision}
             scope={paymentScope}
@@ -421,7 +444,7 @@ export function Payments(props: OrderPanelProps) {
           >
             <MethodFields
               amount={
-                paymentRevision === 0
+                paymentRevision === 0 && awaitingCodVnd === 0
                   ? order.remainingToPayVnd || undefined
                   : undefined
               }
@@ -555,7 +578,7 @@ function MethodFields({
       <Field
         label="Mã giao dịch ngân hàng"
         name="bankReference"
-        maxLength={200}
+        maxLength={128}
       />
     </div>
   );

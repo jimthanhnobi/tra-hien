@@ -238,6 +238,10 @@ test("T15/T16 login mobile accessibility, SSR and no-cache headers", async ({ pa
   const response = await request.get("/login"); const html = await response.text();
   expect(response.headers()["cache-control"]).toContain("no-store");
   expect(response.headers()["x-robots-tag"]).toContain("noindex");
+  const script = await request.get(html.match(/\/_next\/static\/[^"\\]+\.js/)![0]);
+  expect(script.status()).toBe(200);
+  expect(script.headers()["cache-control"]).not.toContain("no-store");
+  expect(script.headers()["x-content-type-options"]).toBe("nosniff");
   for (const value of [ready.user.email, "SYNTHETICKEYONLY", "SyntheticOnly!12", "otpauth://"]) expect(html).not.toContain(value);
 });
 

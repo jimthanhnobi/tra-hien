@@ -9,7 +9,7 @@ export interface SettingField {
   readonly key: string;
   /** Thuộc tính con, với khóa có giá trị là object hoặc danh sách. */
   readonly prop?: string;
-  readonly kind: "text" | "url" | "digits" | "integer" | "vnd" | "switch" | "emails" | "asset" | "voucher-type";
+  readonly kind: "text" | "phone" | "url" | "digits" | "integer" | "vnd" | "switch" | "emails" | "asset" | "voucher-type";
   readonly label: string;
   readonly hint?: string;
   readonly unit?: string;
@@ -39,17 +39,17 @@ export const settingSections: readonly SettingSection[] = [
   {
     group: "site",
     label: "Cửa hàng",
-    description: "Thông tin liên hệ khách nhìn thấy ở chân trang, nút liên hệ và kết quả tìm kiếm.",
+    description: "Thông tin liên hệ khách nhìn thấy ở chân trang, nút liên hệ và kết quả tìm kiếm. Ô để trống sẽ không hiện trên website.",
     cards: [
       {
         title: "Thông tin liên hệ",
         fields: [
           { key: "site.name", kind: "text", label: "Tên website" },
-          { key: "site.hotline", kind: "text", label: "Hotline" },
-          { key: "site.zalo_url", kind: "url", label: "Liên kết Zalo", hint: "Ví dụ https://zalo.me/…" },
-          { key: "site.facebook_url", kind: "url", label: "Liên kết Facebook" },
-          { key: "site.address", kind: "text", label: "Địa chỉ cửa hàng" },
-          { key: "site.opening_hours", kind: "text", label: "Giờ mở cửa", hint: "Ví dụ 8:00–21:00 hằng ngày" }
+          { key: "site.hotline", kind: "phone", label: "Hotline", nullable: true },
+          { key: "site.zalo_url", kind: "url", label: "Liên kết Zalo", hint: "Nhập số Zalo hoặc liên kết. Số tự đổi thành liên kết khi lưu.", nullable: true },
+          { key: "site.facebook_url", kind: "url", label: "Liên kết Facebook", hint: "Ví dụ facebook.com/ten-trang", nullable: true },
+          { key: "site.address", kind: "text", label: "Địa chỉ cửa hàng", nullable: true },
+          { key: "site.opening_hours", kind: "text", label: "Giờ mở cửa", hint: "Ví dụ 8:00–21:00 hằng ngày", nullable: true }
         ]
       },
       {
@@ -295,8 +295,23 @@ export function savedValue(field: SettingField, values: Values): FieldValue {
   return value === undefined || value === null ? "" : String(value);
 }
 
-const normalized = (field: SettingField, value: FieldValue) =>
-  typeof value === "boolean" ? value : field.kind === "vnd" ? value.replaceAll(".", "").trim() : value.trim();
+function isPhone(value: string): boolean {
+  if (!/^\+?[\d\s.\-()]+$/.test(value)) return false;
+  const digits = value.replace(/\D/g, "").length;
+  return digits >= 8 && digits <= 15;
+}
+
+/** Accepts what the Owner naturally types: a Zalo phone number, or a link without `https://`. */
+function completeLink(field: SettingField, text: string): string {
+  if (field.key === "site.zalo_url" && isPhone(text)) return `https://zalo.me/${text.replace(/\D/g, "")}`;
+  return text && !/^[a-z][a-z\d+.-]*:/i.test(text) ? `https://${text}` : text;
+}
+
+function normalized(field: SettingField, value: FieldValue): FieldValue {
+  if (typeof value === "boolean") return value;
+  if (field.kind === "vnd") return value.replaceAll(".", "").trim();
+  return field.kind === "url" ? completeLink(field, value.trim()) : value.trim();
+}
 
 export function changedFields(section: SettingSection, values: Values, edits: Edits): SettingField[] {
   return fieldsOf(section).filter(field => {
@@ -394,13 +409,17 @@ function parseField(field: SettingField, input: FieldValue): { value: SettingsVa
     return amount < min || amount > max ? { error: `Nhập số từ ${group.format(min)} đến ${group.format(max)}.` } : { value: amount };
   }
   if (field.kind === "url") {
+    const link = completeLink(field, text);
     try {
-      const url = new URL(text);
-      if (url.protocol === "https:" && !url.username && !url.password) return { value: text };
+      const url = new URL(link);
+      if (url.protocol === "https:" && url.hostname.includes(".") && !url.username && !url.password) return { value: link };
     } catch {
       // Reported below.
     }
     return { error: "Nhập liên kết đầy đủ, bắt đầu bằng https://" };
+  }
+  if (field.kind === "phone") {
+    return isPhone(text) ? { value: text } : { error: "Số điện thoại cần từ 8 đến 15 chữ số, ví dụ 0912 345 678." };
   }
   if (field.maxLength && text.length > field.maxLength) return { error: `Tối đa ${field.maxLength} ký tự.` };
   if (field.pattern && !field.pattern.test.test(text)) return { error: field.pattern.message };

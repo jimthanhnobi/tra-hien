@@ -66,20 +66,52 @@ public sealed partial class ProductImportTests(PlatformDatabaseFixture fixture) 
         Assert.Null(minimal.FirstPublishedAt);
         var variant = Assert.Single(minimal.Variants);
         Assert.Null(variant.PriceVnd);
-        Assert.Equal("AM-XX-0002", variant.Sku);
+        Assert.Equal("AM-MINIMAL", variant.Sku);
         Assert.Equal(variant.Id, result.Groups[1].Rows[0].VariantId);
         var first = await h.Get(result.Groups[0].ProductId!.Value);
         Assert.Equal("Am, tra", first.Name);
         Assert.Equal(180, Assert.Single(Assert.Single(first.Variants).Attributes).ValueNumber);
         Assert.Equal(2026, Assert.Single(first.Attributes).ValueNumber);
-        var search = await h.App.Client.GetFromJsonAsync<CatalogPage<ProductData>>(ProductApiTests.Root + "?q=180ml%20AM-TN-0001");
+        var search = await h.App.Client.GetFromJsonAsync<CatalogPage<ProductData>>(ProductApiTests.Root + "?q=180ml%20AM-TRA-TN-180");
         Assert.Equal(first.Id, Assert.Single(search!.Items).Id);
-        Assert.Equal("2", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
+        Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
         Assert.Equal("2", await Scalar(h, $"SELECT count(*)::text FROM platform.audit_logs WHERE entity_type='catalog.products' AND actor_id='{h.App.OwnerId}' AND action='state_change'"));
         Assert.Equal("0", await Scalar(h, "SELECT (SELECT count(*) FROM inventory.stock_levels) + (SELECT count(*) FROM inventory.stock_movements) + (SELECT count(*) FROM pricing.sale_prices) + (SELECT count(*) FROM media.assets)"));
         Assert.Empty(storage.Assets);
         Assert.Empty(storage.Staging);
     }
+
+    // The file staff download is built in apps/admin/src/lib/product-import-forms.ts; read it there so the two cannot drift.
+    [Fact]
+    public async Task AdminCsvTemplatePassesDryRunOnAFreshlySeededCatalog()
+    {
+        await using var h = new ProductHarness { App = await P009Harness.CreateAsync(fixture) };
+        await h.App.LoginAsync();
+        await using (var scope = h.App.Factory.Services.CreateAsyncScope())
+            Assert.True((await scope.ServiceProvider.GetRequiredService<ICatalogReferenceSeed>().SeedAsync(default)).IsSuccess);
+
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(root.FullName, "apps", "admin"))) root = root.Parent!;
+        var source = await File.ReadAllTextAsync(Path.Combine(root.FullName, "apps", "admin", "src", "lib", "product-import-forms.ts"));
+        string Cells(string from, string to)
+        {
+            var start = source.IndexOf(from, StringComparison.Ordinal);
+            var block = source[start..source.IndexOf(to, start, StringComparison.Ordinal)];
+            return string.Join(',', TemplateCell().Matches(block).Select(match => match.Groups[1].Value));
+        }
+        var csv = Cells("PRODUCT_IMPORT_TEMPLATE_HEADERS = [", "] as const")
+            + "\r\n" + Cells("const row1 = [", "].join") + "\r\n" + Cells("const row2 = [", "].join") + "\r\n";
+
+        var plan = await Import(h, csv, true);
+        Assert.Empty(plan.Rows.SelectMany(row => row.Errors));
+        Assert.Equal((1, 0), (plan.Summary.Ready, plan.Summary.Failed));
+        var result = await Import(h, csv, false);
+        var product = await h.Get(Assert.Single(result.Groups).ProductId!.Value);
+        Assert.Equal([180m, 240m], product.Variants.Select(variant => Assert.Single(variant.Attributes).ValueNumber!.Value).Order());
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^\\s+\"([^\"]*)\",?\\r?$", System.Text.RegularExpressions.RegexOptions.Multiline)]
+    private static partial System.Text.RegularExpressions.Regex TemplateCell();
 
     [Fact]
     public async Task GroupRowsInheritProductFieldsAndReplayNeverUpdatesExistingVariants()
@@ -157,29 +189,27 @@ after,After,p105_teapot
             result.Groups.Select(g => g.Status).ToArray());
         Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM catalog.products WHERE slug='incomplete'"));
         Assert.Equal(unknown ? "1" : "2", await Scalar(h, "SELECT count(*)::text FROM catalog.variants"));
-        Assert.Equal(unknown ? "1" : "2", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
-        Assert.Equal(unknown ? "2" : "3", await Scalar(h, "SELECT last_value::text FROM catalog.sku_number_seq"));
+        Assert.Equal("0", await Scalar(h, "SELECT count(*)::text FROM platform.outbox_messages WHERE type='StorefrontInvalidate'"));
+        Assert.Equal(unknown ? "AM-BEFORE" : "AM-AFTER,AM-BEFORE", await Scalar(h, "SELECT string_agg(sku_base, ',' ORDER BY sku_base) FROM catalog.products"));
     }
 
     [Fact]
-    public async Task ConcurrentImportsSerializeSlugAndReserveManualSkusAcrossGroupsAtSequenceBoundary()
+    public async Task ConcurrentImportsSerializeSlugAndReserveManualSkusAcrossGroups()
     {
         await using var h = await ProductHarness.Create(fixture);
-        await h.App.ExecuteAsync("SELECT setval('catalog.sku_number_seq',9998,true)");
         var result = await Import(h, Headers + """
 first,First,p105_teapot
-second,Second,p105_teapot,,,AM-XX-9999
+second,Second,p105_teapot,,,AM-FIRST
 """, false);
         Assert.Equal(2, result.Summary.Committed);
-        Assert.Equal("AM-XX-9999-V2", result.Rows[0].Sku);
-        Assert.Equal("AM-XX-9999", result.Rows[1].Sku);
-        Assert.Equal("AM-XX-10000", (await h.Get(result.Groups[1].ProductId!.Value)).SkuBase);
+        Assert.Equal("AM-FIRST-2", result.Rows[0].Sku);
+        Assert.Equal("AM-FIRST", result.Rows[1].Sku);
+        Assert.Equal("AM-SECOND", (await h.Get(result.Groups[1].ProductId!.Value)).SkuBase);
         var concurrent = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
             Import(h, Headers + (i < 4 ? "same,Same,p105_teapot" : $"item-{i},Item {i},p105_teapot"), false)));
         Assert.Equal(5, concurrent.Sum(x => x.Summary.Committed));
         Assert.Equal(3, concurrent.Sum(x => x.Summary.Failed));
         Assert.Equal("7", await Scalar(h, "SELECT count(DISTINCT sku)::text FROM catalog.variants"));
-        Assert.Equal("10005", await Scalar(h, "SELECT last_value::text FROM catalog.sku_number_seq"));
     }
 
     [Fact]

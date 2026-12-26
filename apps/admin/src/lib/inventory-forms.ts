@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { components } from "@teapremium/api-client";
 import { ApiError, isConcurrencyConflict } from "./api";
+import { fieldText } from "./field-texts";
 
 type Schemas = components["schemas"];
 export type OpeningResult = Schemas["OpeningResult"];
@@ -12,7 +13,30 @@ export type InventoryAdjustmentRequest = Schemas["InventoryAdjustmentRequest"];
 export const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const vnDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 export const INT32_MAX = 2_147_483_647;
+/** The server takes at most this many lines in one receipt or stocktake. */
 export const MAX_RECEIPT_LINES = 500;
+/** From here on the screen warns that the document is almost full. */
+export const RECEIPT_LINES_WARNING = 450;
+
+export function documentLineLimit(lineCount: number, kind: "receipt" | "stocktake") {
+  const remaining = Math.max(0, MAX_RECEIPT_LINES - lineCount);
+  const name = kind === "receipt" ? "Phiếu nhập" : "Phiên kiểm kê";
+  const next =
+    kind === "receipt"
+      ? "Lưu phiếu này rồi tạo phiếu mới cho hàng còn lại."
+      : "Gửi duyệt phiên này rồi mở phiên mới cho hàng còn lại, nên chia theo kệ hoặc danh mục. Vẫn đếm lại được các dòng đã có.";
+  return {
+    remaining,
+    full: remaining === 0,
+    usage: `Đã dùng ${viNumber.format(lineCount)}/${MAX_RECEIPT_LINES} dòng`,
+    warning:
+      remaining === 0
+        ? `${name} đã đủ ${MAX_RECEIPT_LINES} dòng, không thêm được nữa. ${next}`
+        : lineCount >= RECEIPT_LINES_WARNING
+          ? `${name} chỉ còn thêm được ${remaining} dòng (tối đa ${MAX_RECEIPT_LINES}). ${next}`
+          : null
+  };
+}
 export const OPENING_PREVIEW_TTL_MS = 30 * 60_000;
 export const OPENING_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -196,6 +220,15 @@ export function formatCostVnd(value: number | string | null | undefined): string
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "—";
   return `${viNumber.format(amount)} đ`;
+}
+
+/** Money tied up in one variant: stock on hand × average cost. Null when either is unknown. */
+export function stockCostVnd(
+  onHand: number | string | null | undefined,
+  avgCostVnd: number | string | null | undefined
+): number | null {
+  if (onHand === null || onHand === undefined || avgCostVnd === null || avgCostVnd === undefined) return null;
+  return Number(onHand) * Number(avgCostVnd);
 }
 
 export function formatInt(value: number | string | null | undefined): string {
@@ -507,7 +540,7 @@ export function extractLineErrors(error: unknown): Record<string, MappedLineErro
     if (!match) continue;
     const rawId = match[1];
     const key = rawId.toLowerCase();
-    const messages = codes.map(code => lineErrorLabels[code] ?? code);
+    const messages = codes.map(code => lineErrorLabels[code] ?? fieldText(code));
     result[key] = { variantId: rawId, codes, messages };
   }
   return result;
@@ -526,15 +559,18 @@ export interface OpeningImportState {
   previewExpiresAt: number | null;
   result: OpeningResult | null;
   applied: boolean;
+  /** An apply was sent and no usable answer came back: it may have been recorded. */
+  unanswered: boolean;
   error: unknown;
 }
 
 export function openingImportInitialState(): OpeningImportState {
-  return { file: null, previewToken: null, previewExpiresAt: null, result: null, applied: false, error: undefined };
+  return { file: null, previewToken: null, previewExpiresAt: null, result: null, applied: false, unanswered: false, error: undefined };
 }
 
-export function openingSelectFile(file: File | null): OpeningImportState {
-  return { file, previewToken: null, previewExpiresAt: null, result: null, applied: false, error: undefined };
+/** Choosing a file, even the same one again, does not answer an earlier apply that is still unanswered. */
+export function openingSelectFile(state: OpeningImportState, file: File | null): OpeningImportState {
+  return { ...openingImportInitialState(), file, unanswered: state.unanswered };
 }
 
 export function openingDryRunSuccess(state: OpeningImportState, result: OpeningResult, nowMs = Date.now()): OpeningImportState {
@@ -545,6 +581,8 @@ export function openingDryRunSuccess(state: OpeningImportState, result: OpeningR
     previewToken: validPreview ? result.previewToken! : null,
     previewExpiresAt: validPreview ? nowMs + OPENING_PREVIEW_TTL_MS : null,
     applied: false,
+    // Rows that can still be recorded prove the earlier try was not.
+    unanswered: state.unanswered && !validPreview,
     error: undefined
   };
 }
@@ -557,6 +595,7 @@ export function openingApplyResult(state: OpeningImportState, result: OpeningRes
       previewToken: null,
       previewExpiresAt: null,
       applied: true,
+      unanswered: false,
       error: undefined
     };
   }
@@ -578,8 +617,16 @@ export function openingApplyError(state: OpeningImportState, error: unknown): Op
     previewToken: expiredOrInvalid ? null : state.previewToken,
     previewExpiresAt: expiredOrInvalid ? null : state.previewExpiresAt,
     applied: false,
+    unanswered: writeUnsettled(error, state.unanswered) || (state.unanswered && expiredOrInvalid),
     error
   };
+}
+
+/** After an unanswered apply, "every row already has stock history" most likely means that apply went through. */
+export function openingLikelyRecorded(state: OpeningImportState): boolean {
+  const rows = state.result && !state.result.committed ? state.result.rows : [];
+  return state.unanswered && rows.length > 0
+    && rows.every(row => row.errors.some(error => error.code === "opening_already_recorded"));
 }
 
 export function canApplyOpeningImport(state: OpeningImportState, nowMs = Date.now()): boolean {

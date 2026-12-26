@@ -21,6 +21,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     // 2. 301 redirect via GET /api/v1/store/redirects?path= (BR-SEO-03)
     const redirectRes = await request.get("/san-pham/am-cu-da-doi-slug", { maxRedirects: 0 });
     expect(redirectRes.status()).toBe(301);
+    expect(redirectRes.headers()["cache-control"]).toBe("private, max-age=300");
     expect(redirectRes.headers()["location"]).toMatch(/\/san-pham\/am-van-lo-chu-ne$/);
 
     // Campaign parameters survive the 301 (first from the lookup, then from its cache); the rest is dropped.
@@ -203,6 +204,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     expect(pagesXml).toContain("<loc>https://tratamgiao.vn/chat-lieu</loc></url>");
     expect(pagesXml).toContain("<loc>https://tratamgiao.vn/nghe-nhan</loc></url>");
     expect(pagesXml).toContain("<loc>https://tratamgiao.vn/kien-thuc</loc></url>");
+    expect(pagesXml).toContain("<loc>https://tratamgiao.vn/cua-hang</loc></url>");
     expect(pagesXml).toContain("/trang/chinh-sach-doi-tra");
 
     // 5. Static brand site icons (>= 48x48) return HTTP 200 with valid binary headers & exact dimensions
@@ -311,13 +313,13 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
   test("product cards inside articles follow a price change announced for the product", async ({ page, request }) => {
     const setPrice = (value: number) =>
       request.post(`${MOCK_API_BASE}/__test/seo-control`, { data: { embeddedCardPriceVnd: value } });
-    // Exactly the tags the backend sends when a price or stock level changes.
+    // Exactly the tags the backend sends when a price changes.
     const announce = () =>
       request.post("/api/revalidate", {
         headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
-        data: { tags: ["catalog", "product:am-van-lo-chu-ne"] }
+        data: { tags: ["catalog", "product:am-gia-ton-thu"] }
       });
-    const card = page.getByTestId("embedded-product-am-van-lo-chu-ne");
+    const card = page.getByTestId("embedded-product-am-gia-ton-thu");
     try {
       await setPrice(3500000);
       await page.goto("/kien-thuc/gia-trong-the-nhung");
@@ -330,6 +332,36 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
       await expect(card).toContainText("2.900.000");
     } finally {
       await setPrice(3500000);
+      await announce();
+    }
+  });
+
+  test("a sale updates the product page and its card inside an article without a catalogue-wide refresh", async ({
+    page,
+    request
+  }) => {
+    const setStock = (value: string) =>
+      request.post(`${MOCK_API_BASE}/__test/seo-control`, { data: { stockTestAvailability: value } });
+    // Exactly the tags the backend sends when a unique piece is sold.
+    const announce = () =>
+      request.post("/api/revalidate", {
+        headers: { "X-Revalidate-Secret": REVALIDATE_SECRET },
+        data: { tags: ["product:am-gia-ton-thu", "stock", "sitemap", "feed"] }
+      });
+    const card = page.getByTestId("embedded-product-am-gia-ton-thu");
+    try {
+      await setStock("in_stock");
+      await announce();
+      await page.goto("/kien-thuc/gia-trong-the-nhung");
+      await expect(card).toContainText("Còn hàng");
+      await setStock("sold");
+      expect((await announce()).status()).toBe(200);
+      await page.goto("/kien-thuc/gia-trong-the-nhung");
+      await expect(card).toContainText("Đã bán");
+      await page.goto("/san-pham/am-gia-ton-thu");
+      await expect(page.getByTestId("pdp-availability").first()).toContainText("Đã bán");
+    } finally {
+      await setStock("in_stock");
       await announce();
     }
   });
@@ -700,7 +732,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
         const feedItem = parsed.items.find((i) => i.id === sku)!;
         expect(feedItem).toBeTruthy();
         expect(feedItem.itemGroupId).toBeTruthy();
-        expect(feedItem.brand).toBe("Trà Tâm Giao");
+        expect(feedItem.brand).toBeNull();
         expect(feedItem.identifierExists).toBe("no");
         expect(feedItem.condition).toBe("new");
 

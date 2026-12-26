@@ -13,6 +13,8 @@ using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.IntegrationTests;
 
+// Shares the admin media limiter (2 permits, no queue) on the shared host; never run these classes in parallel.
+[Collection("AdminMediaUploads")]
 public sealed class ProductMediaSecurityTests(PlatformDatabaseFixture fixture) : IClassFixture<PlatformDatabaseFixture>
 {
     [Fact]

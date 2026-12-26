@@ -610,6 +610,7 @@ export function Settlements({
                 <div className="w-[220px] max-w-full">
                   <Input
                     name="carrierFilter"
+                    maxLength={100}
                     aria-label="Lọc theo hãng vận chuyển"
                     placeholder="Lọc theo hãng vận chuyển…"
                     size="sm"
@@ -981,7 +982,7 @@ export function Settlements({
                 carrierName: selectedCarrier.trim(),
                 paymentIds: selected.map(item => item.paymentId),
                 feeVnd,
-                settledAt: transactionTime(readText(data, "settledAt")),
+                settledAt: transactionTime(readText(data, "settledAt"), selected.map(item => item.deliveredAt)),
                 reference: readText(data, "reference") || undefined
               };
               const key = crypto.randomUUID();
@@ -1009,7 +1010,7 @@ export function Settlements({
               <Field
                 label="Mã phiên của hãng"
                 name="reference"
-                maxLength={200}
+                maxLength={128}
                 fieldClassName="sm:col-span-2"
               />
             </div>

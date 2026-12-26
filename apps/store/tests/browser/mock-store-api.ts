@@ -238,6 +238,9 @@ const PRODUCT_CARDS = [
 ];
 
 const carts = new Map<string, CartLine[]>();
+/** What is left of a piece, as seen by one test's cart (`/__test/stock-cap`); without an entry the stock is unlimited. */
+const stockCaps = new Map<string, number>();
+const stockCap = (cartId: string, variantId: string) => stockCaps.get(`${cartId}:${variantId}`) ?? Infinity;
 const orders = new Map<string, OrderRecord>();
 const orderReceipts = new Map<string, unknown>();
 const CONSENT_CHANNELS = ["zalo_personal", "email", "sms", "zalo_oa"] as const;
@@ -374,6 +377,7 @@ const seoState = {
   // The next store read whose URL matches one of these patterns answers 503, once per pattern.
   failOnce: [] as string[],
   embeddedCardPriceVnd: 3500000,
+  stockTestAvailability: "in_stock",
   googleLoginEnabled: false
 };
 
@@ -420,11 +424,23 @@ function sendJson(
 
 function buildCartResponse(cartId: string) {
   const lines = carts.get(cartId) ?? [];
+  // Like the real API (BR-CRT-02): shows what can be bought, while the saved quantity stays as it was.
+  const warnings: Array<{ code: string; variantId: string; message: string }> = [];
   const items = lines
     .map((line) => {
       const v = VARIANTS[line.variantId];
       if (!v) return null;
-      const isAvailable = v.availability === "in_stock";
+      const cap = stockCap(cartId, v.id);
+      const isAvailable = v.availability === "in_stock" && cap > 0;
+      const quantity = isAvailable ? Math.min(line.quantity, cap) : cap <= 0 ? 0 : line.quantity;
+      if (isAvailable && quantity < line.quantity) {
+        warnings.push({
+          code: "quantity_adjusted",
+          variantId: v.id,
+          message: "Số lượng đã được điều chỉnh về mức tối đa có thể mua."
+        });
+      }
+      if (!isAvailable) warnings.push({ code: "out_of_stock", variantId: v.id, message: "Sản phẩm đã hết hàng." });
       return {
         variantId: v.id,
         productSlug: v.productSlug,
@@ -433,14 +449,14 @@ function buildCartResponse(cartId: string) {
         variantName: v.variantName,
         image: { url: v.imageUrl, alt: v.productName, width: 640, height: 480 },
         isUniquePiece: v.isUniquePiece,
-        quantity: line.quantity,
+        quantity,
         listPriceVnd: v.listPriceVnd,
         unitPriceVnd: v.unitPriceVnd,
-        lineTotalVnd: isAvailable ? v.unitPriceVnd * line.quantity : 0,
-        availability: v.availability,
-        lowStock: v.lowStock,
+        lineTotalVnd: isAvailable ? v.unitPriceVnd * quantity : 0,
+        availability: isAvailable || v.availability === "sold" ? v.availability : "out_of_stock",
+        lowStock: isAvailable && v.lowStock,
         isAvailable,
-        unavailableReason: isAvailable ? null : "Hết hàng"
+        unavailableReason: isAvailable ? null : "out_of_stock"
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -452,7 +468,7 @@ function buildCartResponse(cartId: string) {
     merchandiseVnd,
     totalQuantity,
     hasUnavailableItems: items.some((i) => !i.isAvailable),
-    warnings: []
+    warnings
   };
 }
 
@@ -647,6 +663,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === "/__test/stock-cap" && method === "POST") {
+    const { cartId, variantId, available } = (await readJsonBody(req)) as Record<string, unknown>;
+    stockCaps.set(`${String(cartId)}:${String(variantId)}`, Number(available));
+    sendJson(res, 200, {});
+    return;
+  }
+
   // Test-only control endpoint for P3-09 cache/SEO state transitions (never exists in real API)
   if (pathname === "/__test/seo-control" && method === "POST") {
     const body = await readJsonBody(req);
@@ -668,6 +691,7 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.failOnce === "string") seoState.failOnce.push(body.failOnce);
     if (typeof body.googleLoginEnabled === "boolean") seoState.googleLoginEnabled = body.googleLoginEnabled;
     if (typeof body.embeddedCardPriceVnd === "number") seoState.embeddedCardPriceVnd = body.embeddedCardPriceVnd;
+    if (typeof body.stockTestAvailability === "string") seoState.stockTestAvailability = body.stockTestAvailability;
     if (body.resetRedirectLookups === true) seoState.redirectLookups = {};
     if (body.setDynamicRedirect && typeof body.setDynamicRedirect === "object") {
       const { source, target } = body.setDynamicRedirect as { source?: unknown; target?: unknown };
@@ -860,7 +884,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: "2026-12-01T00:00:00Z",
               salePriceEndsAt: "2026-12-31T16:59:59Z",
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -884,7 +907,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -908,7 +930,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Trà cụ > Ấm tử sa",
@@ -932,7 +953,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: null,
               salePriceEndsAt: null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: null,
               productType: "Chén trà",
@@ -956,7 +976,6 @@ const server = http.createServer(async (req, res) => {
               salePriceStartsAt: cacheHasSale ? "2026-12-01T00:00:00Z" : null,
               salePriceEndsAt: cacheHasSale ? "2026-12-31T16:59:59Z" : null,
               condition: "new",
-              brand: "Trà Tâm Giao",
               identifierExists: false,
               googleProductCategory: "Home & Garden > Kitchen & Dining > Tableware > Coffee & Tea Serveware > Teapots",
               productType: "Ấm tử sa",
@@ -975,7 +994,13 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       categories: [
         { name: "Ấm tử sa", slug: "am-tu-sa", children: [] },
-        { name: "Chén trà", slug: "chen-tra", children: [] }
+        {
+          name: "Chén trà",
+          slug: "chen-tra",
+          children: [{ name: "Tống trà", slug: "tong-tra", children: [{ name: "Tống sứ", slug: "tong-su", children: [] }] }]
+        },
+        // More than ten parents: the desktop menu uses two columns, as in the real shop.
+        ...Array.from({ length: 10 }, (_, i) => ({ name: `Nhóm hàng ${i + 3}`, slug: `nhom-hang-${i + 3}`, children: [] }))
       ],
       collections: [
         { name: "Quà tặng cao cấp", slug: "qua-tang-cao-cap" }
@@ -1061,7 +1086,7 @@ const server = http.createServer(async (req, res) => {
       facets: [
         { key: "category", value: "am-tu-sa", label: "Ấm tử sa", productCount: 2, type: null },
         { key: "category", value: "chen-tra", label: "Chén trà", productCount: 1, type: null },
-        { key: "collection", value: "qua-tang-cao-cap", label: "Quà tặng cao cấp", productCount: 3, type: null },
+        { key: "collection", value: "qua-tang-cao-cap", label: "Quà tặng cao cấp", productCount: 2, type: null },
         { key: "type", value: "am_tu_sa", label: "Ấm tử sa", productCount: 2, type: null },
         { key: "type", value: "chen_tra", label: "Chén trà", productCount: 1, type: null },
         { key: "material", value: "chu-ne", label: "Chu Nê", productCount: 2, type: null },
@@ -1343,9 +1368,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pathname === "/api/v1/store/products/am-cache-revalidate-test") {
+  // The second product is the one inside the article "gia-trong-the-nhung".
+  const inArticle = pathname === "/api/v1/store/products/am-gia-ton-thu";
+  if (inArticle || pathname === "/api/v1/store/products/am-cache-revalidate-test") {
     sendJson(res, 200, {
-      slug: "am-cache-revalidate-test",
+      slug: inArticle ? "am-gia-ton-thu" : "am-cache-revalidate-test",
       name: "Ấm Kiểm Chứng Cache",
       subtitle: "Sản phẩm kiểm thử tag revalidate",
       shortDescription: "Kiểm chứng cập nhật giá sau khi gọi /api/revalidate.",
@@ -1381,9 +1408,11 @@ const server = http.createServer(async (req, res) => {
           id: "11111111-1111-4111-8111-111111111199",
           sku: "ATS-CACHE-01",
           name: "180ml",
-          price: { effectivePriceVnd: seoState.cacheProductPriceVnd, originalPriceVnd: 3000000 },
+          price: inArticle
+            ? { effectivePriceVnd: seoState.embeddedCardPriceVnd, originalPriceVnd: null }
+            : { effectivePriceVnd: seoState.cacheProductPriceVnd, originalPriceVnd: 3000000 },
           saleEndsAt: "2026-12-31T16:59:59Z",
-          availability: "in_stock",
+          availability: inArticle ? seoState.stockTestAvailability : "in_stock",
           lowStock: false,
           attributes: []
         }
@@ -1565,7 +1594,7 @@ const server = http.createServer(async (req, res) => {
       summary: "Tuyển chọn ấm tử sa Nghi Hưng nguyên khoáng.",
       descriptionHtml: "<p>Khám phá các dòng ấm tử sa chu nê, tử nê và đoạn nê tuyển chọn tại Trà Tâm Giao.</p>",
       bodyHtml: "<h2>Hướng dẫn chọn ấm tử sa</h2><p>Chọn dung tích theo số người thưởng trà và chất đất theo dòng trà yêu thích.</p>",
-      image: null,
+      image: { url: `${imgBase}/teapot-1.webp`, alt: "Ấm tử sa Chu Nê trên bàn trà", width: 800, height: 600 },
       kind: null,
       ancestors: [{ name: "Trà cụ", slug: "tra-cu" }],
       relatedArticles: [
@@ -1589,7 +1618,7 @@ const server = http.createServer(async (req, res) => {
       summary: "Bộ trà cụ biếu tặng sang trọng và tinh tế.",
       descriptionHtml: "<p>Quà tặng trà cụ kèm hộp gỗ chỉn chu.</p>",
       bodyHtml: null,
-      image: null,
+      image: { url: `${imgBase}/teapot-2.webp`, alt: "Hộp quà ấm tử sa", width: 800, height: 600 },
       kind: null,
       ancestors: [],
       relatedArticles: [],
@@ -1810,8 +1839,8 @@ const server = http.createServer(async (req, res) => {
       embeddedProducts: [
         {
           productId: "22222222-2222-4222-8222-222222222201",
-          slug: "am-van-lo-chu-ne",
-          name: "Ấm Văn Lộ Chu Nê",
+          slug: "am-gia-ton-thu",
+          name: "Ấm Giá Tồn Thử",
           subtitle: null,
           price: { effectivePriceVnd: seoState.embeddedCardPriceVnd, originalPriceVnd: null },
           availability: "in_stock",
@@ -1903,6 +1932,20 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === "/api/v1/store/pages/cau-hoi-thuong-gap") {
+    sendJson(res, 200, {
+      slug: "cau-hoi-thuong-gap",
+      title: "Câu hỏi thường gặp",
+      kind: "custom",
+      contentHtml:
+        "<h2>Giao hàng</h2><h3>Phí giao hàng bao nhiêu?</h3><p>Đơn từ 1.000.000 đồng: miễn phí.</p><h2>Đổi hàng</h2><h3>Báo lỗi trong bao lâu?</h3><p>Trong vòng 7 ngày.</p>",
+      seoTitle: "Câu hỏi thường gặp",
+      seoDescription: "Giải đáp khi mua ấm tử sa",
+      updatedAt: "2026-12-01T00:00:00Z"
+    });
+    return;
+  }
+
   if (pathname === "/api/v1/store/provinces") {
     sendJson(res, 200, {
       items: [
@@ -1958,10 +2001,18 @@ const server = http.createServer(async (req, res) => {
     const current = carts.get(cartId) ?? [];
     const next = current.filter((x) => x.variantId !== variantId);
     if (qty > 0 && VARIANTS[variantId]) {
-      next.push({ variantId, quantity: qty });
+      next.push({ variantId, quantity: Math.min(qty, stockCap(cartId, variantId)) });
     }
     carts.set(cartId, next);
-    sendJson(res, 200, buildCartResponse(cartId), setCookieHeaders);
+    const view = buildCartResponse(cartId);
+    if (qty > stockCap(cartId, variantId)) {
+      view.warnings.push({
+        code: "quantity_adjusted",
+        variantId,
+        message: "Số lượng đã được điều chỉnh về mức tối đa có thể mua."
+      });
+    }
+    sendJson(res, 200, view, setCookieHeaders);
     return;
   }
 
@@ -2013,7 +2064,7 @@ const server = http.createServer(async (req, res) => {
       shippingFeeVnd,
       totalVnd: afterDiscount + shippingFeeVnd,
       hasUnavailableItems: cart.hasUnavailableItems,
-      warnings: []
+      warnings: cart.warnings
     });
     return;
   }
@@ -2035,6 +2086,17 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const body = await readJsonBody(req);
+    // Like the real API: an order is checked against the saved quantities, not the lowered ones of the quote.
+    const short = (carts.get(cartId) ?? []).filter((line) => line.quantity > stockCap(cartId, line.variantId));
+    if (short.length > 0) {
+      const items = short.map((line) => ({
+        variantId: line.variantId,
+        sku: VARIANTS[line.variantId].sku,
+        available: stockCap(cartId, line.variantId)
+      }));
+      sendJson(res, 409, { code: "out_of_stock", status: 409, data: { ...items[0], items } });
+      return;
+    }
     const cart = buildCartResponse(cartId);
     const baseShipping = cart.merchandiseVnd >= 2000000 ? 0 : 35000;
     const simulatedIncrease = body.customerNote === "SIMULATE_PRICE_CHANGE" ? 100000 : 0;
@@ -2275,7 +2337,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (pathname === "/api/v1/account/orders" && method === "GET") {
-      const list = Array.from(orders.values()).map((o) => ({
+      const query = url.searchParams;
+      const page = Number(query.get("page") ?? 1);
+      const pageSize = Number(query.get("pageSize") ?? 10);
+      // Newest first, like the real API.
+      const list = Array.from(orders.values()).reverse().map((o) => ({
         orderCode: o.orderCode,
         status: o.status,
         statusLabel: o.statusLabel,
@@ -2287,7 +2353,7 @@ const server = http.createServer(async (req, res) => {
         placedAt: o.placedAt,
         paymentDueAt: o.paymentInstructions?.dueAt ?? null
       }));
-      sendJson(res, 200, { items: list, page: 1, pageSize: 20, totalItems: list.length });
+      sendJson(res, 200, { items: list.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalItems: list.length });
       return;
     }
     const accountOrder = /^\/api\/v1\/account\/orders\/([^/]+)(\/cancel)?$/.exec(pathname);

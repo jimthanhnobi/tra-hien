@@ -22,6 +22,14 @@ export interface CustomSelectOptionInfo {
   disabled: boolean;
 }
 
+/** Keeps the page behind `pathname` opening for a second, so that what happens meanwhile can be tested. Call before `goto`. */
+export async function slowNavigation(page: Page, pathname: string) {
+  await page.route(url => url.pathname === pathname && url.searchParams.has("_rsc"), async route => {
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    await route.continue().catch(() => {});
+  });
+}
+
 function isLocator(target: UiScope | SelectTarget): target is Locator {
   return (
     typeof target === "object" &&

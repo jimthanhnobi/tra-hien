@@ -35,7 +35,18 @@ async function mockSeoBackend(page: Page, options: MockOptions) {
     }
   ];
 
+  // One product may resemble several others: same code and path, only the detail differs.
   const auditItems = [
+    ...["b", "c"].map(other => ({
+      level: "warning",
+      code: "duplicate_description",
+      entityType: "product",
+      entityId: prodId,
+      path: "/san-pham/am-van-lo-a",
+      title: "Ấm Văn Lộ A",
+      message: `Mô tả sản phẩm giống 90.0% (> 80%) so với /san-pham/am-van-lo-${other}.`,
+      detail: `Tương đồng 90.0% với /san-pham/am-van-lo-${other}`
+    })),
     {
       level: "error",
       code: "duplicate_title",
@@ -246,11 +257,17 @@ async function mockSeoBackend(page: Page, options: MockOptions) {
 
 test("GAP-P317-05: sales (catalog.read only) sees /seo Audit tab, runs & filters audit, and NEVER sees Lỗi 404 tab", async ({ page }) => {
   const mock = await mockSeoBackend(page, { roles: ["sales"], permissions: ["catalog.read"] });
+  const errors: string[] = [];
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   await page.goto("/seo");
 
   await expect(page.getByRole("heading", { name: "Kiểm tra SEO & Lỗi 404" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "SEO Audit" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Lỗi 404" })).toHaveCount(0);
+  await expect(page.getByText(/so với \/san-pham\/am-van-lo-[bc]\./)).toHaveCount(2);
+  await expect(page.getByText(/Google được phép tìm thấy web/)).toBeVisible();
+  // React reports two rows with one key in the console (development build only; seo.test.tsx checks the keys themselves).
+  expect(errors.filter(text => text.includes("same key"))).toEqual([]);
   expect(mock.getNotFoundCalls()).toBe(0);
 
   await expect(page.getByText("Trùng tiêu đề với 1 trang khác.")).toBeVisible();

@@ -170,8 +170,8 @@ Sinh payload EMVCo theo chuẩn VietQR (NAPAS) **tại server** từ cấu hình
 
 ### 5.8 Cache storefront
 - P1-14 trả product list/detail động với `Cache-Control: no-store`, tính giá và tồn lúc đọc, giữ hợp đồng `StorefrontInvalidate`. P3-09 nghiệm thu cache đã làm nóng qua mốc lịch giá, tồn 0 ↔ dương và lowStock 3 ↔ 4 trước khi bật cache giá/tồn. P3-15 sở hữu cache và parity của Merchant Feed.
-- Storefront dùng fetch có tag (`product:{slug}`, `category:{slug}`, `catalog`, `settings`, `article:{slug}`) và `revalidate` mặc định 300s.
-- API phát sự kiện outbox `StorefrontInvalidate(tags[])` khi publish/sửa sản phẩm, giá, KM, tồn chuyển 0↔>0, bài viết, settings. Dispatcher gọi `POST http://store:3000/api/revalidate` (secret nội bộ) → `revalidateTag`.
+- Storefront dùng fetch có tag (`product:{slug}`, `category:{slug}`, `catalog`, `stock`, `settings`, `article:{slug}`) và `revalidate` mặc định 300s.
+- API phát sự kiện outbox `StorefrontInvalidate(tags[])` khi publish/sửa sản phẩm, giá, KM, tồn chuyển 0↔>0 (nhãn theo BR-INV-12), bài viết, settings. Dispatcher gọi `POST http://store:3000/api/revalidate` (secret nội bộ) → `revalidateTag`.
 - Sitemap và feed Merchant cache theo tag `sitemap`, `feed` (làm mới khi có `StorefrontInvalidate` liên quan, tối đa 1 giờ).
 - Trang giỏ, checkout, tài khoản, tra đơn: **không cache**.
 - Tồn kho và giá trên trang sản phẩm có thể trễ ≤ 5 phút; **checkout luôn kiểm lại** giá và tồn tại API.
@@ -184,7 +184,7 @@ Sinh payload EMVCo theo chuẩn VietQR (NAPAS) **tại server** từ cấu hình
 ### 5.10 Upload ảnh và evidence
 - Upload intent kiểm whitelist ảnh jpeg/png/webp/avif ≤15 MiB; chỉ purpose=evidence thêm mp4/quicktime ≤50 MiB, giới hạn bytes đúng schema.sql. Ảnh evidence vẫn ≤15 MiB. R2 bucket/token tách dev/prod, token theo bucket/quyền object tối thiểu; không key toàn quyền trong app (D6).
 - PUT presigned R2 hết hạn 10 phút; complete kiểm object thực bằng HEAD và nội dung/MIME, kích thước đúng intent; đọc width/height cho ảnh. Không tin đuôi file/Content-Type client, sai không tạo asset công khai. Evidence bucket private, chỉ ký GET sau kiểm quyền/đối tượng, hết hạn ≤10 phút; không domain public.
-- Intent nhận slugHint? theo BR-SEO-82, validate/sanitize; fallback evidence/branding không chứa PII và không lấy email/tên khách làm key. Purpose phải khớp permission (05 §4.2).
+- Intent nhận `productId?` hoặc `folder?` + `slugHint?` theo BR-SEO-82, validate/sanitize; thư mục sản phẩm chỉ do server ghép từ sản phẩm có thật; fallback evidence/branding không chứa PII và không lấy email/tên khách làm key. Purpose phải khớp permission (05 §4.2).
 - Biến thể ảnh dùng Cloudflare Image Resizing hoặc Next Image loader; DB lưu bản gốc. Kiểm provider/permissions thực tế tại P1-02, không suy từ owner có tài khoản.
 
 ## 6. Xác thực

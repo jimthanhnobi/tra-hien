@@ -39,7 +39,7 @@ const productRows: components["schemas"]["ProductData"][] = Array.from({ length:
 }));
 type Call = { method: string; path: string; body: Record<string, unknown> | null; csrf?: string; search: string };
 
-async function backend(page: Page, options: { permissions?: string[]; empty?: boolean; products?: boolean; delay?: number; records?: Partial<Record<string, CatalogRow[]>>; types?: TypeRow[] } = {}) {
+async function backend(page: Page, options: { permissions?: string[]; empty?: boolean; products?: boolean; delay?: number; records?: Partial<Record<string, CatalogRow[]>>; types?: TypeRow[]; usage?: Record<string, number>; articles?: number; mainProductTypeId?: string; roles?: string[] } = {}) {
   await page.route("**/synthetic-cover.svg", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="#e4dbcc"/><circle cx="28" cy="28" r="16" fill="#75543c"/></svg>' }));
   const calls: Call[] = []; let csrf = 0; let nextError: { status: number; code: string; method: string } | undefined; let expired = false;
   let putGate: Promise<void> | undefined;
@@ -57,7 +57,7 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
     const body = request.postDataJSON() as Record<string, unknown> | null;
     calls.push({ path, method, body, csrf: request.headers()["x-csrf-token"], search: new URL(request.url()).search });
     const json = (value: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
-    if (path.endsWith("/auth/me")) return expired ? json({ code: "unauthenticated" }, 401) : json({ ...ready, user: { ...ready.user, permissions: options.permissions ?? ready.user.permissions } });
+    if (path.endsWith("/auth/me")) return expired ? json({ code: "unauthenticated" }, 401) : json({ ...ready, user: { ...ready.user, permissions: options.permissions ?? ready.user.permissions, roles: options.roles ?? ready.user.roles } });
     if (path.endsWith("/auth/csrf")) return json({ token: `csrf-${++csrf}` });
     if (method !== "GET") expect(request.headers()["x-csrf-token"]).toBe(`csrf-${csrf}`);
     if (method === "PUT" && putGate) await putGate;
@@ -71,6 +71,7 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
       const pageNo = Number(query.get("page") ?? 1), size = Number(query.get("pageSize") ?? 20);
       return json({ items: options.empty ? [] : items.slice((pageNo - 1) * size, pageNo * size), page: pageNo, pageSize: size, totalItems: options.empty ? 0 : items.length });
     };
+    if (resource === "media" && method === "PATCH") return json({ id: entityId, purpose: "catalog", mimeType: "image/webp", defaultAlt: body!.defaultAlt, url: "https://images.example.invalid/portrait.webp", urlExpiresAt: null });
     if (resource === "media") return list([
       { id: mediaId, purpose: "catalog", mimeType: "image/webp", defaultAlt: "Chân dung công khai", url: "https://images.example.invalid/portrait.webp", urlExpiresAt: null },
       { id: "private", purpose: "evidence", mimeType: "image/webp", defaultAlt: "Bằng chứng riêng tư", urlExpiresAt: "2026-11-21T00:00:00Z" }
@@ -107,6 +108,17 @@ async function backend(page: Page, options: { permissions?: string[]; empty?: bo
       if (method === "PUT" && (body?.rowVersion !== relations.rowVersion || body.rowVersion !== records.collections[0].rowVersion)) return json({ code: "concurrency_conflict" }, 409);
       if (method === "PUT") { relations = { id, rowVersion: "relation-new-version", items: body!.items as typeof relations.items }; records.collections[0].rowVersion = relations.rowVersion; }
       return json(relations);
+    }
+    if (parts[2] === "usage") {
+      const row = records[resource].find(x => x.id === entityId); if (!row) return json({ code: "not_found" }, 404);
+      const productCount = options.usage?.[row.name] ?? 0, childCount = records[resource].filter(x => x.parentId === row.id).length;
+      return json({ id: row.id, name: row.name, rowVersion: row.rowVersion, requiresOwner: productCount > 0, canDelete: childCount === 0, blockedBy: childCount ? "has_children" : null,
+        usage: { childCount, productCount, primaryProductCount: productCount, activeProductCount: productCount, landingPageCount: 0, articleCount: options.articles ?? 0, mainProductTypeId: options.mainProductTypeId ?? null } });
+    }
+    if (method === "DELETE") {
+      const row = records[resource].find(x => x.id === entityId)!, movedProducts = options.usage?.[row.name] ?? 0;
+      records[resource] = records[resource].filter(x => x.id !== entityId);
+      return json({ id: row.id, name: row.name, movedProducts, redirectTo: null });
     }
     if (parts[2] === "publish") {
       records[resource][0] = { ...records[resource][0], status: "published", rowVersion: "published-version" };
@@ -253,11 +265,23 @@ for (const width of [390, 1280]) test(`category page shows only its own product 
   const attributes = page.getByRole("region", { name: "Thuộc tính loại sản phẩm" });
   await expect(attributes.getByText("Thuộc tính: Ấm trà")).toBeVisible();
   await page.getByRole("button", { name: "Khay", exact: true }).click();
-  await expect(attributes.getByText(/Chưa có loại sản phẩm nào trùng tên với danh mục này/)).toBeVisible();
+  await expect(attributes.getByText(/Danh mục này chưa có loại sản phẩm tương ứng/)).toBeVisible();
   await expect(attributes.getByText("Thuộc tính: Trà")).toHaveCount(0);
   await expect(page.getByRole("region", { name: /Trang Nghệ nhân và Chất liệu/ }).getByText("35 cần xem")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include("#main-content").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+});
+
+test("a category whose name matches no product type shows the type its products really have", async ({ page }) => {
+  await backend(page, {
+    types: [{ ...typeRow, id: "type-tray", code: "khay", name: "Khay trà", skuPrefix: "KH" }, typeRow],
+    records: { categories: [taxonomy("Khay gỗ", { status: "visible" })] },
+    usage: { "Khay gỗ": 4 },
+    mainProductTypeId: "type-tray"
+  });
+  await page.goto("/catalog/categories");
+  await page.getByRole("button", { name: "Khay gỗ", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Thuộc tính loại sản phẩm" }).getByText("Thuộc tính: Khay trà")).toBeVisible();
 });
 
 for (const resource of ["materials", "artisans"] as const) test(`P1-11 ${resource}: form, safe content, publication confirmation and warnings`, async ({ page }) => {
@@ -304,6 +328,87 @@ test("P1-11 unchanged rich content and JSON are omitted; public-only media picke
   await expect(page.getByText("Đã lưu cập nhật nghệ nhân")).toBeVisible();
   const body = server.calls.find(x => x.method === "PATCH")!.body!;
   expect(body.portraitMediaId).toBe(mediaId); expect(body).not.toHaveProperty("bioHtml"); expect(body).not.toHaveProperty("bioJson");
+});
+
+for (const [resource, name, list] of [["artisans", "Chu Bân", "nghệ nhân"], ["materials", "Tử nê", "chất liệu"]] as const) {
+  test(`archiving a published entry of ${resource} says where its old links go`, async ({ page }) => {
+    const published = taxonomy(name, { status: "published", firstPublishedAt: "2026-12-01T00:00:00Z", ...(resource === "materials" ? { kind: "clay" } : {}) });
+    await backend(page, { records: { [resource]: [published] } });
+    await page.goto(`/catalog/${resource}`);
+    await page.getByRole("button", { name: `Chỉnh sửa ${name}` }).click();
+    const modal = getModal(page, name), told = modal.getByText(`về trang danh sách ${list}`);
+    await expect(modal.getByRole("combobox", { name: /Trạng thái/ })).toBeVisible();
+    await expect(told).toHaveCount(0);
+    await selectCustomOption(modal, /Trạng thái/, "archived");
+    await expect(told).toBeVisible();
+    await expect(told).toContainText("các link cũ hơn của trang vẫn về trang danh sách");
+  });
+}
+
+test("BR-CAT-06 unused material needs one confirmation", async ({ page }) => {
+  const api = await backend(page); await page.goto("/catalog/materials");
+  await page.getByRole("button", { name: /^Xóa .*Tử nê/ }).first().click();
+  await confirmDialog(page, "Xóa hẳn", /Tử nê/);
+  const calls = api.calls.filter(x => x.method === "DELETE");
+  expect(calls).toHaveLength(1); expect(calls[0].body).toEqual({ rowVersion: version });
+  await expect(page.getByText("Tử nê", { exact: true })).toHaveCount(0);
+});
+
+for (const role of ["owner", "content"]) {
+  test(`BR-CAT-06 a refused deletion of an unused material can be tried again in place (${role})`, async ({ page }) => {
+    const api = await backend(page, { roles: [role] }); await page.goto("/catalog/materials");
+    await page.getByRole("button", { name: /^Xóa .*Tử nê/ }).first().click();
+    const dialog = page.getByRole("dialog", { name: /Tử nê/ }), confirm = dialog.getByRole("button", { name: "Xóa hẳn", exact: true });
+    api.reject(409, "concurrency_conflict", "DELETE");
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog).toContainText("Không có sản phẩm nào dùng chất liệu này");
+    await expect(page.getByText(/Chỉ chủ shop|còn 0 sản phẩm/i)).toHaveCount(0);
+    await confirm.click();
+    await expect(page.getByText("Tử nê", { exact: true })).toHaveCount(0);
+    expect(api.calls.filter(x => x.method === "DELETE").map(x => x.body)).toEqual([{ rowVersion: version }, { rowVersion: version }]);
+  });
+}
+
+test("BR-CAT-06 category with products: owner chooses a replacement, types the name and confirms", async ({ page }) => {
+  const api = await backend(page, { usage: { "Ấm nhỏ": 3 }, articles: 2 }); await page.goto("/catalog/categories");
+  await page.getByText("Ấm nhỏ", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Xóa Ấm nhỏ", exact: true }).click();
+  const modal = getModal(page, /Ấm nhỏ/);
+  await expect(modal.getByRole("button", { name: "Tiếp tục", exact: true })).toBeDisabled();
+  await selectCustomOption(page, "Chuyển sản phẩm sang danh mục", id, { exact: true });
+  await modal.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  const next = modal.getByRole("button", { name: "Tiếp tục xóa", exact: true });
+  await modal.getByLabel("Tên danh mục cần xóa").fill("Ấm"); await expect(next).toBeDisabled();
+  await modal.getByLabel("Tên danh mục cần xóa").fill("Ấm nhỏ"); await next.click();
+  expect(api.calls.some(x => x.method === "DELETE")).toBe(false);
+  await expect(page.getByText("Chuyển liên kết của 2 bài viết sang danh mục mới.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Tôi chắc chắn, xóa", exact: true }).click();
+  await expect.poll(() => api.calls.filter(x => x.method === "DELETE").length).toBe(1);
+  expect(api.calls.find(x => x.method === "DELETE")!.body).toEqual({ rowVersion: version, confirmName: "Ấm nhỏ", replacementId: id });
+});
+
+test("BR-CAT-06 staff cannot delete a category with products", async ({ page }) => {
+  const api = await backend(page, { usage: { "Ấm nhỏ": 3 }, roles: ["content"] }); await page.goto("/catalog/categories");
+  await page.getByText("Ấm nhỏ", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Xóa Ấm nhỏ", exact: true }).click();
+  await expect(getModal(page, /Ấm nhỏ/).getByText("Chỉ chủ shop mới xóa được")).toBeVisible();
+  expect(api.calls.some(x => x.method === "DELETE")).toBe(false);
+});
+
+test("BR-SEO-83 picture description is saved on the picture, and only when typed", async ({ page }) => {
+  const api = await backend(page); await page.goto("/catalog/artisans"); await page.getByRole("button", { name: "Chỉnh sửa Chu Bân" }).click();
+  const modal = getModal(page, "Chu Bân"), alt = modal.getByLabel("Mô tả ảnh (ALT)");
+  await expect(alt).toHaveCount(0);
+  await modal.getByRole("button", { name: "Chọn từ thư viện ảnh" }).click();
+  await getModal(page, /Thư viện ảnh/).getByRole("button", { name: /Chân dung công khai/ }).click();
+  await expect(alt).toHaveValue("Chân dung công khai");
+  await alt.fill("  Ấm tử sa của Chu Bân ");
+  await modal.getByRole("button", { name: "Lưu thay đổi", exact: true }).click();
+  await expect(page.getByText("Đã lưu cập nhật nghệ nhân")).toBeVisible();
+  const writes = api.calls.filter(x => x.method === "PATCH");
+  expect(writes.map(x => x.path)).toEqual([`/api/v1/admin/media/${mediaId}`, `/api/v1/admin/artisans/${id}`]);
+  expect(writes[0].body).toEqual({ defaultAlt: "Ấm tử sa của Chu Bân" }); expect(writes[1].body).not.toHaveProperty("mediaAlt");
 });
 
 test("P1-11 collections reorder existing real IDs atomically with relation version", async ({ page }) => {
@@ -680,7 +785,7 @@ test("FR-CAT-08 empty collection: multi-select, full replacement, persist/reload
   await expect(region.getByText("Ấm tử sa", { exact: true })).toBeVisible(); await expect(region.getByText("AM-XX-00001")).toBeVisible();
   await expect(region.getByRole("img", { name: "Ấm tử sa thật" })).toHaveAttribute("src", /\/synthetic-cover\.svg$/);
   await expect.poll(() => region.getByRole("img", { name: "Ấm tử sa thật" }).evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
-  await expect(region.getByText("Bản nháp", { exact: true })).toBeVisible();
+  await expect(region.getByText("Chưa bán", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Lưu thay đổi", exact: true })).toBeDisabled();
   await region.getByRole("button", { name: "Lưu danh sách sản phẩm" }).click();
   await expect(page.getByText("Đã lưu danh sách sản phẩm", { exact: true })).toBeVisible();

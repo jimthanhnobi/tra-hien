@@ -35,6 +35,7 @@ import {
 } from "../../lib/marketing-api";
 import { toVnDateTimeLocal } from "../../lib/inventory-forms";
 import { CustomersApi, customerTagsKey } from "../../lib/customers-api";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -48,7 +49,7 @@ import {
   DateTimePicker,
   FormErrorBanner,
   FormField,
-  InlineLoading,
+  PanelLoading,
   Input,
   Modal,
   paginationParams,
@@ -219,6 +220,7 @@ export function CampaignsTab({
         },
         signal
       ),
+    ...keepListWarm,
     staleTime: 15_000,
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false
@@ -671,14 +673,12 @@ export function CampaignsTab({
       aria-label="Chiến dịch tiếp thị"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1 max-sm:basis-full">
           <h2 className="text-[16px] font-semibold text-[var(--fg)]">
-            Chiến dịch tiếp thị &amp; Consent Gate
+            Chiến dịch tiếp thị
           </h2>
           <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--muted)]">
-            Tạo chiến dịch, gắn sản phẩm, lọc tập khách hàng qua cổng Consent Gate (BR-MKT-01 /
-            BR-CRM-09), xem rõ lý do loại trừ và sinh liên kết theo dõi cá nhân hóa cho từng người
-            nhận.
+            Tạo chiến dịch, gắn sản phẩm, chọn khách đã đồng ý nhận tin, xem lý do khách bị loại và tạo liên kết riêng cho từng người nhận.
           </p>
         </div>
         <div className="shrink-0">
@@ -834,7 +834,7 @@ export function CampaignsTab({
           {detailQuery.isPending ? (
             <SectionCard>
               <SectionCardBody>
-                <InlineLoading label="Đang tải chi tiết chiến dịch…" />
+                <PanelLoading label="Đang tải chi tiết chiến dịch…" rows={5} />
               </SectionCardBody>
             </SectionCard>
           ) : detailQuery.isError || !activeDetail ? (
@@ -1065,8 +1065,7 @@ export function CampaignsTab({
                     />
                   ) : activeDetail.products.length === 0 ? (
                     <p className="text-xs text-[var(--muted)]">
-                      Chưa gắn sản phẩm nào (cần quyền{" "}
-                      <code className="font-mono">catalog.read</code> để duyệt danh mục sản phẩm).
+                      Chưa gắn sản phẩm nào (bạn chưa có quyền xem danh mục sản phẩm).
                     </p>
                   ) : (
                     <ul className="flex flex-wrap gap-1.5">
@@ -1093,19 +1092,10 @@ export function CampaignsTab({
                         aria-hidden="true"
                         className="shrink-0 text-[var(--primary)]"
                       />
-                      <span>Bộ lọc khách hàng &amp; Cổng Consent Gate (BR-MKT-01 / BR-CRM-09)</span>
+                      <span>Chọn khách nhận tin</span>
                     </h4>
                     <p className="text-xs leading-relaxed text-[var(--muted)]">
-                      Hệ thống tự động loại khách{" "}
-                      <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px]">
-                        do_not_contact
-                      </code>
-                      ,{" "}
-                      <code className="rounded bg-[var(--accent)] px-1 py-0.5 font-mono text-[11px]">
-                        erased
-                      </code>
-                      , đã gộp, thiếu kênh liên hệ, chưa có hoặc đã rút đồng ý nhận tin (Consent
-                      Gate), và khách vừa nhận tin trong thời gian giãn cách.
+                      Hệ thống tự động loại khách yêu cầu không liên hệ, hồ sơ đã xóa hoặc đã gộp, thiếu kênh liên hệ, chưa đồng ý hoặc đã ngừng nhận tin, và khách vừa nhận tin trong thời gian giãn cách.
                     </p>
                   </div>
                 </SectionCardHeader>
@@ -1277,7 +1267,7 @@ export function CampaignsTab({
                     >
                       {previewMutation.isPending
                         ? "Đang tính toán…"
-                        : "Xem trước & Kiểm Consent Gate"}
+                        : "Xem trước khách nhận tin"}
                     </Button>
                     <Button
                       variant="primary"

@@ -347,7 +347,7 @@ export function CampaignMetricsPanel({
             className="flex items-center gap-2 text-[14.5px] font-semibold text-[var(--fg)]"
           >
             <BarChart3 size={16} aria-hidden="true" className="shrink-0 text-[var(--primary)]" />
-            <span>Hiệu quả chiến dịch (BR-MKT-10)</span>
+            <span>Hiệu quả chiến dịch</span>
           </h4>
           <p className="text-xs leading-relaxed text-[var(--muted)]">
             Cửa sổ ghi nhận đơn:{" "}
@@ -424,7 +424,7 @@ export function CampaignMetricsPanel({
               <MetricCard
                 label="Doanh thu thuần (NR)"
                 value={formatVnd(metrics.netRevenueVnd)}
-                subtext={`Hàng (R1): ${formatVnd(metrics.grossMerchandiseVnd)} · Ship (S): ${formatVnd(metrics.shippingFeeRevenueVnd)} · Hoàn (RF): ${formatVnd(metrics.refundsVnd)}`}
+                subtext={`Tiền hàng ${formatVnd(metrics.grossMerchandiseVnd)} · Phí giao ${formatVnd(metrics.shippingFeeRevenueVnd)} · Hoàn tiền ${formatVnd(metrics.refundsVnd)}`}
                 tone={metrics.netRevenueVnd < 0 ? "danger" : "highlight"}
               />
               <MetricCard
@@ -453,11 +453,7 @@ export function CampaignMetricsPanel({
                       <strong className="font-semibold tabular-nums">
                         {formatCount(metrics.missingOrderLineCostCount ?? 0)}
                       </strong>{" "}
-                      dòng đơn hàng đã giao chưa có giá vốn (
-                      <code className="rounded bg-[var(--bg)]/70 px-1 py-0.5 font-mono text-[11.5px]">
-                        unit_cost_vnd
-                      </code>
-                      ). Số liệu lãi gộp và ROI chỉ mang tính tham khảo cho đến khi bổ sung đầy đủ
+                      dòng đơn hàng đã giao chưa có giá vốn. Số liệu lãi gộp và ROI chỉ mang tính tham khảo cho đến khi bổ sung đầy đủ
                       giá vốn.
                     </p>
                   </Alert>
@@ -465,20 +461,20 @@ export function CampaignMetricsPanel({
 
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <MetricCard
-                    label="Giá vốn hàng bán (COGS)"
+                    label="Giá vốn hàng bán"
                     value={formatVnd(metrics.cogsVnd!)}
-                    subtext={`Bán (C1): ${formatVnd(metrics.soldCogsVnd ?? 0)} − Nhập hoàn (C2): ${formatVnd(metrics.returnRestockCogsVnd ?? 0)}`}
+                    subtext={`Hàng bán ${formatVnd(metrics.soldCogsVnd ?? 0)} − hàng trả về kho ${formatVnd(metrics.returnRestockCogsVnd ?? 0)}`}
                   />
                   <MetricCard
-                    label="Lãi gộp (GP = NR − COGS)"
+                    label="Lãi gộp"
                     value={formatSignedVnd(metrics.grossProfitVnd!)}
-                    subtext="Khớp công thức P&L Phase 4 (Zero-Drift)"
+                    subtext="Doanh thu thuần − giá vốn, giống báo cáo Lãi / Lỗ"
                     tone={metrics.grossProfitVnd! < 0 ? "danger" : "default"}
                   />
                   <MetricCard
-                    label="Lãi sau marketing (GP − M)"
+                    label="Lãi sau marketing"
                     value={formatSignedVnd(metrics.profitAfterMarketingVnd!)}
-                    subtext="Chưa trừ chi phí vận hành (F) và cố định/khác (X)"
+                    subtext="Chưa trừ chi phí vận hành, cố định và khác"
                     tone={
                       metrics.profitAfterMarketingVnd! < 0
                         ? "danger"
@@ -488,7 +484,7 @@ export function CampaignMetricsPanel({
                     }
                   />
                   <MetricCard
-                    label="ROI chiến dịch ((GP − M) / M)"
+                    label="Tỷ lệ lãi trên chi phí (ROI)"
                     value={formatCampaignRoi(metrics.roiPercent)}
                     subtext={
                       metrics.marketingExpenseVnd > 0
@@ -529,13 +525,10 @@ export function CampaignMetricsPanel({
                     <h5 className="text-[13.5px] font-semibold text-[var(--fg)]">
                       Chỉ số giá vốn, lãi gộp &amp; ROI bị giới hạn
                     </h5>
-                    <Badge tone="neu" className="font-mono">
-                      costs.read
-                    </Badge>
+                    <Badge tone="neu">Cần quyền xem giá vốn</Badge>
                   </div>
                   <p className="text-xs leading-relaxed text-[var(--muted)]">
-                    Tài khoản hiện tại không có quyền xem giá vốn nên các chỉ số COGS, lãi gộp, lãi
-                    sau marketing và ROI được ẩn hoàn toàn (không hiển thị số giả).
+                    Tài khoản hiện tại không có quyền xem giá vốn nên giá vốn, lãi gộp, lãi sau marketing và ROI được ẩn.
                   </p>
                 </div>
               </div>

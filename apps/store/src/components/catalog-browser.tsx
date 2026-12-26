@@ -2,17 +2,16 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown } from "@/components/ui/store-icons";
 import type {
-  StoreFacet,
   StoreLandingPageSummary,
   StoreProductPage
 } from "@/lib/server-api";
 import {
   buildCatalogHref,
-  encodeAttrFacetValue,
   hasActiveCatalogFilters,
   type CatalogFilterState,
   type CatalogSort
 } from "@/lib/catalog-query";
+import { buildFacetGroups, type FacetOption } from "@/lib/catalog-facets";
 import { toNumber } from "@/lib/format";
 import {
   MobileCatalogFilterDrawer,
@@ -20,6 +19,7 @@ import {
 } from "@/components/mobile-catalog-filter-drawer";
 import { ProductCard } from "@/components/product-card";
 import { ProductListTracker } from "@/components/product-list-tracker";
+import { Pagination } from "@/components/pagination";
 
 const SORT_OPTIONS: ReadonlyArray<{ value: CatalogSort; label: string }> = [
   { value: "newest", label: "Mới nhất" },
@@ -27,139 +27,18 @@ const SORT_OPTIONS: ReadonlyArray<{ value: CatalogSort; label: string }> = [
   { value: "price_desc", label: "Giá cao → thấp" }
 ];
 
+// Cận trên trừ 1đ để món đúng mốc giá không nằm ở hai khoảng (API lọc bao gồm cả hai đầu).
 const PRICE_PRESETS: ReadonlyArray<{
   id: string;
   label: string;
   priceMin?: number;
   priceMax?: number;
 }> = [
-  { id: "under-2m", label: "Dưới 2tr", priceMin: undefined, priceMax: 2_000_000 },
-  { id: "2m-5m", label: "2 – 5tr", priceMin: 2_000_000, priceMax: 5_000_000 },
-  { id: "over-5m", label: "Trên 5tr", priceMin: 5_000_000, priceMax: undefined }
+  { id: "under-5m", label: "Dưới 5 triệu", priceMin: undefined, priceMax: 4_999_999 },
+  { id: "5m-10m", label: "5 – 10 triệu", priceMin: 5_000_000, priceMax: 9_999_999 },
+  { id: "10m-20m", label: "10 – 20 triệu", priceMin: 10_000_000, priceMax: 19_999_999 },
+  { id: "over-20m", label: "Trên 20 triệu", priceMin: 20_000_000, priceMax: undefined }
 ];
-
-type FacetGroup = {
-  id: string;
-  key: string;
-  type: string | null;
-  ambiguousKey: boolean;
-  facets: StoreFacet[];
-};
-
-function groupFacets(facets: StoreFacet[]): FacetGroup[] {
-  const typesByKey = new Map<string, Set<string>>();
-  for (const facet of facets) {
-    if (facet.type) {
-      const set = typesByKey.get(facet.key) ?? new Set<string>();
-      set.add(facet.type);
-      typesByKey.set(facet.key, set);
-    }
-  }
-
-  const groupMap = new Map<string, FacetGroup>();
-  for (const facet of facets) {
-    const distinctTypes = typesByKey.get(facet.key);
-    const ambiguousKey = Boolean(distinctTypes && distinctTypes.size > 1);
-    const groupId = ambiguousKey && facet.type ? `${facet.key}::${facet.type}` : facet.key;
-    const existing = groupMap.get(groupId);
-    if (existing) {
-      existing.facets.push(facet);
-    } else {
-      groupMap.set(groupId, {
-        id: groupId,
-        key: facet.key,
-        type: ambiguousKey ? facet.type ?? null : null,
-        ambiguousKey,
-        facets: [facet]
-      });
-    }
-  }
-  return Array.from(groupMap.values());
-}
-
-function facetGroupTitle(group: FacetGroup): string {
-  switch (group.key) {
-    case "category":
-      return "Danh mục";
-    case "collection":
-      return "Bộ sưu tập";
-    case "material":
-      return "Chất liệu";
-    case "artisan":
-      return "Nghệ nhân";
-    case "type":
-      return "Loại sản phẩm";
-    default:
-      if (group.key.startsWith("attr.")) {
-        const attrCode = group.key.slice(5);
-        return group.type
-          ? `Thuộc tính (${attrCode} · ${group.type})`
-          : `Thuộc tính (${attrCode})`;
-      }
-      return group.key;
-  }
-}
-
-function isFacetSelected(
-  state: CatalogFilterState,
-  facet: StoreFacet,
-  ambiguousKey: boolean
-): boolean {
-  if (facet.key === "category") return state.category === facet.value;
-  if (facet.key === "collection") return state.collection === facet.value;
-  if (facet.key === "material") return state.material === facet.value;
-  if (facet.key === "artisan") return state.artisan === facet.value;
-  if (facet.key === "type") return state.type === facet.value;
-  if (facet.key.startsWith("attr.")) {
-    const code = facet.key.slice(5);
-    const encoded = encodeAttrFacetValue(facet.value);
-    const valueMatches = state.attrs[code] === encoded || state.attrs[code] === facet.value;
-    if (!valueMatches) return false;
-    if (ambiguousKey && facet.type) {
-      return state.type === facet.type;
-    }
-    return true;
-  }
-  return false;
-}
-
-function toggleFacetState(
-  state: CatalogFilterState,
-  facet: StoreFacet,
-  ambiguousKey: boolean
-): Partial<CatalogFilterState> {
-  const next: CatalogFilterState = {
-    ...state,
-    page: 1,
-    attrs: { ...state.attrs }
-  };
-  if (facet.key === "category") {
-    next.category = state.category === facet.value ? undefined : facet.value;
-  } else if (facet.key === "collection") {
-    next.collection = state.collection === facet.value ? undefined : facet.value;
-  } else if (facet.key === "material") {
-    next.material = state.material === facet.value ? undefined : facet.value;
-  } else if (facet.key === "artisan") {
-    next.artisan = state.artisan === facet.value ? undefined : facet.value;
-  } else if (facet.key === "type") {
-    next.type = state.type === facet.value ? undefined : facet.value;
-  } else if (facet.key.startsWith("attr.")) {
-    const code = facet.key.slice(5);
-    const encoded = encodeAttrFacetValue(facet.value);
-    const currentlySelected = isFacetSelected(state, facet, ambiguousKey);
-    if (currentlySelected) {
-      delete next.attrs[code];
-    } else {
-      next.attrs[code] = encoded;
-      // Disambiguate product type on backend when attr.<code> exists across multiple types
-      // or when a facet explicitly carries a type code and none is active yet.
-      if (facet.type && (ambiguousKey || !next.type)) {
-        next.type = facet.type;
-      }
-    }
-  }
-  return next;
-}
 
 export function CatalogBrowser({
   basePath,
@@ -243,172 +122,173 @@ export function CatalogBrowser({
     active: filterState.sort === opt.value
   }));
 
-  const facetGroups = groupFacets(
+  const facetGroups = buildFacetGroups(
     (productPage?.facets ?? []).filter((f) => {
       if (hideCategoryFacet && f.key === "category") return false;
       if (hideCollectionFacet && f.key === "collection") return false;
       if (hideMaterialFacet && f.key === "material") return false;
       if (hideArtisanFacet && f.key === "artisan") return false;
       return true;
-    })
+    }),
+    filterState,
+    totalItems
   );
 
-  function renderFilterBody(idPrefix: string) {
-    return (
-      <>
-        {showClearFiltersLink && idPrefix === "desktop-" ? (
-          <div className="mb-3 flex items-center justify-end border-b border-[#EAEAEA] pb-2.5">
-            <Link
-              href={clearFiltersHref}
-              className="text-xs font-semibold text-[#8A4B16] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
-            >
-              Xóa lọc
-            </Link>
-          </div>
-        ) : null}
+  const activePricePreset = PRICE_PRESETS.some(
+    (preset) =>
+      filterState.priceMin === preset.priceMin && filterState.priceMax === preset.priceMax
+  );
 
-        <details open className="th-sidebar-group">
+  function renderFacetOption(option: FacetOption) {
+    return (
+      <li key={option.id}>
+        <Link
+          href={buildCatalogHref(basePath, option.nextState)}
+          data-testid={`facet-${option.id}`}
+          aria-current={option.selected ? "true" : undefined}
+          className={`th-sidebar-item ${option.selected ? "th-sidebar-item-active" : ""}`}
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            <span aria-hidden="true" className="th-sidebar-bullet" />
+            <span className="truncate">{option.label}</span>
+          </span>
+          {option.selected ? (
+            <span className="shrink-0 text-sm leading-none">
+              <span aria-hidden="true">×</span>
+              <span className="sr-only">, bấm để bỏ lọc</span>
+            </span>
+          ) : (
+            <span className="th-sidebar-count">{option.count}</span>
+          )}
+        </Link>
+      </li>
+    );
+  }
+
+  // The sidebar and the mobile drawer share this one element, so the page data holds the filter once. Keep it free
+  // of ids: both copies are in the document while the drawer is open.
+  const filterBody = (
+    <>
+      <details open className="th-sidebar-group">
+        <summary className="th-sidebar-group-title">
+          <span>Khoảng giá</span>
+          <ChevronDown
+            className="th-sidebar-chevron h-3.5 w-3.5 shrink-0"
+            aria-hidden="true"
+          />
+        </summary>
+
+        <div className="mt-2.5 space-y-2.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            {PRICE_PRESETS.map((preset) => {
+              const isActive =
+                filterState.priceMin === preset.priceMin &&
+                filterState.priceMax === preset.priceMax;
+              const presetHref = buildCatalogHref(basePath, {
+                ...filterState,
+                priceMin: isActive ? undefined : preset.priceMin,
+                priceMax: isActive ? undefined : preset.priceMax,
+                page: 1
+              });
+              return (
+                <Link
+                  key={preset.id}
+                  href={presetHref}
+                  className={`th-sidebar-price-chip ${
+                    isActive ? "th-sidebar-price-chip-active" : ""
+                  }`}
+                >
+                  {preset.label}
+                </Link>
+              );
+            })}
+          </div>
+
+          <form action={basePath} method="get">
+            {filterState.q ? <input type="hidden" name="q" value={filterState.q} /> : null}
+            {filterState.category ? (
+              <input type="hidden" name="danh-muc" value={filterState.category} />
+            ) : null}
+            {filterState.collection ? (
+              <input type="hidden" name="bo-suu-tap" value={filterState.collection} />
+            ) : null}
+            {filterState.material ? (
+              <input type="hidden" name="chat-lieu" value={filterState.material} />
+            ) : null}
+            {filterState.artisan ? (
+              <input type="hidden" name="nghe-nhan" value={filterState.artisan} />
+            ) : null}
+            {filterState.type ? <input type="hidden" name="loai" value={filterState.type} /> : null}
+            {filterState.inStock ? <input type="hidden" name="con-hang" value="1" /> : null}
+            {filterState.sort !== "newest" ? (
+              <input type="hidden" name="sap-xep" value={filterState.sort} />
+            ) : null}
+            {Object.entries(filterState.attrs).map(([code, val]) => (
+              <input key={code} type="hidden" name={`attr.${code}`} value={val} />
+            ))}
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5">
+              <label>
+                <span className="sr-only">Giá tối thiểu (VND)</span>
+                <input
+                  name="gia-tu"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  defaultValue={activePricePreset ? "" : (filterState.priceMin ?? "")}
+                  placeholder="Từ"
+                  className="th-sidebar-price-input"
+                />
+              </label>
+              <label>
+                <span className="sr-only">Giá tối đa (VND)</span>
+                <input
+                  name="gia-den"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  defaultValue={activePricePreset ? "" : (filterState.priceMax ?? "")}
+                  placeholder="Đến"
+                  className="th-sidebar-price-input"
+                />
+              </label>
+              <button
+                type="submit"
+                aria-label="Lọc theo khoảng giá"
+                className="th-sidebar-price-btn !w-auto"
+              >
+                Lọc
+              </button>
+            </div>
+          </form>
+        </div>
+      </details>
+
+      {facetGroups.map((group) => (
+        <details key={group.id} open={group.open} className="th-sidebar-group">
           <summary className="th-sidebar-group-title">
-            <span>Khoảng giá</span>
+            <span>{group.title}</span>
             <ChevronDown
               className="th-sidebar-chevron h-3.5 w-3.5 shrink-0"
               aria-hidden="true"
             />
           </summary>
-
-          <div className="mt-2.5 space-y-2.5">
-            <div className="grid grid-cols-3 gap-1.5">
-              {PRICE_PRESETS.map((preset) => {
-                const isActive =
-                  filterState.priceMin === preset.priceMin &&
-                  filterState.priceMax === preset.priceMax;
-                const presetHref = buildCatalogHref(basePath, {
-                  ...filterState,
-                  priceMin: isActive ? undefined : preset.priceMin,
-                  priceMax: isActive ? undefined : preset.priceMax,
-                  page: 1
-                });
-                return (
-                  <Link
-                    key={preset.id}
-                    href={presetHref}
-                    className={`th-sidebar-price-chip ${
-                      isActive ? "th-sidebar-price-chip-active" : ""
-                    }`}
-                  >
-                    {preset.label}
-                  </Link>
-                );
-              })}
-            </div>
-
-            <form action={basePath} method="get" className="space-y-2">
-              {filterState.q ? <input type="hidden" name="q" value={filterState.q} /> : null}
-              {filterState.category ? (
-                <input type="hidden" name="danh-muc" value={filterState.category} />
-              ) : null}
-              {filterState.collection ? (
-                <input type="hidden" name="bo-suu-tap" value={filterState.collection} />
-              ) : null}
-              {filterState.material ? (
-                <input type="hidden" name="chat-lieu" value={filterState.material} />
-              ) : null}
-              {filterState.artisan ? (
-                <input type="hidden" name="nghe-nhan" value={filterState.artisan} />
-              ) : null}
-              {filterState.type ? <input type="hidden" name="loai" value={filterState.type} /> : null}
-              {filterState.inStock ? <input type="hidden" name="con-hang" value="1" /> : null}
-              {filterState.sort !== "newest" ? (
-                <input type="hidden" name="sap-xep" value={filterState.sort} />
-              ) : null}
-              {Object.entries(filterState.attrs).map(([code, val]) => (
-                <input key={code} type="hidden" name={`attr.${code}`} value={val} />
-              ))}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor={`${idPrefix}filter-price-min`} className="sr-only">
-                    Giá tối thiểu (VND)
-                  </label>
-                  <input
-                    id={`${idPrefix}filter-price-min`}
-                    name="gia-tu"
-                    type="number"
-                    min={0}
-                    step={50000}
-                    defaultValue={filterState.priceMin ?? ""}
-                    placeholder="Từ"
-                    className="th-sidebar-price-input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor={`${idPrefix}filter-price-max`} className="sr-only">
-                    Giá tối đa (VND)
-                  </label>
-                  <input
-                    id={`${idPrefix}filter-price-max`}
-                    name="gia-den"
-                    type="number"
-                    min={0}
-                    step={50000}
-                    defaultValue={filterState.priceMax ?? ""}
-                    placeholder="Đến"
-                    className="th-sidebar-price-input"
-                  />
-                </div>
-              </div>
-              <button type="submit" className="th-sidebar-price-btn">
-                Áp dụng khoảng giá
-              </button>
-            </form>
-          </div>
-        </details>
-
-        {facetGroups.map((group) => {
-          const title = facetGroupTitle(group);
-          return (
-            <details
-              key={group.id}
-              open
-              className="th-sidebar-group"
-            >
-              <summary className="th-sidebar-group-title">
-                <span>{title}</span>
-                <ChevronDown
-                  className="th-sidebar-chevron h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
+          <h3 className="sr-only">{group.title}</h3>
+          <ul className="th-sidebar-list">{group.visible.map(renderFacetOption)}</ul>
+          {group.more.length > 0 ? (
+            <details className="th-sidebar-more">
+              <summary>
+                <span className="th-sidebar-more-open">Xem thêm {group.more.length}</span>
+                <span className="th-sidebar-more-close">Thu gọn</span>
               </summary>
-              <h3 className="sr-only">{title}</h3>
-              <ul className="th-sidebar-list">
-                {group.facets.map((facet) => {
-                  const selected = isFacetSelected(filterState, facet, group.ambiguousKey);
-                  const reactKey = `${facet.key}:${facet.type ?? ""}:${facet.value}`;
-                  return (
-                    <li key={reactKey}>
-                      <Link
-                        href={buildCatalogHref(
-                          basePath,
-                          toggleFacetState(filterState, facet, group.ambiguousKey)
-                        )}
-                        data-testid={`facet-${facet.key}-${facet.type ? `${facet.type}-` : ""}${facet.value}`}
-                        className={`th-sidebar-item ${selected ? "th-sidebar-item-active" : ""}`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <span aria-hidden="true" className="th-sidebar-bullet" />
-                          <span className="truncate">{facet.label}</span>
-                        </span>
-                        <span className="th-sidebar-count">{toNumber(facet.productCount)}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+              <ul className="th-sidebar-list">{group.more.map(renderFacetOption)}</ul>
             </details>
-          );
-        })}
-      </>
-    );
-  }
+          ) : null}
+        </details>
+      ))}
+    </>
+  );
 
   return (
     <div className="space-y-6">
@@ -447,7 +327,19 @@ export function CatalogBrowser({
               <h2>Bộ lọc sản phẩm</h2>
             </div>
 
-            <div className="th-sidebar-body">{renderFilterBody("desktop-")}</div>
+            <div className="th-sidebar-body">
+              {showClearFiltersLink ? (
+                <div className="mb-3 flex items-center justify-end border-b border-[#EAEAEA] pb-2.5">
+                  <Link
+                    href={clearFiltersHref}
+                    className="text-xs font-semibold text-[#8A4B16] transition-colors hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
+                  >
+                    Xóa lọc
+                  </Link>
+                </div>
+              ) : null}
+              {filterBody}
+            </div>
           </div>
         </aside>
 
@@ -461,7 +353,7 @@ export function CatalogBrowser({
             sortLinks={sortLinks}
             showClearFiltersLink={showClearFiltersLink}
             clearFiltersHref={clearFiltersHref}
-            filterContent={renderFilterBody("mobile-")}
+            filterContent={filterBody}
           />
 
           <div className="mb-5 hidden flex-wrap items-center justify-between gap-3 rounded-none border border-[#EAEAEA] bg-white px-4 py-3 lg:flex">
@@ -532,7 +424,7 @@ export function CatalogBrowser({
               </p>
               {activeFilters ? (
                 <Link
-                  href={basePath}
+                  href={basePath === "/tim-kiem" ? "/cua-hang" : basePath}
                   className="mt-4 inline-block rounded-[2px] bg-[#3B1F11] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#522C19] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
                 >
                   Xem toàn bộ sản phẩm
@@ -541,43 +433,12 @@ export function CatalogBrowser({
             </div>
           )}
 
-          {totalPages > 1 ? (
-            <nav
-              aria-label="Phân trang"
-              className="mt-8 flex flex-wrap items-center justify-center gap-1.5"
-            >
-              {currentPage > 1 ? (
-                <Link
-                  href={buildCatalogHref(basePath, { ...filterState, page: currentPage - 1 })}
-                  className="rounded-none border border-[#CCCCCC] bg-white px-3.5 py-2 text-sm font-medium text-[#0A0A0A] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
-                >
-                  Trang trước
-                </Link>
-              ) : null}
-              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
-                <Link
-                  key={pageNum}
-                  href={buildCatalogHref(basePath, { ...filterState, page: pageNum })}
-                  aria-current={pageNum === currentPage ? "page" : undefined}
-                  className={`min-w-[40px] rounded-none border px-3 py-2 text-center text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)] ${
-                    pageNum === currentPage
-                      ? "border-[var(--primary)] bg-[var(--primary)] text-white"
-                      : "border-[#CCCCCC] bg-white text-[#0A0A0A] hover:border-[var(--primary)] hover:text-[var(--primary)]"
-                  }`}
-                >
-                  {pageNum}
-                </Link>
-              ))}
-              {currentPage < totalPages ? (
-                <Link
-                  href={buildCatalogHref(basePath, { ...filterState, page: currentPage + 1 })}
-                  className="rounded-none border border-[#CCCCCC] bg-white px-3.5 py-2 text-sm font-medium text-[#0A0A0A] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tea-btn)]"
-                >
-                  Trang sau
-                </Link>
-              ) : null}
-            </nav>
-          ) : null}
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            hrefFor={(page) => buildCatalogHref(basePath, { ...filterState, page })}
+            className="mt-8"
+          />
 
           {afterProducts ? <div className="mt-6">{afterProducts}</div> : null}
         </div>

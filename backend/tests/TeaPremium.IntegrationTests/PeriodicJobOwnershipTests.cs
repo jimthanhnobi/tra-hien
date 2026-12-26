@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using TeaPremium.Infrastructure.Diagnostics;
 using TeaPremium.Infrastructure.Jobs;
 using TeaPremium.Infrastructure.Persistence;
 
@@ -23,6 +24,7 @@ public sealed class PeriodicJobOwnershipTests(PlatformDatabaseFixture fixture) :
     [InlineData("execute_update")]
     [InlineData("execute_delete")]
     [InlineData("raw_transaction_control")]
+    [InlineData("composed_raw_write")]
     public async Task UnsupportedOperationsPermanentlyRevokeWritesEvenIfCallbackSwallowsErrors(string operation)
     {
         var code = Guid.NewGuid().ToString("N");
@@ -85,6 +87,12 @@ public sealed class PeriodicJobOwnershipTests(PlatformDatabaseFixture fixture) :
                 case "raw_transaction_control":
                     await Assert.ThrowsAsync<InvalidOperationException>(() => db.Database.ExecuteSqlRawAsync("COMMIT", ct));
                     break;
+                case "composed_raw_write":
+                    // EF sends composed raw SQL as a subquery, and PostgreSQL refuses a write there.
+                    await Assert.ThrowsAsync<PostgresException>(() => db.Database.SqlQuery<string>(
+                        $"WITH w AS (INSERT INTO platform.provinces(code,name) VALUES ({code + "raw"}, 'private') RETURNING code) SELECT code AS \"Value\" FROM w")
+                        .OrderBy(x => x).ToListAsync(ct));
+                    break;
             }
 
             // Neither a caught exception nor a replacement EF transaction may restore Active.
@@ -128,6 +136,26 @@ public sealed class PeriodicJobOwnershipTests(PlatformDatabaseFixture fixture) :
         Assert.True(await job.RunOnceAsync());
         await using var check = fixture.CreateContext();
         Assert.Equal("updated", await check.Provinces.Where(x => x.Code == code).Select(x => x.Name).SingleAsync());
+    }
+
+    [Fact]
+    public async Task ComposedRawReadIsAllowedAndARefusedCommandNamesItsReasonWithoutSqlOrData()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["ConnectionStrings:Default"] = fixture.ConnectionString }).Build();
+        using var provider = new ServiceCollection().AddPlatformPersistence(configuration).BuildServiceProvider();
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        string[] values = ["b", "a"];
+        string[] read = [];
+        using var allowed = new TestJob(scopes, configuration, async (db, ct) => read = await db.Database
+            .SqlQuery<string>($"SELECT v AS \"Value\" FROM unnest({values}) v").OrderBy(x => x).ToArrayAsync(ct));
+        Assert.True(await allowed.RunOnceAsync());
+        Assert.Equal(["a", "b"], read);
+
+        using var refused = new TestJob(scopes, configuration, (db, ct) => db.Database
+            .SqlQuery<string>($"SELECT {"0901234567"} AS \"Value\"").ToListAsync(ct));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => refused.RunOnceAsync());
+        Assert.Equal("InvalidOperationException(job_guard:command_FromSqlQuery)", FailureKind.Of(error));
     }
 
     private sealed class TestJob(IServiceScopeFactory scopes, IConfiguration configuration,

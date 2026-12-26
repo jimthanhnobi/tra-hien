@@ -20,6 +20,7 @@ import {
   type FinancePeriod,
   type FinancePermissions
 } from "../../lib/finance-utils";
+import { keepListWarm } from "../../lib/query-cache";
 import {
   Alert,
   Badge,
@@ -64,6 +65,7 @@ export function ChannelsCashflowTab({
     queryFn: ({ signal }) =>
       api.getChannels({ from: period.from, to: period.to, by: dimension, includeBackfilled }, signal),
     enabled: permissions.canViewCostReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -72,6 +74,7 @@ export function ChannelsCashflowTab({
     queryKey: financeQueryKeys.cashflow(period.from, period.to),
     queryFn: ({ signal }) => api.getCashflow({ from: period.from, to: period.to }, signal),
     enabled: permissions.canViewReadReports,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -94,10 +97,10 @@ export function ChannelsCashflowTab({
               id="finance-channels-heading"
               className="text-[16px] font-semibold text-[var(--fg)]"
             >
-              Hiệu quả theo Kênh bán / Nguồn khách (BR-FIN-05)
+              Hiệu quả theo Kênh bán / Nguồn khách
             </h2>
             <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
-              Hai chiều độc lập có cùng tổng doanh thu thuần (NR) — không cộng gộp hai bảng (AC-P4-03).
+              Hai cách chia của cùng một tổng doanh thu thuần, vì vậy không cộng hai bảng với nhau.
             </p>
           </div>
 
@@ -134,7 +137,7 @@ export function ChannelsCashflowTab({
           <PermissionGateNotice
             title="Báo cáo Kênh / Nguồn yêu cầu quyền xem giá vốn"
             requiredPermissions={["finance.read", "costs.read"]}
-            detail="Báo cáo hiệu quả theo kênh chứa giá vốn (COGS) và lãi gộp (GP) nên yêu cầu cả finance.read và costs.read (GAP-P4-07). Khối Dòng tiền bên dưới vẫn hoạt động với quyền finance.read."
+            detail="Báo cáo này có giá vốn và lãi gộp nên cần cả quyền xem báo cáo tài chính và quyền xem giá vốn. Phần Dòng tiền bên dưới chỉ cần quyền xem báo cáo tài chính."
           />
         ) : channelsQuery.isPending && !channels ? (
           <FinanceSectionSkeleton kpiCount={4} rows={4} label="Đang tải báo cáo kênh / nguồn…" />
@@ -157,7 +160,7 @@ export function ChannelsCashflowTab({
             <Alert tone="info">
               <strong className="font-semibold">Lãi sau marketing (GP − M):</strong>{" "}
               {channels.profitDefinitionNote ||
-                "Chưa trừ chi phí vận hành bán hàng (F) và chi phí cố định & khác (X) (GAP-P4-02)."}
+                "Chưa trừ chi phí vận hành bán hàng (F) và chi phí cố định & khác (X)."}
             </Alert>
 
             <SvgHorizontalBarChart
@@ -215,7 +218,7 @@ export function ChannelsCashflowTab({
                         scope="col"
                         className="px-3 py-2 text-right font-medium whitespace-nowrap text-[var(--fg)]"
                       >
-                        Giá vốn (COGS)
+                        Giá vốn
                       </th>
                       <th
                         scope="col"
@@ -401,12 +404,11 @@ export function ChannelsCashflowTab({
               id="finance-cashflow-heading"
               className="text-[16px] font-semibold text-[var(--fg)]"
             >
-              Dòng tiền thực thu / thực chi (BR-FIN-04)
+              Dòng tiền thực thu / thực chi
             </h2>
             <p className="mt-0.5 text-[12.5px] text-[var(--muted)]">
               Kỳ {period.label} ({formatVietnamDate(period.from)} –{" "}
-              {formatVietnamDate(period.endInclusive)}). Chống đếm trùng COD (GAP-P4-11); không trừ
-              chi phí vào dòng tiền ròng.
+              {formatVietnamDate(period.endInclusive)}). Tiền COD chỉ tính một lần khi đã đối soát; chi phí không trừ vào dòng tiền ròng.
             </p>
           </div>
 
@@ -431,9 +433,9 @@ export function ChannelsCashflowTab({
 
         {!permissions.canViewReadReports ? (
           <PermissionGateNotice
-            title="Báo cáo Dòng tiền yêu cầu quyền finance.read"
+            title="Báo cáo Dòng tiền yêu cầu quyền xem báo cáo tài chính"
             requiredPermissions={["finance.read"]}
-            detail="Tài khoản hiện tại không có quyền finance.read nên không tải báo cáo dòng tiền."
+            detail="Tài khoản này chưa có quyền xem báo cáo tài chính nên chưa xem được dòng tiền."
           />
         ) : cashflowQuery.isPending && !cashflow ? (
           <FinanceSectionSkeleton kpiCount={4} rows={4} label="Đang tải báo cáo dòng tiền…" />
@@ -478,7 +480,7 @@ export function ChannelsCashflowTab({
               <FinanceKpiCard
                 label="Chi phí phát sinh trong kỳ (tham khảo)"
                 value={formatVnd(cashflow.expensesInPeriodVnd)}
-                subtext="Không trừ vào dòng tiền ròng BR-FIN-04"
+                subtext="Không trừ vào dòng tiền ròng"
               />
             </div>
 

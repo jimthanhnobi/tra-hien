@@ -94,7 +94,7 @@ test("reward voucher, day ranges, emails, links and GA4 are checked before sendi
     values: { "notify.shop_emails": ["a@example.invalid", "b@example.invalid"] }
   });
   assert.equal(parse("notify", {}, { "notify.shop_emails": "khong-phai-email" }).ok, false);
-  for (const link of ["zalo.me/1", "http://zalo.me/1", "javascript:alert(1)", "https://u:p@zalo.me/1"]) {
+  for (const link of ["http://zalo.me/1", "javascript:alert(1)", "https://u:p@zalo.me/1", "zalo"]) {
     assert.equal(parse("site", {}, { "site.zalo_url": link }).ok, false, link);
   }
   assert.equal(parse("seo", {}, { "seo.analytics.ga4_measurement_id": "UA-123" }).ok, false);
@@ -102,8 +102,23 @@ test("reward voucher, day ranges, emails, links and GA4 are checked before sendi
     ok: true,
     values: { "seo.analytics": { ga4_measurement_id: null } }
   });
-  // The API has no way to remove a saved shop detail, so the form says so instead of failing on the server.
-  assert.equal(parse("site", { "site.hotline": "0900000000" }, { "site.hotline": "" }).ok, false);
+});
+
+test("shop details: links are completed, phone numbers checked, and every detail but the name can be cleared", () => {
+  const send = (edits: Edits, saved: Record<string, SettingsValue> = {}) => parse("site", saved, edits);
+  assert.deepEqual(send({ "site.zalo_url": " 0909 123 456 ", "site.facebook_url": "facebook.com/tratamgiao", "site.hotline": "0909 123 456" }), {
+    ok: true,
+    values: { "site.zalo_url": "https://zalo.me/0909123456", "site.facebook_url": "https://facebook.com/tratamgiao", "site.hotline": "0909 123 456" }
+  });
+  // The same number typed again is not a change.
+  assert.deepEqual(changedFields(section("site"), { "site.zalo_url": "https://zalo.me/0909123456" }, { "site.zalo_url": "0909123456" }), []);
+  assert.equal(send({ "site.hotline": "12345" }).ok, false);
+  const saved = { "site.name": "Trà thử", "site.hotline": "0900000000", "site.address": "Số 1", "site.opening_hours": "8h", "site.zalo_url": "https://zalo.me/1", "site.facebook_url": "https://facebook.com/a" };
+  for (const key of Object.keys(saved)) {
+    const cleared = send({ [key]: "" }, saved);
+    if (key === "site.name") assert.equal(cleared.ok, false);
+    else assert.deepEqual(cleared, { ok: true, values: { [key]: null } });
+  }
 });
 
 test("a setting that was never saved shows as empty, not as undefined", () => {

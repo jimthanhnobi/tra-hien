@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, type FormEvent } from "react";
+import { announceNavigation } from "@/lib/navigation-loading";
 
 export function MobileSearchForm({ initialQuery }: { initialQuery: string }) {
   const router = useRouter();
@@ -10,7 +11,8 @@ export function MobileSearchForm({ initialQuery }: { initialQuery: string }) {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const raw = inputRef.current?.value.trim() ?? "";
-    const target = raw ? `/tim-kiem?q=${encodeURIComponent(raw)}` : "/tim-kiem";
+    const target = raw ? `/tim-kiem?q=${encodeURIComponent(raw)}` : "/cua-hang";
+    announceNavigation(target);
     router.push(target);
   }
 

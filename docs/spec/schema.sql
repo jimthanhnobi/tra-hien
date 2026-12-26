@@ -280,7 +280,7 @@ CREATE INDEX ix_categories_parent ON catalog.categories(parent_id);
 
 CREATE TABLE catalog.products (
   id             uuid PRIMARY KEY,
-  sku_base       text NOT NULL CONSTRAINT ux_products_sku_base UNIQUE CONSTRAINT ck_products_sku_base CHECK (sku_base ~ '^[A-Z]{2,4}-[A-Z]{2,3}-[0-9]{4,}$' AND length(sku_base) <= 40),
+  sku_base       text NOT NULL CONSTRAINT ux_products_sku_base UNIQUE CONSTRAINT ck_products_sku_base CHECK (sku_base ~ '^[A-Z0-9][A-Z0-9-]{1,39}$'),
   product_type_id uuid NOT NULL REFERENCES catalog.product_types(id),
   slug           text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
   name           text NOT NULL CHECK (length(name) BETWEEN 2 AND 200),
@@ -317,7 +317,7 @@ CREATE INDEX ix_products_category ON catalog.products(primary_category_id);
 CREATE INDEX ix_products_material ON catalog.products(material_id);
 CREATE INDEX ix_products_artisan ON catalog.products(artisan_id);
 CREATE INDEX ix_products_search ON catalog.products USING gin (search_text gin_trgm_ops);
-CREATE SEQUENCE catalog.sku_number_seq START 1; -- app nextval một lần; không MAX+1 (BR-CAT-14)
+CREATE SEQUENCE catalog.sku_number_seq START 1; -- chỉ dùng khi tên không có chữ Latin (BR-CAT-14)
 
 CREATE TABLE catalog.product_categories (
   product_id     uuid NOT NULL REFERENCES catalog.products(id) ON DELETE CASCADE,

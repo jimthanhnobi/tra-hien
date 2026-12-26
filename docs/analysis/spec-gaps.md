@@ -174,3 +174,109 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-OPS-01` | `MISSING_CONTRACT` | `04-business-rules.md` §11 (`BR-MKT-07`) ghi gửi email `referral_reward_customer` “nếu có email”, chưa nói email đó có cần được khách xác nhận hay không. | A (đang dùng): chỉ gửi tới email đã xác nhận của tài khoản đang hoạt động và đã được mở lịch sử mua hàng (`BR-IAM-04`). Voucher vẫn được phát và lịch hẹn chăm sóc vẫn được tạo, nên nhân viên báo cho khách chưa xác nhận email. B: gửi tới mọi email có trong hồ sơ khách. | `PROPOSED` |
 | `GAP-OPS-02` | `MISSING_CONTRACT` | `02-architecture.md:202–203` (§6) có giới hạn cho đăng nhập, đặt đơn, tra đơn và đăng ký, chưa có cho tính thử giá đơn, đổi mật khẩu và hoàn tất tải ảnh. | A (đang dùng): tính thử giá 60/phút/IP; đổi mật khẩu 5/15 phút/tài khoản; hoàn tất tải ảnh xử lý 2 ảnh cùng lúc, 10 ảnh xếp hàng, xem thư viện ảnh không giới hạn. B: Owner chọn con số khác. | `PROPOSED` |
 | `GAP-OPS-03` | `MISSING_CONTRACT` | `02-architecture.md:202–203` (§6) đếm “theo IP” nhưng không nói rõ với IPv6, nơi một thuê bao thường có cả dải `/64`. | A (đang dùng): IPv4 đếm theo từng địa chỉ, IPv6 đếm theo dải `/64`. B: IPv6 cũng đếm theo từng địa chỉ. | `PROPOSED` |
+
+## SEO sản phẩm và thông tin cửa hàng (`23/12/2026`)
+
+> Owner duyệt sửa cả code và `docs/spec/` trong phiên `23/12/2026`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-SEO-COVER-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-84`, `BR-SEO-60`) cảnh báo ảnh bìa dưới 1200 px, trong khi ảnh nhà cung cấp phần lớn là 800×800. | Cảnh báo khi cạnh ngắn dưới 500 px. Mức 1200 px chỉ còn là khuyến nghị, không cảnh báo. | `OWNER_APPROVED` |
+| `GAP-SEO-BRAND-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-80`) gửi tên shop làm `g:brand`, nhưng shop bán lại và không sản xuất ấm. | Bỏ `g:brand` khỏi feed và bỏ `brand` khỏi `StoreMerchantFeedItem`. Tên kênh feed giữ nguyên. | `OWNER_APPROVED` |
+| `GAP-SEO-PREVIEW-01` | `MISSING_CONTRACT` | `09-seo.md` §2 chưa có quy định về ảnh lớn trên Google. | Trang được index kèm `max-image-preview:large`. | `OWNER_APPROVED` |
+| `GAP-SEO-EMPTYCAT-01` | `MISSING_CONTRACT` | `09-seo.md` §2 cho index mọi danh mục visible, kể cả danh mục chưa có sản phẩm. | Danh mục chưa có sản phẩm hiển thị: `noindex,follow` và không vào sitemap. Danh mục vẫn hiện trong menu và tự được index khi có sản phẩm. | `OWNER_APPROVED` |
+| `GAP-SEO-ALLPRODUCTS-01` | `MISSING_CONTRACT` | `09-seo.md` §1 và §2 không có trang liệt kê toàn bộ sản phẩm. Các nút "Xem tất cả sản phẩm" phải trỏ tạm vào `/tim-kiem` (noindex). | Thêm trang Cửa hàng `/cua-hang`: index theo cùng luật với danh mục, có trong `sitemap-pages.xml`; URL có bộ lọc/sắp xếp vẫn `noindex,follow`. `/tim-kiem` không có từ khóa và `/san-pham` không có slug chuyển về `/cua-hang`. | `OWNER_APPROVED` (`24/12/2026`) |
+| `GAP-SETTINGS-SITE-01` | `MISSING_CONTRACT` | API `settings/site` đã có, nhưng Admin chưa có màn hình nhập và API từ chối giá trị trống. | Thêm màn hình `/settings`. Các mục `site.*` nhận `null` để xóa, riêng `site.name` thì không. | `OWNER_APPROVED` về màn hình nhập; cách xóa bằng `null` là `IMPLEMENTED_BUT_NOT_CONFIRMED` |
+| `GAP-MEDIA-READ-01` | `CONFIRMED_CONFLICT` | `docs/plans/p1-02-implementation.md` giới hạn 2 lượt đồng thời cho mọi đường dẫn `admin/media`, nên danh sách ảnh trả `429` khi mở vài trang cùng lúc. | Khi ghép với đợt bảo trì `24/12/2026`, theo phương án A của `GAP-OPS-02`: chỉ bước hoàn tất tải ảnh bị giới hạn, `GET admin/media` không giới hạn. | `SUPERSEDED` (xem `GAP-OPS-02`) |
+| `GAP-INV-SUMMARY-01` | `MISSING_CONTRACT` | `05-api.md` §4.3 chỉ trả tồn từng biến thể. Owner cần xem tổng số lượng và tổng tiền hàng tồn ngay tại màn hình Tồn kho. | Thêm `GET admin/inventory/summary?q=&status=&type=` (`inventory.read` + `inventory.write`), cùng bộ lọc với danh sách. Tiền theo giá vốn bình quân và theo giá niêm yết chỉ trả khi có `costs.read`. Biến thể thiếu giá được đếm riêng, không tính vào tiền. | Yêu cầu hiển thị tổng: `OWNER_APPROVED`. Dòng tiền theo giá niêm yết: `IMPLEMENTED_BUT_NOT_CONFIRMED`. Bổ sung `05-api.md`: `PROPOSED`. |
+
+## Mã sản phẩm và thư mục ảnh (`24/12/2026`)
+
+> Owner duyệt sửa cả code và `docs/spec/` trong phiên `24/12/2026`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CAT-SKU-01` | `CONFIRMED_CONFLICT` | `04-business-rules.md` (`BR-CAT-14`) sinh mã `AM-TN-0001`, Owner không nhớ được sản phẩm qua mã. | Mã đọc từ tên: `ATS-PHUCVAN-BC-DN-275`; trùng thì thêm `-2`, `-3`. Migration `202612241300_P1_05_NamedProductSku` nới `ck_products_sku_base`; mã đã cấp không đổi. | `OWNER_APPROVED`; bỏ hẳn phần đất/dung tích khi chưa biết là `IMPLEMENTED_BUT_NOT_CONFIRMED` |
+| `GAP-CAT-PREFIX-01` | `DESIGN_RISK` | Loại `teapot` đã seed ở production mang tiền tố `AM`, tên "Ấm". Seed không ghi đè dữ liệu Owner. | Seed mới dùng `ATS`, "Ấm tử sa". Khi đưa lên production, Owner đổi tiền tố và tên loại này trong Admin trước khi nhập sản phẩm. | `OPEN` |
+| `GAP-MEDIA-FOLDER-01` | `CONFIRMED_CONFLICT` | `09-seo.md` (`BR-SEO-82`) gom mọi ảnh vào `catalog/{slug}`, khó tìm theo loại hàng và theo mã. | `san-pham/{loại}/{mã}/…`, các mục khác có thư mục riêng, file đánh số thứ tự. | `OWNER_APPROVED` |
+
+## Bộ nhớ đệm cửa hàng (`25/12/2026`)
+
+> `GAP-CACHE-01` đã được Owner duyệt và sửa spec ngày `25/12/2026`; `GAP-CACHE-02` còn chờ.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CACHE-01` | `CONFIRMED_CONFLICT` | `04-business-rules.md:95` (`BR-INV-12`) yêu cầu khi `available` đổi giữa 0 và > 0 thì phát `StorefrontInvalidate([product:{slug}, catalog])`; `02-architecture.md:173` (§5.8) liệt kê nhãn và không có `stock`. Code phát `product:{slug}`, `stock`, `feed` (thêm `sitemap` khi đồng bộ trạng thái đã bán), vì `catalog` xóa luôn bộ nhớ đệm của menu, danh mục, bài viết và mọi sản phẩm mỗi lần một món bán hết. | A (code đang theo): sửa `BR-INV-12` thành `[product:{slug}, stock, feed]` và thêm `stock` vào danh sách nhãn ở §5.8. B: giữ nguyên spec, trả nhãn `catalog` về ba nơi phát (`InventoryMutation`, `EfInventoryReservationService`, `EfProductSoldOutSync`) và sửa lại test; mỗi lần bán hết lại xóa toàn bộ bộ nhớ đệm sản phẩm. | `OWNER_APPROVED` (25/12/2026): chọn A, giữ code. Đã sửa `BR-INV-12` và §5.8 |
+| `GAP-CACHE-02` | `DESIGN_RISK` | `02-architecture.md:174` (§5.8) ghi phát `StorefrontInvalidate` khi "publish/sửa sản phẩm", không nói tới bản nháp. Mỗi lần lưu nháp đều xóa bộ nhớ đệm của cả cửa hàng dù khách chưa từng thấy sản phẩm đó. | A (code đang theo): lưu sản phẩm chưa từng công khai thì không phát. Publish, sửa hàng đang bán và sửa hàng đã gỡ vẫn phát như cũ. Lịch giá khuyến mãi và nhập xuất kho của hàng nháp chưa đổi, vẫn phát theo `BR-PRC-03` và `BR-INV-12`. B: phát ở mọi lần lưu. | `PROPOSED` về câu chữ spec |
+
+## Hạ tầng máy 4 nhân / 8 GB (`25/12/2026`)
+
+> Phát hiện khi sửa cấu hình cho mục tiêu 3.000 sản phẩm và 100 khách cùng lúc. Chưa sửa `docs/spec/`. Các dòng dưới chờ Owner cho phép cập nhật spec.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-INFRA-01` | `CONFIRMED_CONFLICT` | `06-infrastructure.md:7` (§1) ghi VPS 2 vCPU / 4 GB. §3 giới hạn RAM: api `768m` (`:76`), store `512m` (`:87`), postgres `1600m` (`:117`), caddy không giới hạn. Đo khi 100 khách: store chạm 506/512 MB. | A (đang dùng trong `infra/compose.prod.yml`): máy 4 nhân / 8 GB; api `1g`, store `1g`, postgres `2g`, caddy `256m`, admin giữ `384m`, tổng khoảng 4,6 GB. B: giữ số trong spec, chấp nhận store có thể bị dừng vì hết RAM khi đông khách. | `PROPOSED` |
+| `GAP-INFRA-02` | `CONFIRMED_CONFLICT` | `06-infrastructure.md:173` (§4) đặt `Cache-Control "no-store"` cho mọi đường dẫn của tên miền quản trị. | A (đang dùng trong `infra/caddy/Caddyfile`): riêng `/_next/static/*` được trình duyệt lưu lâu dài, vì tên file có mã băm và không chứa dữ liệu khách. Trang HTML, API và file không tồn tại vẫn `no-store`. B: giữ `no-store` cho tất cả, trang quản trị tải lại toàn bộ file mỗi lần mở. | `PROPOSED` |
+| `GAP-INFRA-03` | `MISSING_CONTRACT` | `06-infrastructure.md:106–109` (§3) bật `log_min_duration_statement=500` nhưng không tắt giá trị tham số và dòng `DETAIL`, trong khi `NFR-04` (`01-requirements.md:201`) cấm dữ liệu cá nhân trong log. | A (đang dùng): thêm `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0`, `log_error_verbosity=terse` theo `NFR-04`. Chỉ cần bổ sung khung cấu hình trong §3. | `PROPOSED` về câu chữ spec |
+| `GAP-INFRA-04` | `DESIGN_RISK` | `06-infrastructure.md` §6 yêu cầu giữ 14 bản ngày, 8 bản tuần, 12 bản tháng bằng lifecycle rule hoặc script dọn. `infra/release/backup.sh` lưu mọi bản cùng một chỗ nên lifecycle rule chỉ xóa được theo tuổi, và chưa có script dọn. | A (đang hướng dẫn): giữ mọi bản 370 ngày, đủ các bản spec cần nhưng tốn chỗ hơn. B: viết script dọn đúng 14/8/12. | `PROPOSED` |
+| `GAP-INFRA-05` | `MISSING_CONTRACT` | `06-infrastructure.md:106–109` (§3) liệt kê tham số khởi động PostgreSQL nhưng không nhắc JIT, nên JIT bật theo mặc định. Người soát đo trên `postgres:17-alpine` riêng với dữ liệu giả: từ khoảng 11.000 đơn, câu đếm đơn cần hoàn tiền của trang Tổng quan mất 974–1.046 ms khi bật và 59–69 ms khi tắt. | A (đang dùng trong `infra/compose.prod.yml`): thêm `jit=off`. B: giữ mặc định. Chưa đo ảnh hưởng tới các câu truy vấn của cửa hàng (`NOT_RUN`). | `PROPOSED` về câu chữ spec |
+
+## Lọc danh mục, link chiến dịch và nguồn khách (`25/12/2026`)
+
+> Hai dòng `GAP-MKT-*` đã được Owner duyệt và sửa spec ngày `25/12/2026`; `GAP-CAT-FILTER-01` còn chờ.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CAT-FILTER-01` | `MISSING_CONTRACT` | `05-api.md:137` có `admin/products?category=` nhưng không nói có tính danh mục con hay không. `05-api.md:61` ghi rõ cửa hàng có tính danh mục con. | A (đang dùng): tính cả danh mục con, cháu, kể cả danh mục đang ẩn vì đây là màn hình quản trị. B: chỉ tính sản phẩm gắn trực tiếp. | `PROPOSED` |
+| `GAP-MKT-LINK-01` | `MISSING_CONTRACT` | `04-business-rules.md:280` (`BR-MKT-02`) ghi `target_path` của link bằng `landing_path` của chiến dịch, nhưng không nói khi sửa chiến dịch sau lúc đã tạo người nhận hoặc đã gửi tin. | A (đang dùng): đổi đường dẫn thì mọi link của người nhận đổi theo, kể cả link đã gửi và link đã sửa tay từng cái; đổi kênh thì chỉ link chưa gửi đổi theo. Link tạo thêm bằng tay cho chiến dịch giữ nguyên. B: link đã gửi giữ đường dẫn cũ. | `OWNER_APPROVED` (25/12/2026): chọn A, giữ code. Đã ghi vào `BR-MKT-02` |
+| `GAP-MKT-SOURCE-01` | `DESIGN_RISK` | `03-database.md:75` yêu cầu đơn chép `acquisition_source` từ khách. Khách tự đăng ký tài khoản luôn được ghi `direct` (`EfCustomerAccountStore.cs`), nên đơn đầu của họ cũng là `direct` dù vào từ link chiến dịch. Link và chiến dịch trên đơn vẫn đúng. | A (đang dùng): giữ như vậy, đúng câu chữ spec. B: khi đăng ký, lấy nguồn từ cookie theo thứ tự của `BR-MKT-09`. | `OWNER_APPROVED` (25/12/2026): chọn B. Đăng ký lấy nguồn theo thứ tự của `BR-MKT-09`, khách đã có giữ nguyên nguồn. Đã ghi vào `BR-MKT-09` |
+
+## Ảnh đánh giá của khách (`25/12/2026`)
+
+> Owner đã duyệt và spec đã sửa ngày `25/12/2026`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-REVIEW-PHOTO-01` | `CONFIRMED_CONFLICT` | `09-seo.md:194` (`BR-SEO-84`) yêu cầu ảnh storefront phục vụ AVIF/WebP qua Next Image. `01-requirements.md:209` (`NFR-12`) yêu cầu quyền xóa dữ liệu. Next.js 16.5.3 giữ và tự gia hạn bản ảnh đã thu nhỏ khi ảnh gốc không còn, nên ảnh khách yêu cầu xóa vẫn xem được qua `/_next/image`. | A (đang dùng): riêng ảnh đánh giá tải thẳng từ R2, vẫn tải chậm và có `width/height`; đổi lại ảnh nặng hơn, tối đa 5 MB mỗi ảnh. B: API tạo sẵn bản thu nhỏ trên R2 và xóa cùng ảnh gốc; cần thêm việc ở backend. | `OWNER_APPROVED` (25/12/2026): chọn A, giữ code. Đã thêm ngoại lệ vào `BR-SEO-84` |
+
+## Kho, lưu trữ và hợp đồng API (`25/12/2026`)
+
+> `GAP-SEO-ARCHIVE-01` đã được Owner duyệt và sửa spec ngày `25/12/2026`; các dòng khác còn chờ.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CAT-STOCK-01` | `MISSING_CONTRACT` | `05-api.md:137` có `admin/products?stock=low\|out\|in` nhưng không định nghĩa cho sản phẩm nhiều phân loại. `BR-INV-11` (`04-business-rules.md:99`) chỉ định nghĩa tồn thấp cho từng phân loại. Bộ lọc, cột tồn và thanh số liệu trước đây hiểu khác nhau. | A (đang dùng): chỉ tính phân loại đang bán. `in` là còn ít nhất một phân loại bán được, `out` là phần còn lại nên hai số luôn cộng đủ. `low` là có một phân loại chạm ngưỡng, tính cả khi đã về 0 như màn Tồn kho; cột tồn khi đó vẫn ghi "Hết hàng". Sản phẩm không còn phân loại nào đang bán nằm trong `out`, cột tồn ghi "—". B: tính cả phân loại ngừng bán. C: `low` bỏ hàng đã về 0. | `PROPOSED` |
+| `GAP-SEO-ARCHIVE-01` | `CONFIRMED_CONFLICT` | `09-seo.md:37` (`BR-SEO-03`) đòi 301 khi lưu trữ nhưng dẫn `BR-CAT-08`, mà `BR-CAT-08` chỉ nói đổi slug. `BR-SEO-22` chỉ nêu đích cho sản phẩm. `05-api.md:158` ghi "không tự thêm redirect khi archive ngoài luật đã có". Hiện chất liệu, nghệ nhân đã công khai mà bị lưu trữ thì trả 404; các đường cũ đang trỏ về trang đó cũng trả 404 cho tới khi công khai lại. SEO Audit không báo. | A (code đang theo): giữ 404. B: 301 về `/chat-lieu` hoặc `/nghe-nhan` như khi xóa (`BR-CAT-06` mục 5), dời cả các đường cũ đang trỏ tới, công khai lại thì gỡ. C: giữ 404 và thêm vào `BR-SEO-60` một cảnh báo "redirect tới trang không công khai". Đề xuất B kèm C; danh mục ẩn vẫn 404 theo `BR-CAT-09`. | `OWNER_APPROVED` (25/12/2026): chọn B kèm cảnh báo của C. Danh mục và bộ sưu tập không đổi. Đã sửa `BR-CAT-08`, `BR-SEO-60` và `05-api.md` §4.2 |
+| `GAP-SEO-DRAFT-01` | `MISSING_CONTRACT` | `BR-CAT-08` mục 5 (`04-business-rules.md`) chỉ nói lưu trữ. `PATCH` cho phép chất liệu, nghệ nhân đang công khai chuyển thẳng về nháp; khi đó link cũ và các đường đang trỏ tới trả 404 cho tới khi công khai lại hoặc lưu trữ. | A (code đang theo): giữ 404 khi về nháp. B: chuyển về trang danh sách như khi lưu trữ. C: không cho mục đã từng công khai về nháp, chỉ cho lưu trữ. Đề xuất B. | `PROPOSED` |
+| `GAP-DATA-DELETE-01` | `CONFIRMED_CONFLICT` | `03-database.md:16` ghi không xóa cứng dữ liệu nghiệp vụ, danh sách ngoại lệ không có danh mục, chất liệu, nghệ nhân. `BR-CAT-06` (`04-business-rules.md:51–56`) cho xóa ba loại này theo chỉ đạo `24/12/2026`. | A (code đang theo `BR-CAT-06`): thêm "danh mục, chất liệu, nghệ nhân theo BR-CAT-06" vào ngoại lệ ở `03-database.md`. B: bỏ quyền xóa, chỉ cho ẩn hoặc lưu trữ. | `PROPOSED` về câu chữ `03-database.md` |
+| `GAP-API-INVENTORY-01` | `MISSING_CONTRACT` | Code có nhưng `05-api.md` chưa ghi: `variantId` và `productId` của `GET admin/inventory` (`:190`); `sku`, `productName`, `variantName` trong dòng phiếu nhập, dòng kiểm kê và sổ kho; `articleCount` trong `admin/categories\|materials\|artisans/{id}/usage` (`:135`). | Bổ sung `05-api.md` cùng lượt với `GAP-INV-SUMMARY-01`. Đây là phần thêm để hiển thị và lọc, không đổi quyền, không trả giá vốn. | `IMPLEMENTED_BUT_NOT_CONFIRMED`; bổ sung `05-api.md`: `PROPOSED` |
+| `GAP-API-PDP-QTY-01` | `MISSING_CONTRACT` | `BR-CRT-02` (`04-business-rules.md:124`) giới hạn số lượng theo `orders.max_quantity_per_line_web`, hàng độc bản tối đa 1. `05-api.md` không cho trang sản phẩm biết hai giới hạn này: `StoreVariant` không có cờ độc bản, `store/settings` không có mức tối đa. | A (code đang theo): trang sản phẩm dừng ở 10, là mức mặc định trong `03-database.md:172`; máy chủ vẫn cắt theo mức thật và khách được báo số đã thêm. B: `StoreVariant` trả thêm `maxQuantity` (1 với hàng độc bản, mức cài đặt với hàng khác, không phụ thuộc tồn kho nên không lộ số tồn) để nút tăng dừng đúng chỗ. Đề xuất B. | `PROPOSED` |
+
+## Màn quản trị sản phẩm (`25/12/2026`)
+
+> Owner đã quyết định ngày `25/12/2026`, không cần sửa spec. Cùng ngày Owner duyệt: hộp giá khuyến mãi điền sẵn 7 ngày khi tạo mới, không thêm khung xem trước ở Cài đặt.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `OWNER_APPROVED` (25/12/2026): chọn A, không làm nút xuất Excel |
+
+## Ngân sách JS của trang giao dịch (`25/12/2026`)
+
+> Owner đã duyệt và spec đã sửa ngày `25/12/2026`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-JS-BUDGET-01` | `CONFIRMED_CONFLICT` | `09-seo.md:199` (`BR-SEO-86`) đòi JS tải lần đầu của mỗi trang storefront ≤ 150 KB (gzip). Bài kiểm Lighthouse chỉ đo bốn trang của `BR-SEO-85` (trang chủ, danh mục, sản phẩm, bài viết), cả bốn đều đạt. Đo trên bản build `25/12/2026` với dữ liệu giả, sau khi thư viện tạo mã QR chỉ tải lúc hiện mã: xác nhận đơn 152,1 KB (trước 161,3), đăng nhập 156,0, tra đơn 159,2 (trước 167,5), giỏ 162,9, thanh toán 164,6, tài khoản 166,4 (trước 175,4). Riêng trang chủ, gần như chỉ có khung chung, đã 147,2 KB, nên trang có biểu mẫu khó xuống dưới 150. Các trang này không cho Google index. | A (code đang ở mức này): giữ 150 KB cho trang nội dung công khai, đặt trần riêng 170 KB cho giỏ, thanh toán, xác nhận đơn, tra đơn và tài khoản, rồi thêm các trang đó vào bài kiểm. B: giữ 150 KB cho mọi trang; phải làm một đợt riêng để giảm khung chung và tách nhỏ các trang này. Đề xuất A. | `OWNER_APPROVED` (25/12/2026): chọn A, trần riêng 170 KB. Đã sửa `BR-SEO-86` và thêm các trang vào bài đo |
+
+## Việc còn lại sau lượt soát độc lập PR #114 (`26/12/2026`)
+
+> Chưa sửa trong PR #114. Tất cả suy từ code hoặc đọc tài liệu, chưa chạy tái hiện. Hai phát hiện khác đã có mục riêng và vẫn chờ Owner: `ha-tang-02` là `GAP-INFRA-01` đến `GAP-INFRA-05`, `ha-tang-05` là `GAP-DATA-DELETE-01`.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CAT-ARCHIVE-EDIT-01` (`backend-01`) | `DESIGN_RISK` | `EfProductStore.Archive.cs:10–36` chỉ nhận đích dạng `/{nhóm}/{slug}`. Sản phẩm lưu trữ trỏ về một danh mục đã bị xóa (đích cuối là `/cua-hang`) thì `PATCH` trả `400` ở `redirectTo`. `05-api.md:156` giới hạn đích nhập tay trong năm nhóm trang. | A: nhận trang danh sách khi đó là đích cuối do redirect hệ thống dẫn tới, đích nhập tay giữ như cũ. B: giữ nguyên, người dùng đưa về Chưa bán rồi sửa. Đề xuất A. | `PROPOSED` |
+| `GAP-CAT-DELETE-HEIR-01` (`backend-02`) | `DESIGN_RISK` | `CatalogHandlers.cs:196–204` chọn đích redirect khi xóa danh mục: không kiểm cả chuỗi danh mục cha đang hiện, và danh mục thay thế đang ẩn thì về thẳng `/cua-hang`, bỏ qua danh mục cha (`BR-CAT-06` mục 5). | Xét danh mục thay thế rồi tới danh mục cha, mỗi mục kiểm cả chuỗi cha; không mục nào đạt mới dùng `/cua-hang`. | `PROPOSED` |
+| `GAP-ADMIN-CREATE-LOST-01` (`admin-03`) | `MISSING_CONTRACT` | `POST admin/products` (`05-api.md:139`) không có `Idempotency-Key`. Mất phản hồi sau khi máy chủ đã lưu mà bấm Tạo lần nữa với slug trống thì sinh thêm một bản nháp. Có từ trước PR #114. | A: màn tạo báo "Chưa rõ kết quả" kèm link tới danh sách Chưa bán. B: thêm `Idempotency-Key` vào spec. Đề xuất A. | `PROPOSED` |
+| `GAP-CNT-FOOTER-01` (`store-03`) | `DESIGN_RISK` | `site-footer.tsx` có link cố định tới `/trang/lien-he`, `/trang/cau-hoi-thuong-gap`, `/trang/chinh-sach-thanh-toan`; trang chưa xuất bản thì trả 404. `p3-12-golive-checklist.md` mục 06 có trang thanh toán nhưng không ghi slug, và không nhắc hai trang kia. | A: ghi đủ slug các trang mà chân trang trỏ tới vào checklist go-live. B: chỉ hiện link khi trang đã công khai. Đề xuất A. | `PROPOSED` |
+| `GAP-API-SOURCE-01` (`ha-tang-03`) | `MISSING_CONTRACT` | Spec có bốn hợp đồng chưa ghi nguồn duyệt: `admin/products/insights` (`05-api.md:138`), `PATCH admin/media/{id}` (`:149`), tham số `covers` của `admin/media` (`:150`), nhóm cài đặt `admin` với khóa `admin.product_table` (`05-api.md:291`, `03-database.md:194`). | Owner xác nhận rồi ghi ngày duyệt, hoặc yêu cầu bỏ. | `PROPOSED` |
+| `GAP-CAT-SKU-02` (`ha-tang-04`) | `CONFIRMED_CONFLICT` | `BR-CAT-14` (`04-business-rules.md:76`) ghi đã được Owner duyệt cho cả luật bỏ hẳn phần đất hoặc dung tích khi chưa biết, còn `GAP-CAT-SKU-01` ghi riêng phần đó là `IMPLEMENTED_BUT_NOT_CONFIRMED`. | Owner xác nhận trước khi nhập sản phẩm đầu tiên, vì mã đã cấp không tự đổi. | `PROPOSED` |

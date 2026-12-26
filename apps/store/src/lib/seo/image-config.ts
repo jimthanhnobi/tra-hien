@@ -68,6 +68,16 @@ export function buildStoreImageConfig(
 
   return {
     formats: ["image/avif", "image/webp"],
+    // Every width is one more file for the VPS to encode. Shop photos are 1024 px wide, the home banner 1408 px.
+    deviceSizes: [640, 828, 1080, 1920],
+    imageSizes: [64, 128, 256, 384],
+    // Product photos carry a one-year lifetime from R2 and keep it. A day is for files without one.
+    // This is no limit on how long a photo stays: Next.js renews the old file each time the source is gone.
+    // Photos that can be erased on request (customer reviews) must therefore never pass through /_next/image.
+    minimumCacheTTL: 86_400,
+    // The store-images volume in infra/compose.prod.yml keeps these files across releases, and without a limit
+    // Next.js takes half of the free disk, which the database shares.
+    maximumDiskCacheSize: 2_000_000_000,
     dangerouslyAllowSVG: false,
     dangerouslyAllowLocalIP: allowLocalImageMock,
     remotePatterns

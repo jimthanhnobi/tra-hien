@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   BookOpen,
   CheckCircle2,
@@ -20,8 +21,10 @@ import {
   openingApplyResult,
   openingDryRunSuccess,
   openingImportInitialState,
+  openingLikelyRecorded,
   openingSelectFile,
   shortVariantId,
+  writeUnsettled,
   type OpeningImportState
 } from "../../lib/inventory-forms";
 import { useProductNavigationGuard } from "../products/product-navigation";
@@ -38,6 +41,7 @@ import {
   SectionCard,
   SectionCardBody,
   SectionCardHeader,
+  buttonClassName,
   useRowContextMenu,
   useToast,
   type RowContextMenuItem
@@ -112,13 +116,17 @@ export function OpeningImportPanel() {
         );
       } else {
         toast.warning(
-          "Chưa thể ghi tồn đầu kỳ",
-          "Dữ liệu kho đã thay đổi sau bước chạy thử."
+          "Không ghi thêm dòng nào",
+          "Xem lý do ở bảng bên dưới."
         );
       }
     } catch (error) {
       setState((prev) => openingApplyError(prev, error));
-      toast.error("Thao tác nhập tồn đầu kỳ thất bại");
+      if (writeUnsettled(error, false)) {
+        toast.warning("Chưa rõ kết quả", "Có thể tồn đầu kỳ đã được ghi. Bấm áp dụng lại để kiểm tra, hệ thống không ghi hai lần.");
+      } else {
+        toast.error("Thao tác nhập tồn đầu kỳ thất bại");
+      }
     } finally {
       busy.current = false;
       setPending(null);
@@ -126,6 +134,7 @@ export function OpeningImportPanel() {
     }
   }
 
+  const likelyRecorded = openingLikelyRecorded(state);
   const invalidRowsCount = Number(state.result?.invalidRows ?? 0);
 
   const activeRowMenu = useMemo(() => {
@@ -200,7 +209,7 @@ export function OpeningImportPanel() {
               Nhập tồn đầu kỳ từ tệp CSV / XLSX
             </h2>
             <p className="mt-0.5 text-[13px] text-[var(--muted)]">
-              Kiểm tra dữ liệu qua bước chạy thử (Dry-run) trước khi ghi nhận tồn
+              Kiểm tra dữ liệu qua bước chạy thử trước khi ghi nhận tồn
               đầu kỳ vào sổ kho.
             </p>
           </div>
@@ -258,7 +267,7 @@ export function OpeningImportPanel() {
                   disabled={pending !== null}
                   onChange={(event) => {
                     const selected = event.target.files?.[0] ?? null;
-                    setState(openingSelectFile(selected));
+                    setState((prev) => openingSelectFile(prev, selected));
                   }}
                   className="block w-full cursor-pointer text-[13px] text-[var(--fg-2)] file:mr-3 file:cursor-pointer file:rounded-[var(--radius-md)] file:border file:border-[var(--border)] file:bg-[var(--bg)] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--fg)] file:transition-colors hover:file:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55"
                 />
@@ -279,7 +288,7 @@ export function OpeningImportPanel() {
                       </span>
                     </>
                   ) : (
-                    <span>Chọn tệp để chạy thử (Dry-run) trước khi áp dụng.</span>
+                    <span>Chọn tệp để chạy thử trước khi áp dụng.</span>
                   )}
                 </div>
               </div>
@@ -288,7 +297,25 @@ export function OpeningImportPanel() {
 
           <FormErrorBanner error={state.error} />
 
-          {state.result && !state.result.dryRun && !state.result.committed && (
+          {likelyRecorded && (
+            <Alert
+              tone="warn"
+              role="alert"
+              title="Có thể lần trước đã ghi xong"
+              action={
+                <Link href="/inventory" className={buttonClassName({ variant: "outline", size: "sm" })}>
+                  Xem tồn kho
+                </Link>
+              }
+            >
+              <p>
+                Lần áp dụng trước bị mất kết nối, và mọi dòng trong tệp nay đều đã có trong sổ kho.
+                Hãy xem sổ kho trước, đừng điều chỉnh tay thêm lần nữa.
+              </p>
+            </Alert>
+          )}
+
+          {state.result && !state.result.dryRun && !state.result.committed && !likelyRecorded && (
             <Alert tone="bad" role="alert" title="Chưa thể ghi tồn đầu kỳ">
               <p>
                 Chưa thể ghi tồn đầu kỳ do dữ liệu kho thay đổi sau bước chạy thử (
@@ -328,7 +355,7 @@ export function OpeningImportPanel() {
                 <Play size={14} aria-hidden="true" />
               )}
               <span>
-                {pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử (Dry-run)"}
+                {pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử"}
               </span>
             </Button>
 

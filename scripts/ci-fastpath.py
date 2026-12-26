@@ -39,6 +39,8 @@ _TOOLING_PATH = re.compile(
     r"|test-agent-tooling|verify-evidence-audit)\.ps1"
     r"|scripts/test-ci-fastpath\.py"
 )
+# Frontend sources that a backend test reads (ProductImportTests.cs): both suites must run.
+_BACKEND_READS = frozenset({"apps/admin/src/lib/product-import-forms.ts"})
 _LOCAL_INVENTORY_SCHEMA = "local-candidate-v1"
 _SECRET_EXTENSIONS = (".pfx", ".p12", ".pem", ".key", ".secret")
 
@@ -228,6 +230,8 @@ def classify_scope(changes: list[tuple[str, str]]) -> str:
     # Markdown is neutral only for scope selection; docs-only validation remains
     # unchanged. Unknown paths, config, dependencies and generated contracts are full.
     code = [path for path in paths if not is_docs_only([path])]
+    if any(path in _BACKEND_READS for path in code):
+        return "full"
     if all(re.fullmatch(r"apps/(admin|store)/(src|tests|public)/.+", path)
            for path in code):
         return "frontend"

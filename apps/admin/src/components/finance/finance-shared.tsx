@@ -21,6 +21,11 @@ import {
   SectionCardHeader
 } from "../ui/index";
 
+const PERMISSION_LABELS: Readonly<Record<string, string>> = {
+  "finance.read": "Xem báo cáo tài chính",
+  "costs.read": "Xem giá vốn"
+};
+
 export function PermissionGateNotice({
   title,
   requiredPermissions,
@@ -45,12 +50,12 @@ export function PermissionGateNotice({
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-[var(--muted)]">
             <span>Quyền yêu cầu:</span>
             {requiredPermissions.map((perm) => (
-              <code
+              <span
                 key={perm}
-                className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-[var(--fg-2)]"
+                className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[11.5px] font-medium text-[var(--fg-2)]"
               >
-                {perm}
-              </code>
+                {PERMISSION_LABELS[perm] ?? perm}
+              </span>
             ))}
           </div>
         </div>
@@ -68,7 +73,7 @@ export function CompletenessBanner({ completeness }: { completeness: FinanceComp
   return (
     <div className="min-w-0 space-y-2.5">
       {summary.isIncomplete && (
-        <div role="region" aria-label="Cảnh báo độ đầy đủ dữ liệu BR-FIN-03" className="min-w-0">
+        <div role="region" aria-label="Cảnh báo số liệu chưa đủ" className="min-w-0">
           <Alert
             tone="warn"
             role="alert"
@@ -76,7 +81,7 @@ export function CompletenessBanner({ completeness }: { completeness: FinanceComp
             title={summary.warningMessage}
           >
             <p className="text-[13px] leading-relaxed">
-              Một số dữ liệu giá vốn, phí vận chuyển hoặc đối soát trong kỳ chưa hoàn tất (BR-FIN-03). Số liệu lợi nhuận hiện tại chỉ mang tính tham khảo cho tới khi bổ sung đủ:
+              Một số dữ liệu giá vốn, phí vận chuyển hoặc đối soát trong kỳ chưa hoàn tất. Số liệu lợi nhuận hiện tại chỉ mang tính tham khảo cho tới khi bổ sung đủ:
             </p>
             {summary.coreItems.length > 0 && (
               <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12.5px]">
@@ -96,7 +101,7 @@ export function CompletenessBanner({ completeness }: { completeness: FinanceComp
         <aside aria-label="Cảnh báo bổ trợ vận đơn giao thất bại chưa hoàn kho" className="min-w-0">
           <Alert tone="info" icon={<Info size={18} aria-hidden="true" />}>
             <p className="text-[13px] leading-relaxed">
-              <strong className="font-semibold">Cảnh báo bổ trợ (G16):</strong> Có{" "}
+              <strong className="font-semibold">Lưu ý thêm:</strong> Có{" "}
               <strong className="font-semibold tabular-nums">
                 {formatCount(summary.unreturnedFailedShipmentsCount)}
               </strong>{" "}

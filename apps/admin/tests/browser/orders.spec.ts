@@ -3,7 +3,7 @@ import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { address, customerId, evidenceId, evidencePng, name, nextId, orderId, owner, payment, paymentIds, phone, readOnly,
   returnData, returnId, root, setup, shipment, shipmentId, time, uuid, variantId } from "./orders-fixture";
-import { closeModal, clickSegmentedTab, getModal, selectCustomOption } from "./ui-helpers";
+import { closeModal, clickSegmentedTab, getModal, selectCustomOption, slowNavigation } from "./ui-helpers";
 
 async function selectDateTime(page: Page, label: string, isoDateTime: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(isoDateTime);
@@ -89,7 +89,8 @@ test("list uses private POST search, structured GET, filters, pagination and shi
   await page.getByRole("button", { name: "Xóa từ khóa tìm kiếm" }).click();
   await expect(page.getByRole("link", { name: "DH-001" })).toBeVisible();
   expect(fixture.attempts(root + "/orders", "GET").every(call => !new URLSearchParams(call.search).has("q"))).toBe(true);
-  expect(new URL(page.url()).search).toBe("");
+  // The status filter is in the address, the search term is not.
+  expect(new URL(page.url()).search).toBe("?status=shipping");
   const storage = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
   expect(storage).not.toContain(privateTerm);
 });
@@ -123,6 +124,41 @@ test("mobile selects existing customer and retries creation with unchanged key a
   expect(fixture.attempts(root + "/customers/search", "POST")[0]).toMatchObject({ search: "", csrf: "test-csrf", body: { q: phone } });
   expect(fixture.calls.some(call => /\/products\/.*\/variants/.test(call.path))).toBe(false);
   await expect(page.getByText(/Đã tạo đơn DH-002/)).toBeVisible();
+});
+
+test("ward follows the province, is required, and can be typed when it is not listed", async ({ page }) => {
+  const fixture = await setup(page);
+  await page.goto("/orders/new");
+  await page.getByRole("button", { name: "Khách mới" }).click();
+  await page.getByLabel("Họ tên khách mới").fill(name);
+  await page.getByLabel("Số điện thoại khách mới").fill(phone);
+  const wardTrigger = page.getByRole("combobox", { name: "Phường hoặc xã", exact: true });
+  const typedWard = page.getByLabel("Tên phường hoặc xã");
+  await expect(wardTrigger).toBeDisabled();
+  await expect(wardTrigger).toHaveText("Chọn tỉnh hoặc thành phố trước");
+  await expect(typedWard).toHaveCount(0);
+
+  await page.getByRole("searchbox", { name: "Tìm sản phẩm theo tên hoặc SKU" }).fill("Trà");
+  await page.getByRole("button", { name: /Trà sen · 100 g/ }).click();
+  await page.getByLabel("Tên người nhận").fill(name);
+  await page.getByLabel("Số điện thoại nhận hàng").fill(phone);
+  await page.getByLabel("Địa chỉ giao hàng").fill(address);
+  await selectCustomOption(page, "Tỉnh hoặc thành phố", { value: "01" });
+  await expect(wardTrigger).toBeEnabled();
+  await expect(wardTrigger).toHaveText("Chọn phường hoặc xã");
+  await expect(typedWard).toHaveCount(0);
+
+  const submit = page.getByRole("button", { name: "Tạo đơn", exact: true });
+  await submit.click();
+  await expect(page.getByText("Chọn phường hoặc xã.")).toBeVisible();
+  expect(fixture.attempts(root + "/orders", "POST")).toHaveLength(0);
+
+  await selectCustomOption(page, "Phường hoặc xã", { value: "manual" }, { exact: true });
+  await typedWard.fill("Phường Mới");
+  await submit.click();
+  await expect(page).toHaveURL("/orders/" + nextId);
+  const [created] = fixture.attempts(root + "/orders", "POST");
+  expect(created.body.shipping).toMatchObject({ provinceCode: "01", wardCode: null, wardNameText: "Phường Mới" });
 });
 
 test("new customer preserves draft on a definite rejection and uses a new key on correction", async ({ page }) => {
@@ -1170,4 +1206,73 @@ test("P3-03 hides extend-payment when actor lacks orders.write or order is ineli
   await page.reload();
   await expect(page.getByRole("heading", { name: "Hạn thanh toán" })).toHaveCount(0);
   await expect(page.getByText("Gia hạn thanh toán", { exact: true })).toHaveCount(0);
+});
+
+test("the order list refreshes every minute and keeps what is being typed", async ({ page }) => {
+  await page.clock.install();
+  const fx = await setup(page);
+  const reads = () => fx.calls.filter(call => call.path === root + "/orders" && call.method === "GET").length;
+  await page.goto("/orders");
+  await expect(page.getByText("DH-001").first()).toBeVisible();
+  const before = reads();
+  const from = page.getByRole("searchbox").first();
+  await from.focus();
+  await page.clock.fastForward(61_000);
+  await expect.poll(reads).toBeGreaterThan(before);
+  await from.fill("Nguyễn");
+  await expect(from).toHaveValue("Nguyễn");
+  await expect(from).toBeFocused();
+});
+
+test("order filters and page stay in the address, the searched person never does", async ({ page }) => {
+  const fixture = await setup(page);
+  const lists = () => fixture.calls.filter(call => call.path === root + "/orders" && call.method === "GET").map(call => new URLSearchParams(call.search));
+  await page.goto("/orders");
+  await page.getByRole("button", { name: "Chờ xác nhận", exact: true }).click();
+  await expect(page).toHaveURL(/\/orders\?status=pending$/);
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(page).toHaveURL(/\/orders\?status=pending&page=2$/);
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Chờ xác nhận", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => lists().at(-1)?.get("page")).toBe("2");
+  expect(lists().at(-1)?.get("status")).toBe("pending");
+
+  await page.getByRole("searchbox").fill(phone);
+  await expect.poll(() => fixture.attempts(root + "/orders/search", "POST").at(-1)?.body.q).toBe(phone);
+  await expect(page).toHaveURL(/\/orders\?status=pending$/);
+
+  // The menu link shows the whole list again.
+  await page.getByRole("button", { name: "Tất cả", exact: true }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+});
+
+test("opening an order from page 2 while a search is being typed is not cancelled", async ({ page }) => {
+  await setup(page);
+  await slowNavigation(page, `/orders/${nextId}`);
+  await page.goto("/orders?page=2");
+  const link = page.locator(`a[href="/orders/${nextId}"]:visible`).first();
+  await expect(link).toBeVisible();
+  await page.getByRole("searchbox").fill("Lan");
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/orders/${nextId}$`));
+});
+
+test("a page number past the end of the order list shows the last page", async ({ page }) => {
+  await setup(page);
+  await page.goto("/orders?status=pending&page=9");
+  await expect(page).toHaveURL(/\/orders\?status=pending&page=2$/);
+  await expect(page.getByText("Trang 2 / 2", { exact: true })).toBeVisible();
+});
+
+test("an order waiting for COD money warns before a payment is typed in and does not fill the amount", async ({ page }) => {
+  const waiting = { ...payment, method: "cod" as const, status: "awaiting_settlement" as const, receivedAt: null, amountVnd: 150000 };
+  await setup(page, { permissions: owner, roles: ["owner"], order: { status: "delivered", payments: [waiting], remainingToPayVnd: 150000 } });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "Ghi nhận thanh toán", exact: true }).click();
+  const modal = getModal(page, "Ghi nhận thanh toán");
+  await expect(modal.getByRole("alert").filter({ hasText: "đang chờ hãng vận chuyển trả 150.000" })).toBeVisible();
+  await expect(modal.getByRole("link", { name: "Mở màn Đối soát" })).toHaveAttribute("href", "/orders/settlements?type=cod");
+  await expect(modal.getByRole("spinbutton", { name: "Số tiền (₫)", exact: true })).toHaveValue("");
+  await expect(modal.getByLabel("Mã giao dịch ngân hàng")).toHaveAttribute("maxlength", "128");
 });

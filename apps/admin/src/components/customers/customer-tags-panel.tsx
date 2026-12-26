@@ -11,6 +11,7 @@ import {
   type CustomerTag
 } from "../../lib/customers-api";
 import { isValidHexColor, presetTagColors, validateTagForm } from "../../lib/customers-forms";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
   Alert,
@@ -48,6 +49,7 @@ export function CustomerTagsPanel() {
   const tagsQuery = useQuery({
     queryKey: customerTagsKey,
     queryFn: ({ signal }) => api.listTags(signal),
+    ...keepListWarm,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });

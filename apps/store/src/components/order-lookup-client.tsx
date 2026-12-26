@@ -112,6 +112,7 @@ export function OrderLookupClient({ initialCode = "" }: { initialCode?: string }
             </label>
             <input
               id="lookup-phone"
+              autoComplete="tel"
               type="tel"
               required
               placeholder="09xxxxxxxx"

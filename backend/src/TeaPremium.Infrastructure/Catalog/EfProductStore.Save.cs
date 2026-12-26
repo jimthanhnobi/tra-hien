@@ -107,21 +107,25 @@ public sealed partial class EfProductStore
             if (entity is null) { entity = new ProductMedia { Id = image.Id, ProductId = p.Id }; db.Add(entity); }
             entity.AssetId = image.AssetId; entity.VariantId = image.VariantId; entity.AltText = image.AltText; entity.SortOrder = image.SortOrder; entity.IsCover = image.IsCover;
         }
-        var artisanIds = new[] { before?.ArtisanId, p.ArtisanId }.OfType<Guid>().Distinct().ToArray();
-        var materialIds = new[] { before?.MaterialId, p.MaterialId }.OfType<Guid>().Distinct().ToArray();
-        var extraTags = new List<string>();
-        if (artisanIds.Length > 0)
-        {
-            var slugs = await db.Set<Artisan>().AsNoTracking().Where(x => artisanIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
-            foreach (var slug in slugs) extraTags.Add("artisan:" + slug);
-        }
-        if (materialIds.Length > 0)
-        {
-            var slugs = await db.Set<Material>().AsNoTracking().Where(x => materialIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
-            foreach (var slug in slugs) extraTags.Add("material:" + slug);
-        }
         audit.Record(before, p, noindexReason);
-        ProductInvalidation.Enqueue(outbox, p.Slug, categorySlugs, before?.Slug, includeRedirects: redirectsChanged, extraTags: extraTags);
+        // The shop has never shown a draft that was never published, so saving one leaves its cache alone.
+        if (p.FirstPublishedAt is not null || p.Status == "active" || before?.Status == "active")
+        {
+            var artisanIds = new[] { before?.ArtisanId, p.ArtisanId }.OfType<Guid>().Distinct().ToArray();
+            var materialIds = new[] { before?.MaterialId, p.MaterialId }.OfType<Guid>().Distinct().ToArray();
+            var extraTags = new List<string>();
+            if (artisanIds.Length > 0)
+            {
+                var slugs = await db.Set<Artisan>().AsNoTracking().Where(x => artisanIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
+                foreach (var slug in slugs) extraTags.Add("artisan:" + slug);
+            }
+            if (materialIds.Length > 0)
+            {
+                var slugs = await db.Set<Material>().AsNoTracking().Where(x => materialIds.Contains(x.Id)).Select(x => x.Slug).ToArrayAsync(ct);
+                foreach (var slug in slugs) extraTags.Add("material:" + slug);
+            }
+            ProductInvalidation.Enqueue(outbox, p.Slug, categorySlugs, before?.Slug, includeRedirects: redirectsChanged, extraTags: extraTags);
+        }
         if (touchedVariants.Count > 0)
         {
             var availableByVariant = await inventory.AvailableAsync(touchedVariants.Select(x => x.Id).ToArray(), ct);

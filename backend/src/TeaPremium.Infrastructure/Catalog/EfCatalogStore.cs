@@ -179,6 +179,14 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
             else db.Add(new Redirect { SourcePath = source, TargetPath = target, CreatedAt = clock.UtcNow.UtcDateTime });
         }
     }
+    public async Task<bool> IsManualRedirectAsync(string source, CancellationToken ct)
+    {
+        // Only redirects made by hand are audited under their own path. The row must be the one that entry created.
+        var created = await db.Set<Redirect>().Where(x => x.SourcePath == source).Select(x => (DateTime?)x.CreatedAt).SingleOrDefaultAsync(ct);
+        var last = await db.AuditLogs.Where(x => x.EntityType == "content.redirects" && x.EntityKey == source)
+            .OrderByDescending(x => x.OccurredAt).Select(x => new { x.Action, x.OccurredAt }).FirstOrDefaultAsync(ct);
+        return created is not null && last is { Action: "create" } && last.OccurredAt >= created;
+    }
     public async Task<IReadOnlyList<CollectionProductView>> ProductsAsync(Guid id, CancellationToken ct) => await db.Set<CollectionProduct>().AsNoTracking().Where(x => x.CollectionId == id)
         .OrderBy(x => x.SortOrder).ThenBy(x => x.ProductId).Select(x => new CollectionProductView(x.ProductId, x.SortOrder)).ToArrayAsync(ct);
     public async Task<bool> ProductsExistAsync(IReadOnlyList<Guid> ids, CancellationToken ct) => await db.Set<Product>().CountAsync(x => ids.Contains(x.Id), ct) == ids.Count;
@@ -194,6 +202,95 @@ public sealed class EfCatalogStore(AppDbContext db, IClock clock, IAuditContext 
     public async Task<IReadOnlyList<Guid>> ReferencingProductsAsync(CatalogKind kind, Guid id, CancellationToken ct) => kind == CatalogKind.Material
         ? await db.Set<Product>().Where(x => x.MaterialId == id).Select(x => x.Id).ToArrayAsync(ct)
         : await db.Set<Product>().Where(x => x.ArtisanId == id).Select(x => x.Id).ToArrayAsync(ct);
+    public async Task LockProductsAsync(CatalogKind kind, Guid id, CancellationToken ct)
+    {
+        // Same order as a product save: product rows -> taxonomy row -> redirect graph.
+        if (kind == CatalogKind.Category)
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT p.id FROM catalog.products p WHERE p.primary_category_id = {id} OR EXISTS (SELECT 1 FROM catalog.product_categories pc WHERE pc.product_id = p.id AND pc.category_id = {id}) ORDER BY p.id FOR NO KEY UPDATE OF p", ct);
+    }
+    public async Task<CatalogUsage> UsageAsync(CatalogKind kind, Guid id, CancellationToken ct)
+    {
+        var products = db.Set<Product>().AsNoTracking();
+        var used = kind switch
+        {
+            CatalogKind.Category => products.Where(x => x.PrimaryCategoryId == id || db.Set<ProductCategory>().Any(link => link.ProductId == x.Id && link.CategoryId == id)),
+            CatalogKind.Material => products.Where(x => x.MaterialId == id),
+            CatalogKind.Artisan => products.Where(x => x.ArtisanId == id),
+            _ => products.Where(x => db.Set<CollectionProduct>().Any(link => link.ProductId == x.Id && link.CollectionId == id))
+        };
+        // Landing page filters keep ids inside JSON, where no foreign key can protect them. There are only a handful of pages.
+        var text = id.ToString();
+        var linkType = kind == CatalogKind.Collection ? null : LinkType(kind); // articles cannot link to a collection
+        var filters = await db.Set<LandingPage>().AsNoTracking().Select(x => x.Filter).ToArrayAsync(ct);
+        return new(
+            kind == CatalogKind.Category ? await db.Set<Category>().CountAsync(x => x.ParentId == id, ct) : 0,
+            await used.CountAsync(ct),
+            kind == CatalogKind.Category ? await products.CountAsync(x => x.PrimaryCategoryId == id, ct) : 0,
+            await used.CountAsync(x => x.Status == "active", ct),
+            filters.Count(x => x.Contains(text, StringComparison.OrdinalIgnoreCase)),
+            await db.Set<ArticleLink>().CountAsync(x => x.TargetType == linkType && x.TargetId == id, ct),
+            kind == CatalogKind.Category ? await MainProductTypeAsync(id, ct) : null);
+    }
+    /// <summary>The product type most products of a category, or of its descendants, belong to.</summary>
+    private async Task<Guid?> MainProductTypeAsync(Guid id, CancellationToken ct)
+    {
+        var categories = db.Set<Category>().AsNoTracking();
+        var ids = await categories.Where(x => x.Id == id || x.ParentId == id || categories.Any(parent => parent.Id == x.ParentId && parent.ParentId == id))
+            .Select(x => x.Id).ToArrayAsync(ct);
+        return await db.Set<Product>().AsNoTracking()
+            .Where(x => x.PrimaryCategoryId != null && ids.Contains(x.PrimaryCategoryId.Value) || db.Set<ProductCategory>().Any(link => link.ProductId == x.Id && ids.Contains(link.CategoryId)))
+            .GroupBy(x => x.ProductTypeId).OrderByDescending(x => x.Count()).ThenBy(x => x.Key).Select(x => (Guid?)x.Key).FirstOrDefaultAsync(ct);
+    }
+    public async Task MoveProductsAsync(Guid categoryId, Guid? replacementId, CancellationToken ct)
+    {
+        var now = clock.UtcNow.UtcDateTime;
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE catalog.products p SET primary_category_id = CASE WHEN p.primary_category_id = {categoryId} THEN {replacementId}::uuid ELSE p.primary_category_id END, updated_at = {now} WHERE p.primary_category_id = {categoryId} OR EXISTS (SELECT 1 FROM catalog.product_categories pc WHERE pc.product_id = p.id AND pc.category_id = {categoryId})", ct);
+        if (replacementId is { } target)
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO catalog.product_categories (product_id, category_id) SELECT product_id, {target} FROM catalog.product_categories WHERE category_id = {categoryId} ON CONFLICT DO NOTHING", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM catalog.product_categories WHERE category_id = {categoryId}", ct);
+    }
+    private static string LinkType(CatalogKind kind) => kind switch
+    {
+        CatalogKind.Category => "category",
+        CatalogKind.Material => "material",
+        CatalogKind.Artisan => "artisan",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+    // The editorial write lock of ContentWriter. Taken before any catalog lock, as an article save takes it first too,
+    // so no article can start linking to a row that is being deleted.
+    public Task LockArticleLinksAsync(CancellationToken ct)
+        => db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8104, 101)", ct);
+    public async Task<IReadOnlyList<string>> MoveArticleLinksAsync(CatalogKind kind, Guid id, Guid? replacementId, CancellationToken ct)
+    {
+        // article_links is polymorphic, so no foreign key clears it when the target goes.
+        var type = LinkType(kind);
+        var slugs = await db.Set<Article>().AsNoTracking()
+            .Where(x => x.Status == "published" && db.Set<ArticleLink>().Any(link => link.ArticleId == x.Id && link.TargetType == type && link.TargetId == id))
+            .Select(x => x.Slug).ToArrayAsync(ct);
+        if (replacementId is { } target)
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO content.article_links (article_id, target_type, target_id, sort_order) SELECT article_id, target_type, {target}, sort_order FROM content.article_links WHERE target_type = {type} AND target_id = {id} ON CONFLICT DO NOTHING", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM content.article_links WHERE target_type = {type} AND target_id = {id}", ct);
+        return slugs;
+    }
+    public void Remove(CatalogKind kind, CatalogEntry entry, Guid? replacementId, int movedProducts)
+    {
+        var row = pending[(kind, entry.Id)].Row;
+        pending.Remove((kind, entry.Id));
+        db.Remove(row); // the [Audited] interceptor records the deleted row itself
+        if (movedProducts == 0) return;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Id = Guid.CreateVersion7(),
+            EntityType = "catalog.categories",
+            EntityId = entry.Id,
+            Action = "state_change",
+            ActorType = audit.ActorType,
+            ActorId = audit.ActorId,
+            OccurredAt = clock.UtcNow.UtcDateTime,
+            CorrelationId = audit.CorrelationId,
+            Changes = JsonSerializer.Serialize(new { deleted_with_products = true, moved_products = movedProducts, replacement_id = replacementId })
+        });
+    }
     public void NoindexReason(Guid id, CatalogKind kind, string reason)
     {
         // Retain the actual reason, protected by the existing key repository/certificate.

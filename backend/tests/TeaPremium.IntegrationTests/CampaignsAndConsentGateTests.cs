@@ -357,6 +357,53 @@ INSERT INTO marketing.campaign_recipients(id,campaign_id,customer_id,tracking_li
     }
 
     [Fact]
+    public async Task BrMkt02ChangingLandingPathOrChannelUpdatesThePersonalLinksOfTheCampaign()
+    {
+        await using var app = await P009Harness.CreateAsync(fixture);
+        await app.LoginAsync();
+        var sent = await CreateCustomerAsync(app, new { fullName = "Khách Đã Gửi", phone = "0905222001" });
+        var waiting = await CreateCustomerAsync(app, new { fullName = "Khách Chưa Gửi", phone = "0905222002" });
+
+        using var createResp = await app.MutateAsync(HttpMethod.Post, CampaignsRoot,
+            new { code = "doi-duong-dan", name = "Đổi đường dẫn", kind = "care", channel = "zalo_personal" });
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+        var campaign = (await createResp.Content.ReadFromJsonAsync<CampaignDetailView>(WebJson))!;
+        using (var genResp = await app.MutateAsync(HttpMethod.Post, $"{CampaignsRoot}/{campaign.Id}/recipients", new { }))
+            Assert.Equal(2, (await genResp.Content.ReadFromJsonAsync<GenerateCampaignRecipientsResult>(WebJson))!.CreatedCount);
+        await app.ExecuteAsync($"""
+UPDATE marketing.campaign_recipients SET status='sent',sent_at=now(),sent_by='{app.OwnerId}' WHERE customer_id='{sent.Id}';
+INSERT INTO marketing.tracking_links(id,code,target_path,campaign_id,channel,created_by) VALUES
+ (gen_random_uuid(),'TayThem1','/kien-thuc','{campaign.Id}','facebook','{app.OwnerId}');
+""");
+
+        async Task<CampaignDetailView> PatchAsync(object body)
+        {
+            using var response = await app.MutateAsync(HttpMethod.Patch, $"{CampaignsRoot}/{campaign.Id}", body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<CampaignDetailView>(WebJson))!;
+        }
+
+        var version = (await app.Client.GetFromJsonAsync<CampaignDetailView>($"{CampaignsRoot}/{campaign.Id}", WebJson))!.RowVersion;
+        var moved = await PatchAsync(new { rowVersion = version, landingPath = "/san-pham/am-moi" });
+        await PatchAsync(new { rowVersion = moved.RowVersion, channel = "zalo_oa" });
+
+        await using var db = app.OwnerContext();
+        var links = await db.Set<TrackingLink>().AsNoTracking().Where(l => l.CampaignId == campaign.Id).ToArrayAsync();
+        Assert.Equal(3, links.Length);
+        var sentLink = links.Single(l => l.CustomerId == sent.Id);
+        var waitingLink = links.Single(l => l.CustomerId == waiting.Id);
+        Assert.Equal(("/san-pham/am-moi", "zalo_personal"), (sentLink.TargetPath, sentLink.Channel));
+        Assert.Equal(("/san-pham/am-moi", "zalo_oa"), (waitingLink.TargetPath, waitingLink.Channel));
+        var manual = links.Single(l => l.Code == "TayThem1");
+        Assert.Equal(("/kien-thuc", "facebook"), (manual.TargetPath, manual.Channel));
+
+        await using var scope = app.Factory.Services.CreateAsyncScope();
+        var click = await scope.ServiceProvider.GetRequiredService<ITrackingLinkClickService>()
+            .RecordClickAsync(waitingLink.Code, null, "Mozilla/5.0", null, false, CancellationToken.None);
+        Assert.Equal("/san-pham/am-moi", click.TargetPath);
+    }
+
+    [Fact]
     public async Task GapP507G17CustomerMergeDeduplicatesRecipientsByPriorityReassignsTrackingLinksAndPreservesReferralCodes()
     {
         await using var app = await P009Harness.CreateAsync(fixture);

@@ -175,7 +175,7 @@ test("owner sees all permission-scoped KPIs, VND monthly revenue, inventory aler
   await expect(page.getByRole("link", { name: /Biến thể tồn kho thấp 6/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Lệch đối soát kho 1/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Hẹn chăm sóc hôm nay 7/ })).toBeVisible();
-  await expect(page.getByLabel("Trạng thái outbox hệ thống")).toContainText("2");
+  await expect(page.getByLabel("Thông báo hệ thống gửi lỗi")).toContainText("2");
 });
 
 test("sales without finance.read or inventory.write sees operational counts only with zero VND or stock alert leakage", async ({ page }) => {
@@ -279,3 +279,15 @@ for (const viewport of [
     expect(axe.violations).toEqual([]);
   });
 }
+
+test("the overview refreshes by itself every minute", async ({ page }) => {
+  await page.clock.install();
+  const backend = await mockDashboardBackend(page, ownerAuth, {
+    onSecondPayload: { ...buildPayload(ownerAuth), orders: { ...buildPayload(ownerAuth).orders!, pendingConfirmationOrders: 9 } }
+  });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: /Đơn chờ xác nhận 4/ })).toBeVisible();
+  expect(backend.dashboardCalls).toBe(1);
+  await page.clock.fastForward(61_000);
+  await expect(page.getByRole("link", { name: /Đơn chờ xác nhận 9/ })).toBeVisible();
+});

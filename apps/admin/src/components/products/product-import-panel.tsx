@@ -12,6 +12,7 @@ import {
   Upload
 } from "lucide-react";
 import type { Auth } from "../../lib/api";
+import { isLostAnswer } from "../../lib/lost-answer";
 import {
   PRODUCT_IMPORT_MAX_COLUMNS,
   PRODUCT_IMPORT_MAX_ROWS,
@@ -98,6 +99,8 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
   const [confirmApplyOpen, setConfirmApplyOpen] = useState(false);
   const [pending, setPending] = useState<"dryRun" | "apply" | null>(null);
+  // Name of the file whose real import never answered; kept through later dry runs until an import answers.
+  const [lostImport, setLostImport] = useState<string | null>(null);
   const busy = useRef(false);
 
   const canApply = canApplyProductImport(state);
@@ -154,7 +157,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         );
       } else {
         toast.info(
-          "Đã hoàn tất chạy thử (Dry-run)",
+          "Đã hoàn tất chạy thử",
           `Sẵn sàng tạo nháp ${formatImportInt(readyCount)} nhóm sản phẩm (${formatImportInt(result.summary.rows)} dòng).`
         );
       }
@@ -174,6 +177,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
     try {
       const result = await api.importProducts(state.file, false);
       setState((prev) => productImportApplyResult(prev, result));
+      setLostImport(null);
       setConfirmApplyOpen(false);
       setPagination((prev) => ({ ...prev, pageIndex: 0 }));
       await queries.invalidateQueries({ queryKey: productsKey });
@@ -191,12 +195,12 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
       } else if (committed > 0 && failed > 0) {
         toast.success(
           `Đã tạo ${formatImportInt(committed)} sản phẩm nháp`,
-          `Đã bỏ qua ${formatImportInt(failed)} nhóm lỗi theo quy tắc nhập từng phần (BR-CAT-13).`
+          `Đã bỏ qua ${formatImportInt(failed)} nhóm lỗi và vẫn nhập các nhóm hợp lệ.`
         );
       } else if (committed > 0) {
         toast.success(
           `Đã tạo ${formatImportInt(committed)} sản phẩm nháp`,
-          "Các sản phẩm mới đang ở trạng thái Bản nháp (draft) và chưa có tồn kho."
+          "Các sản phẩm mới đang ở trạng thái Chưa bán và chưa có tồn kho."
         );
       } else {
         toast.error(
@@ -205,8 +209,14 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         );
       }
     } catch (error) {
-      setState((prev) => ({ ...prev, previewed: false, error }));
+      const lost = isLostAnswer(error);
+      setState((prev) => ({ ...prev, previewed: false, error: lost ? undefined : error }));
       setConfirmApplyOpen(false);
+      if (lost) {
+        // Groups are saved one by one, so some drafts may already exist.
+        setLostImport(state.file.name);
+        void queries.invalidateQueries({ queryKey: productsKey });
+      }
     } finally {
       busy.current = false;
       setPending(null);
@@ -324,7 +334,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
                     href={`${productRoute}/${item.productId}`}
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--primary)] hover:underline"
                   >
-                    <span>Mở bản nháp</span>
+                    <span>Mở sản phẩm</span>
                     <ExternalLink size={11} aria-hidden="true" />
                   </Link>
                 )}
@@ -472,7 +482,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
     <section className="min-w-0 space-y-4" aria-label="Import sản phẩm">
       <PageHeader
         title="Import sản phẩm"
-        description="Nhập hàng loạt bản nháp sản phẩm từ tệp CSV (UTF-8) hoặc Excel (.xlsx) theo từng nhóm product_slug."
+        description="Nhập hàng loạt sản phẩm (ở trạng thái Chưa bán) từ tệp CSV (UTF-8) hoặc Excel (.xlsx) theo từng nhóm product_slug."
         backHref={productRoute}
         backLabel="Về danh sách sản phẩm"
         actions={
@@ -492,7 +502,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         <SectionCardHeader>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-              Hướng dẫn định dạng & quy tắc nhập (BR-CAT-13)
+              Hướng dẫn định dạng & quy tắc nhập
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">
               Đọc kỹ giới hạn tệp và phân quyền cột trước khi chạy thử để giảm lỗi theo nhóm.
@@ -512,8 +522,8 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
               Hệ thống chặn công thức Excel và macro.
             </li>
             <li>
-              <strong className="text-[var(--fg)]">Chỉ tạo mới ở trạng thái Bản nháp (draft):</strong>{" "}
-              không tự công khai sản phẩm và không tạo tồn kho ban đầu.
+              <strong className="text-[var(--fg)]">Chỉ tạo mới ở trạng thái Chưa bán:</strong>{" "}
+              không tự mở bán sản phẩm và không tạo tồn kho ban đầu.
             </li>
             <li>
               <strong className="text-[var(--fg)]">Gom nhóm biến thể theo product_slug:</strong>{" "}
@@ -533,22 +543,22 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
           <div className="grid min-w-0 gap-2 pt-1 sm:grid-cols-2">
             <div className="flex min-w-0 items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
               <Badge tone={canWritePrice ? "info" : "warn"} className="shrink-0">
-                pricing.write
+                Giá bán
               </Badge>
               <p className="min-w-0 break-words text-xs leading-relaxed text-[var(--fg-2)]">
                 {canWritePrice
                   ? "Bạn có quyền điền cột giá bán (price_vnd)."
-                  : "Thiếu quyền pricing.write: hãy để trống cột price_vnd để tránh lỗi quyền."}
+                  : "Bạn chưa có quyền sửa giá: hãy để trống cột price_vnd."}
               </p>
             </div>
             <div className="flex min-w-0 items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)] px-3 py-2">
               <Badge tone={isOwner ? "info" : "warn"} className="shrink-0">
-                {isOwner ? "owner" : "SKU tự sinh"}
+                {isOwner ? "Chủ shop" : "SKU tự sinh"}
               </Badge>
               <p className="min-w-0 break-words text-xs leading-relaxed text-[var(--fg-2)]">
                 {isOwner
-                  ? "Vai trò owner được nhập SKU thủ công hoặc để trống cột sku để tự sinh."
-                  : "Chỉ vai trò owner được nhập SKU thủ công; hãy để trống cột sku để tự sinh."}
+                  ? "Chủ shop được tự nhập SKU, hoặc để trống cột sku để hệ thống tự sinh."
+                  : "Chỉ chủ shop được tự nhập SKU; hãy để trống cột sku để hệ thống tự sinh."}
               </p>
             </div>
           </div>
@@ -559,7 +569,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
         <SectionCardHeader>
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-[var(--fg)]">
-              Bước 1 · Chọn tệp & chạy thử (Dry-run)
+              Bước 1 · Chọn tệp & chạy thử
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">
               Luôn chạy thử để kiểm tra kết quả từng nhóm sản phẩm, SKU tự sinh và lỗi từng cột trước khi bấm Nhập chính thức.
@@ -595,6 +605,23 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
 
           <FormErrorBanner error={state.error} />
 
+          {lostImport && (
+            <Alert
+              tone="warn"
+              role="alert"
+              title="Chưa rõ kết quả nhập, có thể đã tạo một phần sản phẩm"
+              action={
+                <Link href={productRoute} className={buttonClassName({ variant: "outline", size: "sm" })}>
+                  <Package size={14} aria-hidden="true" />
+                  <span>Mở danh sách sản phẩm</span>
+                </Link>
+              }
+            >
+              Không nhận được kết quả khi đang nhập tệp {lostImport}. Hãy đối chiếu các sản phẩm Chưa bán trong danh sách
+              và bỏ khỏi tệp những dòng đã có trước khi chạy lại, nếu không có thể tạo trùng.
+            </Alert>
+          )}
+
           {summary && !state.applied && readyGroupsCount === 0 && (
             <Alert tone="warn" role="status" title="Không có nhóm sản phẩm hợp lệ để nhập">
               Tất cả {formatImportInt(summary.groups)} nhóm trong tệp đều có lỗi xác thực. Hãy sửa tệp theo bảng chi tiết bên dưới rồi chạy thử lại.
@@ -616,7 +643,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
               ) : (
                 <FileSpreadsheet size={15} aria-hidden="true" />
               )}
-              <span>{pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử (Dry-run)"}</span>
+              <span>{pending === "dryRun" ? "Đang chạy thử…" : "Chạy thử"}</span>
             </Button>
 
             <Button
@@ -752,7 +779,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
               Có{" "}
               <strong>{formatImportInt(unknownGroupsCount)} nhóm chưa rõ kết quả ghi</strong> và{" "}
               <strong>{formatImportInt(notProcessedGroupsCount)} nhóm chưa được xử lý</strong>. Hệ
-              thống đã chủ động dừng để tránh ghi trùng; hãy kiểm tra các bản nháp trong danh sách
+              thống đã chủ động dừng để tránh ghi trùng; hãy kiểm tra các sản phẩm Chưa bán trong danh sách
               sản phẩm trước khi tải tệp chạy lại.
             </Alert>
           )}
@@ -914,7 +941,7 @@ export function ProductImportPanel({ user }: { user: Auth["user"] }) {
           <>
             Hệ thống sẽ tạo mới{" "}
             <strong className="text-[var(--fg)]">{formatImportInt(readyGroupsCount)}</strong> nhóm
-            sản phẩm hợp lệ dưới dạng <strong className="text-[var(--fg)]">Bản nháp (draft)</strong>{" "}
+            sản phẩm hợp lệ ở trạng thái <strong className="text-[var(--fg)]">Chưa bán</strong>{" "}
             từ tệp <strong className="text-[var(--fg)]">{state.file?.name}</strong> (không tự công
             khai, không tạo tồn kho).
             {failedGroupsCount > 0 ? (

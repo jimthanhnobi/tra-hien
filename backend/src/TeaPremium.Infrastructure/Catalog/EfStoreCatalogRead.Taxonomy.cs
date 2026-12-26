@@ -136,16 +136,21 @@ public sealed partial class EfStoreCatalogRead
         var entry = new CatalogEntry { Name = row.Name, Summary = row.Summary, SeoTitle = row.Title, SeoDescription = row.Description };
         var seo = CatalogSeo.Resolve(entry, seoKind, content.Sanitize(null, row.Html).Text, await catalog.BrandAsync(ct));
         StoreReference[] ancestors = [];
-        if (kind == StoreTaxonomy.Category && row.ParentId.HasValue)
+        var hasListedProducts = true;
+        if (kind == StoreTaxonomy.Category)
         {
+            var listedIds = StoreCategoryListings.Direct(db);
             var visible = await VisibleCategories
-                .Select(c => new CategoryChainNode(c.Id, c.ParentId, c.Slug, c.Name))
+                .Select(c => new { Node = new CategoryChainNode(c.Id, c.ParentId, c.Slug, c.Name), Listed = listedIds.Contains(c.Id) })
                 .ToArrayAsync(ct);
-            var byId = visible.ToDictionary(c => c.Id);
-            ancestors = BuildCategoryChain(byId, row.Id, includeSelf: false);
+            var byId = visible.ToDictionary(c => c.Node.Id, c => c.Node);
+            if (row.ParentId.HasValue) ancestors = BuildCategoryChain(byId, row.Id, includeSelf: false);
+            hasListedProducts = StoreCategoryListings.WithAncestors(
+                visible.Where(c => c.Listed).Select(c => c.Node.Id),
+                visible.ToDictionary(c => c.Node.Id, c => c.Node.ParentId)).Contains(row.Id);
         }
         return new(row.Slug, row.Name, row.Summary, row.Html, row.Body, row.Kind, Image(assets, row.Media),
-            new(seo.Title, seo.Description, SiteIndexable && !row.Noindex), ancestors, relatedArticles);
+            new(seo.Title, seo.Description, SiteIndexable && !row.Noindex && hasListedProducts), ancestors, relatedArticles);
     }
 
     private sealed record CategoryChainNode(Guid Id, Guid? ParentId, string Slug, string Name);

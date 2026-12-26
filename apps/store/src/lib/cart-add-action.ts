@@ -40,8 +40,18 @@ export async function addVariantToCart(params: {
         ])
       : null;
 
-  return { cart, totalQuantity, analyticsParams };
+  return { totalQuantity, analyticsParams, addedDelta: Math.max(0, addedDelta), heldQuantity: actualNewQty };
 }
+
+/** What to tell the customer when the shop kept fewer pieces than asked for (BR-CRT-02); null when it kept them all. */
+function shortfallMessage(asked: number, added: number, held: number): string | null {
+  if (added >= asked) return null;
+  return added === 0
+    ? `Giỏ hàng đã có ${held} sản phẩm này, là số lượng tối đa có thể mua.`
+    : `Chỉ thêm được ${added} sản phẩm. Giỏ hàng đã có ${held}, là số lượng tối đa có thể mua.`;
+}
+
+const addedTitle = (added: number) => (added > 0 ? "Đã thêm vào giỏ hàng" : "Sản phẩm đã có trong giỏ");
 
 export async function runQuickCardAddToCart(args: {
   productSlug: string;
@@ -55,7 +65,7 @@ export async function runQuickCardAddToCart(args: {
   trackEvent: <K extends Ga4EcommerceEventName>(name: K, params: Ga4EventPayloadMap[K]) => boolean;
 }): Promise<boolean> {
   try {
-    const { totalQuantity, analyticsParams } = await addVariantToCart({
+    const { totalQuantity, analyticsParams, addedDelta, heldQuantity } = await addVariantToCart({
       variantId: args.representativeVariantId,
       quantity: 1,
       itemId: args.productSlug,
@@ -66,16 +76,17 @@ export async function runQuickCardAddToCart(args: {
     if (analyticsParams) args.trackEvent("add_to_cart", analyticsParams);
     args.showCartToast({
       kind: "success",
-      title: "Đã thêm vào giỏ hàng",
+      title: addedTitle(addedDelta),
+      message: shortfallMessage(1, addedDelta, heldQuantity) ?? undefined,
       productName: args.productName,
       productSlug: args.productSlug,
       priceVnd: args.priceVnd,
       imageUrl: args.coverUrl,
       imageAlt: args.coverAlt ?? args.productName,
-      addedQuantity: 1,
+      addedQuantity: addedDelta,
       totalCartQuantity: totalQuantity
     });
-    return true;
+    return addedDelta > 0;
   } catch (error) {
     args.showCartToast({
       kind: "error",
@@ -106,7 +117,7 @@ export async function runPdpCartCommit(args: {
   onBuySuccess: () => void;
 }): Promise<{ type: "success" | "error"; message: string } | null> {
   try {
-    const { cart, totalQuantity, analyticsParams } = await addVariantToCart({
+    const { totalQuantity, analyticsParams, addedDelta, heldQuantity } = await addVariantToCart({
       variantId: args.variantId,
       quantity: args.quantity,
       itemId: args.sku,
@@ -116,27 +127,28 @@ export async function runPdpCartCommit(args: {
     });
     args.setTotalQuantity(totalQuantity);
     if (analyticsParams) args.trackEvent("add_to_cart", analyticsParams);
-    if (args.mode === "buy") {
-      args.onBuySuccess();
-      return null;
-    }
-    const warningText =
-      cart.warnings.length > 0 ? ` (${cart.warnings.map((w) => w.message).join("; ")})` : "";
-    args.showCartToast({
+    const shortfall = shortfallMessage(args.quantity, addedDelta, heldQuantity);
+    // The toast stays on screen while the checkout page opens, so "Mua ngay" needs it only for a shortfall.
+    if (args.mode === "add" || shortfall) args.showCartToast({
       kind: "success",
-      title: "Đã thêm vào giỏ hàng",
+      title: addedTitle(addedDelta),
+      message: shortfall ?? undefined,
       productName: args.productName,
       productSlug: args.productSlug,
       variantName: args.variantName,
       priceVnd: args.priceVnd,
       imageUrl: args.imageUrl,
       imageAlt: args.imageAlt,
-      addedQuantity: args.quantity,
+      addedQuantity: addedDelta,
       totalCartQuantity: totalQuantity
     });
+    if (args.mode === "buy") {
+      args.onBuySuccess();
+      return null;
+    }
     return {
       type: "success",
-      message: `Đã thêm ${args.variantName || args.productName} vào giỏ hàng.${warningText}`
+      message: shortfall ?? `Đã thêm ${args.variantName || args.productName} vào giỏ hàng.`
     };
   } catch (error) {
     return {

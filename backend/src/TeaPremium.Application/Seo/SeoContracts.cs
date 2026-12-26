@@ -72,6 +72,7 @@ public static class SeoAuditCodes
     public const string MissingProductMaterial = "missing_product_material";
     public const string MissingProductArtisan = "missing_product_artisan";
     public const string MissingFocusKeyword = "missing_focus_keyword";
+    public const string RedirectTargetNotPublic = "redirect_target_not_public";
 
     public static string Label(string code) => code switch
     {
@@ -90,7 +91,7 @@ public static class SeoAuditCodes
         TitleLengthOutOfRange => "Độ dài tiêu đề ngoài khuyến nghị (10–60 ký tự)",
         DescriptionLengthOutOfRange => "Độ dài mô tả ngoài khuyến nghị (50–160 ký tự)",
         FewProductImages => "Sản phẩm có ít hơn 3 ảnh",
-        CoverImageTooSmall => "Ảnh bìa cạnh ngắn dưới 1200 px",
+        CoverImageTooSmall => "Ảnh bìa cạnh ngắn dưới 500 px",
         OrphanPage => "Trang mồ côi (thiếu liên kết nội bộ)",
         LandingBelowMinimumProducts => "Trang chủ đề dưới 4 sản phẩm khớp",
         SoldUniqueExpiringSoon => "Hàng độc bản đã bán sắp hết hạn giữ (<=30 ngày)",
@@ -101,6 +102,7 @@ public static class SeoAuditCodes
         MissingProductMaterial => "Sản phẩm chưa gắn chất liệu đã xuất bản",
         MissingProductArtisan => "Sản phẩm chưa gắn nghệ nhân đã xuất bản",
         MissingFocusKeyword => "Thiếu từ khóa chính (focus keyword)",
+        RedirectTargetNotPublic => "Chuyển hướng tới trang không công khai",
         _ => code
     };
 }
@@ -177,6 +179,8 @@ public sealed record ResolveNotFoundResponse(
 
 public interface ISeoAuditService
 {
+    /// <summary>The last finished audit, or null when none ran since the start. Reading it never starts one.</summary>
+    SeoAuditReport? LatestReport { get; }
     Task<Result<SeoAuditReport>> GetAuditAsync(string? level, string? type, CancellationToken ct);
     Task<SeoAuditReport> RunAuditAsync(CancellationToken ct);
     Task<Result<SeoPageCheckResult>> CheckPageAsync(string type, Guid id, CancellationToken ct);

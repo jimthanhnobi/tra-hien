@@ -182,6 +182,8 @@ export interface ProductInformationProps {
   baselineCareHtml?: string | null;
   relatedProductIds: string[];
   editorResetKey: number;
+  /** New product: the address may stay empty, the server makes it from the name. */
+  creating?: boolean;
   readOnly: boolean;
   pending: boolean;
   error?: unknown;
@@ -203,6 +205,7 @@ export const ProductInformation = memo(function ProductInformation({
   baselineCareHtml,
   relatedProductIds,
   editorResetKey,
+  creating = false,
   readOnly,
   pending,
   error,
@@ -259,7 +262,7 @@ export const ProductInformation = memo(function ProductInformation({
           <FormField
             id="slug"
             label="Slug"
-            required
+            required={!creating}
             labelAction={
               slug.trim() ? (
                 <CopyableText
@@ -271,14 +274,14 @@ export const ProductInformation = memo(function ProductInformation({
                 />
               ) : undefined
             }
-            hint="Đổi slug của sản phẩm đã công khai sẽ tự tạo chuyển hướng 301 từ đường dẫn cũ."
+            hint={creating ? "Để trống để hệ thống tự tạo từ tên sản phẩm." : "Đổi slug của sản phẩm đã công khai sẽ tự tạo chuyển hướng 301 từ đường dẫn cũ."}
             error={fieldMessage(error, "slug")}
           >
             <Input
               id="slug"
               name="slug"
               value={slug}
-              required
+              required={!creating}
               maxLength={80}
               disabled={readOnly || pending}
               invalid={Boolean(fieldMessage(error, "slug"))}
@@ -509,7 +512,7 @@ export const ProductClassificationCard = memo(function ProductClassificationCard
           disabled={readOnly || pending || status !== "draft" || typesPending}
           hint={
             status !== "draft"
-              ? "Chỉ có thể đổi loại sản phẩm khi đang ở trạng thái Bản nháp."
+              ? "Chỉ có thể đổi loại sản phẩm khi sản phẩm đang ở trạng thái Chưa bán."
               : undefined
           }
           error={fieldMessage(error, "productTypeId")}

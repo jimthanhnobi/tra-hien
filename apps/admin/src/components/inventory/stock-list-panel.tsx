@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -19,22 +19,28 @@ import {
   inventoryProductTypesKey,
   inventoryStockKey,
   toVariantLabel,
-  type StockRow
+  type StockRow,
+  type StockSummaryQuery
 } from "../../lib/inventory-api";
 import {
   formatCostVnd,
   formatInt,
   shortVariantId,
+  stockCostVnd,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
+import { stockAddress, useListAddress } from "../../lib/list-address";
+import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
 import {
+  Alert,
   Button,
   CopyableText,
   DataTable,
   FormErrorBanner,
   INVENTORY_AVAILABILITY_BADGE,
   RowContextMenuButton,
+  SectionCard,
   SegmentedSummaryBar,
   Select,
   StatusBadge,
@@ -96,6 +102,7 @@ const StockSummaryBar = memo(function StockSummaryBar({
   const totalQuery = useQuery({
     queryKey: [...inventoryStockKey, "summary", "total"],
     queryFn: ({ signal }) => api.listStock({ page: 1, pageSize: 1 }, signal),
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -104,6 +111,7 @@ const StockSummaryBar = memo(function StockSummaryBar({
     queryKey: [...inventoryStockKey, "summary", "in"],
     queryFn: ({ signal }) =>
       api.listStock({ page: 1, pageSize: 1, status: "in" }, signal),
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -112,6 +120,7 @@ const StockSummaryBar = memo(function StockSummaryBar({
     queryKey: [...inventoryStockKey, "summary", "out"],
     queryFn: ({ signal }) =>
       api.listStock({ page: 1, pageSize: 1, status: "out" }, signal),
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -121,6 +130,7 @@ const StockSummaryBar = memo(function StockSummaryBar({
     queryFn: ({ signal }) =>
       api.listStock({ page: 1, pageSize: 1, status: "low" }, signal),
     enabled: canWrite,
+    ...keepListWarm,
     staleTime: 30_000,
     refetchOnWindowFocus: false
   });
@@ -213,6 +223,114 @@ const StockSummaryBar = memo(function StockSummaryBar({
   );
 });
 
+function StockTotal({
+  label,
+  value,
+  loading,
+  children
+}: {
+  label: string;
+  value: string;
+  loading: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 px-5 py-4">
+      <dt className="text-xs font-medium text-[var(--muted)]">{label}</dt>
+      <dd className="m-0 space-y-0.5">
+        {loading ? (
+          <span className="block h-7 w-32 animate-pulse rounded bg-[var(--accent)]" />
+        ) : (
+          <>
+            <strong className="block break-words text-[20px] font-bold leading-7 tracking-[-0.025em] text-[var(--fg)] tabular-nums">
+              {value}
+            </strong>
+            <span className="block text-[11.5px] leading-4 text-[var(--muted)]">{children}</span>
+          </>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+// Totals follow the list's filters, so picking a type or a status answers "how much of this do I hold?".
+const StockTotals = memo(function StockTotals({
+  filters,
+  canReadCosts
+}: {
+  filters: StockSummaryQuery;
+  canReadCosts: boolean;
+}) {
+  const { api: admin } = useAdmin();
+  const api = useMemo(() => new InventoryApi(admin), [admin]);
+  const totals = useQuery({
+    queryKey: [...inventoryStockKey, "summary", "totals", filters],
+    queryFn: ({ signal }) => api.stockSummary(filters, signal),
+    placeholderData: keepPreviousData,
+    ...keepListWarm,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false
+  });
+
+  if (totals.isError) {
+    return (
+      <FormErrorBanner
+        error={totals.error}
+        onReload={() => void totals.refetch()}
+        reloadLabel="Tải lại tổng hàng tồn"
+      />
+    );
+  }
+
+  const data = totals.data;
+  const loading = !data;
+  const filtered = Boolean(filters.q || filters.status || filters.type);
+  const missingCost = Number(data?.missingCostVariantCount ?? 0);
+  const missingPrice = Number(data?.missingPriceVariantCount ?? 0);
+
+  return (
+    <SectionCard
+      aria-labelledby="inventory-totals-heading"
+      aria-busy={totals.isFetching}
+      className={cn("transition-opacity", totals.isPlaceholderData && "opacity-60")}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2 border-b border-[var(--border-soft)] px-5 py-2.5">
+        <h2 id="inventory-totals-heading" className="text-[13px] font-semibold text-[var(--fg)]">
+          Tổng hàng tồn
+        </h2>
+        <span className="text-xs text-[var(--muted)]">
+          {filtered ? "Tính theo bộ lọc đang chọn" : "Tính cho toàn kho"}
+        </span>
+      </div>
+      <dl
+        className={cn(
+          "m-0 grid grid-cols-1 divide-y divide-[var(--border-soft)]",
+          canReadCosts && "md:grid-cols-3 md:divide-x md:divide-y-0"
+        )}
+      >
+        <StockTotal label="Số lượng tồn" value={`${formatInt(data?.onHand)} cái`} loading={loading}>
+          {formatInt(data?.stockedVariantCount)} biến thể · đang giữ {formatInt(data?.reserved)} · bán được{" "}
+          {formatInt(data?.available)}
+        </StockTotal>
+        {canReadCosts && (
+          <>
+            <StockTotal label="Tiền hàng tồn (giá vốn)" value={formatCostVnd(data?.costValueVnd)} loading={loading}>
+              {missingCost > 0
+                ? `Chưa tính ${formatInt(missingCost)} biến thể có hàng nhưng chưa có giá vốn`
+                : "Số lượng tồn × giá vốn bình quân"}
+            </StockTotal>
+            <StockTotal label="Nếu bán hết (giá niêm yết)" value={formatCostVnd(data?.listValueVnd)} loading={loading}>
+              {missingPrice > 0
+                ? `Chưa tính ${formatInt(missingPrice)} biến thể có hàng nhưng chưa có giá bán`
+                : "Số lượng tồn × giá bán, chưa trừ khuyến mãi"}
+            </StockTotal>
+          </>
+        )}
+      </dl>
+    </SectionCard>
+  );
+});
+
 const StockRowActions = memo(function StockRowActions({
   item,
   canUseReceipts,
@@ -292,6 +410,14 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     pageSize: 20
   });
 
+  // Opened from one product ("Xem tồn kho"): only that product's variants.
+  const [{ productId }, changeAddress] = useListAddress(stockAddress);
+  const [shownProductId, setShownProductId] = useState(productId);
+  if (productId !== shownProductId) {
+    setShownProductId(productId);
+    setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+  }
+
   const trimmedSearch = search.trim();
   const searchPending = trimmedSearch !== q;
   useEffect(() => {
@@ -314,23 +440,28 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     queryKey: inventoryProductTypesKey,
     queryFn: ({ signal }) => api.listProductTypes(signal),
     enabled: perms.canReadCatalog,
+    ...keepListWarm,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   });
 
-  const params = useMemo(
+  const filters = useMemo(
     () => ({
-      ...paginationParams(pagination),
       q: q || undefined,
       status: effectiveStatus || undefined,
       type: effectiveType || undefined
     }),
-    [pagination, q, effectiveStatus, effectiveType]
+    [q, effectiveStatus, effectiveType]
+  );
+  const params = useMemo(
+    () => ({ ...paginationParams(pagination), ...filters, productId }),
+    [pagination, filters, productId]
   );
 
   const stock = useQuery({
     queryKey: [...inventoryStockKey, params],
     placeholderData: keepPreviousData,
+    ...keepListWarm,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
@@ -358,7 +489,8 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     setTypeId("");
     setStatus("");
     setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-  }, []);
+    changeAddress({ productId: undefined });
+  }, [changeAddress]);
 
   const handleCopySku = useCallback(
     (sku: string) => {
@@ -489,7 +621,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
             ? `${item.productName} · ${item.variantName}`
             : item.productName;
           return (
-            <div className="min-w-[190px] max-w-[320px] space-y-1">
+            <div className="min-w-[190px] max-w-[260px] min-[1440px]:max-w-[320px] space-y-1">
               <div>
                 <CopyableText
                   variant="code-badge"
@@ -591,11 +723,17 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         id: "avgCostVnd",
         header: "Giá vốn BQ",
         meta: { align: "right" as const },
-        cell: ({ row }) => (
-          <span className="whitespace-nowrap text-[13px] text-[var(--fg-2)] tabular-nums">
-            {formatCostVnd(row.original.avgCostVnd)}
-          </span>
-        )
+        cell: ({ row: { original: item } }) => {
+          const stockCost = stockCostVnd(item.onHand, item.avgCostVnd);
+          return (
+            <div className="whitespace-nowrap tabular-nums">
+              <span className="text-[13px] text-[var(--fg-2)]">{formatCostVnd(item.avgCostVnd)}</span>
+              {stockCost !== null && stockCost > 0 && (
+                <span className="block text-[11.5px] text-[var(--muted)]">Tổng {formatCostVnd(stockCost)}</span>
+              )}
+            </div>
+          );
+        }
       });
     }
 
@@ -618,7 +756,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     return base;
   }, [perms, typeMap, handleCopySku]);
 
-  const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus);
+  const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus || productId);
 
   return (
     <div className="space-y-4">
@@ -627,6 +765,9 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         activeStatus={effectiveStatus}
         onSelectStatus={handleSelectStatus}
       />
+
+      {/* The totals cannot be narrowed to one product. */}
+      {perms.canWrite && !productId && <StockTotals filters={filters} canReadCosts={perms.canReadCosts} />}
 
       {perms.canViewAlerts && <AlertsPanel />}
 
@@ -642,6 +783,23 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         <h2 id="inventory-stock-heading" className="sr-only">
           Danh sách tồn kho
         </h2>
+
+        {productId && (
+          <Alert
+            tone="info"
+            role="status"
+            className="mb-3"
+            action={
+              <Button variant="outline" size="sm" onClick={() => changeAddress({ productId: undefined })}>
+                Xem cả kho
+              </Button>
+            }
+          >
+            {stock.data && !stock.isPlaceholderData && stock.data.items[0]
+              ? `Đang xem tồn kho của: ${stock.data.items[0].productName}`
+              : "Đang xem tồn kho của một sản phẩm"}
+          </Alert>
+        )}
 
         <DataTable<StockRow>
           caption="Danh sách tồn kho theo biến thể"
@@ -787,6 +945,14 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
                         <span className="text-[var(--muted)]">Giá vốn BQ</span>
                         <p className="font-semibold text-[var(--fg)]">
                           {formatCostVnd(item.avgCostVnd)}
+                        </p>
+                      </div>
+                    )}
+                    {perms.canWrite && perms.canReadCosts && (
+                      <div className="col-span-2">
+                        <span className="text-[var(--muted)]">Tiền hàng tồn</span>
+                        <p className="font-semibold text-[var(--fg)]">
+                          {formatCostVnd(stockCostVnd(item.onHand, item.avgCostVnd))}
                         </p>
                       </div>
                     )}
