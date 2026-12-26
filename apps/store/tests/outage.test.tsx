@@ -10,6 +10,7 @@ import ArticlesListPage from "../src/app/kien-thuc/page";
 import ArtisansListPage from "../src/app/nghe-nhan/page";
 import HomePage from "../src/app/page";
 import AuthorPage, { generateMetadata as authorMetadata } from "../src/app/tac-gia/[slug]/page";
+import ProductsAliasRedirect from "../src/app/san-pham/page";
 import SearchPage from "../src/app/tim-kiem/page";
 import { copyTrackingParams } from "../src/lib/seo/config";
 import { renderGoogleMerchantFeedResponse } from "../src/lib/seo/merchant-feed-xml";
@@ -176,6 +177,28 @@ test("301 keeps campaign parameters only and stays on the same origin", async ()
     const plain = await proxy(new NextRequest("https://shop.test/danh-muc/cu?page=2"));
     assert.equal(plain.headers.get("location"), "https://shop.test/danh-muc/moi");
   });
+});
+
+test("BR-MKT-09 pages that send the visitor to the shop keep the filter and the visitor's source", async () => {
+  const searchParams = Promise.resolve({
+    utm_source: "facebook",
+    utm_medium: "cpc",
+    gclid: ["G1"],
+    "chat-lieu": "chu-ne",
+    next: "https://evil.example"
+  });
+  for (const page of [SearchPage, ProductsAliasRedirect]) {
+    await assert.rejects(page({ searchParams }), (error: { digest?: string }) => {
+      assert.equal(
+        error.digest?.split(";")[2],
+        "/cua-hang?chat-lieu=chu-ne&utm_source=facebook&utm_medium=cpc&gclid=G1"
+      );
+      return true;
+    });
+  }
+  await assert.rejects(SearchPage({ searchParams: Promise.resolve({ utm_source: "zalo" }) }), (error: { digest?: string }) =>
+    error.digest?.split(";")[2] === "/cua-hang?utm_source=zalo"
+  );
 });
 
 test("proxy turns a failed page into 503 only while the API is down", async () => {
