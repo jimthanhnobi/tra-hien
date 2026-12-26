@@ -11,7 +11,7 @@ const FULL_WIDTH = 800;
 export function QrCamera({ onCode, onError, paused }: {
   onCode: (value: string) => void;
   onError: (message: string) => void;
-  /** The picture stays, but nothing is read. */
+  /** The picture stays, but no label is reported until this ends. */
   paused: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -77,7 +77,7 @@ export function QrCamera({ onCode, onError, paused }: {
           if (!active) return;
           try {
             const { videoWidth, videoHeight } = preview;
-            if (videoWidth && videoHeight && preview.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !isPaused()) {
+            if (videoWidth && videoHeight && preview.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
               // In turns the whole picture, and its middle at full sharpness for a small label.
               const side = Math.round(Math.min(videoWidth, videoHeight) * 0.75);
               const [width, height] = closeUp ? [side, side] : [videoWidth, videoHeight];
@@ -87,7 +87,7 @@ export function QrCamera({ onCode, onError, paused }: {
               closeUp = !closeUp;
               const frame = context.getImageData(0, 0, canvas.width, canvas.height);
               const code = decode(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data;
-              if (code && accept(code, performance.now())) reportCode(code);
+              if (code && accept(code, performance.now(), isPaused())) reportCode(code);
             }
             timer = window.setTimeout(scan, 120);
           } catch {

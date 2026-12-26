@@ -259,6 +259,8 @@ function ReceiptEditorBody({
   const postedAt = doc?.document.postedAt ?? initialDoc?.document.postedAt;
   const [baseline, setBaseline] = useState<ReceiptFormDraft>(initialDraft);
   const [draft, setDraft] = useState<ReceiptFormDraft>(initialDraft);
+  /** Codes scanned that the receipt does not hold yet: being looked up, waiting for the network, or for a choice. */
+  const [hangingCodes, setHangingCodes] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [postConfirmOpen, setPostConfirmOpen] = useState(false);
   const [costTarget, setCostTarget] = useState<CostCorrectionTarget | null>(null);
@@ -358,7 +360,8 @@ function ReceiptEditorBody({
     return costVnd(line.unitCostVnd);
   }
 
-  useProductNavigationGuard(dirty, pendingAction !== null);
+  const hangingNotice = isDraft && hangingCodes > 0 ? `Còn ${formatInt(hangingCodes)} mã vừa quét chưa vào phiếu.` : undefined;
+  useProductNavigationGuard(dirty || Boolean(hangingNotice), pendingAction !== null, hangingNotice);
 
   const currency: ReceiptCurrency = yuan ? "CNY" : "VND";
   const lineOf = (variantId: string) => draft.lines.find((line) => line.variantId.toLowerCase() === variantId.toLowerCase());
@@ -409,7 +412,7 @@ function ReceiptEditorBody({
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy.current || staleConflict || createUnanswered) return;
+    if (busy.current || staleConflict || createUnanswered || hangingNotice) return;
     setApiError(undefined);
 
     if (mode === "create") {
@@ -480,6 +483,11 @@ function ReceiptEditorBody({
 
   async function handlePost() {
     if (busy.current || staleConflict || !doc) return;
+    // The server posts the saved draft, so nothing may have been added since.
+    if (dirty || hangingNotice) {
+      setPostConfirmOpen(false);
+      return;
+    }
     setApiError(undefined);
     const idem = resolvePostIdempotencyKey(
       postIdemRef.current,
@@ -965,6 +973,8 @@ function ReceiptEditorBody({
                   disabled={staleConflict || pendingAction !== null}
                   onAdd={(items) => { addGoods(items.map((item) => ({ item, quantity: 1 }))); }}
                   describe={describeGoods}
+                  onPending={setHangingCodes}
+                  paused={postConfirmOpen || cancelConfirmOpen ? "Trả lời hộp xác nhận, camera sẽ quét tiếp." : undefined}
                   list={goodsList}
                 />
               )}
@@ -1326,7 +1336,7 @@ function ReceiptEditorBody({
                     type="submit"
                     variant="primary"
                     size="md"
-                    disabled={pendingAction !== null || staleConflict || createUnanswered}
+                    disabled={pendingAction !== null || staleConflict || createUnanswered || Boolean(hangingNotice)}
                     className="w-full"
                   >
                     {pendingAction === "save" && (
@@ -1341,6 +1351,12 @@ function ReceiptEditorBody({
                     </span>
                   </Button>
 
+                  {hangingNotice && (
+                    <p role="status" className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--warn-bg)] px-3 py-2 text-[12px] leading-relaxed text-[var(--warn-fg)]">
+                      Chưa lưu{mode === "detail" ? " hoặc chốt" : ""} được. {hangingNotice} Xử lý ở khung quét: thử lại, chọn đúng món hoặc bỏ qua.
+                    </p>
+                  )}
+
                   {mode === "detail" && doc && (
                     <>
                       <Button
@@ -1351,6 +1367,7 @@ function ReceiptEditorBody({
                           pendingAction !== null ||
                           staleConflict ||
                           dirty ||
+                          Boolean(hangingNotice) ||
                           draft.lines.length === 0
                         }
                         onClick={() => setPostConfirmOpen(true)}

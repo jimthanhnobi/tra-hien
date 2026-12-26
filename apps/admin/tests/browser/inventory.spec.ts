@@ -2861,3 +2861,139 @@ test("chép mã và tên ở danh sách sản phẩm rồi dán vào phiếu nh�
   await count.getByRole("button", { name: "Lưu số đếm 3 món" }).click();
   await expect.poll(() => fx.stocktakes[stocktakeId].lines.length).toBe(3);
 });
+
+test("phiếu nhập: còn mã quét lúc mất mạng thì chưa lưu, chưa chốt được và rời trang phải hỏi", async ({ page }) => {
+  const fx = await setupFixture(page);
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await page.goto("/inventory/receipts/new");
+  await box.focus();
+  await scanInto(page, labelOf(varA));
+  await page.locator(`#cost-${varA}`).fill("900000");
+  const create = page.getByRole("button", { name: "Tạo phiếu nhập nháp" });
+  await expect(create).toBeEnabled();
+  fx.network.offline = true;
+  await box.focus();
+  for (const id of [varA, varB, varB]) await scanInto(page, labelOf(id));
+  await expect(page.getByRole("list", { name: "Mã cần xem lại" })).toContainText("3 mã vừa quét");
+  fx.network.offline = false;
+  await expect(create).toBeDisabled();
+  await expect(page.getByText("Chưa lưu được. Còn 3 mã vừa quét chưa vào phiếu.")).toBeVisible();
+  await page.getByRole("link", { name: "Danh sách phiếu nhập" }).click();
+  const leave = getModal(page, "Rời trang và bỏ thay đổi chưa lưu?");
+  await expect(leave).toContainText("Còn 3 mã vừa quét chưa vào phiếu.");
+  await leave.getByRole("button", { name: "Ở lại" }).click();
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("2");
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("2");
+  await page.locator(`#cost-${varB}`).fill("50000");
+  await create.click();
+  await expect(page).toHaveURL(/\/inventory\/receipts\/[0-9a-f-]+$/);
+  expect(writes(fx).map(call => (call.body?.lines as { variantId: string; quantity: number }[]).map(line => [line.variantId, line.quantity]))).toEqual([[[varA, 2], [varB, 2]]]);
+
+  // A saved draft with nothing else changed: the codes alone hold back posting and leaving.
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  const post = page.getByRole("button", { name: "Chốt phiếu nhập" });
+  await expect(post).toBeEnabled();
+  fx.network.offline = true;
+  await box.focus();
+  await scanInto(page, labelOf(varB));
+  await expect(page.getByText("Chưa lưu hoặc chốt được. Còn 1 mã vừa quét chưa vào phiếu.")).toBeVisible();
+  await expect(post).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Lưu bản nháp" })).toBeDisabled();
+  await page.getByRole("link", { name: "Danh sách phiếu nhập" }).click();
+  await leave.getByRole("button", { name: "Ở lại" }).click();
+  fx.network.offline = false;
+  await page.getByRole("button", { name: /^Bỏ qua/ }).click();
+  await expect(post).toBeEnabled();
+});
+
+test("điều chỉnh: còn mã quét lúc mất mạng thì chưa lưu được và rời trang phải hỏi", async ({ page }) => {
+  const fx = await setupFixture(page);
+  await page.goto("/inventory/adjustments");
+  const box = page.getByRole("combobox", { name: goodsBox });
+  await box.focus();
+  fx.network.offline = true;
+  for (const id of [varA, varB]) await scanInto(page, labelOf(id));
+  await expect(page.getByRole("list", { name: "Mã cần xem lại" })).toContainText("2 mã vừa quét");
+  fx.network.offline = false;
+  const save = page.getByRole("button", { name: "Lưu điều chỉnh" });
+  await expect(save).toBeDisabled();
+  await expect(page.getByText("Chưa lưu được. Còn 2 mã vừa quét chưa thành món cần điều chỉnh.")).toBeVisible();
+  // Nothing else has been filled in, so only the codes would be lost.
+  await page.locator('a[href="/inventory"]:visible').first().click();
+  const leave = getModal(page, "Rời trang và bỏ thay đổi chưa lưu?");
+  await expect(leave).toContainText("Còn 2 mã vừa quét");
+  await leave.getByRole("button", { name: "Ở lại" }).click();
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("region", { name: /Chờ điều chỉnh/ })).toContainText("CH-MT-0002");
+  await expect(save).toBeEnabled();
+});
+
+test("camera chờ lúc lưu phiếu: tem nằm yên không được cộng thêm, tem mới đưa vào thì được nhận", async ({ page }) => {
+  await setupFixture(page);
+  await mockQrCamera(page, await labelPicture(varA));
+  // Slower than the time after which a label counts again.
+  await page.route(`**/receipts/${receiptDraftId}`, async route => {
+    if (route.request().method() === "PATCH") await new Promise(resolve => setTimeout(resolve, 2_500));
+    await route.fallback();
+  });
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await page.getByRole("button", { name: "Quét bằng camera" }).click();
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("4");
+  const save = page.getByRole("button", { name: "Lưu bản nháp" });
+  const saving = page.getByRole("button", { name: "Đang lưu…" });
+  await save.click();
+  await expect(saving).toBeVisible();
+  await expect(save).toBeEnabled();
+  await page.waitForTimeout(1_000);
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("4");
+
+  await save.click();
+  await expect(saving).toBeVisible();
+  await holdUp(page, await labelPicture(varB));
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("1");
+  await page.waitForTimeout(1_000);
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("1");
+  await expect(page.locator(`#qty-${varA}`)).toHaveValue("4");
+});
+
+test("camera chờ khi đang hỏi chốt phiếu hoặc đang mở bảng dán danh sách", async ({ page }) => {
+  await setupFixture(page);
+  await mockQrCamera(page);
+  await page.goto(`/inventory/receipts/${receiptDraftId}`);
+  await page.getByRole("button", { name: "Quét bằng camera" }).click();
+  await expect.poll(() => page.locator("video").evaluate(video => (video as HTMLVideoElement).videoWidth)).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Chốt phiếu nhập" }).click();
+  const ask = page.getByRole("dialog");
+  await expect(ask).toBeVisible();
+  await holdUp(page, await labelPicture(varB));
+  await page.waitForTimeout(1_500);
+  await expect(page.locator(`#qty-${varB}`)).toHaveCount(0);
+  await ask.getByRole("button", { name: "Hủy", exact: true }).click();
+  await expect(page.locator(`#qty-${varB}`)).toHaveValue("1");
+
+  await page.getByRole("button", { name: "Dán danh sách" }).click();
+  const list = getModal(page, "Thêm nhiều món vào phiếu nhập");
+  await expect(list).toBeVisible();
+  await holdUp(page, await labelPicture(varC));
+  await page.waitForTimeout(1_500);
+  await expect(page.locator(`#qty-${varC}`)).toHaveCount(0);
+  await list.getByRole("button", { name: "Đóng hộp thoại" }).click();
+  await expect(page.locator(`#qty-${varC}`)).toHaveValue("1");
+});
+
+test("Escape trong hộp Quét mã đóng gợi ý trước, lần sau mới đóng hộp", async ({ page }) => {
+  await setupFixture(page);
+  await page.goto("/inventory");
+  await page.getByRole("button", { name: "Quét mã", exact: true }).click();
+  const dialog = getModal(page, "Quét mã");
+  const box = dialog.getByRole("combobox", { name: goodsBox });
+  await box.fill("chén");
+  await expect(dialog.getByRole("option").first()).toBeVisible();
+  await box.press("Escape");
+  await expect(dialog.getByRole("option")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(box).toHaveValue("chén");
+  await box.press("Escape");
+  await expect(dialog).toBeHidden();
+});

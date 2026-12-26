@@ -807,7 +807,7 @@ function StocktakeDetailBody({
                     describe={describeGoods}
                     onPending={setHangingCodes}
                     list={goodsList}
-                    paused={!oneByOne && selectedVariantId ? "Nhập số đếm rồi lưu, camera sẽ quét tiếp." : undefined}
+                    paused={confirmAction ? "Trả lời hộp xác nhận, camera sẽ quét tiếp." : !oneByOne && selectedVariantId ? "Nhập số đếm rồi lưu, camera sẽ quét tiếp." : undefined}
                   />
                   <CheckboxField
                     id="stocktake-one-by-one"

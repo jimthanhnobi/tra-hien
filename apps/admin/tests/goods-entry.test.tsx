@@ -70,6 +70,24 @@ test("the camera counts one label once until it has left the picture", () => {
   assert.deepEqual([accept("a", 0), accept("a", 200), accept("a", 1600), accept("b", 1700), accept("a", 1800), accept("a", 3400)], [true, false, false, true, false, true]);
 });
 
+test("a label that stays in the picture while the camera waits is not new afterwards", () => {
+  const accept = createRepeatGate(1500);
+  const watch = (code: string, from: number, to: number, paused: boolean) => {
+    let counted = 0;
+    for (let now = from; now <= to; now += 100) if (accept(code, now, paused)) counted++;
+    return counted;
+  };
+  assert.equal(watch("a", 0, 500, false), 1);
+  assert.equal(watch("a", 600, 5000, true), 0);
+  assert.equal(watch("a", 5100, 6000, false), 0);
+  // Held up during the next pause: nobody has heard of it yet, so it counts once when the pause ends.
+  assert.equal(watch("b", 6100, 9000, true), 0);
+  assert.equal(watch("b", 9100, 10_000, false), 1);
+  // Taken away and brought back while the camera waits: a new piece.
+  assert.equal(watch("a", 9000, 9500, true), 0);
+  assert.equal(watch("a", 9600, 10_000, false), 1);
+});
+
 test("a label scanned into the count box is told apart from the number before it", () => {
   assert.deepEqual(splitScanAfterNumber(`6${address(1)}`), { number: "6", scan: address(1) });
   assert.deepEqual(splitScanAfterNumber(address(1)), { number: "", scan: address(1) });

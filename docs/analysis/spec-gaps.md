@@ -305,6 +305,7 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | `GAP-INV-SCAN-BULKADJ-01` | `MISSING_CONTRACT` | Owner muốn làm nhanh nhiều món; điều chỉnh bắt buộc có lý do (`BR-INV-08`). | A (đang dùng): dán nhiều món vào danh sách chờ, ghi từng món với lý do riêng. B: một lý do chung cho cả danh sách, cần API ghi hàng loạt trong một giao dịch. | `PROPOSED` |
 | `GAP-QR-EXPORT-IMAGE-01` | `MISSING_CONTRACT` | Owner muốn file xuất có mã QR để in. Phần ghi xlsx hiện có chỉ ghi chữ và số; máy chủ không có thư viện vẽ QR. | A (đang dùng): Excel có địa chỉ QR, còn hình QR nằm ở danh sách A4 để in hoặc lưu PDF. B: thêm phần vẽ QR và chèn ảnh vào Excel trên máy chủ. | `PROPOSED` |
 | `GAP-QR-EXPORT-STATUS-01` | `MISSING_CONTRACT` | Owner chưa nói Excel có gồm hàng chưa bán, ngừng bán không. | A (đang dùng): xuất đúng những gì đã tích, có cột trạng thái, gồm cả biến thể ngừng bán. B: chỉ hàng đang bán. | `PROPOSED` |
+| `GAP-QR-LIMIT-CODE-01` (`qr-chu-2`) | `MISSING_CONTRACT` | `POST admin/products/labels` trả `422 label_limit_exceeded` khi các sản phẩm đã chọn có hơn 2.000 biến thể đang bán (`VariantCodeEndpoints.cs`). Bảng mã 422 và dòng endpoint ở `05-api.md` (dòng 28 và 141) chưa ghi mã này, chỉ ghi giới hạn 500 mã. | A (đang dùng): giữ mã lỗi, bổ sung vào hai chỗ đó của `05-api.md` khi Owner đồng ý sửa spec. B: đổi sang `400` như giới hạn 500 mã. Đề xuất A. | `PROPOSED` |
 
 ## Sửa đơn, mã giới thiệu và tài khoản chưa xác minh (`26/12/2026`)
 

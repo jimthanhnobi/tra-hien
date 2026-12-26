@@ -142,6 +142,15 @@ INSERT INTO inventory.stock_levels(variant_id,on_hand,reserved) VALUES ('{large}
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         }
 
+        // 2,000 labels at a time: `pot` has two active variants, so 1,998 more are the last that fit.
+        await h.App.ExecuteAsync($"INSERT INTO catalog.variants(id,product_id,sku,position,status) SELECT gen_random_uuid(),'{pot.Id}','NHIEU-'||n,n+2,'active' FROM generate_series(1,1998) n");
+        Assert.Equal(2000, (await Read(new { productIds = new[] { pot.Id } })).Labels.Count);
+        using (var refused = await h.App.MutateAsync(HttpMethod.Post, Labels, new { productIds = new[] { pot.Id, cup.Id } }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Contains("\"label_limit_exceeded\"", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
         await h.App.LoginAsync(await ProductImportTests.CreateStaff(h, "content", true), P009Harness.Password + "-Changed");
         using var restricted = await h.App.MutateAsync(HttpMethod.Post, Labels, new { variantIds = new[] { large } });
         Assert.Equal(HttpStatusCode.OK, restricted.StatusCode);

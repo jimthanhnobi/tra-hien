@@ -189,13 +189,18 @@ export function reviewGoods(rows: readonly GoodsRow[], columns: GoodsColumns): {
   return { reviews, goods };
 }
 
-/** The camera sees one label many times a second: it counts again only after being out of sight for `gap` ms. */
+/**
+ * The camera sees one label many times a second: it counts again only after being out of sight for `gap` ms.
+ * While paused nothing counts, but labels are still watched: one that stayed in the picture is not new afterwards,
+ * and one first held up during the pause counts when it ends.
+ */
 export function createRepeatGate(gap: number) {
-  const seen = new Map<string, number>();
-  return (code: string, now: number): boolean => {
+  const seen = new Map<string, { at: number; counted: boolean }>();
+  return (code: string, now: number, paused = false): boolean => {
     const last = seen.get(code);
-    seen.set(code, now);
-    return last === undefined || now - last > gap;
+    const counted = last !== undefined && now - last.at <= gap && last.counted;
+    seen.set(code, { at: now, counted: counted || !paused });
+    return !counted && !paused;
   };
 }
 

@@ -99,6 +99,8 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
   const [nextGoods, setNextGoods] = useState<VariantLookupItem>();
   /** Goods from a pasted list or several labels. Each still gets its own reason and its own ledger entry. */
   const [waiting, setWaiting] = useState<readonly VariantLookupItem[]>([]);
+  /** Codes scanned that have not become goods yet: being looked up, waiting for the network, or for a choice. */
+  const [hangingCodes, setHangingCodes] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [type, setType] = useState<AdjustmentKind>("adjustment");
   const [direction, setDirection] = useState<AdjustmentDirection>("decrease");
@@ -134,7 +136,10 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
   });
   const qrPending = Boolean(qr && canReadCatalog && lookup.isPending);
   const selected = qr ? (canReadCatalog && !lookup.isError ? lookup.data ?? null : null) : manualVariant;
-  useProductNavigationGuard(Boolean(manualVariant || draftChanged || waiting.length), pending);
+  const hangingNotice = hangingCodes > 0 ? `Còn ${formatInt(hangingCodes)} mã vừa quét chưa thành món cần điều chỉnh.` : undefined;
+  // A request whose answer was lost may always be repeated: until then the scanned codes cannot be settled either.
+  const saveHeld = Boolean(hangingNotice) && !unanswered;
+  useProductNavigationGuard(Boolean(manualVariant || draftChanged || waiting.length || hangingNotice), pending, hangingNotice);
 
   function chooseGoods(item: VariantLookupItem) {
     if (busy.current || unanswered) return;
@@ -215,7 +220,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy.current || nextGoods) return;
+    if (busy.current || nextGoods || saveHeld) return;
     setApiError(undefined);
     setResult(null);
 
@@ -374,6 +379,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
             describe={(item) => ({
               text: selected?.variantId === item.variantId ? "Đã chọn. Nhập số lượng và lý do bên dưới." : waiting.some((other) => other.variantId === item.variantId) ? "Đang chờ điều chỉnh." : "Đã nhận."
             })}
+            onPending={setHangingCodes}
             list={goodsList}
           />
           {waiting.length > 0 && (
@@ -578,12 +584,17 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
               </FormField>
             </fieldset>
 
-            <div className="flex items-center justify-end border-t border-[var(--border-soft)] pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--border-soft)] pt-4">
+              {saveHeld && (
+                <p role="status" className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-[var(--warn-fg)]">
+                  Chưa lưu được. {hangingNotice} Xử lý ở khung quét: thử lại, chọn đúng món hoặc bỏ qua.
+                </p>
+              )}
               <Button
                 type="submit"
                 variant="primary"
                 size="md"
-                disabled={pending || qrPending || Boolean(nextGoods)}
+                disabled={pending || qrPending || Boolean(nextGoods) || saveHeld}
                 aria-busy={pending || undefined}
               >
                 {pending && (

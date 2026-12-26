@@ -44,7 +44,11 @@ public sealed record VariantLookupRow(Guid VariantId, Guid ProductId, string Sku
 {
     internal bool Selling => ProductStatus == "active" && VariantStatus == "active";
 }
-public sealed record VariantLookupMatch(string? By, VariantLookupRow? Row, VariantLookupRow[] Suggestions, int Total);
+public sealed record VariantLookupMatch(string? By, VariantLookupRow? Row, VariantLookupRow[] Suggestions, int Total)
+{
+    /// <summary>All goods the line names exactly, when they are several; empty for goods that are only close.</summary>
+    internal VariantLookupRow[] Named { get; init; } = [];
+}
 
 /// <summary>
 /// BR-INV-17: finds the variant each pasted line means. SKU, then exact name, then close names as suggestions only:
@@ -113,8 +117,10 @@ public sealed partial class VariantMatcher
         // A code written out in full is as certain as the address: when they name different goods the name cannot settle it.
         var coded = cells[false].Select(x => Sku(x.Trim('"').Trim())).OfType<VariantLookupRow>().Where(x => !labels.Contains(x)).ToArray();
         if (coded.Length > 0) return Choose(labels.Concat(coded));
-        if (labels.Length == 1 && (beside.Row is null || beside.Row == labels[0])) return new("qr", labels[0], [], 0);
-        return Choose(beside.Row is null ? labels : labels.Append(beside.Row));
+        // So is a name shared by several goods, when those of the address are not among them.
+        var named = beside.Row is null ? beside.Named : [beside.Row];
+        if (labels.Length == 1 && (named.Length == 0 || named.Contains(labels[0]))) return new("qr", labels[0], [], 0);
+        return Choose(labels.Concat(named), labels);
     }
 
     private VariantLookupMatch ReadUnmarked(string line)
@@ -153,10 +159,11 @@ public sealed partial class VariantMatcher
         return named.Length > 0 ? Choose(named.SelectMany(x => x)) : Close(Key(string.Join(' ', cells)));
     }
 
-    private static VariantLookupMatch Choose(IEnumerable<VariantLookupRow> rows)
+    /// <param name="first">Always among the suggestions, however many goods share the name.</param>
+    private static VariantLookupMatch Choose(IEnumerable<VariantLookupRow> rows, VariantLookupRow[]? first = null)
     {
-        var all = rows.Distinct().OrderByDescending(x => x.Selling).ThenBy(x => x.Sku, StringComparer.Ordinal).ToArray();
-        return new(null, null, all[..Math.Min(MaxSuggestions, all.Length)], all.Length);
+        var all = rows.Distinct().OrderByDescending(x => first?.Contains(x) == true).ThenByDescending(x => x.Selling).ThenBy(x => x.Sku, StringComparer.Ordinal).ToArray();
+        return new(null, null, all[..Math.Min(MaxSuggestions, all.Length)], all.Length) { Named = all };
     }
 
     // Shared words, the rare ones counting most. Never more than a suggestion, however close.

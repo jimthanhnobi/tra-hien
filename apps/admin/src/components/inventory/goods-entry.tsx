@@ -102,7 +102,8 @@ export function GoodsEntry({
   const [settled, setSettled] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const [busy, setBusy] = useState(false);
+  /** Codes being looked up or waiting for their turn. */
+  const [looking, setLooking] = useState(0);
   const [reading, setReading] = useState("");
   const [received, setReceived] = useState<{ item: VariantLookupItem; count: number } | null>(null);
   const [issues, setIssues] = useState<readonly Issue[]>([]);
@@ -173,7 +174,6 @@ export function GoodsEntry({
   async function drain() {
     if (draining.current) return;
     draining.current = true;
-    setBusy(true);
     while (queue.current.length && mounted.current) {
       const batch = queue.current.splice(0, 50);
       try {
@@ -186,14 +186,21 @@ export function GoodsEntry({
             ? "Không tìm thấy sản phẩm của tem này." : "Không tìm thấy món nào có mã hoặc tên này.",
           options: line.suggestions
         }]));
+        setLooking(count => count - batch.length);
       } catch (error) {
         if (!mounted.current) return;
         const rest = [...batch, ...queue.current.splice(0)];
         addRetry(rest, error instanceof ApiError ? error.message : OFFLINE_MESSAGE);
+        setLooking(0);
       }
     }
     draining.current = false;
-    setBusy(false);
+  }
+
+  function lookUp(codes: readonly string[]) {
+    queue.current.push(...codes);
+    setLooking(count => count + codes.length);
+    void drain();
   }
 
   /** A label or a typed line. The box is free again at once, so a hand scanner can go on. */
@@ -204,8 +211,7 @@ export function GoodsEntry({
       addIssues([{ text: value.trim().slice(0, 80), message: scanProblems[scan.kind === "typing" ? "typing" : "foreign"], options: [] }]);
       return;
     }
-    queue.current.push(value.trim());
-    void drain();
+    lookUp([value.trim()]);
   }
 
   function pick(item: VariantLookupItem) {
@@ -254,6 +260,16 @@ export function GoodsEntry({
       setOpen(false);
     }
   }
+
+  // A dialog around this box closes on Escape before the box hears of it, so the open list has to claim the key first.
+  useEffect(() => {
+    if (!showList) return;
+    const keepDialog = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && event.target === inputRef.current) event.preventDefault();
+    };
+    window.addEventListener("keydown", keepDialog, true);
+    return () => window.removeEventListener("keydown", keepDialog, true);
+  }, [showList]);
 
   function onPaste(event: ClipboardEvent<HTMLInputElement>) {
     const pasted = event.clipboardData.getData("text");
@@ -314,7 +330,7 @@ export function GoodsEntry({
     }
   }
 
-  const pending = issues.reduce((sum, issue) => sum + (issue.retry?.length ?? (issue.options.length ? 1 : 0)), 0) + (busy || reading ? 1 : 0);
+  const pending = issues.reduce((sum, issue) => sum + (issue.retry?.length ?? (issue.options.length ? 1 : 0)), 0) + looking + (reading ? 1 : 0);
   useEffect(() => { onPending?.(pending); }, [onPending, pending]);
 
   const outcome = received ? describe?.(received.item) : undefined;
@@ -328,7 +344,7 @@ export function GoodsEntry({
           aria-expanded={showList} aria-controls={`${id}-list`} aria-autocomplete="list" aria-describedby={`${id}-hint`}
           aria-activedescendant={showList && active >= 0 && options[active] ? `${id}-option-${active}` : undefined}
           autoFocus={autoFocus} disabled={disabled} maxLength={MAX_LOOKUP_LINE_LENGTH} value={text}
-          leadingIcon={busy || (suggest.isFetching && typed.length >= 2) ? <Loader2 size={15} className="animate-spin" /> : <ScanLine size={15} />}
+          leadingIcon={looking > 0 || (suggest.isFetching && typed.length >= 2) ? <Loader2 size={15} className="animate-spin" /> : <ScanLine size={15} />}
           onChange={event => { setText(event.target.value); setOpen(true); setActive(-1); }}
           onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown} onPaste={onPaste} />
         <div id={`${id}-list`} role="listbox" aria-label="Gợi ý sản phẩm" hidden={!showList || !options.length}
@@ -365,7 +381,7 @@ export function GoodsEntry({
 
     {cameraOpen && <div className="max-w-md space-y-2">
       <div className="relative overflow-hidden rounded-[var(--radius)]">
-        <QrCamera onCode={take} onError={cameraFailed} paused={disabled || Boolean(paused)} />
+        <QrCamera onCode={take} onError={cameraFailed} paused={disabled || Boolean(paused) || source !== null} />
         {/* A new key replays the green frame for every label received. */}
         {received && <span key={received.count} aria-hidden="true" className="ui-scan-flash pointer-events-none absolute inset-0 rounded-[var(--radius)] border-4 border-[var(--ok)]" />}
         {received && outcome?.figure && <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 rounded-[var(--radius)] bg-[var(--bg)] px-3 py-1 text-[22px] font-bold tabular-nums text-[var(--fg)] shadow-[var(--shadow-popover)]">{outcome.figure}</span>}
@@ -388,7 +404,7 @@ export function GoodsEntry({
       {issues.map(issue => <li key={issue.id}>
         <Alert tone={issue.options.length ? "warn" : "bad"} role="alert"
           action={<div className="flex gap-1.5">
-            {issue.retry && <Button size="sm" disabled={disabled} onClick={() => { dismiss(issue); queue.current.push(...issue.retry!); void drain(); }}>Thử lại</Button>}
+            {issue.retry && <Button size="sm" disabled={disabled} onClick={() => { dismiss(issue); lookUp(issue.retry!); }}>Thử lại</Button>}
             <Button size="sm" onClick={() => dismiss(issue)} aria-label={`Bỏ qua ${issue.text}`}>Bỏ qua</Button>
           </div>}>
           {issue.text && <p className="break-all font-medium">{issue.text}</p>}

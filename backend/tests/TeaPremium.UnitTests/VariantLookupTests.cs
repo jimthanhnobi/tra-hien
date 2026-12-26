@@ -113,6 +113,12 @@ public sealed class VariantLookupTests
             Assert.Null(mixed.Row);
             Assert.Equal(["ATS-TAYTHI-LN-200", "CH-SEN-80"], mixed.Suggestions.Select(x => x.Sku));
         }
+        // The code is gone and the name is that of several other goods.
+        foreach (var line in new[] { Row("", "Ấm Đường Vũ", CupLarge.VariantId), $"7\tẤm Đường Vũ\t{Shop}/q/{ProductQrCode.Encode(CupLarge.VariantId)}" })
+            Assert.Equal((null, "CH-SEN-80 ATS-DUONG ATS-DUONG-2"), (Matcher.Match(line).Row, string.Join(' ', Matcher.Match(line).Suggestions.Select(x => x.Sku))));
+        // The address is one of the goods with that name, or the name is only close to others: the address decides.
+        foreach (var (name, row) in new[] { ("Chén Sen", CupLarge), ("Ấm Đường Vũ", TwinOld), ("ấm tây thi lục nê", CupLarge) })
+            Assert.Equal(("qr", row), (Matcher.Match(Row("", name, row.VariantId)).By, Matcher.Match(Row("", name, row.VariantId)).Row));
         // An address nobody knows does not hide the code.
         Assert.Equal(CupLarge, Matcher.Match(Row("CH-SEN-80", "Chén Sen", Guid.CreateVersion7())).Row);
     }

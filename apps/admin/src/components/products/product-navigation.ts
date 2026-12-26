@@ -1,6 +1,6 @@
 "use client";
 
-import { createElement, useEffect, useRef } from "react";
+import { createElement, useEffect, useEffectEvent, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ConfirmDialog } from "../ui/index";
 
@@ -14,8 +14,11 @@ type NavigateEventLike = Event & {
 };
 
 // Links and document navigation keep the current form available until the user decides via ConfirmDialog (z-[80]).
-export function useProductNavigationGuard(dirty: boolean, pending: boolean) {
+/** @param notice What else would be lost, said first in the question. */
+export function useProductNavigationGuard(dirty: boolean, pending: boolean, notice?: string) {
   const bypassRef = useRef(false);
+  const describeLoss = useEffectEvent(() =>
+    `${notice ? `${notice} ` : ""}Các thay đổi chưa lưu sẽ bị mất nếu bạn rời khỏi trang này.`);
 
   useEffect(() => {
     if (!dirty && !pending) return;
@@ -55,8 +58,7 @@ export function useProductNavigationGuard(dirty: boolean, pending: boolean) {
             if (!nextOpen) close();
           },
           title: "Rời trang và bỏ thay đổi chưa lưu?",
-          description:
-            "Các thay đổi chưa lưu sẽ bị mất nếu bạn rời khỏi trang này.",
+          description: describeLoss(),
           confirmLabel: "Rời trang",
           cancelLabel: "Ở lại",
           tone: "danger",
