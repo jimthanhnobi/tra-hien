@@ -474,6 +474,12 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
         await ExpectAsync(typed, new { lines = Goods(0, 1), discountVnd = 10_000L, discountNote = "Khách quen" }, 200_000L, 10_000L, false, rejected);
         await ExpectAsync(await OrderAsync(), new { lines = Goods(0, 2), discountVnd = 0L }, 400_000L, 0L, true, rejected);
 
+        // The same quantity at a lower typed price lowers the goods total just as well.
+        await ExpectAsync(await OrderAsync(), new
+        {
+            lines = new[] { new { variantId = seeded.VariantId, quantity = 1, unitPriceVnd = 400_000L, priceOverrideReason = "Hàng trưng bày" } }
+        }, 400_000L, 0L, true, rejected);
+
         // Replacing the discount while the goods stay at or above the minimum changes nothing for the referrer; dropping below later does.
         var replaced = await OrderAsync();
         await ExpectAsync(replaced, new { lines = Goods(1, 1), discountVnd = 50_000L, discountNote = "Khách quen" }, 800_000L, 50_000L, false, pending);
