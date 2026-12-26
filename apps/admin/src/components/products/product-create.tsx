@@ -151,7 +151,8 @@ export function CreateProduct({ user }: { user: ProductUser }) {
     Object.keys(draft).length > 0 ||
     attributes.hasChanges ||
     images.length > 0 ||
-    [variantForm.price, variantForm.weight, variantForm.threshold, variantForm.current.sku, variantForm.current.barcode].some(Boolean) ||
+    [variantForm.price, variantForm.weight, variantForm.threshold, variantForm.current.sku, variantForm.current.barcode, variantForm.current.isUniquePiece].some(Boolean) ||
+    Object.values(variantForm.currentDims ?? {}).some(Boolean) ||
     Object.keys(variantForm.attrs).length > 0;
   useProductNavigationGuard(dirty, pending);
 

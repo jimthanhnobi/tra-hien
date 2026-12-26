@@ -89,7 +89,7 @@ export function TaxonomyDeleteDialog({ resource, singular, row, tree, onClose, o
     if (!open && !remove.isPending) onClose();
   };
 
-  if (data && !data.blockedBy && products === 0 && !remove.isError) {
+  if (data && !data.blockedBy && products === 0) {
     return (
       <ConfirmDialog
         open
@@ -97,6 +97,7 @@ export function TaxonomyDeleteDialog({ resource, singular, row, tree, onClose, o
         title={`Xóa ${singular} “${name}”?`}
         description={
           <>
+            {remove.isError && <FormErrorBanner error={remove.error} className="mb-3" />}
             Không có sản phẩm nào dùng {singular} này. Xóa xong không lấy lại được.
             {articles > 0 && ` ${count.format(articles)} bài viết đang gắn mục này sẽ được gỡ liên kết, nội dung bài giữ nguyên.`}
             {row.firstPublishedAt && " Khách hoặc Google mở đường dẫn cũ sẽ được chuyển sang trang phù hợp."}
