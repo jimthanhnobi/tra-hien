@@ -904,7 +904,7 @@ public sealed class AdminOrderCommandHandlers(
                 warnings.Add(referralDropped
                     ? new AdminOrderWarningView(
                         "referral_removed_min_order",
-                        "Giảm giá giới thiệu đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu.")
+                        "Đơn xuống dưới mức tối thiểu của mã giới thiệu: khách không còn được giảm giá và người giới thiệu không được thưởng cho đơn này. Sửa đơn tăng lại cũng không khôi phục hai khoản này.")
                     : new AdminOrderWarningView(
                         "voucher_removed_min_order",
                         "Voucher đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu."));
@@ -945,6 +945,10 @@ public sealed class AdminOrderCommandHandlers(
             {
                 await vouchers.UpdateAppliedAmountAsync(order.Id, calc.DiscountVnd, ct);
             }
+
+            // BR-MKT-07: same lock order as cancelling an order (stock, voucher, then referral).
+            if (referralDropped)
+                await referralRejection.RejectPendingReferralForOrderAsync(order.Id, ReferralRules.RejectReasonOrderBelowMinimum, ct);
         }
         else
         {

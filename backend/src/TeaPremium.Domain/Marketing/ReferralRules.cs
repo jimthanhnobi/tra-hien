@@ -37,6 +37,7 @@ public static partial class ReferralRules
     public const string RejectReasonOrderCancelled = "order_cancelled";
     public const string RejectReasonOrderDeliveryFailed = "order_delivery_failed";
     public const string RejectReasonCommercialRefund = "commercial_refund";
+    public const string RejectReasonOrderBelowMinimum = "order_below_minimum";
     public const string RejectReasonReferrerErased = "referrer_erased";
     public const string RejectReasonSelfReferral = "referral_self_not_allowed";
     public const string CapReachedReason = "yearly_reward_cap_reached";

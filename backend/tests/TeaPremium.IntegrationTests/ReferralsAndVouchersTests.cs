@@ -414,10 +414,54 @@ public sealed class ReferralsAndVouchersTests(PlatformDatabaseFixture fixture) :
 
         var less = await AdminOrderEditPricingTests.PatchAsync(app, orderId, new { lines = new[] { new { variantId = cheaper, quantity = 2 } } });
         Assert.Equal((400_000L, 0L), (less.SubtotalVnd, less.DiscountVnd));
-        Assert.Equal("referral_removed_min_order", Assert.Single(less.Warnings).Code);
+        var warning = Assert.Single(less.Warnings);
+        Assert.Equal("referral_removed_min_order", warning.Code);
+        Assert.Contains("khách không còn được giảm giá", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("người giới thiệu không được thưởng", warning.Message, StringComparison.Ordinal);
+
+        async Task AssertRejectedOnceAsync()
+        {
+            await using var db = app.OwnerContext();
+            var referral = await db.Set<Referral>().SingleAsync(x => x.Id == referralId);
+            Assert.Equal((ReferralRules.StatusRejected, ReferralRules.RejectReasonOrderBelowMinimum), (referral.Status, referral.RejectReason));
+            var audit = Assert.Single(await db.AuditLogs.Where(x => x.EntityType == "marketing.referrals" && x.EntityId == referralId && x.Action == "update").ToArrayAsync());
+            Assert.Contains(ReferralRules.RejectReasonOrderBelowMinimum, audit.Changes, StringComparison.Ordinal);
+            Assert.Equal("staff", audit.ActorType);
+        }
+        await AssertRejectedOnceAsync();
+
+        // Raising the order again brings back neither the discount nor the reward.
+        var raised = await AdminOrderEditPricingTests.PatchAsync(app, orderId, new { lines = new[] { new { variantId = cheaper, quantity = 5 } } });
+        Assert.Equal((1_000_000L, 0L), (raised.SubtotalVnd, raised.DiscountVnd));
+        Assert.Empty(raised.Warnings);
+        await AssertRejectedOnceAsync();
+    }
+
+    [Fact]
+    public async Task BR_MKT_07_AnEditThatFailsKeepsTheReferralPending()
+    {
+        var clock = new MutableTestClock(new DateTimeOffset(2026, 12, 10, 4, 0, 0, TimeSpan.Zero));
+        await using var app = await CreateHarnessAsync(clock);
+        await app.LoginAsync();
+        var seeded = await SeedStoreCatalogAndLocationAsync(app, clock, priceVnd: 600_000L, onHand: 50, suffix: "refroll");
+        var scarce = await AdminOrdersPricingSecurityAndBackfillTests.SeedVariantOnlyAsync(app, isUniquePiece: false, onHand: 1, priceVnd: 200_000L, avgCostVnd: 100_000L, suffix: "refroll2");
+        var referrerId = await SeedAdditionalCustomerAsync(app, "KH505E2", "Chị Hoa Giới Thiệu", "+84908111198", clock.UtcNow.UtcDateTime);
+        await DeliverOrderAsync(app, (await PlaceWebOrderDirectAsync(app, referrerId, seeded.VariantId, "+84908111198", null, clock.UtcNow)).Id, clock.UtcNow);
+        string code;
+        await using (var db = app.OwnerContext())
+            code = await db.Set<ReferralCode>().Where(x => x.CustomerId == referrerId).Select(x => x.Code).SingleAsync();
+        var (orderId, referralId) = await PlaceReferredGuestOrderAsync(app, seeded.VariantId, "0908222098", code, 530_000L);
+
+        var current = (await app.Client.GetFromJsonAsync<AdminOrderDetailView>($"/api/v1/admin/orders/{orderId}"))!;
+        using var refused = await app.MutateAsync(HttpMethod.Patch, $"/api/v1/admin/orders/{orderId}",
+            new { rowVersion = current.RowVersion, lines = new[] { new { variantId = scarce, quantity = 2 } } });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
 
         await using (var db = app.OwnerContext())
+        {
             Assert.Equal(ReferralRules.StatusPending, (await db.Set<Referral>().SingleAsync(x => x.Id == referralId)).Status);
+            Assert.Equal(100_000L, (await db.Set<PersistenceOrder>().SingleAsync(x => x.Id == orderId)).DiscountVnd);
+        }
     }
 
     [Fact]

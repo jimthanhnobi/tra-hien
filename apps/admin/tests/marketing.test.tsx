@@ -320,6 +320,7 @@ test("P5-05: voucher validation, formatting, referral labels, and query key isol
   assert.equal(referralStatusLabel("rewarded"), "Đã phát hành thưởng");
   assert.match(referralRejectReasonLabel("order_cancelled"), /hủy/);
   assert.match(referralRejectReasonLabel("order_delivery_failed"), /thất bại/);
+  assert.match(referralRejectReasonLabel("order_below_minimum"), /dưới mức tối thiểu/);
   assert.match(referralRejectReasonLabel("commercial_refund"), /hoàn tiền thương mại/);
   assert.match(referralRejectReasonLabel("referrer_erased"), /xóa dữ liệu/);
   assert.match(referralRejectReasonLabel("yearly_reward_cap_reached"), /20 lượt thưởng\/năm/);
