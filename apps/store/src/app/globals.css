@@ -1750,6 +1750,24 @@ summary.th-sidebar-group-title::-webkit-details-marker {
   animation: store-image-wait 1.6s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .store-skeleton,
+  .store-nav-bar > span,
+  [data-nav-loading="grid"] ~ main [data-testid="catalog-product-grid"],
+  [data-image-wait="on"] main img:not([data-loaded]) {
+    animation: none;
+  }
+
+  /* Lưới đang chờ và ảnh chưa về vẫn phải khác lúc đã xong. */
+  [data-nav-loading="grid"] ~ main [data-testid="catalog-product-grid"] {
+    opacity: 0.5;
+  }
+
+  [data-image-wait="on"] main img:not([data-loaded]) {
+    background-color: #eceae4;
+  }
+}
+
 /* Error page (app/error.tsx): its code is part of every page, so the looks live here. */
 .th-err-box { margin: 0 auto; max-width: 36rem; border: 1px solid #EAEAEA; background: #fff; padding: 32px; text-align: center; }
 .th-err-kicker { font-size: 12px; line-height: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #8A4B16; }
