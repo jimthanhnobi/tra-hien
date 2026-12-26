@@ -158,7 +158,7 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
             Version = x.Version,
             Attributes = values[x.Id].Select(v => Value(v.AttributeId, v.ValueText, v.ValueNumber, v.OptionId, v.ValueBool, v.ValueJson)).ToList()
         }).ToList();
-    public async Task<CatalogPage<ProductData>> ListAsync(ListProducts query, CancellationToken ct)
+    private async Task<IQueryable<Product>> FilterAsync(ListProducts query, CancellationToken ct)
     {
         var rows = db.Set<Product>().AsNoTracking();
         if (query.Q is { Length: > 0 } q)
@@ -185,7 +185,7 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
         // of them can be sold, and BR-INV-11 low stock is per variant and includes zero.
         var active = db.Set<Variant>().Where(v => v.Status == "active");
         var levels = db.Set<StockLevel>();
-        rows = query.Stock switch
+        return query.Stock switch
         {
             "in" => rows.Where(x => active.Any(v => v.ProductId == x.Id && levels.Any(s => s.VariantId == v.Id && s.OnHand > s.Reserved))),
             "out" => rows.Where(x => !active.Any(v => v.ProductId == x.Id && levels.Any(s => s.VariantId == v.Id && s.OnHand > s.Reserved))),
@@ -193,11 +193,30 @@ public sealed partial class EfProductStore(AppDbContext db, IConfiguration confi
                 && !levels.Any(s => s.VariantId == v.Id && s.OnHand - s.Reserved > v.LowStockThreshold))),
             _ => rows
         };
+    }
+    public async Task<CatalogPage<ProductData>> ListAsync(ListProducts query, CancellationToken ct)
+    {
+        var rows = await FilterAsync(query, ct);
         var total = await rows.LongCountAsync(ct);
         var page = await rows.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
         var ids = page.Select(x => x.Id).ToArray();
         var pageVariants = await db.Set<Variant>().AsNoTracking().Where(x => ids.Contains(x.ProductId)).ToArrayAsync(ct);
         return new(await ReadDetailsAsync(page, pageVariants, ct), query.Page, query.PageSize, total);
+    }
+    public async Task<ProductSelection> SelectAsync(ListProducts query, int max, CancellationToken ct)
+    {
+        var rows = await FilterAsync(query, ct);
+        var total = await rows.CountAsync(ct);
+        var products = await rows.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Take(max).Select(x => new { x.Id, x.Name }).ToArrayAsync(ct);
+        var ids = products.Select(x => x.Id).ToArray();
+        var variants = (await db.Set<Variant>().AsNoTracking().Where(x => ids.Contains(x.ProductId)).OrderBy(x => x.Position).ThenBy(x => x.Id)
+            .Select(x => new { x.ProductId, x.Sku, x.Name, x.Status }).ToArrayAsync(ct)).ToLookup(x => x.ProductId);
+        return new(products.Select(x =>
+        {
+            var own = variants[x.Id].ToArray();
+            var selling = own.Where(v => v.Status == "active").ToArray();
+            return new SelectedProduct(x.Id, x.Name, (selling.Length > 0 ? selling : own).Select(v => new SelectedVariant(v.Sku, v.Name)).ToArray());
+        }).ToArray(), total);
     }
     private static ProductValue Value(Guid id, string? text, decimal? number, Guid? option, bool? boolean, string? json)
         => new(id, text, number, option, boolean, json is null ? null : JsonSerializer.Deserialize<JsonElement>(json));

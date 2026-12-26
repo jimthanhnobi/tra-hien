@@ -17,7 +17,6 @@ export const EXPENSE_MAX_SUBCATEGORY_LEN = 100;
 export const BR_FIN_08_ACCOUNTING_NOTE = "Căn cứ ghi nhận do kế toán xác nhận";
 
 export type FinanceTabId = "pnl" | "channels-cashflow" | "products-customers" | "expenses" | "export";
-export type PeriodMode = "month" | "year" | "custom";
 
 export interface FinancePeriod {
   /** Half-open start date YYYY-MM-DD (inclusive, Vietnam calendar) */
@@ -415,6 +414,23 @@ export function buildPnlWaterfallBars(pnl: PnlReportView): WaterfallBar[] {
           : "positive",
     heightRatio: maxAbs > 0 ? Math.abs(item.value) / maxAbs : 0
   }));
+}
+
+/**
+ * Pixel heights on one scale: a loss of ten million is as tall as a gain of ten million, so columns can be compared
+ * across the zero line. `room` keeps space for the figure above or below the tallest column.
+ */
+export function waterfallLayout(bars: readonly Pick<WaterfallBar, "value" | "heightRatio">[], chartHeight: number, room = 18) {
+  const tallest = (negative: boolean) =>
+    bars.reduce((max, bar) => (bar.value < 0 === negative ? Math.max(max, bar.heightRatio) : max), 0);
+  const above = tallest(false);
+  const below = tallest(true);
+  const space = chartHeight - room - (below > 0 ? room : 0);
+  const scale = above + below > 0 ? space / (above + below) : 0;
+  return {
+    baseline: below > 0 ? room + above * scale : chartHeight,
+    heights: bars.map(bar => (bar.value === 0 ? 2 : Math.max(2, bar.heightRatio * scale)))
+  };
 }
 
 export interface ComparisonBarItem {

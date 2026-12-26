@@ -5,10 +5,23 @@ namespace TeaPremium.Domain.Inventory;
 /// (<c>return_restock</c>) to the row that sent them out, and is null for every other movement.
 /// </summary>
 public sealed record CostLedgerEntry(Guid Id, string Type, int Quantity, long? UnitCostVnd, int OnHandAfter,
-    DateTime OccurredAt, string? IssueKey = null);
+    DateTime OccurredAt, string? IssueKey = null, CnyPrice? Cny = null);
 
 /// <summary>A cost correction that was already recorded for the same variant.</summary>
-public sealed record RecordedCostCorrection(Guid MovementId, long NewUnitCostVnd, DateTime OccurredAt);
+public sealed record RecordedCostCorrection(Guid MovementId, long NewUnitCostVnd, DateTime OccurredAt, CnyPrice? Cny = null);
+
+/// <summary>What the books held at one moment.</summary>
+public readonly record struct StockPoint(int OnHand, long? AvgCostVnd)
+{
+    public long ValueVnd => checked(OnHand * (AvgCostVnd ?? 0));
+}
+
+/// <summary>A ledger row with the unit cost it was booked at.</summary>
+public readonly record struct BookedMovement(CostLedgerEntry Entry, long? UnitCostVnd);
+
+/// <param name="Points">The books just before each cutoff asked for, in the same order.</param>
+/// <param name="Now">The books after the last row and correction.</param>
+public sealed record StockReplay(IReadOnlyList<StockPoint> Points, StockPoint Now, IReadOnlyList<BookedMovement> Movements);
 
 /// <param name="OldUnitCostVnd">Cost in force before the correction, after any earlier correction.</param>
 /// <param name="AvgCostBeforeVnd">Average cost now held by the stock level.</param>
@@ -41,19 +54,7 @@ public static class StockCostCorrections
         try
         {
             var history = new CostHistory();
-            var recorded = corrections.OrderBy(x => x.OccurredAt).ToArray();
-            var next = 0;
-            foreach (var entry in ordered)
-            {
-                while (next < recorded.Length && recorded[next].OccurredAt < entry.OccurredAt)
-                {
-                    if (!history.TryCorrect(recorded[next].MovementId, recorded[next].NewUnitCostVnd, out _)) return LedgerMismatch;
-                    next++;
-                }
-                history.Append(entry);
-            }
-            for (; next < recorded.Length; next++)
-                if (!history.TryCorrect(recorded[next].MovementId, recorded[next].NewUnitCostVnd, out _)) return LedgerMismatch;
+            if (!Rebuild(ordered, corrections, history, null)) return LedgerMismatch;
 
             // Never build a correction on a balance the ledger cannot explain.
             if (history.OnHand != balance.OnHand || history.AverageVnd != balance.AvgCostVnd) return LedgerMismatch;
@@ -66,6 +67,52 @@ public static class StockCostCorrections
         catch (OverflowException)
         {
             return OutOfRange;
+        }
+    }
+
+    /// <summary>
+    /// The books as they stood just before each cutoff (ascending): BR-INV-05 averages, with a correction counted only
+    /// from the moment it was made, so a figure of a past period does not move when a cost is corrected later.
+    /// Null when the ledger cannot be put in order.
+    /// </summary>
+    public static StockReplay? Replay(IReadOnlyList<CostLedgerEntry> ledger, IReadOnlyList<RecordedCostCorrection> corrections,
+        IReadOnlyList<DateTime> cutoffs)
+    {
+        if (InLedgerOrder(ledger) is not { } ordered) return null;
+        var points = new List<StockPoint>(cutoffs.Count);
+        var history = new CostHistory();
+        try
+        {
+            if (!Rebuild(ordered, corrections, history, at =>
+                {
+                    while (points.Count < cutoffs.Count && cutoffs[points.Count] <= at) points.Add(history.Point);
+                })) return null;
+        }
+        catch (OverflowException) { return null; }
+        while (points.Count < cutoffs.Count) points.Add(history.Point);
+        return new(points, history.Point, history.Booked);
+    }
+
+    // A correction made at the same instant as a ledger row comes after it.
+    private static bool Rebuild(List<CostLedgerEntry> ordered, IReadOnlyList<RecordedCostCorrection> corrections, CostHistory history, Action<DateTime>? before)
+    {
+        var recorded = corrections.OrderBy(x => x.OccurredAt).ToArray();
+        var next = 0;
+        foreach (var entry in ordered)
+        {
+            while (next < recorded.Length && recorded[next].OccurredAt < entry.OccurredAt)
+                if (!Correct(recorded[next++])) return false;
+            before?.Invoke(entry.OccurredAt);
+            history.Append(entry);
+        }
+        while (next < recorded.Length)
+            if (!Correct(recorded[next++])) return false;
+        return true;
+
+        bool Correct(RecordedCostCorrection correction)
+        {
+            before?.Invoke(correction.OccurredAt);
+            return history.TryCorrect(correction.MovementId, correction.NewUnitCostVnd, out _);
         }
     }
 
@@ -96,6 +143,9 @@ public static class StockCostCorrections
 
         public int OnHand { get; private set; }
         public long? AverageVnd { get; private set; }
+        public StockPoint Point => new(OnHand, AverageVnd);
+        // Costs as booked at the time, which no later correction changes.
+        public List<BookedMovement> Booked { get; } = [];
 
         public void Append(CostLedgerEntry entry)
         {
@@ -103,6 +153,7 @@ public static class StockCostCorrections
             if (entry is { Quantity: < 0, IssueKey: { } key }) issues.TryAdd(key, entries.Count);
             entries.Add(entry);
             costs.Add(cost);
+            Booked.Add(new(entry, cost ?? AverageVnd));
             (OnHand, AverageVnd) = Step(OnHand, AverageVnd, entry, cost);
         }
 

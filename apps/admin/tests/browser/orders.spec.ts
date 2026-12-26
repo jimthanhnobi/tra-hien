@@ -205,6 +205,24 @@ test("editing an order shows agreed prices and resends an approved special price
   ]);
 });
 
+test("the owner can change the line price while raising the quantity and sees the referral warning", async ({ page }) => {
+  const line = { id: uuid(301), variantId, productId: uuid(4), sku: "TRA-01", productName: "Trà sen", variantName: "100 g", quantity: 1,
+    listPriceVnd: 150000, unitPriceVnd: 120000, priceSource: "sale" as const, priceOverrideReason: null, lineTotalVnd: 120000, returnedQuantity: 0 };
+  const message = "Khách không còn được giảm giá và người giới thiệu không được thưởng cho đơn này.";
+  const fixture = await setup(page, { permissions: owner, roles: ["owner"], order: { lines: [line], warnings: [{ code: "referral_removed_min_order", message }] }, editConflicts: [] });
+  await page.goto("/orders/" + orderId);
+  await page.getByRole("button", { name: "Sửa đơn", exact: true }).click();
+  await page.getByLabel("Số lượng · TRA-01").fill("10");
+  await page.getByLabel("Giá tay (₫) · TRA-01").fill("147000");
+  await page.getByLabel("Lý do sửa giá · TRA-01").fill("Mua thêm sau khuyến mãi");
+  await page.getByRole("button", { name: "Lưu thay đổi đơn" }).click();
+  await expect.poll(() => fixture.attempts(root + "/orders/" + orderId, "PATCH").length).toBe(1);
+  expect(fixture.attempts(root + "/orders/" + orderId, "PATCH")[0].body.lines).toEqual([
+    { variantId, quantity: 10, unitPriceVnd: 147000, priceOverrideReason: "Mua thêm sau khuyến mãi" }
+  ]);
+  await expect(page.getByText(message)).toBeVisible();
+});
+
 for (const width of [390, 1280]) {
   test(`staff see why a product cannot be put on an order at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

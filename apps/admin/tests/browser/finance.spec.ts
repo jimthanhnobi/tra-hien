@@ -803,6 +803,23 @@ async function mockFinanceBackend(page: Page, auth: Auth, options: FinanceMockOp
   return { calls };
 }
 
+/** Goes back year by year from the current one. */
+async function showYear2025(page: Page) {
+  await page.getByRole("tab", { name: "Năm", exact: true }).click();
+  const label = page.getByText(/Đang xem: Năm \d{4}/);
+  await expect(label).toBeVisible();
+  while (!(await label.textContent())!.includes("Năm 2025")) {
+    const shown = await label.textContent();
+    await page.getByRole("button", { name: "Kỳ trước" }).click();
+    await expect(label).not.toHaveText(shown!);
+  }
+}
+
+async function showThisMonth(page: Page) {
+  await page.getByRole("tab", { name: "Tháng", exact: true }).click();
+  await page.getByRole("button", { name: "Về kỳ này" }).click();
+}
+
 test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner, CRUD + 409 reload + copy fixed, and Excel blob download", async ({ page }) => {
   await page.addInitScript(() => {
     const win = window as unknown as {
@@ -837,15 +854,14 @@ test("Full finance owner traverses all 5 tabs, period switcher, BR-FIN-03 banner
   await expect(page.getByRole("row", { name: /NP Lãi ròng/ })).toContainText("2.000.000 ₫");
 
   // Period selector: switch to Year and Custom
-  await page.getByRole("tab", { name: "Theo năm" }).click();
-  await page.getByLabel("Chọn năm (giờ VN)").fill("2025");
+  await showYear2025(page);
   await expect.poll(() =>
     mock.calls.some(c => c.path === "/api/v1/admin/reports/pnl" && c.search.includes("from=2025-01-01&to=2026-01-01"))
   ).toBe(true);
 
   await page.getByRole("tab", { name: "Tùy chọn" }).click();
-  await pickDateRange(page, "Từ ngày (gồm ngày này)", "Đến ngày (gồm ngày này)", "2026-11-01", "2026-11-15");
-  await page.getByRole("button", { name: "Áp dụng kỳ" }).click();
+  await pickDateRange(page, "Từ ngày", "Đến hết ngày", "2026-11-01", "2026-11-15");
+  await page.getByRole("button", { name: "Xem kỳ này" }).click();
   await expect.poll(() =>
     mock.calls.some(c => c.path === "/api/v1/admin/reports/pnl" && c.search.includes("from=2026-11-01&to=2026-11-16"))
   ).toBe(true);
@@ -1102,8 +1118,7 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   // Move to page 2 again, switch period to Year 2025 (totalItems = 1) -> resets to Trang 1 / 1 with data visible
   await productsSection.getByRole("button", { name: "Trang sau" }).click();
   await expect(productsSection.getByRole("status").first()).toContainText("Trang 2 / 2");
-  await page.getByRole("tab", { name: "Theo năm" }).click();
-  await page.getByLabel("Chọn năm (giờ VN)").fill("2025");
+  await showYear2025(page);
   await expect(productsSection.getByRole("status").first()).toContainText("Trang 1 / 1");
   await expect(productsSection.getByText("Ấm Tử Sa Chu Nê 180ml", { exact: true })).toBeVisible();
   expect(
@@ -1113,7 +1128,7 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   ).toBe(false);
 
   // 2. Expenses tab: switch back to Month (25 items -> 2 pages), go to page 2, switch to Year 2025 (1 item) -> resets to Trang 1 / 1
-  await page.getByRole("tab", { name: "Theo tháng" }).click();
+  await showThisMonth(page);
   await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
   const expensesPanel = page.getByRole("tabpanel", { name: "Chi phí vận hành" });
   await expect(expensesPanel.getByRole("status").first()).toContainText("Trang 1 / 2");
@@ -1121,7 +1136,7 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   await expect(expensesPanel.getByRole("status").first()).toContainText("Trang 2 / 2");
   await expect(expensesPanel.getByText("Chi phí trang 2")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Theo năm" }).click();
+  await showYear2025(page);
   await expect(expensesPanel.getByRole("status").first()).toContainText("Trang 1 / 1");
   await expect(expensesPanel.getByText("Chạy tin giới thiệu ấm tử sa")).toBeVisible();
   expect(
@@ -1131,7 +1146,7 @@ test("P4-06 remediation: pagination resets to page 1 on period/includeBackfilled
   ).toBe(false);
 
   // 3. Expenses edit dialog: 409 conflict -> reload fails -> close -> open another expense clears stale reload error
-  await page.getByRole("tab", { name: "Theo tháng" }).click();
+  await showThisMonth(page);
   const firstRow = expensesPanel.getByRole("row", { name: /Chạy tin giới thiệu ấm tử sa/ });
   await firstRow.getByRole("button", { name: "Sửa" }).click();
   const dialog = getModal(page, "Chỉnh sửa khoản chi phí");
@@ -1182,3 +1197,23 @@ for (const viewport of [
     }
   });
 }
+
+test("xuất báo cáo tài chính chỉ dùng lựa chọn đang hiện trên màn hình", async ({ page }) => {
+  await mockFinanceBackend(page, fullFinanceAuth);
+  const exports: URL[] = [];
+  await page.route("**/api/v1/admin/reports/finance-export*", async route => {
+    exports.push(new URL(route.request().url()));
+    await route.fulfill({ status: 200, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers: { "content-disposition": 'attachment; filename="bao-cao-tai-chinh_x.xlsx"' }, body: "xlsx" });
+  });
+  await page.goto("/finance");
+  await page.getByLabel("Gồm đơn lịch sử").check();
+  await page.getByRole("button", { name: "Xuất báo cáo" }).click();
+  await expect.poll(() => exports.length).toBe(1);
+  expect(exports[0].searchParams.get("includeBackfilled")).toBe("true");
+
+  await page.getByRole("tab", { name: "Chi phí vận hành" }).click();
+  await expect(page.getByLabel("Gồm đơn lịch sử")).toHaveCount(0);
+  await page.getByRole("button", { name: "Xuất báo cáo" }).click();
+  await expect.poll(() => exports.length).toBe(2);
+  expect(exports[1].searchParams.get("includeBackfilled")).toBe("false");
+});

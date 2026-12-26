@@ -108,6 +108,7 @@ const messages: Readonly<Record<string, string>> = {
   invalid_campaign_expense: "Chỉ khoản chi phí nhóm Marketing mới được gắn chiến dịch.",
   campaign_not_found: "Chiến dịch marketing được chọn không tồn tại.",
   campaign_channel_mismatch: "Kênh chi phí phải khớp với kênh của chiến dịch marketing được chọn.",
+  report_total_too_large: "Số tiền quá lớn nên chưa cộng được. Kiểm tra món có số lượng hoặc giá vốn gõ nhầm, hoặc lọc bớt hàng.",
   export_limit_exceeded: "Dữ liệu xuất vượt quá giới hạn tối đa (50.000 dòng hoặc 32 MiB). Vui lòng chọn khoảng thời gian ngắn hơn (theo từng tháng).",
   idempotency_reconciliation_required: "Không tìm thấy biên lai thao tác trước đó. Vui lòng kiểm tra lại dữ liệu trước khi thử lại.",
   last_active_owner: "Không thể tắt hoạt động, khóa hoặc gỡ vai trò của chủ shop hoạt động cuối cùng."

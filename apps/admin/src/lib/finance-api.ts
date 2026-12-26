@@ -1,5 +1,6 @@
-import type { components } from "@teapremium/api-client";
+import type { components, paths } from "@teapremium/api-client";
 import { AdminApi, ApiError } from "./api";
+import { xlsxFileName } from "./download";
 import { parseContentDispositionFilename } from "./finance-utils";
 
 type Schemas = components["schemas"];
@@ -202,6 +203,18 @@ export class FinanceApi {
       body
     });
     return required(data);
+  }
+
+  /** Every finance report of one period in one Excel file. */
+  async downloadFinanceExport(
+    query: NonNullable<paths["/api/v1/admin/reports/finance-export"]["get"]["parameters"]["query"]>
+  ): Promise<{ blob: Blob; fileName: string }> {
+    const { data, response } = await this.client.GET("/api/v1/admin/reports/finance-export", {
+      params: { query },
+      parseAs: "blob"
+    });
+    if (!(data instanceof Blob)) throw new ApiError(502, {});
+    return { blob: data, fileName: xlsxFileName(response.headers.get("content-disposition"), "bao-cao-tai-chinh.xlsx") };
   }
 
   async downloadRevenueExport(

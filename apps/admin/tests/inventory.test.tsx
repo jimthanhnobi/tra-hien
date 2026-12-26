@@ -91,8 +91,9 @@ test("P1-13-U02 parses non-negative integer VND cost and formats zero vs missing
   assert.equal(parseCostVnd("0"), 0);
   assert.equal(parseCostVnd("150000"), 150_000);
   assert.equal(parseCostVnd("1.500.000"), 1_500_000);
-  assert.equal(parseCostVnd(String(Number.MAX_SAFE_INTEGER)), Number.MAX_SAFE_INTEGER);
-  for (const bad of ["", "  ", "-1", "1,5", "12.34", "3e4", "0x10", "9007199254740992", "9007199254740993", "abc"]) {
+  // BR-INV-15: one piece costs at most this much, on the server too.
+  assert.equal(parseCostVnd("99999999900"), 99_999_999_900);
+  for (const bad of ["", "  ", "-1", "1,5", "12.34", "3e4", "0x10", "99999999901", String(Number.MAX_SAFE_INTEGER), "9007199254740992", "9007199254740993", "abc"]) {
     assert.throws(() => parseCostVnd(bad), bad);
   }
   assert.equal(formatCostVnd(0), "0 đ");

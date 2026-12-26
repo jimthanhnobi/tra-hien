@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TeaPremium.Application.Catalog;
 using TeaPremium.Application.Inventory;
+using TeaPremium.Domain.Inventory;
 using TeaPremium.Infrastructure.Persistence;
 
 namespace TeaPremium.Infrastructure.Inventory;
@@ -30,7 +31,7 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
     public async Task<ReceiptDocument?> ReceiptAsync(Guid id, bool locked, CancellationToken ct)
     {
         var lines = db.Set<ReceiptLine>().Where(x => x.ReceiptId == id).OrderBy(x => x.VariantId)
-            .Select(x => new ReceiptLineInput(x.VariantId, x.Quantity, x.UnitCostVnd));
+            .Select(x => new ReceiptLineInput(x.VariantId, x.Quantity, x.UnitCostVnd, x.UnitCostCny));
         if (!locked)
         {
             var found = await db.Set<Receipt>().AsNoTracking().Where(x => x.Id == id)
@@ -94,6 +95,12 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
             .ToDictionaryAsync(x => x.Id, x => new VariantLabel(x.Sku, x.ProductName, x.VariantName), ct);
     }
 
+    public async Task<LatestExchangeRate> LatestExchangeRateAsync(Guid? except, CancellationToken ct) =>
+        await db.Set<Receipt>().AsNoTracking().Where(x => x.Currency == CnyCosts.Cny && x.Status != "cancelled" && (except == null || x.Id != except))
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Select(x => new LatestExchangeRate(x.ExchangeRate, x.Code, x.CreatedAt)).FirstOrDefaultAsync(ct)
+        ?? new(null, null, null);
+
     public async Task<string?> AllocateCodeAsync(bool receipt, DateOnly day, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Document allocation requires a transaction.");
@@ -126,6 +133,8 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
         row.Status = document.Status;
         row.SupplierName = document.SupplierName;
         row.Note = document.Note;
+        row.Currency = document.Currency;
+        row.ExchangeRate = document.ExchangeRate;
         row.ReceivedAt = document.ReceivedAt;
         row.PostedAt = document.PostedAt;
         row.PostedBy = document.PostedBy;
@@ -142,6 +151,7 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
                 }
                 entity.Quantity = line.Quantity;
                 entity.UnitCostVnd = line.UnitCostVnd!.Value;
+                entity.UnitCostCny = line.UnitCostCny;
             }
             db.RemoveRange(current.Values);
             if (!create) db.Entry(row).Property(x => x.Status).IsModified = true;
@@ -219,6 +229,8 @@ public sealed class EfInventoryDocumentStore(AppDbContext db, IAuditContext audi
             Version = row.Version,
             SupplierName = row.SupplierName,
             Note = row.Note,
+            Currency = row.Currency,
+            ExchangeRate = row.ExchangeRate,
             ReceivedAt = row.ReceivedAt,
             PostedAt = row.PostedAt,
             PostedBy = row.PostedBy,

@@ -8,11 +8,15 @@ import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   BookOpen,
   Copy,
+  History,
   MoreHorizontal,
   PackagePlus,
+  ScanLine,
+  SlidersHorizontal,
   X
 } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { formatCny } from "../../lib/cny";
 import {
   InventoryApi,
   cacheVariantLabels,
@@ -29,6 +33,7 @@ import {
   stockCostVnd,
   type InventoryPermissions
 } from "../../lib/inventory-forms";
+import { inventoryQrHref } from "../../lib/inventory-qr";
 import { stockAddress, useListAddress } from "../../lib/list-address";
 import { keepListWarm } from "../../lib/query-cache";
 import { useAdmin } from "../providers";
@@ -53,6 +58,8 @@ import {
   type SummarySegment
 } from "../ui/index";
 import { AlertsPanel } from "./alerts-panel";
+import { ChosenStock, useChosenStock } from "./chosen-stock";
+import { PurchaseHistoryDialog, yuanPrice } from "./purchase-history-dialog";
 
 const SEARCH_DEBOUNCE_MS = 450;
 
@@ -64,6 +71,7 @@ const STOCK_COLUMN_LABELS: Readonly<Record<string, string>> = {
   reserved: "Đang giữ",
   available: "Khả dụng",
   avgCostVnd: "Giá vốn BQ",
+  lastPurchase: "Giá nhập gần nhất",
   actions: "Thao tác"
 };
 
@@ -331,13 +339,38 @@ const StockTotals = memo(function StockTotals({
   );
 });
 
+/** The latest price, with the yuan price and rate behind it; opens every purchase of the goods. */
+function LastPurchase({ item, onOpen }: { item: StockRow; onOpen: (item: StockRow) => void }) {
+  if (!item.lastPurchase) return <span className="text-[13px] text-[var(--muted)]">Chưa nhập</span>;
+  const { unitCostCny, exchangeRate } = item.lastPurchase;
+  return (
+    <button
+      type="button"
+      aria-label={`Lịch sử giá nhập ${item.sku}`}
+      onClick={() => onOpen(item)}
+      className="cursor-pointer whitespace-nowrap rounded-[var(--radius-sm)] text-inherit tabular-nums"
+    >
+      <span className="text-[13px] text-[var(--fg-2)] underline decoration-[var(--border)] underline-offset-4">
+        {formatCostVnd(item.lastPurchase.unitCostVnd)}
+      </span>
+      {unitCostCny !== null && (
+        <span className="block text-[11.5px] text-[var(--muted)]" title={yuanPrice(unitCostCny, exchangeRate) ?? undefined}>
+          {formatCny(unitCostCny)}
+        </span>
+      )}
+    </button>
+  );
+}
+
 const StockRowActions = memo(function StockRowActions({
   item,
   canUseReceipts,
+  canAdjust,
   onCopySku
 }: {
   item: StockRow;
   canUseReceipts: boolean;
+  canAdjust: boolean;
   onCopySku: (sku: string) => void;
 }) {
   return (
@@ -367,6 +400,17 @@ const StockRowActions = memo(function StockRowActions({
             sideOffset={6}
             className="z-40 min-w-[176px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-1 shadow-[var(--shadow-popover)]"
           >
+            {canAdjust && (
+              <DropdownMenu.Item asChild>
+                <Link
+                  href={inventoryQrHref(item)}
+                  className="flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-[var(--fg)] outline-none hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" className="text-[var(--muted)]" />
+                  <span>Điều chỉnh tồn</span>
+                </Link>
+              </DropdownMenu.Item>
+            )}
             {canUseReceipts && (
               <DropdownMenu.Item asChild>
                 <Link
@@ -401,6 +445,10 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
   const api = useMemo(() => new InventoryApi(admin), [admin]);
   const toast = useToast();
 
+  // The adjustment page reads the product name from the catalogue.
+  const canAdjust = perms.canAdjust && perms.canReadCatalog;
+  const [chosen, setChosen] = useChosenStock();
+  const [finding, setFinding] = useState(false);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [typeId, setTypeId] = useState("");
@@ -492,6 +540,8 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     changeAddress({ productId: undefined });
   }, [changeAddress]);
 
+  const [purchasesOf, setPurchasesOf] = useState<StockRow | null>(null);
+
   const handleCopySku = useCallback(
     (sku: string) => {
       void copyTextToClipboard(sku).then((ok) => {
@@ -514,6 +564,17 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         ? `${item.productName} · ${item.variantName}`
         : item.productName;
       const navItems: RowContextMenuItem[] = [
+        ...(perms.canReadCosts
+          ? [
+              {
+                id: "purchase-history",
+                label: "Lịch sử giá nhập",
+                onSelect: () => setPurchasesOf(item),
+                icon: <History size={14} aria-hidden="true" className="opacity-70" />,
+                dividerBefore: true
+              }
+            ]
+          : []),
         ...(perms.canViewMovements
           ? [
               {
@@ -522,6 +583,16 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
                 href: `/inventory/${item.variantId}/movements`,
                 icon: <BookOpen size={14} aria-hidden="true" className="opacity-70" />,
                 dividerBefore: true
+              }
+            ]
+          : []),
+        ...(canAdjust
+          ? [
+              {
+                id: "adjust-stock",
+                label: "Điều chỉnh tồn",
+                href: inventoryQrHref(item),
+                icon: <SlidersHorizontal size={14} aria-hidden="true" className="opacity-70" />
               }
             ]
           : []),
@@ -575,7 +646,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         ]
       };
     },
-    [perms.canUseReceipts, perms.canViewMovements]
+    [canAdjust, perms.canReadCosts, perms.canUseReceipts, perms.canViewMovements]
   );
 
   const handleRefresh = useCallback(() => {
@@ -621,7 +692,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
             ? `${item.productName} · ${item.variantName}`
             : item.productName;
           return (
-            <div className="min-w-[190px] max-w-[260px] min-[1440px]:max-w-[320px] space-y-1">
+            <div className="min-w-[170px] max-w-[210px] min-[1440px]:max-w-[320px] space-y-1">
               <div>
                 <CopyableText
                   variant="code-badge"
@@ -735,6 +806,12 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           );
         }
       });
+      base.push({
+        id: "lastPurchase",
+        header: "Nhập gần nhất",
+        meta: { align: "right" as const },
+        cell: ({ row: { original: item } }) => <LastPurchase item={item} onOpen={setPurchasesOf} />
+      });
     }
 
     if (perms.canViewMovements) {
@@ -747,6 +824,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           <StockRowActions
             item={item}
             canUseReceipts={perms.canUseReceipts}
+            canAdjust={canAdjust}
             onCopySku={handleCopySku}
           />
         )
@@ -754,12 +832,32 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
     }
 
     return base;
-  }, [perms, typeMap, handleCopySku]);
+  }, [perms, canAdjust, typeMap, handleCopySku]);
+
+  // A product named in the address wins over goods scanned earlier.
+  const showChosen = chosen.length > 0 && !productId;
+  const finder = finding || showChosen ? (
+    <ChosenStock
+      ids={productId ? [] : chosen}
+      onChange={(ids) => { changeAddress({ productId: undefined }); setChosen(ids); }}
+      onClose={() => { setChosen([]); setFinding(false); }}
+      perms={perms}
+      canAdjust={canAdjust}
+    />
+  ) : (
+    <Button onClick={() => setFinding(true)}>
+      <ScanLine size={15} aria-hidden="true" />
+      <span>Quét hoặc dán mã để tìm</span>
+    </Button>
+  );
 
   const hasActiveFilters = Boolean(q || effectiveType || effectiveStatus || productId);
 
+  // The same component stays in place when the first goods arrive, so its camera and messages do too.
   return (
     <div className="space-y-4">
+      {finder}
+      {!showChosen && <>
       <StockSummaryBar
         canWrite={perms.canWrite}
         activeStatus={effectiveStatus}
@@ -802,6 +900,7 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
         )}
 
         <DataTable<StockRow>
+          density="compact"
           caption="Danh sách tồn kho theo biến thể"
           data={stock.data?.items ?? []}
           columns={columns}
@@ -948,6 +1047,14 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
                         </p>
                       </div>
                     )}
+                    {perms.canReadCosts && (
+                      <div className="col-span-2">
+                        <span className="text-[var(--muted)]">Giá nhập gần nhất</span>
+                        <div className="[&_button]:text-left">
+                          <LastPurchase item={item} onOpen={setPurchasesOf} />
+                        </div>
+                      </div>
+                    )}
                     {perms.canWrite && perms.canReadCosts && (
                       <div className="col-span-2">
                         <span className="text-[var(--muted)]">Tiền hàng tồn</span>
@@ -993,6 +1100,16 @@ export function StockListPanel({ perms }: { perms: InventoryPermissions }) {
           }}
         />
       </section>
+      </>}
+
+      {purchasesOf && (
+        <PurchaseHistoryDialog
+          key={purchasesOf.variantId}
+          variantId={purchasesOf.variantId}
+          title={`${purchasesOf.sku} · ${purchasesOf.productName}`}
+          onClose={() => setPurchasesOf(null)}
+        />
+      )}
     </div>
   );
 }

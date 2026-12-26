@@ -16,7 +16,8 @@ const NON_REDIRECT_PREFIXES = [
   "/dat-hang-thanh-cong",
   "/danh-gia",
   "/feeds",
-  "/r"
+  "/r",
+  "/q"
 ] as const;
 
 export function resolveSiteUrl(): string {
@@ -105,6 +106,7 @@ export function shouldSkipProxyNormalization(pathname: string): boolean {
     /^\/sitemap-[a-z]+\.xml$/.test(pathname) ||
     pathname === "/feeds/google-merchant.xml" ||
     pathname.startsWith("/r/") ||
+    pathname.startsWith("/q/") ||
     pathname.startsWith("/danh-gia/") ||
     pathname.startsWith("/dat-hang-thanh-cong/")
   ) {

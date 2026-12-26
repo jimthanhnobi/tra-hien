@@ -232,7 +232,13 @@ public sealed class GetProductHandler(IProductStore store) : IQueryHandler<GetPr
 public sealed class ListProductsHandler(IProductStore store) : IQueryHandler<ListProducts, CatalogPage<ProductData>>
 {
     public async Task<Result<CatalogPage<ProductData>>> Handle(ListProducts query, CancellationToken cancellationToken)
-        => query.Stock == "low" && !query.Actor.Has("inventory.write")
-            ? Result.Failure<CatalogPage<ProductData>>(new("forbidden", "Không có quyền đọc mức tồn thấp.", ErrorType.Forbidden))
-            : Result.Success(await store.ListAsync(query, cancellationToken));
+        => Refused(query) is { } error ? Result.Failure<CatalogPage<ProductData>>(error) : Result.Success(await store.ListAsync(query, cancellationToken));
+
+    internal static Error? Refused(ListProducts query) => query.Stock == "low" && !query.Actor.Has("inventory.write")
+        ? new("forbidden", "Không có quyền đọc mức tồn thấp.", ErrorType.Forbidden) : null;
+}
+public sealed class SelectProductsHandler(IProductStore store) : IQueryHandler<SelectProducts, ProductSelection>
+{
+    public async Task<Result<ProductSelection>> Handle(SelectProducts query, CancellationToken cancellationToken)
+        => ListProductsHandler.Refused(query.List) is { } error ? Result.Failure<ProductSelection>(error) : Result.Success(await store.SelectAsync(query.List, SelectProducts.Max, cancellationToken));
 }

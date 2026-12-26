@@ -13,7 +13,16 @@ public sealed record InventoryStockView(Guid VariantId, Guid ProductId, Guid Pro
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Reserved = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Available = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LowStock = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? AvgCostVnd = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? AvgCostVnd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PurchasePrice? LastPurchase = null);
+/// <summary>One purchase price in force: as typed on the receipt or opening file, or as last corrected (BR-INV-14/15).</summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record PurchasePrice(DateTime OccurredAt, long UnitCostVnd, decimal? UnitCostCny, decimal? ExchangeRate);
+/// <summary>A purchase of one variant. The original price stays; <c>Corrected*</c> is the last correction, if any.</summary>
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed record PurchaseHistoryItem(Guid MovementId, string MovementType, DateTime OccurredAt, Guid? ReceiptId, string? ReceiptCode,
+    string? SupplierName, int Quantity, long? UnitCostVnd, decimal? UnitCostCny, decimal? ExchangeRate,
+    long? CorrectedUnitCostVnd, decimal? CorrectedUnitCostCny, decimal? CorrectedExchangeRate);
 public sealed record InventoryMovementView(Guid Id, string MovementType, int Quantity, int OnHandAfter,
     string? RefType, Guid? RefId, string? Reason, string ActorType, Guid? ActorId, DateTime OccurredAt, DateTime CreatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnitCostVnd = null,
@@ -55,6 +64,8 @@ public interface IInventoryQueries
     Task<CatalogPage<InventoryStockView>> ListAsync(ListInventory query, CancellationToken ct);
     Task<InventorySummaryView> SummaryAsync(GetInventorySummary query, CancellationToken ct);
     Task<CatalogPage<InventoryMovementView>?> MovementsAsync(ListMovements query, CancellationToken ct);
+    /// <summary>Newest first; null when the variant does not exist.</summary>
+    Task<CatalogPage<PurchaseHistoryItem>?> PurchasesAsync(Guid variantId, int page, int pageSize, CancellationToken ct);
     Task<InventoryAlertsView> AlertsAsync(GetInventoryAlerts query, CancellationToken ct);
 }
 

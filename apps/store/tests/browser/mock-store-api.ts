@@ -778,6 +778,14 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname.startsWith("/api/v1/store/qr/") && method === "GET") {
+    const code = pathname.split("/").pop();
+    if (code === "AZjzonwdfkuaVQEjRWeJqw") sendJson(res, 200, { slug: "am-van-lo-chu-ne", sku: null });
+    else if (code === "AZjzonwdfkuaVQEjRWeJqA") sendJson(res, 503, { code: "service_unavailable", status: 503 });
+    else sendJson(res, 404, { code: "not_found", status: 404 });
+    return;
+  }
+
   if (pathname === "/api/v1/store/redirects" && method === "GET") {
     const reqPath = url.searchParams.get("path") ?? "";
     seoState.redirectLookups[reqPath] = (seoState.redirectLookups[reqPath] ?? 0) + 1;

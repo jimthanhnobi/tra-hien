@@ -14,14 +14,28 @@ public sealed record CostCorrectionPreview(int Quantity, long OldUnitCostVnd, lo
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CostCorrectionView(Guid Id, Guid MovementId, string MovementType, Guid? ReceiptId,
     long OldUnitCostVnd, long NewUnitCostVnd, long? AvgCostBeforeVnd, long AvgCostAfterVnd, int OnHand,
-    long ExpensedVnd, string Reason, Guid ActorId, DateTime OccurredAt);
+    long ExpensedVnd, string Reason, Guid ActorId, DateTime OccurredAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? NewUnitCostCny = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? NewExchangeRate = null);
+
+/// <summary>The right cost, typed either in đồng or as a yuan price with its rate (BR-INV-15).</summary>
+public readonly record struct TypedCost(long UnitCostVnd, CnyPrice? Cny = null)
+{
+    public static TypedCost? From(long? unitCostVnd, decimal? unitCostCny, decimal? exchangeRate) =>
+        (unitCostVnd, unitCostCny, exchangeRate) switch
+        {
+            ({ } vnd, null, null) when vnd >= 0 => new(vnd),
+            (null, { } cny, { } rate) when CnyCosts.ValidUnitCost(cny) && CnyCosts.ValidRate(rate) => new(CnyCosts.ToVnd(cny, rate), new CnyPrice(cny, rate)),
+            _ => null
+        };
+}
 
 public sealed record CostCorrected(Guid Id, Guid VariantId, Guid MovementId);
 
 public sealed record CostLedger(IReadOnlyList<CostLedgerEntry> Entries, IReadOnlyList<RecordedCostCorrection> Corrections);
 
 public sealed record NewCostCorrection(Guid Id, Guid VariantId, Guid MovementId, long NewUnitCostVnd,
-    CostCorrectionPlan Plan, string Reason, Guid ActorId, DateTime OccurredAt);
+    CostCorrectionPlan Plan, string Reason, Guid ActorId, DateTime OccurredAt, CnyPrice? Cny = null);
 
 public interface ICostCorrectionStore
 {
@@ -43,6 +57,8 @@ public sealed class CostCorrections(ICostCorrectionStore store, IInventoryStockS
 
     public Task<Result<CostCorrectionPreview>> PreviewAsync(Guid movementId, long unitCostVnd, CancellationToken ct)
     {
+        if (unitCostVnd > CnyCosts.MaxUnitCostVnd)
+            return Task.FromResult(Result.Failure<CostCorrectionPreview>(InventoryDocuments.CostTooHigh("unitCostVnd")));
         if (movementId == Guid.Empty || unitCostVnd < 0)
             return Task.FromResult(Result.Failure<CostCorrectionPreview>(InventoryDocuments.Invalid("unitCostVnd")));
         return uow.ExecuteAsync(async token =>
@@ -55,9 +71,12 @@ public sealed class CostCorrections(ICostCorrectionStore store, IInventoryStockS
         }, ct);
     }
 
-    public Task<Result<CostCorrected>> CorrectAsync(Guid movementId, long expectedUnitCostVnd, long unitCostVnd,
+    public Task<Result<CostCorrected>> CorrectAsync(Guid movementId, long expectedUnitCostVnd, TypedCost cost,
         string? reason, Guid actor, CancellationToken ct)
     {
+        var unitCostVnd = cost.UnitCostVnd;
+        if (unitCostVnd > CnyCosts.MaxUnitCostVnd)
+            return Task.FromResult(Result.Failure<CostCorrected>(InventoryDocuments.CostTooHigh("unitCostVnd")));
         reason = reason?.Trim();
         if (movementId == Guid.Empty || expectedUnitCostVnd < 0 || unitCostVnd < 0)
             return Task.FromResult(Result.Failure<CostCorrected>(InventoryDocuments.Invalid("unitCostVnd")));
@@ -69,7 +88,7 @@ public sealed class CostCorrections(ICostCorrectionStore store, IInventoryStockS
             if (planned is null) return Result.Failure<CostCorrected>(error!);
             var id = Guid.CreateVersion7();
             await store.SaveAsync(new(id, planned.VariantId, movementId, unitCostVnd, planned.Plan, reason, actor,
-                clock.UtcNow.UtcDateTime), token);
+                clock.UtcNow.UtcDateTime, cost.Cny), token);
             return Result.Success(new CostCorrected(id, planned.VariantId, movementId));
         }, ct);
     }

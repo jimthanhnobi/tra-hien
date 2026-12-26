@@ -46,6 +46,8 @@ public sealed class EfCostCorrectionStore(AppDbContext db) : ICostCorrectionStor
             MovementId = correction.MovementId,
             OldUnitCostVnd = correction.Plan.OldUnitCostVnd,
             NewUnitCostVnd = correction.NewUnitCostVnd,
+            NewUnitCostCny = correction.Cny?.UnitCostCny,
+            NewExchangeRate = correction.Cny?.ExchangeRate,
             AvgCostBeforeVnd = correction.Plan.AvgCostBeforeVnd,
             AvgCostAfterVnd = correction.Plan.AvgCostAfterVnd,
             OnHand = correction.Plan.OnHand,
@@ -67,12 +69,13 @@ public sealed class EfCostCorrectionStore(AppDbContext db) : ICostCorrectionStor
                       select new CostCorrectionView(correction.Id, correction.MovementId, movement.MovementType,
                           movement.RefType == "receipt" ? movement.RefId : null, correction.OldUnitCostVnd, correction.NewUnitCostVnd,
                           correction.AvgCostBeforeVnd, correction.AvgCostAfterVnd, correction.OnHand, correction.ExpensedVnd,
-                          correction.Reason, correction.ActorId, correction.OccurredAt))
+                          correction.Reason, correction.ActorId, correction.OccurredAt,
+                          correction.NewUnitCostCny, correction.NewExchangeRate))
             .Take(MaxListed).ToArrayAsync(ct);
     }
 
     // Links goods that came back to the row that sent them out: the order's sale, or the replacement parcel.
-    private static string? IssueKey(string type, string? refType, Guid? refId, string? reason, Dictionary<Guid, Guid> orders)
+    internal static string? IssueKey(string type, string? refType, Guid? refId, string? reason, Dictionary<Guid, Guid> orders)
     {
         if (refId is not { } id) return null;
         switch (type)

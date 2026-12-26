@@ -166,6 +166,7 @@ test.describe.serial("P3-09 Technical SEO, JSON-LD, Sitemaps, Robots, Redirects 
     expect(robotsRes.status()).toBe(200);
     const robotsText = await robotsRes.text();
     expect(robotsText).toContain("Disallow: /gio-hang");
+    expect(robotsText).toContain("Disallow: /q/");
     expect(robotsText).toContain("Disallow: /api/");
     expect(robotsText).not.toContain("Disallow: /tim-kiem");
     expect(robotsText).toContain("/sitemap.xml");
