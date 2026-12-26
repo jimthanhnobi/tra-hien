@@ -25,7 +25,8 @@ const INVENTORY_HUB_PATHS = new Set([
   "/inventory/receipts",
   "/inventory/adjustments",
   "/inventory/stocktakes",
-  "/inventory/opening-import"
+  "/inventory/opening-import",
+  "/inventory/reports"
 ]);
 
 export function InventoryModuleLayout({ children }: { children: ReactNode }) {
@@ -53,6 +54,9 @@ export function InventoryModuleLayout({ children }: { children: ReactNode }) {
   ) {
     return <StatusPage status={403} embedded />;
   }
+  if (normalized === "/inventory/reports" && !perms.canViewReport) {
+    return <StatusPage status={403} embedded />;
+  }
   if (normalized === "/inventory/adjustments" && !perms.canAdjust) {
     return <StatusPage status={403} embedded />;
   }
@@ -77,7 +81,9 @@ export function InventoryModuleLayout({ children }: { children: ReactNode }) {
             ? "stocktakes"
             : normalized === "/inventory/opening-import"
               ? "opening-import"
-              : "stock";
+              : normalized === "/inventory/reports"
+                ? "reports"
+                : "stock";
 
   const isHubPage = INVENTORY_HUB_PATHS.has(normalized);
   const showCreateReceiptCta =
@@ -105,6 +111,9 @@ export function InventoryModuleLayout({ children }: { children: ReactNode }) {
             label: "Tồn đầu kỳ"
           }
         ]
+      : []),
+    ...(perms.canViewReport
+      ? [{ value: "reports", href: "/inventory/reports", label: "Báo cáo" }]
       : [])
   ];
 

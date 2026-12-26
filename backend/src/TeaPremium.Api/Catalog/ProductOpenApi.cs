@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using TeaPremium.Application.Catalog;
 
 namespace TeaPremium.Api.Catalog;
 
@@ -24,8 +26,25 @@ public static class ProductOpenApi
             mode.Schema = new OpenApiSchema { Type = JsonSchemaType.Boolean };
         }
         if (import.RequestBody is OpenApiRequestBody body) body.Required = true;
+
+        var line = document.Components.Schemas![nameof(VariantLookupLine)].Properties!;
+        line["status"] = Strings(JsonSchemaType.String, "matched", "choose", "not_found");
+        line["matchedBy"] = Strings(JsonSchemaType.String | JsonSchemaType.Null, "qr", "sku", "name");
+        var item = document.Components.Schemas![nameof(VariantLookupItem)].Properties!;
+        item["availability"] = Strings(JsonSchemaType.String, "in_stock", "out_of_stock");
+        foreach (var name in new[] { nameof(VariantLookupItem), nameof(ProductLabel) })
+        {
+            var fields = document.Components.Schemas![name].Properties!;
+            fields["variantStatus"] = Strings(JsonSchemaType.String, "active", "inactive");
+            fields["productStatus"] = Strings(JsonSchemaType.String, "draft", "active", "archived");
+        }
         return Task.CompletedTask;
     }
+    private static OpenApiSchema Strings(JsonSchemaType type, params string[] values) => new()
+    {
+        Type = type,
+        Enum = values.Select(value => (JsonNode)JsonValue.Create(value)!).ToList()
+    };
     private static void Nonnullable(IOpenApiSchema schema, string[] fields)
     {
         foreach (var name in fields)

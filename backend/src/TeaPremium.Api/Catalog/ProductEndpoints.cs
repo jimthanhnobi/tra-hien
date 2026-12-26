@@ -73,6 +73,13 @@ public static class ProductEndpoints
             var result = await handler.Handle(new(page, pageSize, q, status, type, category, material, artisan, stock, Actor(http)), ct);
             return result.IsSuccess ? ProductResponse(http, result.Value) : result.Error.ToProblem(http);
         }).RequireAuthorization("catalog.read").Produces<CatalogPage<ProductData>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+        group.MapGet("/selection", async (HttpContext http, IQueryHandler<SelectProducts, ProductSelection> handler, CancellationToken ct,
+            string? q = null, string? status = null, Guid? type = null, Guid? category = null, Guid? material = null, Guid? artisan = null, string? stock = null) =>
+        {
+            var result = await handler.Handle(new(new(1, 1, q, status, type, category, material, artisan, stock, Actor(http))), ct);
+            return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);
+        }).RequireAuthorization("catalog.read").WithDescription("The first 500 products of the list with the same filters and order, only their names and SKUs, to select them in one go (FR-CAT-13).")
+            .Produces<ProductSelection>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         group.MapGet("/insights", async (HttpContext http, IQueryHandler<ListProductInsights, ProductInsightPage> handler, Guid[] ids, CancellationToken ct) =>
         {
             var result = await handler.Handle(new(ids, Actor(http)), ct); return result.IsSuccess ? Results.Ok(result.Value) : result.Error.ToProblem(http);

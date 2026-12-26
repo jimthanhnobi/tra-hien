@@ -1,3 +1,4 @@
+import decode from "jsqr";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 export type UiScope = Page | Locator;
@@ -345,4 +346,20 @@ export async function clickSegmentedTab(
     exact: options?.exact
   });
   await tab.or(link).click();
+}
+
+/** The text of the QR code in a PNG screenshot, read as a camera would. */
+export async function readQr(page: Page, png: Buffer): Promise<string | undefined> {
+  const { data, width, height } = await page.evaluate(async source => {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return { data: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data), width: canvas.width, height: canvas.height };
+  }, `data:image/png;base64,${png.toString("base64")}`);
+  return decode(Uint8ClampedArray.from(data), width, height)?.data;
 }

@@ -96,6 +96,7 @@ export type ReferralStatus = (typeof REFERRAL_STATUSES)[number]["value"];
 export const REFERRAL_REJECT_REASON_LABELS: Record<string, string> = {
   order_cancelled: "Đơn hàng đã bị hủy",
   order_delivery_failed: "Giao hàng thất bại",
+  order_below_minimum: "Đơn bị sửa xuống dưới mức tối thiểu của mã giới thiệu",
   commercial_refund: "Phát sinh hoàn tiền thương mại (trả hàng / điều chỉnh)",
   referrer_erased: "Hồ sơ người giới thiệu đã xóa dữ liệu",
   referral_self_not_allowed: "Người giới thiệu và người được giới thiệu là cùng một người",

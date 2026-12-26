@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { components } from "@teapremium/api-client";
 import { ApiError, isConcurrencyConflict } from "./api";
+import { parseCny, parseRate, type ReceiptCurrency } from "./cny";
 import { fieldText } from "./field-texts";
 
 type Schemas = components["schemas"];
@@ -13,6 +14,8 @@ export type InventoryAdjustmentRequest = Schemas["InventoryAdjustmentRequest"];
 export const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const vnDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 export const INT32_MAX = 2_147_483_647;
+/** The server takes no higher đồng cost for one piece. */
+export const MAX_UNIT_COST_VND = 99_999_999_900;
 /** The server takes at most this many lines in one receipt or stocktake. */
 export const MAX_RECEIPT_LINES = 500;
 /** From here on the screen warns that the document is almost full. */
@@ -64,6 +67,8 @@ export interface InventoryPermissions {
   canUseStocktakes: boolean;
   canApproveStocktake: boolean;
   canReadOrders: boolean;
+  /** The stock report shows costs, so both rights are needed. */
+  canViewReport: boolean;
 }
 
 // Strict permission checks from user.permissions only; never infer from roles.
@@ -89,7 +94,8 @@ export function inventoryPermissions(permissions: readonly string[]): InventoryP
     canCorrectCosts: canRead && canApprove && canReadCosts,
     canUseStocktakes: canRead && canWrite,
     canApproveStocktake: canRead && canWrite && canApprove,
-    canReadOrders: has("orders.read")
+    canReadOrders: has("orders.read"),
+    canViewReport: canRead && canReadCosts
   };
 }
 
@@ -200,12 +206,15 @@ export function validateMovementDateRange(from: string, to: string): string | nu
 export function parseCostVnd(value: string): number {
   const raw = value.trim();
   if (!raw) throw new Error("Nhập giá vốn nguyên không âm (VND).");
-  const digits = /^\d{1,3}(?:\.\d{3})+$/.test(raw) ? raw.replaceAll(".", "") : raw;
+  const digits = /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(raw) ? raw.replaceAll(".", "") : raw;
   if (!/^\d+$/.test(digits)) throw new Error("Giá vốn phải là số nguyên không âm (VND).");
   const normalized = digits.replace(/^0+(?=\d)/, "");
   const amount = Number(normalized);
   if (!Number.isSafeInteger(amount) || amount < 0 || String(amount) !== normalized) {
     throw new Error("Giá vốn vượt quá giới hạn số nguyên hợp lệ.");
+  }
+  if (amount > MAX_UNIT_COST_VND) {
+    throw new Error("Giá vốn tối đa 99.999.999.900 đồng mỗi cái. Kiểm tra lại có gõ thừa số không.");
   }
   return amount;
 }
@@ -282,13 +291,68 @@ export interface ReceiptLineDraft {
   variantId: string;
   quantity: string;
   unitCostVnd: string;
+  /** Price in yuan, used instead of unitCostVnd on a yuan receipt. */
+  unitCostCny?: string;
+  /** The đồng figure the screen filled in when the currency changed; replaced next time unless it was edited. */
+  convertedVnd?: string;
   isExisting: boolean;
+}
+
+/** The quantity on a line, "1.000" being a thousand; 0 when empty, null when it is no whole number. */
+export function receiptQuantity(text: string): number | null {
+  const raw = quantityText(text);
+  return raw === "" ? 0 : /^\d+$/.test(raw) ? Number(raw) : null;
+}
+
+/** "1.200" and "1,200" are twelve hundred, "5,00" is five. Anything else stays as typed for the staff member to correct. */
+export function quantityText(text: string): string {
+  const raw = text.trim();
+  if (/^[1-9]\d{0,2}(?:([.,])\d{3})(?:\1\d{3})*$/.test(raw)) return raw.replace(/[.,]/g, "");
+  return /^\d+[.,]0{1,2}$/.test(raw) ? raw.replace(/[.,].*$/, "") : raw;
+}
+
+/**
+ * Adds scanned or pasted goods: a new line, or more pieces on the line that is already there. A price already on the line
+ * stays, and one hidden from the reader is not replaced; `keptPrices` counts the pasted prices left out for that reason.
+ * A quantity nobody can read is left as typed and nothing is added to it; `unread` names those goods.
+ */
+export function addReceiptGoods(
+  lines: readonly ReceiptLineDraft[],
+  goods: readonly { variantId: string; isUniquePiece: boolean; quantity: number; price?: string }[],
+  options: { currency: ReceiptCurrency; canReadCosts: boolean }
+): { lines: ReceiptLineDraft[]; keptPrices: number; unread: string[] } {
+  const next = [...lines];
+  const unread: string[] = [];
+  const field = options.currency === "CNY" ? "unitCostCny" as const : "unitCostVnd" as const;
+  let keptPrices = 0;
+  for (const { variantId, isUniquePiece, quantity, price = "" } of goods) {
+    const at = next.findIndex(line => line.variantId.toLowerCase() === variantId.toLowerCase());
+    if (at < 0) {
+      if (next.length >= MAX_RECEIPT_LINES) continue;
+      next.push({ variantId, quantity: String(quantity), unitCostVnd: "", [field]: price, isExisting: false });
+      continue;
+    }
+    const line = next[at];
+    const before = receiptQuantity(line.quantity);
+    if (before === null && !isUniquePiece) {
+      unread.push(variantId);
+      continue;
+    }
+    const current = (line[field] ?? "").trim();
+    const mayPrice = current === "" && (options.canReadCosts || !line.isExisting);
+    if (price && !mayPrice && price !== current) keptPrices++;
+    next[at] = { ...line, quantity: isUniquePiece ? "1" : String(Math.min(INT32_MAX, before! + quantity)), ...(price && mayPrice ? { [field]: price } : {}) };
+  }
+  return { lines: next, keptPrices, unread };
 }
 
 export interface ReceiptFormDraft {
   supplierName: string;
   receivedAt: string;
   note: string;
+  /** Đồng when left out. */
+  currency?: ReceiptCurrency;
+  exchangeRate?: string;
   lines: ReceiptLineDraft[];
 }
 
@@ -296,8 +360,9 @@ export interface ReceiptValidationErrors {
   supplierName?: string;
   receivedAt?: string;
   note?: string;
+  exchangeRate?: string;
   lines?: string;
-  lineFields: Record<string, { quantity?: string; unitCostVnd?: string }>;
+  lineFields: Record<string, { quantity?: string; unitCostVnd?: string; unitCostCny?: string }>;
 }
 
 const receiptHeaderSchema = z.object({
@@ -323,6 +388,11 @@ export function buildCreateReceiptPayload(draft: ReceiptFormDraft): { payload?: 
   if (draft.lines.length > MAX_RECEIPT_LINES) {
     errors.lines = `Phiếu nhập tối đa ${MAX_RECEIPT_LINES} dòng biến thể.`;
   }
+  const yuan = draft.currency === "CNY";
+  let exchangeRate: number | undefined;
+  if (yuan) {
+    try { exchangeRate = parseRate(draft.exchangeRate ?? ""); } catch (e) { errors.exchangeRate = e instanceof Error ? e.message : "Tỷ giá không hợp lệ."; }
+  }
   const seen = new Set<string>();
   const lines: NonNullable<CreateReceiptRequest["lines"]> = [];
   for (const line of draft.lines) {
@@ -333,18 +403,18 @@ export function buildCreateReceiptPayload(draft: ReceiptFormDraft): { payload?: 
     }
     seen.add(key);
     let quantity: number | undefined;
-    let unitCostVnd: number | undefined;
+    let price: { unitCostVnd: number } | { unitCostCny: number } | undefined;
     try { quantity = parsePositiveInt32(line.quantity, "Số lượng"); } catch (e) {
       errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], quantity: e instanceof Error ? e.message : "Số lượng không hợp lệ." };
     }
-    try { unitCostVnd = parseCostVnd(line.unitCostVnd); } catch (e) {
-      errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], unitCostVnd: e instanceof Error ? e.message : "Giá vốn không hợp lệ." };
+    try { price = yuan ? { unitCostCny: parseCny(line.unitCostCny ?? "") } : { unitCostVnd: parseCostVnd(line.unitCostVnd) }; } catch (e) {
+      errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], [yuan ? "unitCostCny" : "unitCostVnd"]: e instanceof Error ? e.message : "Giá nhập không hợp lệ." };
     }
-    if (quantity !== undefined && unitCostVnd !== undefined) {
-      lines.push({ variantId: line.variantId, quantity, unitCostVnd });
+    if (quantity !== undefined && price) {
+      lines.push({ variantId: line.variantId, quantity, ...price });
     }
   }
-  if (errors.supplierName || errors.receivedAt || errors.note || errors.lines || Object.keys(errors.lineFields).length > 0) {
+  if (errors.supplierName || errors.receivedAt || errors.note || errors.exchangeRate || errors.lines || Object.keys(errors.lineFields).length > 0) {
     return { errors };
   }
   return {
@@ -352,6 +422,7 @@ export function buildCreateReceiptPayload(draft: ReceiptFormDraft): { payload?: 
       supplierName: cleanNullableText(draft.supplierName),
       note: cleanNullableText(draft.note),
       receivedAt,
+      ...(yuan ? { currency: "CNY" as const, exchangeRate } : {}),
       lines
     }
   };
@@ -360,7 +431,8 @@ export function buildCreateReceiptPayload(draft: ReceiptFormDraft): { payload?: 
 export function buildEditReceiptPayload(
   rowVersion: string,
   draft: ReceiptFormDraft,
-  canReadCosts: boolean
+  canReadCosts: boolean,
+  savedCurrency: ReceiptCurrency = "VND"
 ): { payload?: EditReceiptRequest; errors?: ReceiptValidationErrors } {
   const errors: ReceiptValidationErrors = { lineFields: {} };
   const headerCheck = receiptHeaderSchema.safeParse({ supplierName: draft.supplierName.trim(), note: draft.note.trim() });
@@ -379,6 +451,13 @@ export function buildEditReceiptPayload(
   if (draft.lines.length > MAX_RECEIPT_LINES) {
     errors.lines = `Phiếu nhập tối đa ${MAX_RECEIPT_LINES} dòng biến thể.`;
   }
+  const yuan = draft.currency === "CNY";
+  const sameCurrency = yuan === (savedCurrency === "CNY");
+  let exchangeRate: number | undefined;
+  // Someone who may not read costs sees neither the rate nor the prices, and leaves them blank to keep them.
+  if (yuan && ((draft.exchangeRate ?? "").trim() !== "" || canReadCosts || !sameCurrency)) {
+    try { exchangeRate = parseRate(draft.exchangeRate ?? ""); } catch (e) { errors.exchangeRate = e instanceof Error ? e.message : "Tỷ giá không hợp lệ."; }
+  }
   const seen = new Set<string>();
   const lines: EditReceiptLineRequest[] = [];
   for (const line of draft.lines) {
@@ -391,6 +470,18 @@ export function buildEditReceiptPayload(
     let quantity: number | undefined;
     try { quantity = parsePositiveInt32(line.quantity, "Số lượng"); } catch (e) {
       errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], quantity: e instanceof Error ? e.message : "Số lượng không hợp lệ." };
+    }
+    if (yuan) {
+      let unitCostCny: number | undefined;
+      if ((line.unitCostCny ?? "").trim() !== "" || !line.isExisting || canReadCosts || !sameCurrency) {
+        try { unitCostCny = parseCny(line.unitCostCny ?? ""); } catch (e) {
+          errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], unitCostCny: e instanceof Error ? e.message : "Giá tệ không hợp lệ." };
+        }
+      }
+      if (quantity !== undefined && !errors.lineFields[line.variantId]) {
+        lines.push(unitCostCny === undefined ? { variantId: line.variantId, quantity } : { variantId: line.variantId, quantity, unitCostCny });
+      }
+      continue;
     }
     const costRaw = line.unitCostVnd.trim();
     let unitCostVnd: number | undefined;
@@ -410,16 +501,16 @@ export function buildEditReceiptPayload(
       } catch (e) {
         errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], unitCostVnd: e instanceof Error ? e.message : "Giá vốn không hợp lệ." };
       }
-    } else if (canReadCosts) {
-      // When user can read costs, clearing an existing line's cost is invalid.
+    } else if (canReadCosts || !sameCurrency) {
+      // A visible cost cannot be cleared, and a price saved in yuan does not answer for a đồng receipt.
       errors.lineFields[line.variantId] = { ...errors.lineFields[line.variantId], unitCostVnd: "Nhập giá vốn nguyên không âm (VND)." };
     }
-    // When !canReadCosts and line.isExisting and costRaw === "", omit unitCostVnd so server preserves existing cost.
+    // When !canReadCosts, the currency is unchanged, line.isExisting and costRaw === "", omit unitCostVnd so server preserves existing cost.
     if (quantity !== undefined && !errors.lineFields[line.variantId]) {
       lines.push(includeCost ? { variantId: line.variantId, quantity, unitCostVnd } : { variantId: line.variantId, quantity });
     }
   }
-  if (errors.supplierName || errors.receivedAt || errors.note || errors.lines || Object.keys(errors.lineFields).length > 0) {
+  if (errors.supplierName || errors.receivedAt || errors.note || errors.exchangeRate || errors.lines || Object.keys(errors.lineFields).length > 0) {
     return { errors };
   }
   return {
@@ -428,6 +519,8 @@ export function buildEditReceiptPayload(
       supplierName: cleanNullableText(draft.supplierName),
       note: cleanNullableText(draft.note),
       receivedAt,
+      ...(sameCurrency ? {} : { currency: yuan ? "CNY" as const : "VND" as const }),
+      ...(exchangeRate === undefined ? {} : { exchangeRate }),
       lines
     }
   };

@@ -19,7 +19,7 @@ public sealed class EfExpenseStore(AppDbContext db) : IExpenseStore
         int pageSize,
         CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await using var tx = await FinanceQueryPredicates.BeginReadOnlySnapshotAsync(db, ct);
 
         var query = db.Set<Expense>().AsNoTracking()
             .Where(e => e.IncurredOn >= period.FromDate && e.IncurredOn < period.ToDate);

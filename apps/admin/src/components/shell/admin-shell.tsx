@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
@@ -9,6 +10,8 @@ import { CommandSearch } from "../ui/command-search";
 import { resolveBreadcrumbs } from "./nav-config";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
+
+const ScanDialog = dynamic(() => import("./scan-dialog").then(module => module.ScanDialog), { ssr: false });
 
 const COMPACT_MEDIA_QUERY = "(max-width: 1023px)";
 
@@ -51,6 +54,7 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
   } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const mobileDrawerTriggerRef = useRef<HTMLButtonElement>(null);
 
   const collapsed =
@@ -148,6 +152,7 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
           onOpenMobileDrawer={() => setDrawerOpen(true)}
           mobileDrawerTriggerRef={mobileDrawerTriggerRef}
           onOpenCommandSearch={() => setCommandOpen(true)}
+          onOpenScan={() => setScanOpen(true)}
         />
 
         <main
@@ -169,6 +174,8 @@ export function AdminShell({ auth, path, navigating = false, children }: AdminSh
         onOpenChange={setCommandOpen}
         permissions={auth.user.permissions}
       />
+
+      {scanOpen && <ScanDialog permissions={auth.user.permissions} onClose={() => setScanOpen(false)} />}
     </div>
   );
 }

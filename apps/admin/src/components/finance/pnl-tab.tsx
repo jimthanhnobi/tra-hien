@@ -234,7 +234,7 @@ export function PnlTab({
           <CompletenessBanner completeness={pnl.completeness} />
 
           <div
-            className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+            className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6"
             aria-label="Chỉ số tổng hợp lãi lỗ"
           >
             <FinanceKpiCard

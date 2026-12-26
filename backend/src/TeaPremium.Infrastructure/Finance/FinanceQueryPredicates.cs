@@ -17,8 +17,17 @@ namespace TeaPremium.Infrastructure.Finance;
 /// </summary>
 public static class FinanceQueryPredicates
 {
+    /// <summary>
+    /// A read-only snapshot. Inside another repeatable-read transaction it joins that one, so a file made of several
+    /// reports reads them all at one instant; only the outer caller ends it.
+    /// </summary>
     public static async Task<IDbContextTransaction> BeginReadOnlySnapshotAsync(AppDbContext db, CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is { } outer && outer.GetDbTransaction().IsolationLevel == IsolationLevel.RepeatableRead)
+        {
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+            return new JoinedSnapshot(outer.TransactionId);
+        }
         var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         try
         {
@@ -30,6 +39,17 @@ public static class FinanceQueryPredicates
             await tx.DisposeAsync();
             throw;
         }
+    }
+
+    private sealed class JoinedSnapshot(Guid id) : IDbContextTransaction
+    {
+        public Guid TransactionId => id;
+        public void Commit() { }
+        public Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Rollback() => throw new NotSupportedException("Only the caller that opened the snapshot may roll it back.");
+        public Task RollbackAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException("Only the caller that opened the snapshot may roll it back.");
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     /// <summary>

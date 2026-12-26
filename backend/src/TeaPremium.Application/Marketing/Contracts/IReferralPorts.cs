@@ -38,5 +38,6 @@ public interface IReferralCheckoutPort
 /// </summary>
 public interface IReferralOrderRejectionPort
 {
-    Task RejectPendingReferralForOrderAsync(Guid orderId, string rejectReason, CancellationToken ct);
+    /// <summary>Returns whether a referral was still open and is now rejected.</summary>
+    Task<bool> RejectPendingReferralForOrderAsync(Guid orderId, string rejectReason, CancellationToken ct);
 }

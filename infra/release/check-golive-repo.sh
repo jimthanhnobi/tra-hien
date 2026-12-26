@@ -195,7 +195,7 @@ grep -Eq '^[[:space:]]*header @adminNotStatic Cache-Control "no-store"$' "$caddy
 pass '3/7 compose.prod.yml enforces safe-by-default indexable, .env.store, no DB/API ports, cap_drop + no-new-privileges.'
 
 # ---------------------------------------------------------------------------
-# 4. EF Core migrations (17) & PostgreSQL role/preflight SQL
+# 4. EF Core migrations (18) & PostgreSQL role/preflight SQL
 # ---------------------------------------------------------------------------
 mig_dir="$root/backend/src/TeaPremium.Infrastructure/Persistence/Migrations"
 [ -d "$mig_dir" ] || fail 'Missing Migrations directory.'
@@ -204,6 +204,7 @@ require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/20261
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612081000_P5_07_ProductReviews.cs'
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612241159_StockCostAndLoss.cs'
 require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612241300_P1_05_NamedProductSku.cs'
+require_file 'backend/src/TeaPremium.Infrastructure/Persistence/Migrations/202612250421_P1_09_CnyPurchasePrices.cs'
 
 mig_count=0
 for f in "$mig_dir"/*.cs; do
@@ -214,7 +215,7 @@ for f in "$mig_dir"/*.cs; do
         *) mig_count=$((mig_count + 1)) ;;
     esac
 done
-[ "$mig_count" -eq 17 ] || fail "Expected 17 EF Core migrations, found $mig_count."
+[ "$mig_count" -eq 18 ] || fail "Expected 18 EF Core migrations, found $mig_count."
 
 for sql in \
     infra/postgres/init-roles.sql \
@@ -224,7 +225,7 @@ for sql in \
 do
     require_file "$sql"
 done
-pass '4/7 17 EF Core migrations (through NamedProductSku) and PostgreSQL role/preflight scripts verified.'
+pass '4/7 18 EF Core migrations (through CnyPurchasePrices) and PostgreSQL role/preflight scripts verified.'
 
 # ---------------------------------------------------------------------------
 # 5. Operational release scripts & POSIX sh -n syntax checks

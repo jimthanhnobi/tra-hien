@@ -63,6 +63,29 @@ VALUES ('{Guid.CreateVersion7()}','{variantId}',400000,now() - interval '2 days'
         Assert.Equal(1_200_000L, edited.SubtotalVnd);
     }
 
+    // BR-ORD-08: extra units take the agreed price unless the same edit gives the whole line another one.
+    [Fact]
+    public async Task OwnerCanSetANewLinePriceInTheEditThatRaisesTheQuantity()
+    {
+        await using var h = await P009Harness.CreateAsync(fixture);
+        await SeedAdminLocationsAsync(h);
+        await h.LoginAsync();
+        var customerId = await CreateHttpCustomerAsync(h, "Khách Mua Thêm", "0904777005");
+        var variantId = await SeedVariantOnlyAsync(h, isUniquePiece: false, onHand: 20, priceVnd: 400_000L, avgCostVnd: 200_000L, suffix: "more1");
+        var order = await CreateWebBankOrderAsync(h, customerId, variantId, quantity: 1);
+        await h.ExecuteAsync($"UPDATE catalog.variants SET price_vnd = 500000 WHERE id = '{variantId}';");
+
+        var edited = await PatchAsync(h, order.Id, new
+        {
+            lines = new[] { new { variantId, quantity = 10, unitPriceVnd = 490_000L, priceOverrideReason = "Mua thêm sau khuyến mãi" } }
+        });
+
+        var line = Assert.Single(edited.Lines);
+        Assert.Equal((10, 490_000L, OrderPriceSource.Override), (line.Quantity, line.UnitPriceVnd, line.PriceSource));
+        Assert.Equal(4_900_000L, edited.SubtotalVnd);
+        Assert.Equal(10, await ScalarAsync<int>(h, $"SELECT reserved FROM inventory.stock_levels WHERE variant_id = '{variantId}'"));
+    }
+
     [Fact]
     public async Task SalesCanEditAroundAnOwnerApprovedSpecialPriceButCannotLowerItAndRemovingItRestoresCurrentPrice()
     {

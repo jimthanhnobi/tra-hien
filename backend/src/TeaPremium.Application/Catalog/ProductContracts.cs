@@ -93,6 +93,16 @@ public sealed record ProductMutation(Guid? Id, string Operation, Guid? ChildId, 
 public sealed record GetProduct(Guid Id) : IQuery<ProductData>;
 public sealed record ListProducts(int Page, int PageSize, string? Q, string? Status, Guid? Type,
     Guid? Category, Guid? Material, Guid? Artisan, string? Stock, ProductActor Actor) : IQuery<CatalogPage<ProductData>>;
+/// <summary>The first products of a filtered list, only what is needed to select them (FR-CAT-13).</summary>
+public sealed record SelectProducts(ListProducts List) : IQuery<ProductSelection>
+{
+    public const int Max = 500;
+}
+/// <param name="Codes">The variants for sale; when there is none, every variant.</param>
+public sealed record SelectedProduct(Guid Id, string Name, IReadOnlyList<SelectedVariant> Codes);
+public sealed record SelectedVariant(string Sku, string? Name);
+/// <param name="TotalItems">How many products fit the filters, also those past the first 500.</param>
+public sealed record ProductSelection(IReadOnlyList<SelectedProduct> Items, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int TotalItems);
 public interface IProductStore
 {
     Task LockAsync(bool routingWrite, CancellationToken ct);
@@ -108,6 +118,7 @@ public interface IProductStore
     Task<string?> ArchiveTargetAsync(ProductData p, CancellationToken ct);
     Task SaveAsync(ProductData p, bool create, ProductActor actor, string? noindexReason, CancellationToken ct, IReadOnlySet<string>? reservedSkus = null);
     Task<CatalogPage<ProductData>> ListAsync(ListProducts query, CancellationToken ct);
+    Task<ProductSelection> SelectAsync(ListProducts query, int max, CancellationToken ct);
 }
 public sealed class ProductMutationValidator : AbstractValidator<ProductMutation>
 {
@@ -122,6 +133,10 @@ public sealed class ProductMutationValidator : AbstractValidator<ProductMutation
         JsonValueKind.Array => value.EnumerateArray().All(UniqueKeys),
         _ => true
     };
+}
+public sealed class SelectProductsValidator : AbstractValidator<SelectProducts>
+{
+    public SelectProductsValidator() => RuleFor(x => x.List).SetValidator(new ListProductsValidator());
 }
 public sealed class ListProductsValidator : AbstractValidator<ListProducts>
 {

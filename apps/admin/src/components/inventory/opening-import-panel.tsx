@@ -229,6 +229,16 @@ export function OpeningImportPanel() {
             <code className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--fg)]">
               unit_cost_vnd
             </code>
+            <span className="font-medium text-[var(--muted)]">Nhập bằng tệ thì thêm:</span>
+            <code className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--fg)]">
+              unit_cost_cny
+            </code>
+            <code className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--fg)]">
+              exchange_rate
+            </code>
+            <span className="text-[var(--muted)]">
+              (giá tệ và tỷ giá, số lẻ dùng dấu chấm; khi đó để trống unit_cost_vnd, máy tự nhân)
+            </span>
             <span aria-hidden="true" className="text-[var(--faint)]">
               ·
             </span>

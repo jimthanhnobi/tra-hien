@@ -258,7 +258,7 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 
 | Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
 |---|---|---|---|---|
-| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `OWNER_APPROVED` (25/12/2026): chọn A, không làm nút xuất Excel |
+| `GAP-ADMIN-EXPORT-01` | `MISSING_CONTRACT` | Màn Sản phẩm từng có nút "Xuất file" luôn mờ và ô tích chọn dòng không kèm thao tác nào, trái luật 7 của `ADMIN_UI_FOUNDATION.md`. `05-api.md:137–143` không có đường xuất danh sách sản phẩm hay thao tác hàng loạt. | A (đang dùng): bỏ cả hai cho tới khi có chức năng thật. B: bổ sung spec cho việc xuất danh sách sản phẩm ra Excel rồi đưa nút trở lại. | `SUPERSEDED` (25/12/2026): trước đó Owner chọn A, không làm nút xuất Excel. Cùng ngày Owner yêu cầu trực tiếp chọn nhiều sản phẩm và xuất file, nên làm theo B: `FR-CAT-13`, `BR-CAT-17` |
 
 ## Ngân sách JS của trang giao dịch (`25/12/2026`)
 
@@ -267,6 +267,56 @@ Owner đã phê duyệt định danh variant, import lại create-only, ô trố
 | Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
 |---|---|---|---|---|
 | `GAP-JS-BUDGET-01` | `CONFIRMED_CONFLICT` | `09-seo.md:199` (`BR-SEO-86`) đòi JS tải lần đầu của mỗi trang storefront ≤ 150 KB (gzip). Bài kiểm Lighthouse chỉ đo bốn trang của `BR-SEO-85` (trang chủ, danh mục, sản phẩm, bài viết), cả bốn đều đạt. Đo trên bản build `25/12/2026` với dữ liệu giả, sau khi thư viện tạo mã QR chỉ tải lúc hiện mã: xác nhận đơn 152,1 KB (trước 161,3), đăng nhập 156,0, tra đơn 159,2 (trước 167,5), giỏ 162,9, thanh toán 164,6, tài khoản 166,4 (trước 175,4). Riêng trang chủ, gần như chỉ có khung chung, đã 147,2 KB, nên trang có biểu mẫu khó xuống dưới 150. Các trang này không cho Google index. | A (code đang ở mức này): giữ 150 KB cho trang nội dung công khai, đặt trần riêng 170 KB cho giỏ, thanh toán, xác nhận đơn, tra đơn và tài khoản, rồi thêm các trang đó vào bài kiểm. B: giữ 150 KB cho mọi trang; phải làm một đợt riêng để giảm khung chung và tách nhỏ các trang này. Đề xuất A. | `OWNER_APPROVED` (25/12/2026): chọn A, trần riêng 170 KB. Đã sửa `BR-SEO-86` và thêm các trang vào bài đo |
+
+## Giá nhập bằng tệ và báo cáo kho (`25/12/2026`)
+
+> Owner yêu cầu trực tiếp ngày `25/12/2026`, spec đã bổ sung `FR-INV-09`, `FR-INV-10`, `BR-INV-15`, `BR-INV-16`. Các dòng `PROPOSED` là chỗ Owner chưa nói, code đang theo phương án A.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-INV-CNY-FEE-01` | `MISSING_CONTRACT` | Hàng Trung Quốc còn phí vận chuyển và thuế, `BR-INV-05` không nói có cộng vào giá vốn hay không. | A (đang dùng): giá vốn chỉ là giá tệ × tỷ giá, không có ô phí. B: thêm ô phí rồi chia vào từng dòng. | `OWNER_APPROVED` (25/12/2026): chọn A, "Chưa cần cộng phí. Giữ đúng công thức giá tệ nhân tỷ giá, không thêm ô phí". Đã ghi vào `BR-INV-15` |
+| `GAP-INV-CNY-RATE-01` | `MISSING_CONTRACT` | Owner cho tự gõ tỷ giá, chưa nói giới hạn. | A (đang dùng): chỉ nhận từ 1.000 đến 10.000 đồng, tối đa 2 số lẻ; lệch từ 5% so với phiếu tệ trước thì cảnh báo, vẫn lưu được. B: giới hạn hoặc mức cảnh báo khác. | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-INV-15` |
+| `GAP-INV-CNY-ROUND-01` | `MISSING_CONTRACT` | Owner cho công thức giá tệ × tỷ giá, chưa nói làm tròn. | A (đang dùng): làm tròn giá của mỗi cái đến 1 đồng, nửa đồng thì lên; thành tiền = số lượng × giá đã làm tròn, nên tổng phiếu có thể lệch vài đồng so với tổng tệ × tỷ giá. B: làm tròn đến 1.000 đồng. | `PROPOSED` |
+| `GAP-INV-REPORT-COLUMN-01` | `MISSING_CONTRACT` | Owner không nêu hàng gửi đổi thuộc cột nào. | A (đang dùng): nằm trong "Bán", phần tổng ghi riêng số này. B: tách thành cột riêng. | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-INV-16` |
+| `GAP-INV-REPORT-OPENING-01` | `MISSING_CONTRACT` | Owner không nêu tồn đầu kỳ nhập từ tệp thuộc cột nào. | A (đang dùng): nằm trong "Nhập", phần tổng ghi riêng số này. B: tách thành cột riêng. | `PROPOSED` |
+| `GAP-INV-REPORT-CATEGORY-01` | `MISSING_CONTRACT` | Lọc báo cáo theo danh mục cha: có tính hàng ở danh mục con không. | A (đang dùng): có, giống danh sách sản phẩm quản trị; bảng Theo danh mục vẫn tính mỗi sản phẩm một lần vào danh mục chính. B: chỉ hàng nằm thẳng trong danh mục. | `PROPOSED` |
+| `GAP-INV-REPORT-RIGHTS-01` | `MISSING_CONTRACT` | `05-api.md` §4.3 chỉ cho người có `inventory.write` xem số lượng. Báo cáo kho và lịch sử giá nhập có số lượng nhưng chỉ cần `inventory.read` + `costs.read`. | A (đang dùng): đủ hai quyền này thì xem được; hiện chỉ chủ shop có `costs.read`. B: đòi thêm `inventory.write`. | `PROPOSED` |
+| `GAP-INV-COST-LIMIT-01` | `MISSING_CONTRACT` | Giá vốn VND không có mức trần, gõ thừa số không có thể làm báo cáo tràn số. | A (đang dùng): tối đa 99.999.999.900 đồng mỗi cái, bằng giá tệ cao nhất nhân tỷ giá cao nhất. B: trần thấp hơn. | `PROPOSED` |
+| `GAP-INV-REPORT-PRICE-01` | `MISSING_CONTRACT` | Giá bán cũ không được lưu theo ngày. | A (đang dùng): báo cáo mọi kỳ dùng giá niêm yết hiện tại, chưa trừ khuyến mãi, có ghi rõ. B: lưu lịch sử giá bán từ nay về sau rồi dùng cho kỳ mới. | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-INV-16` |
+| `GAP-INV-REPORT-LOSS-01` | `MISSING_CONTRACT` | Sổ kho có loại vỡ/hỏng nhưng không có loại "mất". | A (đang dùng): hàng mất được ghi bằng điều chỉnh giảm nên nằm trong "Lệch thiếu". B: thêm loại biến động "mất". | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-INV-16` |
+| `GAP-FIN-EXPORT-01` | `MISSING_CONTRACT` | Nội dung chi phí (`BR-FIN-09`) là chữ tự gõ, có thể chứa thông tin cá nhân. | A (đang dùng): đưa vào file đúng như đã gõ, không ghi log; đừng ghi tên hay số điện thoại khách ở đó. B: bỏ cột nội dung. | `OWNER_APPROVED` (25/12/2026): chọn A, "Đúng ý rồi". Đã ghi vào `BR-FIN-09` |
+| `GAP-FIN-SLOW-01` | `MISSING_CONTRACT` | Owner chưa nói mốc ngày của sheet Hàng tồn lâu. | A (đang dùng): luôn 90 ngày dù màn hình đang chọn mốc khác. B: theo mốc đang chọn. | `PROPOSED` |
+
+## Tem QR sản phẩm và đối chiếu danh sách (`25/12/2026`)
+
+> Owner yêu cầu trực tiếp ngày `25/12/2026`, spec đã bổ sung `FR-CAT-12`, `FR-INV-11`, `BR-CAT-16`, `BR-INV-17`. Các dòng dưới là chỗ Owner chưa nói, code đang theo phương án A.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-QR-PRICE-01` | `MISSING_CONTRACT` | Owner chưa nói tem in giá nào. | A (đang dùng): giá niêm yết, chưa trừ khuyến mãi, tắt được khi in. B: giá đang bán lúc in; hết khuyến mãi thì tem sai giá. | `PROPOSED` |
+| `GAP-QR-DOMAIN-01` | `DESIGN_RISK` | Tem mang tên miền cửa hàng. Đổi tên miền thì tem đã dán của khách chỉ chạy nếu tên miền cũ còn chuyển hướng. | A (đang dùng): Admin đọc tem theo mã biến thể, không so tên miền, mã không có trong shop thì báo không tìm thấy; khi đổi tên miền phải giữ chuyển hướng của tên miền cũ. B: chỉ nhận đúng tên miền đang dùng. | `PROPOSED` |
+| `GAP-QR-DRAFT-01` | `MISSING_CONTRACT` | Owner chưa nói có in tem cho hàng nháp không. | A (đang dùng): in được, có nhắc khách quét chưa xem được tới khi đăng bán. B: chỉ in cho hàng đang bán. | `PROPOSED` |
+| `GAP-QR-LIMIT-01` | `MISSING_CONTRACT` | Owner chưa nói một lần in bao nhiêu tem. | A (đang dùng): tối đa 500 sản phẩm và 2.000 tem mỗi lần, mỗi biến thể tối đa 100 tem khi dùng số chung. B: mức khác. | `PROPOSED` |
+| `GAP-QR-SIZE-01` | `MISSING_CONTRACT` | Owner chưa chốt cỡ tem, loại giấy và số mã trên tờ danh sách. | A (đang dùng): tem 50 × 30, 70 × 40, 100 × 60 mm; cuộn tem hoặc A4 có đường cắt; danh sách A4 16 mã mỗi tờ. B: cỡ, giấy hoặc số mã khác theo máy in của shop. | `PROPOSED` |
+| `GAP-INV-SCAN-PRICE-01` | `MISSING_CONTRACT` | Owner chưa nói dán giá cho món đã có giá trong phiếu nhập thì sao. | A (đang dùng): cộng số lượng, giữ giá cũ, báo số món bị giữ. B: thay bằng giá mới dán. | `PROPOSED` |
+| `GAP-INV-SCAN-COUNT-01` | `DESIGN_RISK` | "Mỗi lần quét cộng 1" cộng vào số đếm đã lưu; tồn hệ thống được chụp lại ở lần lưu cuối của món (`BR-INV-10`). Bán hàng xen giữa lúc quét cùng một món có thể làm lệch 1 cái. | A (đang dùng): lưu ngay từng lần để không mất số khi tắt máy. B: đếm tạm trên máy, bấm lưu một lần khi xong; tắt máy giữa chừng thì mất. | `PROPOSED` |
+| `GAP-INV-SCAN-DEVICE-01` | `DESIGN_RISK` | Lưu số đếm mà mất phản hồi thì Admin đọc lại phiên và nhận ra số của mình theo tài khoản, món và số đếm. API không có mã riêng cho từng lần đếm, nên hai máy hoặc hai thẻ dùng chung tài khoản, cùng đếm một món ra cùng số thì không phân biệt được: có thể thiếu một lần cộng. | A (đang dùng): báo rõ món nào đã được ghi là bao nhiêu và nhắc đếm lại nếu có máy khác dùng chung tài khoản. B (dứt điểm): mỗi lần đếm gửi kèm một mã riêng, máy chủ lưu và trả lại mã đó; cần sửa API và cơ sở dữ liệu. | `PROPOSED` |
+| `GAP-INV-SCAN-AUTOSAVE-01` | `MISSING_CONTRACT` | Owner chưa nói quét món kế tiếp khi đã gõ số nhưng chưa bấm lưu thì sao. | A (đang dùng): lưu số vừa gõ rồi mới mở món kế tiếp. B: hỏi lại mỗi lần. | `PROPOSED` |
+| `GAP-INV-SCAN-BULKADJ-01` | `MISSING_CONTRACT` | Owner muốn làm nhanh nhiều món; điều chỉnh bắt buộc có lý do (`BR-INV-08`). | A (đang dùng): dán nhiều món vào danh sách chờ, ghi từng món với lý do riêng. B: một lý do chung cho cả danh sách, cần API ghi hàng loạt trong một giao dịch. | `PROPOSED` |
+| `GAP-QR-EXPORT-IMAGE-01` | `MISSING_CONTRACT` | Owner muốn file xuất có mã QR để in. Phần ghi xlsx hiện có chỉ ghi chữ và số; máy chủ không có thư viện vẽ QR. | A (đang dùng): Excel có địa chỉ QR, còn hình QR nằm ở danh sách A4 để in hoặc lưu PDF. B: thêm phần vẽ QR và chèn ảnh vào Excel trên máy chủ. | `PROPOSED` |
+| `GAP-QR-EXPORT-STATUS-01` | `MISSING_CONTRACT` | Owner chưa nói Excel có gồm hàng chưa bán, ngừng bán không. | A (đang dùng): xuất đúng những gì đã tích, có cột trạng thái, gồm cả biến thể ngừng bán. B: chỉ hàng đang bán. | `PROPOSED` |
+| `GAP-QR-LIMIT-CODE-01` (`qr-chu-2`) | `MISSING_CONTRACT` | `POST admin/products/labels` trả `422 label_limit_exceeded` khi các sản phẩm đã chọn có hơn 2.000 biến thể đang bán (`VariantCodeEndpoints.cs`). Bảng mã 422 và dòng endpoint ở `05-api.md` (dòng 28 và 141) chưa ghi mã này, chỉ ghi giới hạn 500 mã. | A (đang dùng): giữ mã lỗi, bổ sung vào hai chỗ đó của `05-api.md` khi Owner đồng ý sửa spec. B: đổi sang `400` như giới hạn 500 mã. Đề xuất A. | `PROPOSED` |
+
+## Sửa đơn, mã giới thiệu và tài khoản chưa xác minh (`26/12/2026`)
+
+> Owner đã quyết định ngày `26/12/2026`: giữ các chặn của tài khoản chưa xác minh SĐT (`BR-IAM-04`, `BR-MKT-07`), giữ màn "Thông báo đã gửi", từ chối thưởng khi sửa đơn xuống dưới mức tối thiểu (`BR-MKT-05/07`), giữ giá đã chốt khi tăng số lượng (`BR-ORD-08`). Các dòng dưới chưa hỏi Owner.
+
+| Mã | Phân loại | Bằng chứng | Phương án | Trạng thái |
+|---|---|---|---|---|
+| `GAP-CONSENT-WITHDRAW-01` | `EXTERNAL_VERIFICATION` | Tài khoản chưa xác minh SĐT, liên kết hồ sơ có từ trước, không tự rút được đồng ý nhận tin ở `account/consents`. Khách vẫn phải có đường rút dễ như lúc đồng ý hay không là câu hỏi pháp lý. | A (đang dùng): khách liên hệ shop; nhân viên ghi `revoked` hoặc `do_not_contact` (`BR-CRM-09`), hoặc xác minh số rồi khách tự rút. B: cho rút mà không cần xác minh, chỉ được tắt, không cho xem đang bật gì. Cần người có chuyên môn pháp lý xem trước khi chạy chiến dịch. | `PROPOSED` |
+| `GAP-INV-ADJUST-IDEM-01` | `MISSING_CONTRACT` | `05-api.md` §4.3 không ghi `Idempotency-Key` cho `POST admin/inventory/adjustments`. Code nhận header này nhưng không bắt buộc; `BR-INV-17` chỉ nhắc khi điều chỉnh nhiều món. | A (đang dùng): tùy chọn; có khóa thì gửi lại không ghi hai lần, không có khóa thì không được bảo vệ. B: bắt buộc như các endpoint **[idem]**, phải sửa mọi nơi đang gọi. | `PROPOSED` |
+| `GAP-MKT-MANUAL-DISCOUNT-01` | `MISSING_CONTRACT` | Nhân viên thay giảm giá giới thiệu bằng giảm giá tay (hoặc bỏ giảm giá) mà tiền hàng vẫn từ mức tối thiểu trở lên: spec chưa nói người giới thiệu còn được thưởng không. | A (đang dùng): vẫn được xét thưởng, vì đơn vẫn đủ mức. B: từ chối luôn khi khách không còn giảm giá theo mã. | `PROPOSED` |
+| `GAP-MKT-MIN-SNAPSHOT-01` | `MISSING_CONTRACT` | Đơn không lưu mức tối thiểu lúc khách đặt. `AdminOrderUseCases.cs` so với số nhỏ hơn giữa mức hiện tại trong Cài đặt và tiền hàng trước lần sửa. Hai ca lệch: (1) shop nâng mức sau khi khách đặt, đơn cũ bị giảm một chút tiền hàng là mất giảm giá và thưởng dù vẫn đủ mức lúc đặt; (2) sau khi shop nâng mức, nhân viên sửa nhầm cho đơn tăng lên rồi sửa về như cũ thì lần sửa về bị tính là tụt dưới mức. | A (đang dùng): giữ cách so này. B: lưu mức tối thiểu vào đơn lúc khách đặt rồi luôn so với mức đó; hết cả hai ca, cần thêm cột và migration. | `PROPOSED` |
 
 ## Việc còn lại sau lượt soát độc lập PR #114 (`26/12/2026`)
 

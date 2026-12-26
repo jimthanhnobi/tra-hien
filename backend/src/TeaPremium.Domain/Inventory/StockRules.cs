@@ -6,7 +6,7 @@ public readonly record struct StockBalance(int OnHand, int Reserved, long? AvgCo
 }
 
 public sealed record StockChange(string Type, int Quantity, long? UnitCostVnd, string? RefType,
-    Guid? RefId, string? Reason, string ActorType, Guid? ActorId);
+    Guid? RefId, string? Reason, string ActorType, Guid? ActorId, CnyPrice? Cny = null);
 
 public static class StockRules
 {
@@ -21,6 +21,7 @@ public static class StockRules
         after = before;
         if (!Valid(before) || change.UnitCostVnd < 0 || !ValidDirection(change.Type, change.Quantity)
             || change.Type is ("opening" or "receipt") && change.UnitCostVnd is null
+            || change.Cny is { } cny && (change.Type is not ("opening" or "receipt") || cny.UnitCostVnd != change.UnitCostVnd)
             || change.Type is ("adjustment" or "damage") && (change.Reason?.Trim().Length ?? 0) < 3
             || change.Reason?.Contains('\0') == true
             || change.RefType is not (null or "receipt" or "order" or "return" or "adjustment" or "stocktake" or "import")

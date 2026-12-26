@@ -84,6 +84,11 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
                 detailed ? x.Level == null ? 0 : x.Level.Reserved : null,
                 detailed ? x.Available : null, detailed ? x.Low : null,
                 costs && x.Level != null ? x.Level.AvgCostVnd : null)).ToArrayAsync(ct);
+        if (costs && items.Length != 0)
+        {
+            var last = await LastPurchasesAsync(items.Select(x => x.VariantId).ToArray(), ct);
+            items = items.Select(x => x with { LastPurchase = last.GetValueOrDefault(x.VariantId) }).ToArray();
+        }
         return new(items, query.Page, query.PageSize, total);
     }
 
@@ -109,6 +114,51 @@ public sealed class EfInventoryQueries(AppDbContext db, IClock clock) : IInvento
                         .Select(c => (long?)c.NewUnitCostVnd).FirstOrDefault()
                     : null, label.Sku, label.ProductName, label.VariantName)).ToArrayAsync(ct);
         return new(items, query.Page, query.PageSize, total);
+    }
+
+    // One read for the whole page of the stock list.
+    private async Task<Dictionary<Guid, PurchasePrice>> LastPurchasesAsync(Guid[] variants, CancellationToken ct)
+    {
+        var rows = await db.Set<Variant>().AsNoTracking().Where(x => variants.Contains(x.Id))
+            .Select(x => new
+            {
+                x.Id,
+                Last = db.Set<StockMovement>()
+                    .Where(m => m.VariantId == x.Id && (m.MovementType == "receipt" || m.MovementType == "opening") && m.UnitCostVnd != null)
+                    .OrderByDescending(m => m.OccurredAt).ThenByDescending(m => m.Id)
+                    .Select(m => new
+                    {
+                        m.OccurredAt,
+                        m.UnitCostVnd,
+                        m.UnitCostCny,
+                        m.ExchangeRate,
+                        Corrected = db.Set<CostCorrection>().Where(c => c.MovementId == m.Id).OrderByDescending(c => c.OccurredAt).ThenByDescending(c => c.Id)
+                            .Select(c => new { c.NewUnitCostVnd, c.NewUnitCostCny, c.NewExchangeRate }).FirstOrDefault()
+                    }).FirstOrDefault()
+            }).ToArrayAsync(ct);
+        return rows.Where(x => x.Last != null).ToDictionary(x => x.Id, x => x.Last!.Corrected is { } fix
+            ? new PurchasePrice(x.Last.OccurredAt, fix.NewUnitCostVnd, fix.NewUnitCostCny, fix.NewExchangeRate)
+            : new PurchasePrice(x.Last.OccurredAt, x.Last.UnitCostVnd!.Value, x.Last.UnitCostCny, x.Last.ExchangeRate));
+    }
+
+    public async Task<CatalogPage<PurchaseHistoryItem>?> PurchasesAsync(Guid variantId, int page, int pageSize, CancellationToken ct)
+    {
+        if (!await db.Set<Variant>().AnyAsync(x => x.Id == variantId, ct)) return null;
+        var rows = db.Set<StockMovement>().AsNoTracking()
+            .Where(x => x.VariantId == variantId && (x.MovementType == "receipt" || x.MovementType == "opening"));
+        var total = await rows.LongCountAsync(ct);
+        var items = await rows.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(x => new
+            {
+                Row = x,
+                Receipt = db.Set<Receipt>().Where(r => x.RefType == "receipt" && r.Id == x.RefId)
+                    .Select(r => new { r.Id, r.Code, r.SupplierName }).FirstOrDefault(),
+                Corrected = db.Set<CostCorrection>().Where(c => c.MovementId == x.Id).OrderByDescending(c => c.OccurredAt).ThenByDescending(c => c.Id)
+                    .Select(c => new { c.NewUnitCostVnd, c.NewUnitCostCny, c.NewExchangeRate }).FirstOrDefault()
+            }).ToArrayAsync(ct);
+        return new(items.Select(x => new PurchaseHistoryItem(x.Row.Id, x.Row.MovementType, x.Row.OccurredAt, x.Receipt?.Id, x.Receipt?.Code,
+            x.Receipt?.SupplierName, x.Row.Quantity, x.Row.UnitCostVnd, x.Row.UnitCostCny, x.Row.ExchangeRate,
+            x.Corrected?.NewUnitCostVnd, x.Corrected?.NewUnitCostCny, x.Corrected?.NewExchangeRate)).ToArray(), page, pageSize, total);
     }
 
     public async Task<InventoryAlertsView> AlertsAsync(GetInventoryAlerts query, CancellationToken ct)

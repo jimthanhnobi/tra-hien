@@ -18,6 +18,7 @@ public static class FinanceRegistration
         services.AddScoped<ISlowStockReportQuery, EfSlowStockReportQuery>();
         services.AddScoped<ICustomerReportQuery, EfCustomerReportQuery>();
         services.AddScoped<IRevenueExportQuery, EfRevenueExportQuery>();
+        services.AddScoped<IFinanceExportQuery, EfFinanceExportQuery>();
         return services;
     }
 }

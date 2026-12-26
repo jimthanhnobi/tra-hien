@@ -30,7 +30,7 @@
 | Kiến thức | `/kien-thuc`, `/kien-thuc/{slug}`, `/kien-thuc/chuyen-muc/{slug}` | |
 | Tác giả bài viết | `/tac-gia/{slug}` | E-E-A-T |
 | Trang tĩnh | `/trang/{slug}` (`gioi-thieu`, `chinh-sach-doi-tra`...) | |
-| Không index | `/tim-kiem`, `/gio-hang`, `/thanh-toan`, `/tai-khoan/*`, `/tra-cuu-don`, `/r/{code}` | |
+| Không index | `/tim-kiem`, `/gio-hang`, `/thanh-toan`, `/tai-khoan/*`, `/tra-cuu-don`, `/r/{code}`, `/q/{code}` | |
 
 - **BR-SEO-01** URL chữ thường, không dấu, nối bằng `-`, không có ID/ngày; không có dấu `/` cuối (có → 308 về bản không có). Chữ hoa trong path → 308 về chữ thường.
 - **BR-SEO-02** Tham số theo dõi (`utm_*`, `gclid`, `fbclid`, `zarsrc`...) không làm đổi canonical. Tham số lạ không được whitelist → canonical bỏ tham số.
@@ -51,7 +51,7 @@
 | Chủ đề chưa đủ điều kiện | noindex,follow | — | Không |
 | Chất liệu / nghệ nhân / tác giả / bài viết / trang tĩnh `published` | index,follow | chính nó | Có |
 | Tìm kiếm | noindex,follow | — | Không |
-| Giỏ, thanh toán, tài khoản, tra đơn, `/r/*` | noindex,nofollow + robots.txt Disallow | — | Không |
+| Giỏ, thanh toán, tài khoản, tra đơn, `/r/*`, `/q/*` | noindex,nofollow + robots.txt Disallow | — | Không |
 | Bất kỳ trang nào khi `SITE_INDEXABLE=false` | noindex,nofollow + robots.txt `Disallow: /` | — | Rỗng |
 
 Mọi trang `index,follow` trong ma trận kèm `max-image-preview:large` để Google được hiện ảnh lớn (owner-approved 23/12/2026); trang noindex không kèm.
@@ -66,6 +66,7 @@ Mọi trang `index,follow` trong ma trận kèm `max-image-preview:large` để 
   Disallow: /tai-khoan
   Disallow: /tra-cuu-don
   Disallow: /r/
+  Disallow: /q/
   Disallow: /api/
   Sitemap: https://shop.<domain>/sitemap.xml
   ```

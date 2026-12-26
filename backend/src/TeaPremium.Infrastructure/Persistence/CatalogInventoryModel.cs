@@ -456,6 +456,7 @@ internal static class CatalogInventoryModel
                 t.HasCheckConstraint("ck_stock_movements_ref_type", "ref_type IN ('receipt','order','return','adjustment','stocktake','import')");
                 t.HasCheckConstraint("ck_stock_movements_actor_type", "actor_type IN ('staff','system')");
                 t.HasCheckConstraint("ck_mv_direction", "(movement_type IN ('opening','receipt','return_restock') AND quantity > 0) OR\n    (movement_type IN ('sale','damage','replacement_out') AND quantity < 0) OR\n    (movement_type IN ('adjustment','stocktake'))");
+                t.HasCheckConstraint("ck_mv_cny", "num_nonnulls(unit_cost_cny, exchange_rate) = 0 OR\n    (num_nonnulls(unit_cost_cny, exchange_rate, unit_cost_vnd) = 3 AND movement_type IN ('receipt','opening') AND unit_cost_cny >= 0\n     AND exchange_rate BETWEEN 1000 AND 10000 AND unit_cost_vnd = round(unit_cost_cny * exchange_rate))");
                 t.HasCheckConstraint("ck_mv_reason", "movement_type NOT IN ('adjustment','damage') OR length(trim(coalesce(reason,''))) >= 3");
             });
             b.HasKey(x => x.Id).HasName("pk_stock_movements");
@@ -464,6 +465,8 @@ internal static class CatalogInventoryModel
             b.Property(x => x.MovementType).HasColumnName("movement_type").HasColumnType("text").IsRequired();
             b.Property(x => x.Quantity).HasColumnName("quantity").HasColumnType("integer").IsRequired();
             b.Property(x => x.UnitCostVnd).HasColumnName("unit_cost_vnd").HasColumnType("bigint").IsRequired(false);
+            b.Property(x => x.UnitCostCny).HasColumnName("unit_cost_cny").HasColumnType("numeric(12,2)").IsRequired(false);
+            b.Property(x => x.ExchangeRate).HasColumnName("exchange_rate").HasColumnType("numeric(7,2)").IsRequired(false);
             b.Property(x => x.OnHandAfter).HasColumnName("on_hand_after").HasColumnType("integer").IsRequired();
             b.Property(x => x.RefType).HasColumnName("ref_type").HasColumnType("text").IsRequired(false);
             b.Property(x => x.RefId).HasColumnName("ref_id").HasColumnType("uuid").IsRequired(false);
@@ -485,6 +488,7 @@ internal static class CatalogInventoryModel
                 t.HasCheckConstraint("ck_cost_corrections_avg_cost_before_vnd", "avg_cost_before_vnd IS NULL OR avg_cost_before_vnd >= 0");
                 t.HasCheckConstraint("ck_cost_corrections_avg_cost_after_vnd", "avg_cost_after_vnd >= 0");
                 t.HasCheckConstraint("ck_cost_corrections_on_hand", "on_hand >= 0");
+                t.HasCheckConstraint("ck_cost_corrections_cny", "num_nonnulls(new_unit_cost_cny, new_exchange_rate) = 0 OR\n    (num_nonnulls(new_unit_cost_cny, new_exchange_rate) = 2 AND new_unit_cost_cny >= 0\n     AND new_exchange_rate BETWEEN 1000 AND 10000 AND new_unit_cost_vnd = round(new_unit_cost_cny * new_exchange_rate))");
                 t.HasCheckConstraint("ck_cost_corrections_reason", "length(trim(reason)) >= 3");
             });
             b.HasKey(x => x.Id).HasName("pk_cost_corrections");
@@ -493,6 +497,8 @@ internal static class CatalogInventoryModel
             b.Property(x => x.MovementId).HasColumnName("movement_id").HasColumnType("uuid").IsRequired();
             b.Property(x => x.OldUnitCostVnd).HasColumnName("old_unit_cost_vnd").HasColumnType("bigint").IsRequired();
             b.Property(x => x.NewUnitCostVnd).HasColumnName("new_unit_cost_vnd").HasColumnType("bigint").IsRequired();
+            b.Property(x => x.NewUnitCostCny).HasColumnName("new_unit_cost_cny").HasColumnType("numeric(12,2)").IsRequired(false);
+            b.Property(x => x.NewExchangeRate).HasColumnName("new_exchange_rate").HasColumnType("numeric(7,2)").IsRequired(false);
             b.Property(x => x.AvgCostBeforeVnd).HasColumnName("avg_cost_before_vnd").HasColumnType("bigint").IsRequired(false);
             b.Property(x => x.AvgCostAfterVnd).HasColumnName("avg_cost_after_vnd").HasColumnType("bigint").IsRequired();
             b.Property(x => x.OnHand).HasColumnName("on_hand").HasColumnType("integer").IsRequired();
@@ -511,6 +517,8 @@ internal static class CatalogInventoryModel
             b.ToTable("receipts", "inventory", t =>
             {
                 t.HasCheckConstraint("ck_receipts_status", "status IN ('draft','posted','cancelled')");
+                t.HasCheckConstraint("ck_receipts_currency", "currency IN ('VND','CNY')");
+                t.HasCheckConstraint("ck_receipts_exchange_rate", "(currency = 'CNY') = (exchange_rate IS NOT NULL) AND (exchange_rate IS NULL OR exchange_rate BETWEEN 1000 AND 10000)");
                 t.HasCheckConstraint("ck_receipts_row", "(status = 'posted') = (posted_at IS NOT NULL)");
             });
             b.HasKey(x => x.Id).HasName("pk_receipts");
@@ -518,6 +526,8 @@ internal static class CatalogInventoryModel
             b.Property(x => x.Code).HasColumnName("code").HasColumnType("text").IsRequired();
             b.Property(x => x.SupplierName).HasColumnName("supplier_name").HasColumnType("text").IsRequired(false);
             b.Property(x => x.Note).HasColumnName("note").HasColumnType("text").IsRequired(false);
+            b.Property(x => x.Currency).HasColumnName("currency").HasColumnType("text").IsRequired().HasDefaultValueSql("'VND'");
+            b.Property(x => x.ExchangeRate).HasColumnName("exchange_rate").HasColumnType("numeric(7,2)").IsRequired(false);
             b.Property(x => x.Status).HasColumnName("status").HasColumnType("text").IsRequired().HasDefaultValueSql("'draft'");
             b.Property(x => x.ReceivedAt).HasColumnName("received_at").HasColumnType("timestamp with time zone").IsRequired(false);
             b.Property(x => x.PostedAt).HasColumnName("posted_at").HasColumnType("timestamp with time zone").IsRequired(false);
@@ -533,6 +543,7 @@ internal static class CatalogInventoryModel
             {
                 t.HasCheckConstraint("ck_receipt_lines_quantity", "quantity > 0");
                 t.HasCheckConstraint("ck_receipt_lines_unit_cost_vnd", "unit_cost_vnd >= 0");
+                t.HasCheckConstraint("ck_receipt_lines_unit_cost_cny", "unit_cost_cny IS NULL OR unit_cost_cny >= 0");
             });
             b.HasKey(x => x.Id).HasName("pk_receipt_lines");
             b.Property(x => x.Id).HasColumnName("id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
@@ -540,6 +551,7 @@ internal static class CatalogInventoryModel
             b.Property(x => x.VariantId).HasColumnName("variant_id").HasColumnType("uuid").IsRequired();
             b.Property(x => x.Quantity).HasColumnName("quantity").HasColumnType("integer").IsRequired();
             b.Property(x => x.UnitCostVnd).HasColumnName("unit_cost_vnd").HasColumnType("bigint").IsRequired();
+            b.Property(x => x.UnitCostCny).HasColumnName("unit_cost_cny").HasColumnType("numeric(12,2)").IsRequired(false);
             b.HasOne<Receipt>().WithMany().HasForeignKey(x => x.ReceiptId).HasConstraintName("fk_receipt_lines_receipt_id").OnDelete(DeleteBehavior.Cascade);
             b.HasOne<Variant>().WithMany().HasForeignKey(x => x.VariantId).HasConstraintName("fk_receipt_lines_variant_id").OnDelete(DeleteBehavior.NoAction);
             b.HasIndex(x => new { x.ReceiptId, x.VariantId }).IsUnique().HasDatabaseName("ux_receipt_lines_receipt_id_variant_id").HasAnnotation("TeaPremium:UniqueConstraint", true);

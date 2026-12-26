@@ -172,7 +172,7 @@ public sealed partial class EfReferralStore(
         }
     }
 
-    public async Task RejectPendingReferralForOrderAsync(Guid orderId, string rejectReason, CancellationToken ct)
+    public async Task<bool> RejectPendingReferralForOrderAsync(Guid orderId, string rejectReason, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
         {
@@ -185,12 +185,12 @@ public sealed partial class EfReferralStore(
 
         if (referral is null)
         {
-            return;
+            return false;
         }
 
         if (referral.Status is not (ReferralRules.StatusPending or ReferralRules.StatusQualified))
         {
-            return;
+            return false;
         }
 
         referral.Status = ReferralRules.StatusRejected;
@@ -198,6 +198,7 @@ public sealed partial class EfReferralStore(
         await db.SaveChangesAsync(ct);
 
         LogReferralRejected(logger, referral.Id, orderId, rejectReason);
+        return true;
     }
 
     // BR-MKT-06 / BR-ORD-07.4: auto-issue referral code synchronously when customer's order is delivered.

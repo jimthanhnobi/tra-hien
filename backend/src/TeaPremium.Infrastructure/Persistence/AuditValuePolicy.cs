@@ -339,7 +339,7 @@ public static class AuditValuePolicy
             if (field == "welcome_discount_vnd" && value is long) return value;
             if (field == "status" && value is string referralStatus && ReferralRules.IsValidStatus(referralStatus)) return referralStatus;
             if (field == "reject_reason" && value is ReferralRules.RejectReasonOrderCancelled or ReferralRules.RejectReasonOrderDeliveryFailed
-                or ReferralRules.RejectReasonCommercialRefund or ReferralRules.RejectReasonReferrerErased or ReferralRules.CapReachedReason) return value;
+                or ReferralRules.RejectReasonCommercialRefund or ReferralRules.RejectReasonOrderBelowMinimum or ReferralRules.RejectReasonReferrerErased or ReferralRules.CapReachedReason) return value;
             if (field is "created_at" or "qualified_at" && value is DateTime) return value;
             return Redacted;
         }

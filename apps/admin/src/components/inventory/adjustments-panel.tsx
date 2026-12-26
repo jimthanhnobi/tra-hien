@@ -13,7 +13,8 @@ import {
   inventoryStockKey,
   type AdjustmentView,
   type StockRow,
-  type VariantLabel
+  type VariantLabel,
+  type VariantLookupItem
 } from "../../lib/inventory-api";
 import {
   INT32_MAX,
@@ -53,8 +54,9 @@ import {
   type RowContextMenuItem,
   type SelectOption
 } from "../ui/index";
-import { InventoryQrScanner } from "./inventory-qr-scanner";
+import { GoodsEntry, type GoodsListTarget } from "./goods-entry";
 import { VariantIdentity, VariantPicker } from "./variant-picker";
+import { WaitingGoods } from "./waiting-goods";
 
 interface SessionAdjustmentEntry {
   readonly id: string;
@@ -94,7 +96,11 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
 
   const [manualVariant, setManualVariant] = useState<AdjustmentSelection | null>(null);
   const [qr, setQr] = useState(initialQr);
-  const [nextQr, setNextQr] = useState<InventoryQrTarget>();
+  const [nextGoods, setNextGoods] = useState<VariantLookupItem>();
+  /** Goods from a pasted list or several labels. Each still gets its own reason and its own ledger entry. */
+  const [waiting, setWaiting] = useState<readonly VariantLookupItem[]>([]);
+  /** Codes scanned that have not become goods yet: being looked up, waiting for the network, or for a choice. */
+  const [hangingCodes, setHangingCodes] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [type, setType] = useState<AdjustmentKind>("adjustment");
   const [direction, setDirection] = useState<AdjustmentDirection>("decrease");
@@ -130,18 +136,44 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
   });
   const qrPending = Boolean(qr && canReadCatalog && lookup.isPending);
   const selected = qr ? (canReadCatalog && !lookup.isError ? lookup.data ?? null : null) : manualVariant;
-  useProductNavigationGuard(Boolean(manualVariant || draftChanged), pending);
+  const hangingNotice = hangingCodes > 0 ? `Còn ${formatInt(hangingCodes)} mã vừa quét chưa thành món cần điều chỉnh.` : undefined;
+  // A request whose answer was lost may always be repeated: until then the scanned codes cannot be settled either.
+  const saveHeld = Boolean(hangingNotice) && !unanswered;
+  useProductNavigationGuard(Boolean(manualVariant || draftChanged || waiting.length || hangingNotice), pending, hangingNotice);
 
-  function chooseQr(target: InventoryQrTarget) {
+  function chooseGoods(item: VariantLookupItem) {
     if (busy.current || unanswered) return;
-    window.history.replaceState(null, "", inventoryQrHref(target));
-    setManualVariant(null);
-    setQr(target);
-    setNextQr(undefined);
+    const target = { productId: item.productId, variantId: item.variantId };
+    window.history.replaceState(null, "", canReadCatalog ? inventoryQrHref(target) : adjustmentQrPath);
+    setManualVariant(canReadCatalog ? null : { ...item, variantName: item.variantName ?? null });
+    setQr(canReadCatalog ? target : undefined);
+    setNextGoods(undefined);
     setApiError(undefined);
     setResult(null);
     setFieldErrors({});
   }
+
+  function askGoods(item: VariantLookupItem) {
+    if (selected?.variantId === item.variantId && selected.productId === item.productId) return;
+    if (draftChanged) setNextGoods(item);
+    else chooseGoods(item);
+  }
+
+  function waitFor(items: readonly VariantLookupItem[]) {
+    setWaiting((prev) => [...prev, ...items.filter((item) => !prev.some((other) => other.variantId === item.variantId))]);
+  }
+
+  const goodsList: GoodsListTarget = {
+    title: "Chọn nhiều món cần điều chỉnh",
+    columns: {},
+    submitLabel: (count) => `Chọn ${formatInt(count)} món`,
+    onAdd: (goods) => {
+      const items = goods.map(({ item }) => item);
+      waitFor(items);
+      if (!selected && !draftChanged) chooseGoods(items[0]);
+      return { saved: items.map((item) => item.variantId) };
+    }
+  };
 
   const directionOptions = useMemo<readonly SelectOption[]>(() => {
     const base: SelectOption[] = [
@@ -188,7 +220,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy.current || nextQr) return;
+    if (busy.current || nextGoods || saveHeld) return;
     setApiError(undefined);
     setResult(null);
 
@@ -219,6 +251,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
       const saved = await api.createAdjustment(payload, key);
       setUnanswered(null);
       setResult(saved);
+      setWaiting((prev) => prev.filter((item) => item.variantId !== saved.variantId));
       if (selected) {
         setRecentEntries((prev) => [
           {
@@ -334,18 +367,40 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
 
   return (
     <div className="space-y-5">
-      {canReadCatalog && <InventoryQrScanner disabled={locked} onTarget={target => {
-        if (selected?.variantId === target.variantId && selected.productId === target.productId) return;
-        if (draftChanged) setNextQr(target);
-        else chooseQr(target);
-      }} />}
-      <ConfirmDialog open={Boolean(nextQr)} onOpenChange={open => { if (!open) setNextQr(undefined); }}
-        title="Đổi biến thể từ tem đã quét" description="Phiếu hiện tại có nội dung chưa lưu. Bỏ nội dung để chọn biến thể vừa quét?"
-        cancelLabel="Giữ nội dung" confirmLabel="Bỏ nội dung và đổi biến thể" busy={pending}
+      <SectionCard aria-label="Tìm món cần điều chỉnh">
+        <SectionCardBody className="space-y-3">
+          <GoodsEntry
+            disabled={locked}
+            cameraOnce
+            onAdd={(items) => {
+              if (items.length > 1) waitFor(items);
+              askGoods(items[0]);
+            }}
+            describe={(item) => ({
+              text: selected?.variantId === item.variantId ? "Đã chọn. Nhập số lượng và lý do bên dưới." : waiting.some((other) => other.variantId === item.variantId) ? "Đang chờ điều chỉnh." : "Đã nhận."
+            })}
+            onPending={setHangingCodes}
+            list={goodsList}
+          />
+          {waiting.length > 0 && (
+            <WaitingGoods
+              title="Chờ điều chỉnh, mỗi món ghi lý do riêng"
+              ids={waiting.map((item) => item.variantId)}
+              labels={Object.fromEntries(waiting.map((item) => [item.variantId.toLowerCase(), { sku: item.sku, productName: item.productName, variantName: item.variantName ?? null }]))}
+              disabled={locked}
+              onOpen={(id) => { const item = waiting.find((other) => other.variantId === id); if (item) askGoods(item); }}
+              onDrop={(id) => setWaiting((prev) => prev.filter((other) => other.variantId !== id))}
+            />
+          )}
+        </SectionCardBody>
+      </SectionCard>
+      <ConfirmDialog open={Boolean(nextGoods)} onOpenChange={open => { if (!open) setNextGoods(undefined); }}
+        title="Đổi sang món vừa chọn?" description="Phiếu hiện tại có nội dung chưa lưu. Bỏ nội dung để chuyển sang món vừa chọn?"
+        cancelLabel="Giữ nội dung" confirmLabel="Bỏ nội dung và đổi món" busy={pending}
         onConfirm={() => {
-          if (!nextQr || busy.current) return;
+          if (!nextGoods || busy.current) return;
           setQuantity("1"); setReason(""); setType("adjustment"); setDirection("decrease");
-          chooseQr(nextQr);
+          chooseGoods(nextGoods);
         }} />
       {invalidQr && !qr && !manualVariant && <Alert tone="bad" role="alert">Đường dẫn tem QR không hợp lệ.</Alert>}
       {qr && !canReadCatalog && <Alert tone="warn" role="alert">Cần quyền đọc danh mục để mở tem QR. Hãy chọn biến thể thủ công.</Alert>}
@@ -529,12 +584,17 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
               </FormField>
             </fieldset>
 
-            <div className="flex items-center justify-end border-t border-[var(--border-soft)] pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--border-soft)] pt-4">
+              {saveHeld && (
+                <p role="status" className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-[var(--warn-fg)]">
+                  Chưa lưu được. {hangingNotice} Xử lý ở khung quét: thử lại, chọn đúng món hoặc bỏ qua.
+                </p>
+              )}
               <Button
                 type="submit"
                 variant="primary"
                 size="md"
-                disabled={pending || qrPending || Boolean(nextQr)}
+                disabled={pending || qrPending || Boolean(nextGoods) || saveHeld}
                 aria-busy={pending || undefined}
               >
                 {pending && (
@@ -971,7 +1031,7 @@ export function AdjustmentsPanel({ perms, canReadCatalog, initialQr, invalidQr }
           if (items[0]) {
             window.history.replaceState(null, "", adjustmentQrPath);
             setQr(undefined);
-            setNextQr(undefined);
+            setNextGoods(undefined);
             setManualVariant(items[0]);
             setFieldErrors((prev) => ({ ...prev, variantId: undefined }));
           }

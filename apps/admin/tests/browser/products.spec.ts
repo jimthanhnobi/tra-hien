@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { watchContentSecurityPolicy } from "./csp-helpers";
 import AxeBuilder from "@axe-core/playwright";
+import { encodeVariantCode } from "../../src/lib/product-qr";
 import type { Auth } from "../../src/lib/api";
 import type { AttributeRow, TypeRow } from "../../src/lib/catalog-api";
 import type {
@@ -15,11 +16,13 @@ import {
   confirmDialog,
   expectCustomSelectValue,
   getModal,
+  readQr,
   selectCustomOption
 } from "./ui-helpers";
 
 const route = "/catalog/products";
 const uid = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const qrAddress = (variantId: string) => `https://tratamgiao.vn/q/${encodeVariantCode(variantId)}`;
 const productId = uid(1), defaultId = uid(2), typeId = uid(3), secondType = uid(4), categoryId = uid(5), materialId = uid(6), artisanId = uid(7);
 const volume = uid(8), certified = uid(9), size = uid(10), color = uid(11), choice = uid(12), axis = uid(13);
 const photo = uid(14), otherPhoto = uid(15), mediaId = uid(16), altMediaId = uid(17);
@@ -52,9 +55,10 @@ const asset = { id: photo, url: "/mock-product-image.svg", mimeType: "image/png"
 type Call = { method: string; path: string; query: URLSearchParams; body: Record<string, unknown> | null };
 type Failure = { status: number; code: string; errors?: Record<string, string[]> };
 
-async function fixture(page: Page, options: { product?: Partial<Product>; user?: Partial<Auth["user"]>; auth?: Partial<Auth>; signedFailure?: boolean } = {}) {
+async function fixture(page: Page, options: { product?: Partial<Product>; user?: Partial<Auth["user"]>; auth?: Partial<Auth>; signedFailure?: boolean; labels?: { onHand: number[]; testAddress?: boolean }; ownCodes?: boolean; selectionTotal?: number } = {}) {
   let product = { ...structuredClone(base), ...options.product };
-  const more = Array.from({ length: 21 }, (_, index) => ({ ...base, id: uid(100 + index), name: `Sản phẩm ${index + 2}`, skuBase: `AM-XX-${index + 2}`, status: "active", productTypeId: secondType }));
+  const more = Array.from({ length: 21 }, (_, index) => ({ ...base, id: uid(100 + index), name: `Sản phẩm ${index + 2}`, skuBase: `AM-XX-${index + 2}`, status: "active", productTypeId: secondType,
+    ...(options.ownCodes ? { variants: [{ ...base.variants![0], id: uid(300 + index), sku: `AM-XX-${index + 2}` }] } : {}) }));
   const calls: Call[] = [];
   const sales: Record<string, unknown>[] = [];
   let nonce = 0, nextVersion = 0, signedFailure = options.signedFailure;
@@ -139,13 +143,31 @@ async function fixture(page: Page, options: { product?: Partial<Product>; user?:
       return result({ uploadId: photo, putUrl: "https://fixture.r2.cloudflarestorage.com/pending?X-Mock-Signature=fixture-only",
         headers: { "content-type": "image/png" }, expiresAt: new Date(Date.now() + 60000).toISOString() });
     }
-    if (method === "GET" && !id) {
+    if (path === "products/labels") {
+      const { productIds, variantIds } = body as { productIds: string[]; variantIds: string[] };
+      const rows = [product, ...more].flatMap(row => (row.variants ?? [])
+        .filter(variant => variantIds.includes(variant.id!) || productIds.includes(row.id!) && variant.status === "active")
+        .map(variant => ({ row, variant })));
+      return result({
+        storeBaseUrl: "https://tratamgiao.vn", testAddress: options.labels?.testAddress ?? false, missingIds: [],
+        labels: rows.map(({ row, variant }, index) => ({
+          variantId: variant.id, productId: row.id, sku: variant.sku, productName: row.name, variantName: variant.name ?? null, qrUrl: qrAddress(variant.id!),
+          priceVnd: variant.priceVnd ?? null, variantStatus: variant.status, productStatus: row.status, onHand: options.labels?.onHand[index]
+        }))
+      });
+    }
+    if (path === "products/export") {
+      return request.fulfill({ body: "xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers: { "content-disposition": 'attachment; filename="danh-sach-san-pham_20261225-1030.xlsx"' } });
+    }
+    if (method === "GET" && (!id || id === "selection")) {
       const q = query.get("q") ?? "";
       if (q === "cũ" && delayedSearch) await delayedSearch;
       const normalized = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
       const items = [product, ...more].filter(row => normalized(`${row.name} ${row.skuBase}`).includes(normalized(q)) &&
         [["status", row.status], ["type", row.productTypeId], ["material", row.materialId], ["artisan", row.artisanId]].every(([param, value]) =>
           !query.has(param!) || query.get(param!) === value) && (!query.has("category") || row.categoryIds?.includes(query.get("category")!)));
+      if (id) return result({ totalItems: options.selectionTotal ?? items.length, items: items.map(row => ({ id: row.id, name: row.name, codes: (row.variants ?? []).map(({ sku, name }) => ({ sku, name: name ?? null })) })) });
       const index = Number(query.get("page") ?? 1), pageSize = Number(query.get("pageSize") ?? 20);
       expect(pageSize).toBeLessThanOrEqual(100);
       return result({ items: items.slice((index - 1) * pageSize, index * pageSize), page: index, pageSize, totalItems: items.length }).catch(() => {});
@@ -212,6 +234,7 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await page.goto(route);
   await page.getByRole("button", { name: "Tem QR Ấm tử sa" }).click();
   const modal = page.getByRole("dialog", { name: "Tem QR cho biến thể" });
+  await expect(modal.getByText("Sẽ in 2 tem trên 2 trang tem")).toBeVisible();
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveCount(0);
   await modal.getByRole("combobox", { name: "Biến thể in tem" }).click();
   await page.getByRole("option", { name: /245 ml.*AM-XX-0001-V2/ }).click();
@@ -220,8 +243,12 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("href", /^data:image\/png;base64,/);
   const label = page.waitForEvent("popup");
   await modal.getByRole("button", { name: "In tem" }).click();
-  const printed = (await label).getByRole("img", { name: "Tem QR điều chỉnh tồn kho" });
-  await expect.poll(() => printed.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const printed = (await label).getByRole("img", { name: "Tem QR AM-XX-0001-V2" });
+  await expect(printed).toHaveCount(1);
+  await expect(printed).toContainText("Quét để xem sản phẩm");
+  // Read the label off the screen the way a phone does: it holds the shop's address, not the Admin's.
+  await (await label).evaluate(() => { document.documentElement.style.zoom = "3"; });
+  expect(await readQr(page, await printed.screenshot())).toBe(qrAddress(uid(71)));
   await (await label).close();
   await modal.getByRole("button", { name: "Đóng hộp thoại" }).click();
 
@@ -229,8 +256,73 @@ test("tem QR ở danh sách và chi tiết tải PNG cho đúng biến thể", a
   await page.getByRole("button", { name: /^Biến thể & giá/ }).click();
   await page.getByRole("button", { name: "Tem QR AM-XX-0001-V2" }).click();
   await expect(modal.getByRole("link", { name: "Tải PNG" })).toHaveAttribute("download", "tem-qr-AM-XX-0001-V2.png");
-  expect(fx.writes()).toHaveLength(0);
+  expect(fx.writes().map(call => [call.path, call.body])).toEqual([
+    ["products/labels", { productIds: [productId], variantIds: [] }],
+    ["products/labels", { productIds: [], variantIds: [uid(71)] }]
+  ]);
   checkPolicy();
+});
+
+/** Size in millimetres of every page the browser would print. */
+async function printedPages(page: Page): Promise<string[]> {
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
+  return [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map(([, width, height]) => [width, height].map(points => Math.round(Number(points) / 72 * 25.4)).join("x"));
+}
+
+test("tem QR: 500 tem theo tồn kho trên giấy A4, hủy được, và báo khi đang là địa chỉ thử", async ({ page }) => {
+  const variants = Array.from({ length: 5 }, (_, index) => ({ id: uid(200 + index), sku: `AM-NHIEU-${index}`, name: `${index} ml`, status: "active", priceVnd: 1_000_000 }) as Variant);
+  await fixture(page, { product: { status: "draft", variants }, labels: { onHand: [100, 0, 150, 200, 50], testAddress: true } });
+  await page.goto(route);
+  await page.getByRole("button", { name: "Tem QR Ấm tử sa" }).click();
+  const modal = page.getByRole("dialog", { name: "Tem QR cho biến thể" });
+  await expect(modal.getByRole("alert")).toContainText("Đừng dán tem in từ đây lên hàng");
+  await expect(modal.getByText("Sản phẩm này chưa hiện trên web")).toBeVisible();
+  await modal.getByRole("combobox", { name: "Giấy in" }).click();
+  await page.getByRole("option", { name: "Giấy A4, mỗi tờ 36 tem" }).click();
+  await modal.getByRole("button", { name: "Thêm một ô trống" }).click();
+  await modal.getByRole("switch", { name: "Số tem theo tồn kho" }).click();
+  await expect(modal.getByText("Sẽ in 500 tem trên 14 tờ A4")).toBeVisible();
+
+  const opened = page.waitForEvent("popup");
+  await modal.getByRole("button", { name: "In tem" }).click();
+  const popup = await opened;
+  await expect(popup.getByRole("status")).toContainText("Đã vẽ xong 500 tem");
+  await expect(popup.locator(".sheet")).toHaveCount(14);
+  await expect(popup.locator(".sheet svg")).toHaveCount(500);
+  await expect(popup.locator(".sheet").first().locator("> div").first()).toHaveClass("empty");
+  await expect(popup.getByRole("img", { name: "Tem QR AM-NHIEU-1" })).toHaveCount(0);
+  expect(await printedPages(popup)).toEqual(Array(14).fill("210x297"));
+  // Every sheet is a little less than one A4 page and its labels stay inside it.
+  const fits = await popup.locator(".sheet").evaluateAll(sheets => sheets.every(sheet => sheet.getBoundingClientRect().height < 297 / 25.4 * 96 && sheet.scrollHeight <= sheet.clientHeight + 1 && sheet.scrollWidth <= sheet.clientWidth + 1));
+  expect(fits).toBe(true);
+  await popup.close();
+
+  // A label printer gets one page per label, exactly the size of the label.
+  await modal.getByRole("combobox", { name: "Biến thể in tem" }).click();
+  await page.getByRole("option", { name: /4 ml/ }).click();
+  await modal.getByRole("combobox", { name: "Giấy in" }).click();
+  await page.getByRole("option", { name: "Cuộn tem, mỗi trang 1 tem" }).click();
+  await modal.getByRole("combobox", { name: "Cỡ tem" }).click();
+  await page.getByRole("option", { name: "Vừa 70 × 40 mm" }).click();
+  const rollOpened = page.waitForEvent("popup");
+  await modal.getByRole("button", { name: "In tem" }).click();
+  const roll = await rollOpened;
+  await expect(roll.getByRole("status")).toContainText("Đã vẽ xong 50 tem");
+  expect(await printedPages(roll)).toEqual(Array(50).fill("70x40"));
+  await roll.close();
+
+  // Closing the window while it is being filled cancels the job and leaves the dialog ready.
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => { const next = open(...args); if (next) next.setTimeout(() => next.close(), 0); return next; };
+  });
+  await modal.getByRole("button", { name: "In tem" }).click();
+  await expect(modal.getByRole("button", { name: "In tem" })).toBeEnabled();
+  await page.evaluate(() => { window.open = () => null; });
+  await modal.getByRole("button", { name: "In tem" }).click();
+  await expect(modal.getByText("Trình duyệt đã chặn cửa sổ in")).toBeVisible();
+  const report = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(report.violations).toEqual([]);
 });
 const save = (page: Page) => page.getByRole("button", { name: "Lưu thay đổi", exact: true }).first();
 const discard = (page: Page) => page.getByRole("button", { name: "Hủy thay đổi", exact: true }).first();
@@ -388,8 +480,7 @@ test("P1-12 server list, reference filters, pagination and stale search response
   await expect(table.getByText("AM-XX-0001", { exact: true })).toBeVisible();
   await button(page, "Trang sau").click();
   await expect(page.getByText("Trang 2 / 3 · 22 sản phẩm")).toBeVisible();
-  await page.getByRole("button", { name: "Trạng thái", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Chưa bán", exact: true }).click();
+  await selectCustomOption(page, "Trạng thái", "Chưa bán", { exact: true });
   await page.getByRole("combobox", { name: "Danh mục", exact: true }).click();
   await page.getByPlaceholder("Tìm danh mục…").fill("ly bach dinh");
   await expect(page.getByRole("option")).toHaveText(["Chén / Ly Bạch Định", "Trà cụ / Ly Bạch ĐịnhĐang ẩn"]);
@@ -1576,8 +1667,7 @@ test("the product list keeps its search, filters and page in the address through
   await page.goto(route);
   await button(page, "Trang sau").click();
   await expect(page).toHaveURL(/\/catalog\/products\?page=2$/);
-  await page.getByRole("button", { name: "Trạng thái", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Chưa bán", exact: true }).click();
+  await selectCustomOption(page, "Trạng thái", "Chưa bán", { exact: true });
   // A new filter starts again at page 1.
   await expect(page).toHaveURL(/\/catalog\/products\?status=draft$/);
   const search = page.getByRole("searchbox", { name: "Tìm tên sản phẩm, SKU hoặc slug" });
@@ -1633,13 +1723,11 @@ test("a page number past the end of the product list shows the last page", async
   await expect(page.getByText("Trang 3 / 3", { exact: true })).toBeVisible();
 });
 
-test("the product list has no button or tick box without a use, and offers low stock only to stock keepers", async ({ page }) => {
+test("the product list offers low stock only to stock keepers", async ({ page }) => {
   const api = await fixture(page);
   await page.goto(`${route}?stock=low`);
   const table = page.getByRole("table", { name: "Danh sách sản phẩm" });
   await expect(table.getByText("AM-XX-0001", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Xuất file" })).toHaveCount(0);
-  await expect(table.getByRole("checkbox")).toHaveCount(0);
   // The server refuses this filter without inventory.write, so it is never asked, not even from a shared link.
   expect(api.calls.filter(call => call.query.get("stock") === "low")).toEqual([]);
   await page.getByRole("button", { name: /Lọc thêm/ }).click();
@@ -1669,4 +1757,227 @@ test("saving on the edit page refreshes the price and stock columns of the list"
   const before = insightReads();
   await page.goBack();
   await expect.poll(insightReads).toBeGreaterThan(before);
+});
+
+const picked = (page: Page) => page.getByRole("region", { name: "Sản phẩm đã chọn" });
+const tick = (page: Page, name: string) => page.getByRole("checkbox", { name: `Chọn ${name}`, exact: true });
+
+test("ticked products stay ticked through pages, filters and search, and are copied for Excel and the stock screens", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const variants = [{ ...base.variants![0]!, name: "200 ml" }, { id: uid(71), sku: "AM-XX-0001-V2", name: "300 ml", status: "active" }, { id: uid(72), sku: "AM-CU", status: "inactive" }] as Variant[];
+  const api = await fixture(page, { product: { variants }, ownCodes: true });
+  await page.goto(route);
+  await expect(tick(page, base.name!)).toBeVisible();
+  await expect(picked(page)).toHaveCount(0);
+  // The keyboard is enough.
+  await tick(page, base.name!).focus();
+  await page.keyboard.press("Space");
+  await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 1 sản phẩm");
+
+  await button(page, "Trang sau").click();
+  await expect(page.getByText("Trang 2 / 3 · 22 sản phẩm · đã chọn 1")).toBeVisible();
+  const wholePage = page.getByRole("checkbox", { name: "Chọn tất cả dòng trên trang này" });
+  await expect(wholePage).not.toBeChecked();
+  await expect(wholePage).toHaveJSProperty("indeterminate", false);
+  await tick(page, "Sản phẩm 12").check();
+  await expect(wholePage).toHaveJSProperty("indeterminate", true);
+  await wholePage.check();
+  await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 11 sản phẩm");
+  await wholePage.uncheck();
+  await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 1 sản phẩm");
+  await tick(page, "Sản phẩm 12").check();
+
+  await page.getByRole("searchbox").fill("Sản phẩm 3");
+  await expect(page.getByText("Trang 1 / 1 · 1 sản phẩm · đã chọn 2")).toBeVisible();
+  await tick(page, "Sản phẩm 3").check();
+  await page.getByRole("button", { name: "Bỏ lọc Tìm" }).click();
+  await expect(tick(page, base.name!)).toBeChecked();
+  await expect(tick(page, "Sản phẩm 4")).not.toBeChecked();
+
+  const copy = async (name: string) => {
+    await picked(page).getByRole("button", { name: "Sao chép" }).click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  await copy("Sao chép mã Mỗi dòng một mã.");
+  await expect(page.getByText("Đã sao chép 4 mã", { exact: true })).toBeVisible();
+  const clipboard = async () => (await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n");
+  expect(await clipboard()).toBe("AM-XX-0001\nAM-XX-0001-V2\nAM-XX-12\nAM-XX-3");
+  await copy("Sao chép mã + tên");
+  await expect(page.getByText("Đã sao chép 4 mã và tên")).toBeVisible();
+  expect(await clipboard()).toBe("AM-XX-0001\tẤm tử sa - 200 ml\nAM-XX-0001-V2\tẤm tử sa - 300 ml\nAM-XX-12\tSản phẩm 12\nAM-XX-3\tSản phẩm 3");
+  expect(api.writes()).toEqual([]);
+
+  await picked(page).getByRole("button", { name: "Bỏ chọn" }).click();
+  await expect(picked(page)).toHaveCount(0);
+  await expect(tick(page, base.name!)).not.toBeChecked();
+});
+
+test("every product that fits the filters is ticked at once, then labels, the Excel list and the A4 list of codes take exactly those", async ({ page }) => {
+  const checkPolicy = watchContentSecurityPolicy(page);
+  const api = await fixture(page, { ownCodes: true });
+  await page.goto(`${route}?status=active`);
+  await tick(page, "Sản phẩm 2").check();
+  await picked(page).getByRole("button", { name: "Chọn tất cả 21 sản phẩm đang lọc" }).click();
+  await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 21 sản phẩm");
+  await expect(picked(page).getByRole("button", { name: /Chọn tất cả/ })).toHaveCount(0);
+  expect(Object.fromEntries(api.calls.find(call => call.path === "products/selection")!.query)).toEqual({ status: "active" });
+  const ids = Array.from({ length: 21 }, (_, index) => uid(100 + index));
+
+  await picked(page).getByRole("button", { name: "In tem QR" }).click();
+  const labels = getModal(page, "In tem QR các sản phẩm đã chọn");
+  await expect(labels.getByText("Sẽ in 21 tem trên 21 trang tem")).toBeVisible();
+  await closeModal(labels);
+
+  await picked(page).getByRole("button", { name: "Xuất file" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: /Excel danh sách/ }).click();
+  expect((await download).suggestedFilename()).toBe("danh-sach-san-pham_20261225-1030.xlsx");
+
+  await picked(page).getByRole("button", { name: "Xuất file" }).click();
+  await page.getByRole("menuitem", { name: /Danh sách mã QR để in/ }).click();
+  const list = getModal(page, "In danh sách mã QR");
+  await expect(list.getByText("Sẽ in 21 mã trên 2 tờ A4")).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  const opened = page.waitForEvent("popup");
+  await list.getByRole("button", { name: "In danh sách" }).click();
+  const popup = await opened;
+  await expect(popup.getByRole("status")).toContainText("Đã vẽ xong 21 mã");
+  await expect(popup.locator(".code")).toHaveCount(21);
+  await expect(popup.locator(".code").nth(4)).toContainText("AM-XX-6");
+  await expect(popup.locator(".code").nth(4)).toContainText("Sản phẩm 6");
+  expect(await printedPages(popup)).toEqual(["210x297", "210x297"]);
+  expect(await popup.locator(".sheet").evaluateAll(sheets => sheets.every(sheet => sheet.scrollHeight <= sheet.clientHeight + 1 && sheet.scrollWidth <= sheet.clientWidth + 1))).toBe(true);
+  await popup.evaluate(() => { document.documentElement.style.zoom = "2"; });
+  expect(await readQr(page, await popup.getByRole("img", { name: "Mã QR AM-XX-6", exact: true }).screenshot())).toBe(qrAddress(uid(304)));
+  await popup.close();
+  await closeModal(list);
+
+  expect(api.writes().map(call => [call.path, call.body])).toEqual([
+    ["products/labels", { productIds: ids, variantIds: [] }],
+    ["products/export", { productIds: ids }],
+    ["products/labels", { productIds: ids, variantIds: [] }]
+  ]);
+  checkPolicy();
+});
+
+test("the Excel list says how many ticked products have been deleted meanwhile", async ({ page }) => {
+  await fixture(page);
+  await page.route("**/api/v1/admin/products/export", request => request.fulfill({ body: "xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    headers: { "content-disposition": 'attachment; filename="a.xlsx"', "x-missing-products": "2" } }));
+  await page.goto(route);
+  await tick(page, base.name!).check();
+  await picked(page).getByRole("button", { name: "Xuất file" }).click();
+  await page.getByRole("menuitem", { name: /Excel danh sách/ }).click();
+  await expect(page.getByText("Excel thiếu 2 sản phẩm đã chọn")).toBeVisible();
+});
+
+test("one selection holds 500 products at most and says so", async ({ page }) => {
+  await fixture(page);
+  const many = Array.from({ length: 500 }, (_, index) => ({ id: uid(5000 + index), name: `Món ${index}`, codes: [{ sku: `M-${index}`, name: null }] }));
+  await page.route("**/api/v1/admin/products/selection*", request => request.fulfill({ json: { totalItems: 3000, items: many } }));
+  await page.route(/\/api\/v1\/admin\/products\?/, request => request.fulfill({ json: { items: [base], page: 1, pageSize: 10, totalItems: 3000 } }));
+  await page.goto(route);
+  await tick(page, base.name!).check();
+  await picked(page).getByRole("button", { name: "Chọn 500 sản phẩm đầu (tối đa 500 mỗi lần)" }).click();
+  await expect(page.getByText("Mỗi lần chọn được tối đa 500 sản phẩm")).toBeVisible();
+  await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 500 sản phẩm");
+});
+
+test("the product filters share one height and line up at every width, and the filter panel is never cut off", async ({ page }) => {
+  await fixture(page, { user: { permissions: [...perms, "inventory.read", "inventory.write", "settings.write"] } });
+  for (const width of [1366, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${route}?status=draft&category=${uid(62)}&stock=out&material=${materialId}`);
+    await expect(page.getByRole("button", { name: "Bỏ lọc Danh mục" })).toBeVisible();
+    await expect(page.getByText("Danh mục: Chén / Ly Bạch Định")).toBeVisible();
+    const controls = [page.getByRole("searchbox"), page.getByRole("combobox", { name: "Trạng thái", exact: true }), page.getByRole("combobox", { name: "Danh mục", exact: true }),
+      page.getByRole("button", { name: /Lọc thêm/ }), page.getByRole("button", { name: "Làm mới danh sách" }),
+      ...(width >= 768 ? [page.getByRole("button", { name: "Thiết kế bảng" })] : [])];
+    const boxes = await Promise.all(controls.map(async control => (await control.boundingBox())!));
+    expect(new Set(boxes.map(box => Math.round(box.height))), `height at ${width}`).toEqual(new Set([width < 768 ? 44 : 32]));
+    const [search, status, category, extra, refresh] = boxes.map(box => Math.round(box.y));
+    expect(refresh, `first line at ${width}`).toBe(search);
+    expect(category, `filters at ${width}`).toBe(status);
+    if (width >= 768) expect(extra).toBe(status);
+    if (width === 1366) expect(status).toBe(search);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `overflow at ${width}`).toBe(true);
+
+    await page.getByRole("button", { name: /Lọc thêm/ }).click();
+    const last = getModal(page, "Bộ lọc nâng cao").getByRole("combobox", { name: "Nghệ nhân" });
+    // Playwright only clicks what is really on top at that point.
+    await last.click({ trial: true });
+    const panel = (await getModal(page, "Bộ lọc nâng cao").boundingBox())!;
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+    expect(await last.evaluate(element => { const box = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2)); })).toBe(true);
+  }
+});
+
+test("the QR and menu buttons of every product row are in sight and can be pressed from 1024 to 1920 pixels", async ({ page }) => {
+  await fixture(page, { user: { permissions: [...perms, "inventory.read", "inventory.write", "settings.write"] },
+    product: { name: "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml", skuBase: "ATS-NHATTIEN-DKHN-HN-240", status: "active" } });
+  // Names and prices as wide as in the shop.
+  for (const [path, id, name, status] of [["categories", categoryId, "Ấm Độc Bản Sưu Tầm", "visible"], ["materials", materialId, "Đoạn Nê", "active"], ["artisans", artisanId, "Đỗ Thành Bình", "active"]]) {
+    await page.route(`**/api/v1/admin/${path}?*`, request => request.fulfill({ json: { items: [{ id, name, status, parentId: null }], totalItems: 1, page: 1, pageSize: 100 } }));
+  }
+  await page.route("**/api/v1/admin/products/insights*", request => request.fulfill({ json: {
+    items: new URL(request.request().url()).searchParams.getAll("ids").map(id => ({
+      productId: id, price: { listPriceVnd: 90_720_000, salePriceVnd: 83_462_000, discountPercent: 8, saleEndsAt: null, nextSaleStartsAt: null },
+      stock: { onHand: 24, reserved: 0, available: 24, level: "in", lowStockThreshold: 4 }, seo: { score: 84, grade: "needs_improvement", stale: false, issues: [] }
+    })), seo: null
+  } }));
+  const table = page.getByRole("region", { name: "Danh sách sản phẩm" });
+  for (const width of [1920, 1600, 1440, 1366, 1280, 1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(route);
+    await expect(page.getByText("83.462.000").first()).toBeVisible();
+    await expect(table.getByText("Đỗ Thành Bình").first()).toBeVisible();
+    await tick(page, "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml").check();
+    for (const scrolled of [false, true]) {
+      await table.evaluate((box, end) => { box.scrollLeft = end ? box.scrollWidth : 0; }, scrolled);
+      const frame = (await table.boundingBox())!;
+      const rows = table.getByRole("row").filter({ has: page.getByRole("button", { name: /^Tem QR/ }) });
+      await expect(rows).toHaveCount(10);
+      for (const name of [/^Tem QR/, /^Thao tác cho/]) {
+        const button = rows.first().getByRole("button", { name });
+        // A trial click fails when anything covers the button.
+        await button.click({ trial: true });
+        const box = (await button.boundingBox())!;
+        expect(box.x, `${name} at ${width}`).toBeGreaterThanOrEqual(frame.x);
+        expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(frame.x + frame.width);
+      }
+    }
+    // A long name stays on one line with its full text on hover, and the spare width goes to it, not to a gap before the buttons.
+    const name = table.getByRole("link", { name: "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml" }).first();
+    await expect(name).toHaveAttribute("title", "Ấm tử sa Nhật Tiến Đấu Kim Hán Ngõa – Hồng Nê 240ml");
+    expect((await name.boundingBox())!.height, `name at ${width}`).toBeLessThanOrEqual(22);
+    const artisan = table.getByRole("columnheader", { name: /Chất liệu/ });
+    expect((await artisan.boundingBox())!.width, `clay and artisan column at ${width}`).toBeLessThanOrEqual(width >= 1600 ? 244 : 130);
+    // An ordinary laptop shows the whole table without scrolling it.
+    if (width >= 1366) expect(await table.evaluate(box => box.scrollWidth - box.clientWidth), `table at ${width}`).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `page at ${width}`).toBe(true);
+    if (process.env.QR_SHOTS) await page.screenshot({ path: `${process.env.QR_SHOTS}/qr-xong-san-pham-${width}.png` });
+  }
+});
+
+test("on a phone each product and the whole page can be ticked, and the action bar stays in sight", async ({ page }) => {
+  await fixture(page, { ownCodes: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(route);
+  await tick(page, "Sản phẩm 3").check();
+  await page.getByText("Chọn cả trang này").click();
+  await expect(picked(page).getByRole("status")).toHaveText("Đang chọn 10 sản phẩm");
+  await expect(picked(page)).toBeInViewport({ ratio: 1 });
+  if (process.env.QR_SHOTS) await page.screenshot({ path: `${process.env.QR_SHOTS}/qr-xong-san-pham-390.png` });
+  const target = (await page.locator("label").filter({ has: tick(page, "Sản phẩm 3") }).boundingBox())!;
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  await page.getByRole("button", { name: "Xuất file" }).click();
+  const menu = (await page.getByRole("menu").boundingBox())!;
+  expect(menu.x).toBeGreaterThanOrEqual(0);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // Turning the phone keeps what was ticked.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(tick(page, "Sản phẩm 3")).toBeChecked();
 });

@@ -18,6 +18,7 @@ namespace TeaPremium.Api.Inventory;
 public static class InventoryEndpoints
 {
     private static readonly string[] OpeningColumns = ["sku", "quantity", "unit_cost_vnd"];
+    private static readonly string[] OpeningOptionalColumns = ["unit_cost_cny", "exchange_rate"];
 
     public static void MapInventory(this IEndpointRouteBuilder endpoints)
     {
@@ -34,6 +35,16 @@ public static class InventoryEndpoints
         group.MapGet("/{variantId:guid}/movements", MovementsAsync).RequireAuthorization("inventory.read", "inventory.write")
             .WithDescription("Filter occurredAt from (inclusive) to (exclusive), using offset timestamps or Vietnam dates (yyyy-MM-dd).")
             .Produces<CatalogPage<InventoryMovementView>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404);
+        group.MapGet("/{variantId:guid}/purchase-prices", async (Guid variantId, HttpContext http, IInventoryQueries db, CancellationToken ct,
+            int page = 1, int pageSize = 20) =>
+        {
+            if (page is < 1 or > int.MaxValue / 100 || pageSize is < 1 or > 100) return Invalid("page", http);
+            http.Response.Headers.CacheControl = "no-store";
+            return await db.PurchasesAsync(variantId, page, pageSize, ct) is { } rows ? Results.Ok(rows)
+                : new Error("not_found", "Không tìm thấy biến thể.", ErrorType.NotFound).ToProblem(http);
+        }).RequireAuthorization("inventory.read", "costs.read")
+            .WithDescription("Purchase price history of one variant, newest first: receipts and opening balances with quantity, yuan price, rate and đồng cost (BR-INV-15).")
+            .Produces<CatalogPage<PurchaseHistoryItem>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404);
         group.MapPost("/opening-import", OpeningAsync).RequireAuthorization("inventory.approve")
             .WithMetadata(new RequireCsrfHeader())
             .WithDescription("Preview validates all rows. Apply requires a preview token, the same file, and the same staff identity. All rows commit together.")
@@ -115,8 +126,9 @@ public static class InventoryEndpoints
             (lines, digest) = await ProductImportEndpoint.ReadUploadAsync(http.Request, (data, filename) =>
             {
                 var hash = SHA256.HashData(data.GetBuffer().AsSpan(0, (int)data.Length));
-                var rows = ProductImportFile.Read(data, filename, OpeningColumns);
-                return (rows.Select(x => new OpeningInput(x.Row, x.Cell("sku"), x.Cell("quantity"), x.Cell("unit_cost_vnd"))).ToArray(), hash);
+                var rows = ProductImportFile.Read(data, filename, OpeningColumns, OpeningOptionalColumns, decimalColumns: OpeningOptionalColumns);
+                return (rows.Select(x => new OpeningInput(x.Row, x.Cell("sku"), x.Cell("quantity"), x.Cell("unit_cost_vnd"),
+                    x.Cell("unit_cost_cny"), x.Cell("exchange_rate"))).ToArray(), hash);
             }, ct);
         }
         catch (ProductImportFileException error) { return ProductImportEndpoint.FileProblem(error, http); }

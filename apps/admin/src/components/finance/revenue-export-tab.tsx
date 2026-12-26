@@ -3,6 +3,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Download, FileSpreadsheet, Info, Loader2 } from "lucide-react";
+import { saveBlob } from "../../lib/download";
 import { FinanceApi } from "../../lib/finance-api";
 import {
   BR_FIN_08_ACCOUNTING_NOTE,
@@ -27,21 +28,6 @@ import {
   type SelectOption
 } from "../ui/index";
 import { PermissionGateNotice } from "./finance-shared";
-
-function triggerBlobDownload(blob: Blob, fileName: string) {
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = fileName;
-    anchor.rel = "noopener";
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
 
 export function RevenueExportTab({
   api,
@@ -76,7 +62,7 @@ export function RevenueExportTab({
       return api.downloadRevenueExport(input);
     },
     onSuccess: ({ blob, fileName }) => {
-      triggerBlobDownload(blob, fileName);
+      saveBlob(blob, fileName);
       toast.success("Đã tải xuống tệp báo cáo doanh thu", fileName);
     }
   });

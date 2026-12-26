@@ -580,6 +580,16 @@ export function getCommandNavItems(
               keywords: ["kho", "tồn đầu kỳ", "nhập tồn đầu kỳ", "import tồn", "csv", "opening"]
             });
           }
+          if (hasNavigationPermission("costs.read", permissions)) {
+            entries.push({
+              id: "nav-inventory-reports",
+              label: "Báo cáo kho",
+              subtitle: "Kho · Quản lý kho hàng",
+              href: "/inventory/reports",
+              group: "Điều hướng",
+              keywords: ["kho", "báo cáo kho", "nhập xuất tồn", "tồn lệch", "giá trị tồn", "xuất excel", "report"]
+            });
+          }
           continue;
         }
         entries.push({
@@ -761,6 +771,12 @@ export function resolveBreadcrumbs(
       return [
         { label: "Kho", href: "/inventory" },
         { label: "Tồn đầu kỳ", href: "/inventory/opening-import" }
+      ];
+    }
+    if (effectivePath === "/inventory/reports") {
+      return [
+        { label: "Kho", href: "/inventory" },
+        { label: "Báo cáo", href: "/inventory/reports" }
       ];
     }
     if (effectivePath.endsWith("/movements")) {

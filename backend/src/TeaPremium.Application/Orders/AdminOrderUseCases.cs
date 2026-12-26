@@ -801,6 +801,11 @@ public sealed class AdminOrderCommandHandlers(
             var retainingExistingVoucher = false;
             var retainingReferral = false;
 
+            // BR-MKT-05: the minimum only matters when this edit lowers the merchandise total.
+            var referralMinimumVnd = order.ReferralCode is null
+                ? 0L
+                : Math.Min((await referralCheckout.GetReferralSettingsAsync(ct)).WelcomeMinOrderVnd, order.SubtotalVnd);
+
             if (command.HasDiscountVnd)
             {
                 var requestedDiscount = command.DiscountVnd!.Value;
@@ -836,9 +841,7 @@ public sealed class AdminOrderCommandHandlers(
             else if (order.DiscountVnd > 0 && order.ReferralCode is { } referralCode && order.DiscountNote is null)
             {
                 // BR-MKT-05: a referral discount is not a manual one, so it needs no note and no staff cap.
-                // The minimum only matters when this edit lowers the merchandise total.
                 retainingReferral = true;
-                var referralSettings = await referralCheckout.GetReferralSettingsAsync(ct);
                 discountInput = new CheckoutDiscountInput(Referral: new ReferralDiscountInput(
                     referralCode,
                     CodeExists: true,
@@ -846,7 +849,7 @@ public sealed class AdminOrderCommandHandlers(
                     IsSelfReferral: false,
                     IsEligibleReferee: true,
                     order.DiscountVnd,
-                    Math.Min(referralSettings.WelcomeMinOrderVnd, order.SubtotalVnd),
+                    referralMinimumVnd,
                     AlreadyApplied: true));
             }
             else if (order.DiscountVnd > 0)
@@ -901,13 +904,12 @@ public sealed class AdminOrderCommandHandlers(
                     CheckoutDiscountInput.None,
                     shippingRule,
                     limits));
-                warnings.Add(referralDropped
-                    ? new AdminOrderWarningView(
-                        "referral_removed_min_order",
-                        "Giảm giá giới thiệu đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu.")
-                    : new AdminOrderWarningView(
+                if (!referralDropped)
+                {
+                    warnings.Add(new AdminOrderWarningView(
                         "voucher_removed_min_order",
                         "Voucher đã được tự động gỡ vì giá trị đơn hàng dưới mức tối thiểu."));
+                }
             }
 
             if (!calc.IsSuccess)
@@ -944,6 +946,17 @@ public sealed class AdminOrderCommandHandlers(
             else if (existingAppliedVoucherId == calc.AppliedVoucherId)
             {
                 await vouchers.UpdateAppliedAmountAsync(order.Id, calc.DiscountVnd, ct);
+            }
+
+            // BR-MKT-07: no reward below the minimum, whatever discount this edit leaves on the order.
+            // Same lock order as cancelling an order (stock, voucher, then referral).
+            var referralRejected = calc.SubtotalVnd < referralMinimumVnd
+                && await referralRejection.RejectPendingReferralForOrderAsync(order.Id, ReferralRules.RejectReasonOrderBelowMinimum, ct);
+            if (referralDropped || referralRejected)
+            {
+                warnings.Add(new AdminOrderWarningView(
+                    "referral_removed_min_order",
+                    "Đơn xuống dưới mức tối thiểu của mã giới thiệu: khách không còn được giảm giá theo mã và người giới thiệu không được thưởng cho đơn này. Sửa đơn tăng lại cũng không khôi phục hai khoản này."));
             }
         }
         else

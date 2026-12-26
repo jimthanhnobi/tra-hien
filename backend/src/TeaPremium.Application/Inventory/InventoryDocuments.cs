@@ -23,7 +23,7 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
             var code = await documents.AllocateCodeAsync(true, BusinessCalendar.ToVietnamDate(now), token);
             if (code is null) return Fail<ReceiptView>(CodeExhausted());
             var doc = new ReceiptDocument(Guid.CreateVersion7(), code, now.UtcDateTime, actor);
-            return await WriteReceiptAsync(doc, new(input, true, true, true), true, costs, token);
+            return await WriteReceiptAsync(doc, new(input, true, true, true, true), true, costs, token);
         }, ct);
 
     public Task<Result<ReceiptView>> EditReceiptAsync(Guid id, string? version, ReceiptEdit edit, bool costs, CancellationToken ct) =>
@@ -41,21 +41,41 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
         var input = edit.Draft;
         if (!ValidText(input.SupplierName, 200)) return Fail<ReceiptView>(Invalid("supplierName"));
         if (!ValidText(input.Note, 2000)) return Fail<ReceiptView>(Invalid("note"));
+        var currency = input.Currency ?? doc.Currency;
+        if (!CnyCosts.IsCurrency(currency)) return Fail<ReceiptView>(Invalid("currency"));
+        var yuan = currency == CnyCosts.Cny;
+        var rate = edit.HasExchangeRate ? input.ExchangeRate : yuan ? doc.ExchangeRate : null;
+        if (yuan ? rate is not { } typed || !CnyCosts.ValidRate(typed) : rate is not null)
+            return Fail<ReceiptView>(Invalid("exchangeRate"));
         if (input.Lines is { } lines)
         {
-            if (lines.Length > MaxLines || lines.Any(x => x is null || x.VariantId == Guid.Empty || x.Quantity <= 0 || x.UnitCostVnd < 0)
+            // The server works out the đồng cost of a yuan line; a second figure could only disagree with it.
+            if (lines.Length > MaxLines || lines.Any(x => x is null || x.VariantId == Guid.Empty || x.Quantity <= 0 || x.UnitCostVnd < 0
+                    || x.UnitCostCny is { } cny && !CnyCosts.ValidUnitCost(cny)
+                    || (yuan ? x.UnitCostVnd is not null : x.UnitCostCny is not null))
                 || lines.Select(x => x.VariantId).Distinct().Count() != lines.Length)
                 return Fail<ReceiptView>(Invalid("lines"));
             var old = doc.Lines.ToDictionary(x => x.VariantId);
-            doc.Lines = lines.Select(x => x with { UnitCostVnd = x.UnitCostVnd ?? old.GetValueOrDefault(x.VariantId)?.UnitCostVnd }).ToArray();
-            if (doc.Lines.Any(x => x.UnitCostVnd is null)) return Fail<ReceiptView>(Invalid("lines.unitCostVnd"));
+            // A cost left out keeps the saved one: people who may not read costs edit the rest of the line.
+            doc.Lines = lines.Select(x => yuan
+                ? x with { UnitCostCny = x.UnitCostCny ?? old.GetValueOrDefault(x.VariantId)?.UnitCostCny }
+                : x with { UnitCostVnd = x.UnitCostVnd ?? old.GetValueOrDefault(x.VariantId)?.UnitCostVnd }).ToArray();
             var positions = await stock.LockAsync(lines.Select(x => x.VariantId).ToArray(), ct);
             if (positions.Count != lines.Length) return Fail<ReceiptView>(Invalid("lines.variantId"));
         }
+        // Changing the currency or the rate prices every line again, including the ones not sent.
+        doc.Lines = doc.Lines.Select(x => yuan
+            ? x with { UnitCostVnd = x.UnitCostCny is { } cny ? CnyCosts.ToVnd(cny, rate!.Value) : null }
+            : x with { UnitCostCny = null }).ToArray();
+        if (doc.Lines.Any(x => x.UnitCostVnd is null)) return Fail<ReceiptView>(Invalid(yuan ? "lines.unitCostCny" : "lines.unitCostVnd"));
+        if (TooDear(doc)) return Fail<ReceiptView>(CostTooHigh(yuan ? "lines.unitCostCny" : "lines.unitCostVnd"));
+        var repriced = doc.Currency != currency || doc.ExchangeRate != rate;
+        doc.Currency = currency;
+        doc.ExchangeRate = rate;
         if (edit.HasSupplier) doc.SupplierName = Clean(input.SupplierName);
         if (edit.HasNote) doc.Note = Clean(input.Note);
         if (edit.HasReceivedAt) doc.ReceivedAt = input.ReceivedAt;
-        await documents.SaveReceiptAsync(doc, create, input.Lines is not null, ct);
+        await documents.SaveReceiptAsync(doc, create, input.Lines is not null || repriced, ct);
         return Result.Success(doc.View(costs));
     }
 
@@ -79,11 +99,14 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
             if (CheckVersion(version, doc.Version) is { } error) return Fail<ReceiptPosted>(error);
             if (doc.Status != "draft") return Fail<ReceiptPosted>(WrongState);
             if (doc.Lines.Length == 0) return Fail<ReceiptPosted>(Invalid("lines"));
+            // A draft saved before the limit existed is stopped here.
+            if (TooDear(doc)) return Fail<ReceiptPosted>(CostTooHigh("lines.unitCostVnd"));
             var positions = await stock.LockAsync(doc.Lines.Select(x => x.VariantId).ToArray(), token);
             var postings = new List<StockPosting>();
             var failures = new Dictionary<string, string[]>();
             foreach (var line in doc.Lines)
-                Plan(positions, line.VariantId, new("receipt", line.Quantity, line.UnitCostVnd, "receipt", id, null, "staff", actor), postings, failures);
+                Plan(positions, line.VariantId, new("receipt", line.Quantity, line.UnitCostVnd, "receipt", id, null, "staff", actor,
+                    line.UnitCostCny is { } cny && doc.ExchangeRate is { } rate ? new CnyPrice(cny, rate) : null), postings, failures);
             if (failures.Count != 0) return Fail<ReceiptPosted>(LineFailure(failures, "receipt_lines_invalid"));
             doc.Status = "posted";
             doc.PostedAt = clock.UtcNow.UtcDateTime;
@@ -256,6 +279,12 @@ public sealed class InventoryDocuments(IInventoryDocumentStore documents, IInven
     private static Error CodeExhausted() => new("inventory_document_codes_exhausted", "Đã hết mã chứng từ trong ngày.", ErrorType.Conflict);
     private static Error? CheckVersion(string? supplied, uint current) =>
         !CatalogVersions.TryDecode(supplied, out var version) ? Invalid("rowVersion") : version == current ? null : Stale;
+    private static bool TooDear(ReceiptDocument doc) => doc.Lines.Any(x => x.UnitCostVnd > CnyCosts.MaxUnitCostVnd);
+    public static Error CostTooHigh(string field) => Invalid(field) with
+    {
+        ValidationErrors = new Dictionary<string, string[]> { [field] = [CostTooHighText] }
+    };
+    public const string CostTooHighText = "Giá vốn tối đa 99.999.999.900 đồng mỗi cái. Kiểm tra lại có gõ thừa số không.";
     public static Error Invalid(string field) => ProductRules.Bad(field);
     private static Result<T> Fail<T>(Error error) => Result.Failure<T>(error);
     private static bool ValidText(string? value, int max) => value is null || value.Length <= max && !value.Contains('\0');

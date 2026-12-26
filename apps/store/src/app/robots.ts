@@ -37,6 +37,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
           "/tra-cuu-don",
           "/danh-gia/",
           "/r/",
+          "/q/",
           "/api/"
         ]
       }
