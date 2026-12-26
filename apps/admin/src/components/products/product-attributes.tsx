@@ -66,6 +66,7 @@ export function DimensionFields({
 }) {
   return (
     <fieldset
+      aria-label={label}
       disabled={disabled}
       className="min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--canvas)]/60 p-3 disabled:opacity-75"
     >
